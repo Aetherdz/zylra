@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Zylra — Downloads</title>
+    <meta
+      name="description"
+      content="Download page for Zylra, a fast, modern cross-platform yt-dlp download studio."
+    />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b0f17;
+        --card: #131a26;
+        --text: #e8eef8;
+        --muted: #9aa8bd;
+        --accent: #5b8cff;
+        --border: #243044;
+        --warn: #ffb347;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: radial-gradient(1200px 600px at 50% -10%, #17233a 0%, var(--bg) 60%);
+        color: var(--text);
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+          "Helvetica Neue", Arial, sans-serif;
+        line-height: 1.6;
+      }
+      main {
+        max-width: 860px;
+        margin: 0 auto;
+        padding: 56px 20px 80px;
+      }
+      header { text-align: center; margin-bottom: 36px; }
+      .logo {
+        display: inline-block;
+        font-size: 15px;
+        letter-spacing: 0.32em;
+        color: var(--accent);
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 6px 16px;
+        margin-bottom: 18px;
+      }
+      h1 { font-size: clamp(2rem, 5vw, 3rem); margin: 0 0 10px; }
+      .tagline { color: var(--muted); font-size: 1.1rem; margin: 0; }
+      section {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 22px 24px;
+        margin: 18px 0;
+      }
+      h2 { margin: 0 0 12px; font-size: 1.15rem; }
+      .status {
+        border-color: var(--warn);
+      }
+      .status strong { color: var(--warn); }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 14px;
+      }
+      .os {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 16px;
+        background: #0f1521;
+      }
+      .os h3 { margin: 0 0 6px; font-size: 1rem; }
+      .os p { margin: 0 0 12px; color: var(--muted); font-size: 0.92rem; }
+      .btn {
+        display: inline-block;
+        width: 100%;
+        text-align: center;
+        padding: 9px 14px;
+        border-radius: 9px;
+        border: 1px solid var(--border);
+        color: var(--muted);
+        text-decoration: none;
+        font-size: 0.9rem;
+        cursor: not-allowed;
+        background: #101827;
+      }
+      .btn.enabled {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #06101f;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      code {
+        background: #0c1320;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 1px 6px;
+        font-size: 0.86em;
+      }
+      ul { padding-left: 1.2rem; }
+      .muted { color: var(--muted); font-size: 0.9rem; }
+      footer {
+        text-align: center;
+        color: var(--muted);
+        font-size: 0.85rem;
+        margin-top: 28px;
+      }
+      a { color: var(--accent); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="logo">ZY · LRA</div>
+        <h1>Zylra</h1>
+        <p class="tagline">A fast, modern, cross-platform yt-dlp download studio.</p>
+      </header>
+
+      <section class="status">
+        <h2>Honest status</h2>
+        <p>
+          <strong>This is an early MVP (v0.1.0).</strong> The Rust backend is
+          unit-tested and the resumable downloader has a real smoke test, but the
+          packaged GUI has <strong>not been manually verified</strong> on a
+          graphical session, and <code>yt-dlp</code> has not been run against
+          live sites here.
+        </p>
+        <p class="muted">
+          There are no fake download buttons or invented checksums on this page.
+          Linux and Windows downloads will be linked from GitHub Releases only
+          when real build artifacts exist.
+        </p>
+      </section>
+
+      <section>
+        <h2>Downloads</h2>
+        <div class="grid">
+          <div class="os">
+            <h3>Linux</h3>
+            <p>.deb / AppImage — available from GitHub Releases when built and
+              verified.</p>
+            <a class="btn" href="#" aria-disabled="true">Not available yet</a>
+          </div>
+          <div class="os">
+            <h3>Windows</h3>
+            <p>.exe / MSI — built by GitHub Actions when release builds pass;
+              not yet available.</p>
+            <a class="btn" href="#" aria-disabled="true">Not available yet</a>
+          </div>
+          <div class="os">
+            <h3>macOS</h3>
+            <p>.dmg / .app — built by GitHub Actions when release builds pass;
+              not yet available.</p>
+            <a class="btn" href="#" aria-disabled="true">Not available yet</a>
+          </div>
+        </div>
+        <p class="muted" style="margin-top: 16px">
+          Check the
+          <a href="https://github.com/Aetherdz/zylra/releases">GitHub Releases</a>
+          page for artifacts. This page is a static file in the repository; it is
+          not automatically deployed as a public website.
+        </p>
+      </section>
+
+      <section>
+        <h2>Build from source</h2>
+        <p>Prefer to build it yourself? You need Rust, Node.js 18+ and the Tauri
+          system dependencies for your OS.</p>
+        <pre><code>git clone https://github.com/Aetherdz/zylra.git
+cd zylra
+npm install
+npm run tauri build</code></pre>
+        <p class="muted">
+          See the
+          <a href="https://github.com/Aetherdz/zylra#readme">README</a> for full
+          prerequisites and platform notes.
+        </p>
+      </section>
+
+      <footer>
+        Zylra is MIT licensed and clean-room. yt-dlp is an external tool and is
+        not bundled.
+      </footer>
+    </main>
+  </body>
+</html>

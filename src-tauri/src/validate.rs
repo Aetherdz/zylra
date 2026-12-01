@@ -1,0 +1,521 @@
+use std::path::{Component, Path, PathBuf};
+
+use url::Url;
+
+const SPONSOR_CATEGORIES: &[&str] = &[
+    "sponsor",
+    "selfpromo",
+    "interaction",
+    "intro",
+    "outro",
+    "preview",
+    "music_offtopic",
+    "filler",
+    "poi_highlight",
+];
+
+pub fn normalize_language(raw: &str) -> Result<String, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "en" => Ok("en".to_string()),
+        "ar" => Ok("ar".to_string()),
+        _ => Err("language must be either en or ar".to_string()),
+    }
+}
+
+pub fn validate_preset(raw: &str) -> Result<String, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "best" => Ok("best".to_string()),
+        "audio" => Ok("audio".to_string()),
+        "720p" => Ok("720p".to_string()),
+        "1080p" => Ok("1080p".to_string()),
+        _ => Err(format!("unknown preset: {}", raw.trim())),
+    }
+}
+
+pub fn validate_concurrent_fragments(value: u32) -> Result<u32, String> {
+    if (1..=32).contains(&value) {
+        Ok(value)
+    } else {
+        Err("concurrent fragments must be between 1 and 32".to_string())
+    }
+}
+
+pub fn validate_id(id: i64) -> Result<i64, String> {
+    if id > 0 {
+        Ok(id)
+    } else {
+        Err("invalid download id".to_string())
+    }
+}
+
+pub fn validate_download_dir(raw: &str) -> Result<PathBuf, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("download folder is empty".to_string());
+    }
+    let candidate = PathBuf::from(trimmed);
+    if !candidate.is_absolute() {
+        return Err("download folder must be an absolute path".to_string());
+    }
+    std::fs::create_dir_all(&candidate)
+        .map_err(|error| format!("cannot create download folder: {error}"))?;
+    let canonical = std::fs::canonicalize(&candidate)
+        .map_err(|error| format!("cannot resolve download folder: {error}"))?;
+    if !canonical.is_dir() {
+        return Err("download folder is not a directory".to_string());
+    }
+    Ok(canonical)
+}
+
+pub fn sanitize_template(raw: &str) -> Result<String, String> {
+    let raw_trimmed = raw.trim();
+    if raw_trimmed.is_empty()
+        || raw_trimmed
+            .chars()
+            .all(|ch| ch == '.' || ch.is_whitespace())
+    {
+        return Err("filename template is empty".to_string());
+    }
+    let mut output = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        if ch.is_control() {
+            continue;
+        }
+        match ch {
+            '/' | '\\' => output.push('-'),
+            '<' | '>' | ':' | '"' | '|' | '?' | '*' => output.push('_'),
+            _ => output.push(ch),
+        }
+    }
+    while output.contains("..") {
+        output = output.replace("..", "_");
+    }
+    let mut cleaned = output.trim().trim_matches('.').trim().to_string();
+    if cleaned.chars().count() > 180 {
+        cleaned = cleaned.chars().take(180).collect();
+        cleaned = cleaned.trim_end_matches(['.', ' ']).to_string();
+    }
+    if cleaned.is_empty() {
+        return Err("filename template is empty".to_string());
+    }
+    if cleaned.contains('/') || cleaned.contains('\\') {
+        return Err("filename template contains a path separator".to_string());
+    }
+    let mut components = Path::new(&cleaned).components();
+    match (components.next(), components.next()) {
+        (Some(Component::Normal(_)), None) => Ok(cleaned),
+        _ => Err("filename template must be a single file name".to_string()),
+    }
+}
+
+pub fn build_output_path(download_dir: &str, template: &str) -> Result<PathBuf, String> {
+    let base = Path::new(download_dir);
+    if !base.is_absolute() {
+        return Err("download folder must be absolute".to_string());
+    }
+    let name = sanitize_template(template)?;
+    let path = base.join(&name);
+    if path.parent() != Some(base) {
+        return Err("filename template escapes the download folder".to_string());
+    }
+    Ok(path)
+}
+
+#[allow(dead_code)]
+pub struct TemplateContext<'a> {
+    pub title: &'a str,
+    pub id: &'a str,
+    pub extractor: &'a str,
+    pub uploader: &'a str,
+    pub ext: &'a str,
+    pub resolution: &'a str,
+}
+
+#[allow(dead_code)]
+pub fn render_template(template: &str, context: &TemplateContext<'_>) -> String {
+    let replacements = [
+        ("%(title)s", context.title),
+        ("%(id)s", context.id),
+        ("%(extractor)s", context.extractor),
+        ("%(uploader)s", context.uploader),
+        ("%(ext)s", context.ext),
+        ("%(resolution)s", context.resolution),
+    ];
+    let mut rendered = template.to_string();
+    for (token, value) in replacements {
+        rendered = rendered.replace(token, value);
+    }
+    rendered
+}
+
+pub fn validate_url(raw: &str) -> Result<Url, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("URL is empty".to_string());
+    }
+    if trimmed.len() > 8192 {
+        return Err("URL is too long".to_string());
+    }
+    if trimmed
+        .get(..5)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file:"))
+    {
+        return Err("file:// URLs are blocked".to_string());
+    }
+    let url = Url::parse(trimmed).map_err(|_| "URL is not valid".to_string())?;
+    let scheme = url.scheme().to_ascii_lowercase();
+    if scheme == "file" {
+        return Err("file:// URLs are blocked".to_string());
+    }
+    if scheme != "http" && scheme != "https" {
+        return Err("only http:// and https:// URLs are allowed".to_string());
+    }
+    if url.host_str().is_none() {
+        return Err("URL has no host".to_string());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("URLs with embedded credentials are not allowed".to_string());
+    }
+    Ok(url)
+}
+
+pub fn parse_zylra_link(raw: &str) -> Result<Vec<String>, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("deep link is empty".to_string());
+    }
+    let url = Url::parse(trimmed).map_err(|_| "deep link is not a valid URL".to_string())?;
+    if !url.scheme().eq_ignore_ascii_case("zylra") {
+        return Err("deep link must use the zylra:// scheme".to_string());
+    }
+    let host = url.host_str().unwrap_or("").trim().to_ascii_lowercase();
+    let path_action = url
+        .path()
+        .trim_matches('/')
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let action = if host.is_empty() { path_action } else { host };
+    if action != "add" && action != "download" {
+        return Err("unsupported zylra:// action".to_string());
+    }
+    let mut urls: Vec<String> = Vec::new();
+    for (key, value) in url.query_pairs() {
+        if key != "url" {
+            continue;
+        }
+        let candidate = value.trim().to_string();
+        if candidate.is_empty() {
+            continue;
+        }
+        validate_url(&candidate)?;
+        if !urls.contains(&candidate) {
+            urls.push(candidate);
+        }
+    }
+    if urls.is_empty() {
+        return Err("deep link contains no url parameter".to_string());
+    }
+    if urls.len() > 50 {
+        return Err("deep link contains too many URLs".to_string());
+    }
+    Ok(urls)
+}
+
+pub fn validate_sponsorblock(
+    enabled: bool,
+    mode: &str,
+    categories: &str,
+) -> Result<(String, String), String> {
+    let normalized_mode = match mode.trim().to_ascii_lowercase().as_str() {
+        "" if !enabled => "mark".to_string(),
+        "mark" => "mark".to_string(),
+        "remove" => "remove".to_string(),
+        _ => return Err("SponsorBlock mode must be mark or remove".to_string()),
+    };
+    let mut normalized = Vec::new();
+    for piece in categories.split(',') {
+        let category = piece.trim().to_ascii_lowercase();
+        if category.is_empty() {
+            continue;
+        }
+        if !SPONSOR_CATEGORIES.contains(&category.as_str()) {
+            return Err(format!("unknown SponsorBlock category: {category}"));
+        }
+        if !normalized.contains(&category) {
+            normalized.push(category);
+        }
+    }
+    if enabled && normalized.is_empty() {
+        return Err("at least one SponsorBlock category is required".to_string());
+    }
+    Ok((normalized_mode, normalized.join(",")))
+}
+
+pub fn validate_proxy(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    if trimmed.chars().any(|ch| ch.is_control()) {
+        return Err("proxy contains control characters".to_string());
+    }
+    let url = Url::parse(trimmed).map_err(|_| "proxy URL is not valid".to_string())?;
+    match url.scheme().to_ascii_lowercase().as_str() {
+        "http" | "https" | "socks4" | "socks4a" | "socks5" | "socks5h" => {}
+        _ => return Err("proxy scheme is not supported".to_string()),
+    }
+    if url.host_str().is_none() {
+        return Err("proxy URL has no host".to_string());
+    }
+    Ok(url.to_string())
+}
+
+pub fn validate_rate_limit(raw: &str) -> Result<String, String> {
+    let compact: String = raw.chars().filter(|ch| !ch.is_whitespace()).collect();
+    if compact.is_empty() {
+        return Ok(String::new());
+    }
+    let upper = compact.to_ascii_uppercase();
+    let (number, unit) = if upper
+        .chars()
+        .last()
+        .is_some_and(|ch| ch.is_ascii_alphabetic())
+    {
+        let split_at = upper.len() - 1;
+        (&upper[..split_at], &upper[split_at..])
+    } else {
+        (upper.as_str(), "")
+    };
+    if !matches!(unit, "" | "K" | "M" | "G" | "T") {
+        return Err("speed limit unit must be K, M, G or T".to_string());
+    }
+    let value: f64 = number
+        .parse()
+        .map_err(|_| "speed limit must start with a number".to_string())?;
+    if !value.is_finite() || value <= 0.0 {
+        return Err("speed limit must be greater than zero".to_string());
+    }
+    Ok(upper)
+}
+
+pub fn parse_time_seconds(raw: &str) -> Result<f64, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("time is empty".to_string());
+    }
+    let parts: Vec<&str> = trimmed.split(':').collect();
+    if parts.len() > 3 {
+        return Err("time has too many parts".to_string());
+    }
+    let mut total = 0.0_f64;
+    for (index, part) in parts.iter().enumerate() {
+        if part.is_empty() {
+            return Err("time contains an empty part".to_string());
+        }
+        let value: f64 = part
+            .parse()
+            .map_err(|_| "time must contain numbers".to_string())?;
+        if !value.is_finite() || value < 0.0 {
+            return Err("time must be a finite positive value".to_string());
+        }
+        if index > 0 && value >= 60.0 {
+            return Err("minutes and seconds must be below 60".to_string());
+        }
+        total = total * 60.0 + value;
+    }
+    Ok(total)
+}
+
+fn format_time(seconds: f64) -> String {
+    let total_ms = (seconds * 1000.0).round() as u64;
+    let millis = total_ms % 1000;
+    let total_seconds = total_ms / 1000;
+    let secs = total_seconds % 60;
+    let mins = (total_seconds / 60) % 60;
+    let hours = total_seconds / 3600;
+    if millis > 0 {
+        format!("{hours:02}:{mins:02}:{secs:02}.{millis:03}")
+    } else {
+        format!("{hours:02}:{mins:02}:{secs:02}")
+    }
+}
+
+pub fn build_download_section(start: &str, end: &str) -> Result<Option<String>, String> {
+    let start = start.trim();
+    let end = end.trim();
+    if start.is_empty() && end.is_empty() {
+        return Ok(None);
+    }
+    if start.is_empty() || end.is_empty() {
+        return Err("both trim start and end are required".to_string());
+    }
+    let start_seconds = parse_time_seconds(start)?;
+    let end_seconds = parse_time_seconds(end)?;
+    if start_seconds >= end_seconds {
+        return Err("trim start must be before trim end".to_string());
+    }
+    Ok(Some(format!(
+        "*{}-{}",
+        format_time(start_seconds),
+        format_time(end_seconds)
+    )))
+}
+
+#[allow(dead_code)]
+pub fn duplicate_decision(
+    existing_extractor: &str,
+    existing_id: &str,
+    extractor: &str,
+    video_id: &str,
+) -> bool {
+    !existing_extractor.is_empty()
+        && !existing_id.is_empty()
+        && !extractor.is_empty()
+        && !video_id.is_empty()
+        && existing_extractor.eq_ignore_ascii_case(extractor)
+        && existing_id == video_id
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_strips_separators_and_traversal() {
+        let cleaned = sanitize_template("../evil/path/%(title)s?.mp4").unwrap();
+        assert!(!cleaned.contains('/'));
+        assert!(!cleaned.contains('\\'));
+        assert!(!cleaned.contains(".."));
+        assert!(cleaned.contains("%(title)s"));
+        assert!(!cleaned.contains('?'));
+    }
+
+    #[test]
+    fn sanitize_limits_length() {
+        let cleaned = sanitize_template(&"a".repeat(500)).unwrap();
+        assert_eq!(cleaned.chars().count(), 180);
+    }
+
+    #[test]
+    fn sanitize_rejects_empty_template() {
+        assert!(sanitize_template("   ").is_err());
+        assert!(sanitize_template("...").is_err());
+    }
+
+    #[test]
+    fn output_path_stays_inside_download_folder() {
+        let dir = if cfg!(windows) { "C:\\tmp" } else { "/tmp" };
+        let path = build_output_path(dir, "../../etc/passwd").unwrap();
+        assert_eq!(path.parent(), Some(Path::new(dir)));
+        let name = path.file_name().unwrap().to_string_lossy();
+        assert!(!name.contains('/'));
+        assert!(!name.contains('\\'));
+    }
+
+    #[test]
+    fn template_render_replaces_known_tokens() {
+        let rendered = render_template(
+            "%(title)s [%(id)s] (%(extractor)s).%(ext)s",
+            &TemplateContext {
+                title: "A video",
+                id: "abc123",
+                extractor: "youtube",
+                uploader: "Someone",
+                ext: "mp4",
+                resolution: "1080p",
+            },
+        );
+        assert_eq!(rendered, "A video [abc123] (youtube).mp4");
+    }
+
+    #[test]
+    fn url_validation_allows_http_and_https() {
+        assert!(validate_url("https://example.com/watch?v=1").is_ok());
+        assert!(validate_url("http://example.com/a").is_ok());
+    }
+
+    #[test]
+    fn url_validation_blocks_file_and_other_schemes() {
+        assert!(validate_url("file:///etc/passwd").is_err());
+        assert!(validate_url("FILE:///etc/passwd").is_err());
+        assert!(validate_url("javascript:alert(1)").is_err());
+        assert!(validate_url("ftp://example.com/a").is_err());
+        assert!(validate_url("https://user:pass@example.com/a").is_err());
+    }
+
+    #[test]
+    fn deep_link_parses_and_validates() {
+        let urls =
+            parse_zylra_link("zylra://add?url=https%3A%2F%2Fexample.com%2Fwatch%3Fv%3D1").unwrap();
+        assert_eq!(urls, vec!["https://example.com/watch?v=1".to_string()]);
+        let urls = parse_zylra_link(
+            "zylra://download?url=https://example.com/a&url=https://example.com/b",
+        )
+        .unwrap();
+        assert_eq!(urls.len(), 2);
+    }
+
+    #[test]
+    fn deep_link_rejects_bad_input() {
+        assert!(parse_zylra_link("zylra://add?url=file%3A%2F%2F%2Fetc%2Fpasswd").is_err());
+        assert!(parse_zylra_link("zylra://remove?url=https://example.com").is_err());
+        assert!(parse_zylra_link("https://example.com").is_err());
+        assert!(parse_zylra_link("zylra://add").is_err());
+    }
+
+    #[test]
+    fn duplicate_detection_uses_extractor_and_id() {
+        assert!(duplicate_decision("youtube", "abc", "YouTube", "abc"));
+        assert!(!duplicate_decision("youtube", "abc", "youtube", "def"));
+        assert!(!duplicate_decision("", "", "youtube", "abc"));
+        assert!(!duplicate_decision("vimeo", "abc", "youtube", "abc"));
+    }
+
+    #[test]
+    fn rate_limit_validation() {
+        assert_eq!(validate_rate_limit("2m").unwrap(), "2M");
+        assert_eq!(validate_rate_limit("500K").unwrap(), "500K");
+        assert_eq!(validate_rate_limit("").unwrap(), "");
+        assert!(validate_rate_limit("0M").is_err());
+        assert!(validate_rate_limit("2X").is_err());
+        assert!(validate_rate_limit("fast").is_err());
+    }
+
+    #[test]
+    fn proxy_validation() {
+        assert_eq!(validate_proxy("").unwrap(), "");
+        assert!(validate_proxy("socks5://127.0.0.1:1080").is_ok());
+        assert!(validate_proxy("http://proxy.example:8080").is_ok());
+        assert!(validate_proxy("ftp://proxy.example:21").is_err());
+        assert!(validate_proxy("not a url").is_err());
+    }
+
+    #[test]
+    fn sponsorblock_validation() {
+        let (mode, categories) =
+            validate_sponsorblock(true, "remove", "sponsor, intro,sponsor").unwrap();
+        assert_eq!(mode, "remove");
+        assert_eq!(categories, "sponsor,intro");
+        assert!(validate_sponsorblock(true, "mark", "").is_err());
+        assert!(validate_sponsorblock(true, "mark", "unknown").is_err());
+    }
+
+    #[test]
+    fn time_and_sections_validation() {
+        assert_eq!(parse_time_seconds("90").unwrap(), 90.0);
+        assert_eq!(parse_time_seconds("1:30").unwrap(), 90.0);
+        assert_eq!(parse_time_seconds("01:01:01").unwrap(), 3661.0);
+        assert!(parse_time_seconds("1:99").is_err());
+        assert_eq!(
+            build_download_section("00:00:10", "00:01:00")
+                .unwrap()
+                .unwrap(),
+            "*00:00:10-00:01:00"
+        );
+        assert!(build_download_section("", "00:01:00").is_err());
+        assert!(build_download_section("00:02:00", "00:01:00").is_err());
+        assert!(build_download_section("", "").unwrap().is_none());
+    }
+}

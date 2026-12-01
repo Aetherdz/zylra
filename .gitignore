@@ -1,0 +1,33 @@
+# dependencies
+node_modules/
+
+# build output
+dist/
+target/
+src-tauri/target/
+src-tauri/gen/
+*.AppImage
+*.deb
+*.msi
+*.dmg
+*.exe
+
+# logs and OS cruft
+*.log
+.DS_Store
+
+# secrets
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+secret*
+credentials*
+
+
+# local task notes
+TASK.md
+TASK_COMPLETION.md
