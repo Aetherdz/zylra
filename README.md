@@ -107,10 +107,11 @@ chmod +x Zylra_0.1.0_amd64.AppImage
 ./Zylra_0.1.0_amd64.AppImage
 ```
 
-**Windows `.exe` and macOS `.dmg` are not attached to this release.** The
-GitHub Actions matrix (`ubuntu-22.04`, `windows-latest`, `macos-latest`) builds
-them as workflow artifacts only; no `.exe`/`.dmg` download is claimed until a
-real release asset exists.
+The two assets above were built on an **Ubuntu 24.04** host. CI also builds
+Linux on `ubuntu-22.04`. **Windows `.exe`, macOS `.dmg` and the CI Linux
+bundles are workflow artifacts, not release assets.** The GitHub Actions matrix
+(`ubuntu-22.04`, `windows-latest`, `macos-latest`) produces them; no `.exe`/`.dmg`
+release download is claimed.
 
 See [`docs/index.html`](docs/index.html) for the in-repo download page (a static
 file; it is not automatically deployed as a public website).
