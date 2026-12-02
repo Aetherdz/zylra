@@ -87,11 +87,30 @@ When real screenshots exist they will be added here.
 
 ## Installation
 
-Zylra is not published as an official desktop release yet. Official Linux and
-Windows builds are expected to appear as assets on the
-[GitHub Releases](https://github.com/Aetherdz/zylra/releases) page when they are
-built and verified. No download link, artifact or checksum is claimed in this
-README until a real file exists.
+### Linux — v0.1.0
+
+These are the real artifacts built from this repository and attached to the
+[v0.1.0 GitHub Release](https://github.com/Aetherdz/zylra/releases/tag/v0.1.0).
+Hashes were produced from the uploaded files with `sha256sum`.
+
+| Asset | Size | SHA-256 |
+| --- | --- | --- |
+| [`Zylra_0.1.0_amd64.deb`](https://github.com/Aetherdz/zylra/releases/download/v0.1.0/Zylra_0.1.0_amd64.deb) | 3,161,400 bytes | `dffd85fc31191c49347466f53e7e929ee523f9ce85899fb12de8d2800c495a09` |
+| [`Zylra_0.1.0_amd64.AppImage`](https://github.com/Aetherdz/zylra/releases/download/v0.1.0/Zylra_0.1.0_amd64.AppImage) | 81,848,824 bytes | `a339c07477818fbb5c3d5aa5806a117d443eddec8ff732d2bf2b6abcc7be52e8` |
+
+```sh
+# Debian / Ubuntu
+sudo dpkg -i Zylra_0.1.0_amd64.deb
+
+# Or AppImage
+chmod +x Zylra_0.1.0_amd64.AppImage
+./Zylra_0.1.0_amd64.AppImage
+```
+
+**Windows `.exe` and macOS `.dmg` are not attached to this release.** The
+GitHub Actions matrix (`ubuntu-22.04`, `windows-latest`, `macos-latest`) builds
+them as workflow artifacts only; no `.exe`/`.dmg` download is claimed until a
+real release asset exists.
 
 See [`docs/index.html`](docs/index.html) for the in-repo download page (a static
 file; it is not automatically deployed as a public website).
@@ -209,21 +228,25 @@ This is an honest snapshot of what has and has not been verified.
 
 - `cargo fmt --check`
 - `cargo clippy --all-targets -- -D warnings`
-- `cargo test` (Rust unit tests)
-- Frontend `npm install` + `npm run build`
+- `cargo test` — 38 passed, 0 failed
+- Frontend `npm ci` + `npm run build`
 - `src-tauri/examples/smoke_download.rs`: a local `Range` server exercises the
-  resumable downloader, confirms `resumed=true`, verifies the byte count and
-  checks the output with SHA-256.
+  resumable downloader, confirms `resumed=true`, 1,048,576 bytes and SHA-256
+  `9ed3c0131c71a9ac2351637b6401f73e384ade31ed8e6fe955f11071350a276c`,
+  re-checked with the external `sha256sum` command.
+- Linux Tauri bundling with
+  `npm run tauri build -- --bundles deb,appimage`, producing the two v0.1.0
+  assets listed above.
 
 **Not yet verified:**
 
 - The packaged **Rust/Tauri GUI** on a real graphical session.
 - **Real `yt-dlp` runs against live sites** (network, extractor and format
   behavior).
-- **Windows and macOS** builds and runtime behavior. Only Linux
-  (Ubuntu 24.04 Cloud Shell) has been built here.
-- Any official downloadable release artifacts. None are claimed until real
-  files, sizes and hashes exist.
+- **Windows and macOS** binaries. Only the Linux artifacts above were built
+  here; the CI matrix builds `.exe`/`.dmg` as workflow artifacts, not release
+  assets.
+- macOS and Windows runtime behavior.
 
 ## Licensing
 

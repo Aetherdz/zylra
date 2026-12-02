@@ -18,6 +18,7 @@
         --accent: #5b8cff;
         --border: #243044;
         --warn: #ffb347;
+        --ok: #57d38c;
       }
       * { box-sizing: border-box; }
       body {
@@ -29,7 +30,7 @@
         line-height: 1.6;
       }
       main {
-        max-width: 860px;
+        max-width: 900px;
         margin: 0 auto;
         padding: 56px 20px 80px;
       }
@@ -54,13 +55,11 @@
         margin: 18px 0;
       }
       h2 { margin: 0 0 12px; font-size: 1.15rem; }
-      .status {
-        border-color: var(--warn);
-      }
-      .status strong { color: var(--warn); }
+      .status { border-color: var(--ok); }
+      .status strong { color: var(--ok); }
       .grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
         gap: 14px;
       }
       .os {
@@ -91,12 +90,20 @@
         font-weight: 600;
         cursor: pointer;
       }
+      .btn + .btn { margin-top: 8px; }
       code {
         background: #0c1320;
         border: 1px solid var(--border);
         border-radius: 6px;
         padding: 1px 6px;
         font-size: 0.86em;
+      }
+      .hash {
+        display: block;
+        overflow-wrap: anywhere;
+        margin-top: 8px;
+        color: var(--muted);
+        font-size: 0.78rem;
       }
       ul { padding-left: 1.2rem; }
       .muted { color: var(--muted); font-size: 0.9rem; }
@@ -118,48 +125,72 @@
       </header>
 
       <section class="status">
-        <h2>Honest status</h2>
+        <h2>v0.1.0 Linux downloads are real</h2>
         <p>
-          <strong>This is an early MVP (v0.1.0).</strong> The Rust backend is
-          unit-tested and the resumable downloader has a real smoke test, but the
-          packaged GUI has <strong>not been manually verified</strong> on a
-          graphical session, and <code>yt-dlp</code> has not been run against
-          live sites here.
+          <strong>These buttons link directly to the attached assets of the
+          <a href="https://github.com/Aetherdz/zylra/releases/tag/v0.1.0">v0.1.0 GitHub Release</a>.</strong>
+          File names, sizes and SHA-256 values below were read from those real
+          uploaded files. The packed GUI was not manually verified in a graphical
+          session, and <code>yt-dlp</code> was not run against live sites in this
+          environment.
         </p>
         <p class="muted">
-          There are no fake download buttons or invented checksums on this page.
-          Linux and Windows downloads will be linked from GitHub Releases only
-          when real build artifacts exist.
+          This page is a static file in the repository. It is not automatically
+          deployed as a public website.
         </p>
       </section>
 
       <section>
-        <h2>Downloads</h2>
+        <h2>Linux</h2>
         <div class="grid">
           <div class="os">
-            <h3>Linux</h3>
-            <p>.deb / AppImage — available from GitHub Releases when built and
-              verified.</p>
-            <a class="btn" href="#" aria-disabled="true">Not available yet</a>
+            <h3>Debian / Ubuntu (.deb)</h3>
+            <p><code>Zylra_0.1.0_amd64.deb</code><br />3,161,400 bytes</p>
+            <a
+              class="btn enabled"
+              href="https://github.com/Aetherdz/zylra/releases/download/v0.1.0/Zylra_0.1.0_amd64.deb"
+            >Download .deb</a>
+            <code class="hash">sha256: dffd85fc31191c49347466f53e7e929ee523f9ce85899fb12de8d2800c495a09</code>
           </div>
           <div class="os">
-            <h3>Windows</h3>
-            <p>.exe / MSI — built by GitHub Actions when release builds pass;
-              not yet available.</p>
-            <a class="btn" href="#" aria-disabled="true">Not available yet</a>
-          </div>
-          <div class="os">
-            <h3>macOS</h3>
-            <p>.dmg / .app — built by GitHub Actions when release builds pass;
-              not yet available.</p>
-            <a class="btn" href="#" aria-disabled="true">Not available yet</a>
+            <h3>Portable AppImage</h3>
+            <p><code>Zylra_0.1.0_amd64.AppImage</code><br />81,848,824 bytes</p>
+            <a
+              class="btn enabled"
+              href="https://github.com/Aetherdz/zylra/releases/download/v0.1.0/Zylra_0.1.0_amd64.AppImage"
+            >Download AppImage</a>
+            <code class="hash">sha256: a339c07477818fbb5c3d5aa5806a117d443eddec8ff732d2bf2b6abcc7be52e8</code>
           </div>
         </div>
         <p class="muted" style="margin-top: 16px">
-          Check the
-          <a href="https://github.com/Aetherdz/zylra/releases">GitHub Releases</a>
-          page for artifacts. This page is a static file in the repository; it is
-          not automatically deployed as a public website.
+          Verify with <code>sha256sum Zylra_0.1.0_amd64.deb</code> (or the
+          AppImage) before running.
+        </p>
+      </section>
+
+      <section>
+        <h2>Windows and macOS</h2>
+        <div class="grid">
+          <div class="os">
+            <h3>Windows x64 (.exe)</h3>
+            <p>Built by the GitHub Actions <code>windows-latest</code> job as a
+              workflow artifact. It is <strong>not</strong> attached to the v0.1.0
+              release, so there is no download link here.</p>
+            <a class="btn" href="#" aria-disabled="true">No release asset yet</a>
+          </div>
+          <div class="os">
+            <h3>macOS (.dmg)</h3>
+            <p>Built by the GitHub Actions <code>macos-latest</code> job as a
+              workflow artifact. It is <strong>not</strong> attached to the v0.1.0
+              release, so there is no download link here.</p>
+            <a class="btn" href="#" aria-disabled="true">No release asset yet</a>
+          </div>
+        </div>
+        <p class="muted" style="margin-top: 16px">
+          See the
+          <a href="https://github.com/Aetherdz/zylra/actions">GitHub Actions runs</a>
+          for CI artifacts. No invented <code>.exe</code>/<code>.dmg</code> files or
+          hashes are published on this page.
         </p>
       </section>
 
@@ -169,7 +200,7 @@
           system dependencies for your OS.</p>
         <pre><code>git clone https://github.com/Aetherdz/zylra.git
 cd zylra
-npm install
+npm ci
 npm run tauri build</code></pre>
         <p class="muted">
           See the
