@@ -80,7 +80,7 @@ jobs:
             args: "--bundles nsis"
           - os: macos-latest
             label: macOS
-            args: "--bundles dmg"
+            args: "--bundles dmg,app"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -159,8 +159,12 @@ jobs:
       - name: Generate SHA256SUMS
         run: |
           cd artifacts
-          find . -type f \( -name "*.deb" -o -name "*.AppImage" -o -name "*.exe" -o -name "*.dmg" -o -name "*.msi" \) \
-            -printf "%P\n" | sort | xargs -r sha256sum > SHA256SUMS
+          # Flat basenames only: app_updater.rs matches the file name, and paths
+          # like deb/foo.deb would never resolve.
+          find . -type f \( -name "*.deb" -o -name "*.AppImage" -o -name "*.exe" -o -name "*.dmg" -o -name "*.msi" \) |
+            while read -r file; do
+              printf '%s  %s\n' "$(sha256sum "$file" | cut -d' ' -f1)" "$(basename "$file")"
+            done | sort -k2 > SHA256SUMS
           cat SHA256SUMS
 
       - name: Upload SHA256SUMS to the release

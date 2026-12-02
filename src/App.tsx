@@ -194,6 +194,7 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [accent, setAccent] = useState<Accent>(storedAccent);
   const [theme, setTheme] = useState<Theme>(storedTheme);
+  const [navOpen, setNavOpen] = useState(false);
 
   const t = useMemo(() => makeT(language), [language]);
   const notify = useCallback((kind: ToastState["kind"], text: string) => {
@@ -288,7 +289,10 @@ export default function App() {
     let unlistenTools: (() => void) | undefined;
     let disposed = false;
     void listenQueueChanged(() => {
-      void refreshAll();
+      // Queue mutations only affect the queue and totals; refetching the whole
+      // history on every event made completed lists flicker.
+      void refreshQueue();
+      void refreshTelemetry();
     }).then((fn) => {
       if (disposed) fn();
       else unlistenQueue = fn;
@@ -326,7 +330,7 @@ export default function App() {
       unlistenProgress?.();
       unlistenTools?.();
     };
-  }, [refreshAll, language, notify]);
+  }, [refreshQueue, refreshTelemetry, language, notify]);
 
   // Fallback poll keeps totals and speeds fresh even if an event is missed.
   useEffect(() => {
@@ -436,7 +440,15 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <aside className="sidebar">
+      {navOpen && (
+        <button
+          type="button"
+          className="nav-scrim"
+          aria-label={t("close")}
+          onClick={() => setNavOpen(false)}
+        />
+      )}
+      <aside className={navOpen ? "sidebar open" : "sidebar"}>
         <div className="brand">
           <div className="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 32 32" width="26" height="26">
@@ -462,7 +474,10 @@ export default function App() {
               key={item.key}
               type="button"
               className={tab === item.key ? "nav-item active" : "nav-item"}
-              onClick={() => setTab(item.key)}
+              onClick={() => {
+                setTab(item.key);
+                setNavOpen(false);
+              }}
             >
               <Icon name={item.icon} />
               <span>{item.label}</span>
@@ -547,6 +562,19 @@ export default function App() {
 
       <main className="app-main">
         <header className="topbar">
+          <button
+            type="button"
+            className="nav-toggle"
+            aria-label={t("appName")}
+            aria-expanded={navOpen}
+            onClick={() => setNavOpen((open) => !open)}
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+              <path d="M4 7h16" />
+              <path d="M4 12h16" />
+              <path d="M4 17h16" />
+            </svg>
+          </button>
           <div>
             <h1>{t(tab === "downloads" ? "navDownloads" : tab === "history" ? "navHistory" : "navSettings")}</h1>
             <p className="muted small">

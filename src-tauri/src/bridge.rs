@@ -25,19 +25,38 @@ pub fn load_or_create_token(app_data_dir: &Path) -> Result<String, String> {
             return Ok(trimmed);
         }
     }
-    let seed = format!(
-        "{:x}{:x}{:x}{:x}",
-        std::process::id(),
-        crate::db::now_secs(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|value| value.subsec_nanos())
-            .unwrap_or(0),
-        std::process::id() as u64 * 7919
-    );
-    let token = format!("zylra_{seed}");
-    std::fs::write(&path, &token).map_err(|error| format!("cannot write bridge token: {error}"))?;
+    // 32 bytes from the OS CSPRNG. PID/timestamp-derived tokens are guessable.
+    let mut bytes = [0_u8; 32];
+    getrandom::getrandom(&mut bytes)
+        .map_err(|error| format!("cannot read OS randomness for bridge token: {error}"))?;
+    let mut token = String::with_capacity(70);
+    token.push_str("zylra_");
+    for byte in bytes {
+        token.push_str(&format!("{byte:02x}"));
+    }
+    write_token_private(&path, &token)?;
     Ok(token)
+}
+
+#[cfg(unix)]
+fn write_token_private(path: &Path, token: &str) -> Result<(), String> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(|error| format!("cannot create bridge token: {error}"))?;
+    file.write_all(token.as_bytes())
+        .map_err(|error| format!("cannot write bridge token: {error}"))?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn write_token_private(path: &Path, token: &str) -> Result<(), String> {
+    std::fs::write(path, token).map_err(|error| format!("cannot write bridge token: {error}"))
 }
 
 struct Request {
@@ -163,17 +182,43 @@ fn insert_urls(state: &AppState, urls: &[String]) -> Vec<String> {
 
 fn response(status: &str, body: &str) -> String {
     format!(
-        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, HEAD, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization, Range\r\n\r\n{body}",
         body.len()
     )
 }
 
+fn find_header_end(raw: &[u8]) -> Option<usize> {
+    raw.windows(4).position(|window| window == b"\r\n\r\n")
+}
+
+fn header_value_from(raw: &[u8], header_end: usize, name: &str) -> Option<String> {
+    let head = std::str::from_utf8(&raw[..header_end]).ok()?;
+    for line in head.split("\r\n").skip(1) {
+        if let Some((key, value)) = line.split_once(':') {
+            if key.trim().eq_ignore_ascii_case(name) {
+                return Some(value.trim().to_string());
+            }
+        }
+    }
+    None
+}
+
 pub fn start(app: AppHandle, state: AppState, token: Arc<String>) {
     tauri::async_runtime::spawn(async move {
+        // Prefer the well-known port so bookmarked extension settings keep
+        // working; fall back to an ephemeral port when it is already taken.
         let listener = match TcpListener::bind(("127.0.0.1", DEFAULT_PORT)).await {
             Ok(listener) => listener,
-            Err(_) => return,
+            Err(_) => match TcpListener::bind(("127.0.0.1", 0)).await {
+                Ok(listener) => listener,
+                Err(_) => return,
+            },
         };
+        if let Ok(address) = listener.local_addr() {
+            state
+                .bridge_port
+                .store(address.port(), std::sync::atomic::Ordering::Relaxed);
+        }
         loop {
             let Ok((mut stream, _)) = listener.accept().await else {
                 continue;
@@ -184,14 +229,30 @@ pub fn start(app: AppHandle, state: AppState, token: Arc<String>) {
             tokio::spawn(async move {
                 let mut buffer = vec![0_u8; 16 * 1024];
                 let mut raw = Vec::new();
+                let mut header_end: Option<usize> = None;
+                let mut body_length = 0_usize;
                 loop {
                     match stream.read(&mut buffer).await {
                         Ok(0) => break,
                         Ok(read) => {
                             raw.extend_from_slice(&buffer[..read]);
-                            if raw.windows(4).any(|window| window == b"\r\n\r\n")
-                                || raw.len() > 16 * 1024
-                            {
+                            if header_end.is_none() {
+                                if let Some(position) = find_header_end(&raw) {
+                                    let end = position + 4;
+                                    header_end = Some(end);
+                                    body_length =
+                                        header_value_from(&raw, position, "content-length")
+                                            .and_then(|value| value.parse::<usize>().ok())
+                                            .unwrap_or(0)
+                                            .min(1024 * 1024);
+                                }
+                            }
+                            if let Some(end) = header_end {
+                                if raw.len() >= end + body_length {
+                                    break;
+                                }
+                            }
+                            if raw.len() > 2 * 1024 * 1024 {
                                 break;
                             }
                         }

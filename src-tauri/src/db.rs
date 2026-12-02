@@ -679,7 +679,7 @@ impl Db {
         thumbnail_url: &str,
     ) -> Result<(), String> {
         let conn = self.lock()?;
-        conn.execute(
+        let res = conn.execute(
             "UPDATE queue SET
                 extractor = CASE WHEN ?2 = '' THEN extractor ELSE ?2 END,
                 video_id = CASE WHEN ?3 = '' THEN video_id ELSE ?3 END,
@@ -688,8 +688,23 @@ impl Db {
                 updated_at = ?6
              WHERE id = ?1",
             params![id, extractor, video_id, title, thumbnail_url, now_secs()],
-        )
-        .map_err(|error| format!("cannot update item metadata: {error}"))?;
+        );
+        if let Err(err) = res {
+            let msg = err.to_string();
+            if msg.contains("UNIQUE constraint failed") {
+                conn.execute(
+                    "UPDATE queue SET
+                        title = CASE WHEN ?2 = '' THEN title ELSE ?2 END,
+                        thumbnail_url = CASE WHEN ?3 = '' THEN thumbnail_url ELSE ?3 END,
+                        updated_at = ?4
+                     WHERE id = ?1",
+                    params![id, title, thumbnail_url, now_secs()],
+                )
+                .map_err(|error| format!("cannot update item metadata: {error}"))?;
+                return Ok(());
+            }
+            return Err(format!("cannot update item metadata: {err}"));
+        }
         Ok(())
     }
 
@@ -746,6 +761,8 @@ impl Db {
         conn.execute(
             "UPDATE queue SET progress = ?2, speed = ?3, eta = ?4,
                     fragment_index = ?5, fragment_count = ?6, speed_bps = ?7,
+                    downloaded_bytes = COALESCE(?9, downloaded_bytes),
+                    total_bytes = COALESCE(?10, total_bytes),
                     updated_at = ?8
              WHERE id = ?1 AND status = 'downloading'",
             params![
@@ -757,6 +774,8 @@ impl Db {
                 progress.fragment_count,
                 progress.speed_bps,
                 now_secs(),
+                progress.downloaded_bytes.map(|value| value as i64),
+                progress.total_bytes.map(|value| value as i64),
             ],
         )
         .map_err(|error| format!("cannot update progress: {error}"))?;
@@ -977,6 +996,26 @@ impl Db {
             .map_err(|error| format!("cannot search history: {error}"))?;
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|error| format!("cannot map history search: {error}"))
+    }
+
+    pub fn get_history(&self, id: i64) -> Result<Option<HistoryItem>, String> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT id, url, title, extractor, video_id, file_path, completed_at
+             FROM history WHERE id = ?1",
+            params![id],
+            map_history,
+        )
+        .optional()
+        .map_err(|error| format!("cannot read history entry: {error}"))
+    }
+
+    pub fn delete_history(&self, id: i64) -> Result<bool, String> {
+        let conn = self.lock()?;
+        let affected = conn
+            .execute("DELETE FROM history WHERE id = ?1", params![id])
+            .map_err(|error| format!("cannot delete history entry: {error}"))?;
+        Ok(affected > 0)
     }
 
     pub fn clear_history(&self) -> Result<usize, String> {
@@ -1315,5 +1354,35 @@ mod tests {
         assert_eq!(settings.preset, "best");
         assert!(settings.template.contains("%(title)s"));
         assert_eq!(settings.idm_connections, 8);
+    }
+
+    #[test]
+    fn history_crud_and_metadata_conflict_tolerance() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        let mut item1 = sample_item("https://example.com/1");
+        item1.extractor.clear();
+        item1.video_id.clear();
+        let mut item2 = sample_item("https://example.com/2");
+        item2.extractor.clear();
+        item2.video_id.clear();
+        let id1 = db.insert_queue(&item1).unwrap();
+        let id2 = db.insert_queue(&item2).unwrap();
+        db.update_metadata_extended(id1, "youtube", "dup-id", "First Title", "")
+            .unwrap();
+        // Updating id2 with the same (extractor, video_id) must keep its title instead of failing.
+        db.update_metadata_extended(id2, "youtube", "dup-id", "Second Title", "")
+            .unwrap();
+        let row2 = db.get_queue_row(id2).unwrap().unwrap();
+        assert_eq!(row2.title, "Second Title");
+
+        db.insert_history(id1, &db.get_queue_row(id1).unwrap().unwrap())
+            .unwrap();
+        let list = db.list_history().unwrap();
+        assert_eq!(list.len(), 1);
+        let hist_id = list[0].id;
+        assert!(db.get_history(hist_id).unwrap().is_some());
+        assert!(db.delete_history(hist_id).unwrap());
+        assert!(db.get_history(hist_id).unwrap().is_none());
     }
 }

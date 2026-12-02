@@ -20,7 +20,20 @@ package's own metadata for the full text.
 | `rusqlite` | 0.32.1 | MIT |
 | `reqwest` | 0.12.28 | MIT OR Apache-2.0 |
 | `sha2` | 0.10.9 | MIT OR Apache-2.0 |
+| `getrandom` | 0.2.17 | MIT OR Apache-2.0 |
 | `url` | 2.5.9 | MIT OR Apache-2.0 |
+| `tokio` | 1.54.1 | MIT |
+| `futures-util` | 0.3.34 | MIT OR Apache-2.0 |
+| `semver` | 1.0.28 | MIT OR Apache-2.0 |
+| `tauri-plugin-dialog` | 2.9.0 | Apache-2.0 OR MIT |
+| `tauri-plugin-opener` | 2.7.3 | Apache-2.0 OR MIT |
+| `tauri-plugin-notification` | 2.8.1 | Apache-2.0 OR MIT |
+| `tauri-plugin-updater` | 2.14.1 | Apache-2.0 OR MIT |
+| `tauri-plugin-process` | 2.4.0 | Apache-2.0 OR MIT |
+| `zip` | 2.6.1 | MIT |
+| `tar` | 0.4.46 | MIT OR Apache-2.0 |
+| `lzma-rs` | 0.3.0 | MIT |
+| `libc` (Unix only) | 0.2.191 | MIT OR Apache-2.0 |
 | `tauri-build` (build dependency) | 2.8.0 | MIT OR Apache-2.0 |
 
 Note: `rusqlite` uses the `bundled` feature, which compiles the SQLite C

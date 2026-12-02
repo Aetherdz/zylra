@@ -8,6 +8,7 @@ mod models;
 mod player;
 mod router;
 mod update;
+mod util;
 mod validate;
 mod ytdlp;
 
@@ -28,11 +29,13 @@ pub struct AppState {
     pub app_data_dir: PathBuf,
     pub default_download_dir: PathBuf,
     pub bridge_token: Arc<String>,
+    pub bridge_port: Arc<std::sync::atomic::AtomicU16>,
     pub running: Arc<Mutex<HashSet<i64>>>,
     pub children: Arc<Mutex<HashMap<i64, ChildHandle>>>,
     pub idm_cancels: Arc<Mutex<HashMap<i64, Arc<AtomicBool>>>>,
     pub turtle: Arc<AtomicBool>,
     pub rate: Arc<AtomicU64>,
+    pub scheduler: Arc<tokio::sync::Notify>,
 }
 
 impl AppState {
@@ -51,11 +54,15 @@ impl AppState {
             app_data_dir,
             default_download_dir,
             bridge_token,
+            bridge_port: Arc::new(std::sync::atomic::AtomicU16::new(
+                crate::bridge::DEFAULT_PORT,
+            )),
             running: Arc::new(Mutex::new(HashSet::new())),
             children: Arc::new(Mutex::new(HashMap::new())),
             idm_cancels: Arc::new(Mutex::new(HashMap::new())),
             turtle: Arc::new(AtomicBool::new(false)),
             rate: Arc::new(AtomicU64::new(0)),
+            scheduler: Arc::new(tokio::sync::Notify::new()),
         })
     }
 }
@@ -84,7 +91,7 @@ fn focus_main_window(app: &tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -220,6 +227,9 @@ pub fn run() {
             commands::remove_download,
             commands::clear_finished,
             commands::clear_history,
+            commands::open_history_file,
+            commands::reveal_history_item,
+            commands::delete_history_entry,
             commands::pause_all,
             commands::resume_all,
             commands::toggle_turtle_mode,
@@ -235,8 +245,15 @@ pub fn run() {
             commands::check_app_update,
             commands::install_app_update,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Zylra");
+        .build(tauri::generate_context!())
+        .expect("error while building Zylra");
+    app.run(|handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            if let Some(state) = handle.try_state::<AppState>() {
+                commands::kill_all_children(&state);
+            }
+        }
+    });
 }
 
 #[allow(dead_code)]

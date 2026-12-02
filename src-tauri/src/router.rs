@@ -42,8 +42,8 @@ const DIRECT_EXTENSIONS: &[&str] = &[
     "iso", "img", "zip", "7z", "rar", "tar", "gz", "xz", "bz2", "zst", "exe", "msi", "dmg", "pkg",
     "deb", "rpm", "apk", "appimage", "mp4", "mkv", "webm", "avi", "mov", "flv", "wmv", "mp3",
     "flac", "wav", "m4a", "aac", "ogg", "opus", "pdf", "epub", "mobi", "doc", "docx", "xls",
-    "xlsx", "ppt", "pptx", "csv", "json", "xml", "txt", "bin", "img", "vhd", "vmdk", "qcow2",
-    "jar", "whl", "ttf", "otf", "woff2",
+    "xlsx", "ppt", "pptx", "csv", "json", "xml", "txt", "bin", "vhd", "vmdk", "qcow2", "jar",
+    "whl", "ttf", "otf", "woff2", "jpg", "jpeg", "png", "gif", "webp", "svg", "bmp", "tiff",
 ];
 
 fn host_matches(host: &str, suffix: &str) -> bool {
@@ -101,6 +101,11 @@ pub fn normalize_engine(raw: &str) -> Result<String, String> {
 }
 
 pub fn category_for(url: &str, content_type: &str) -> String {
+    // Media sites have no file extension in the URL; without this they all
+    // landed in "Other" even though they are clearly video downloads.
+    if is_media_host(url) {
+        return "Videos".to_string();
+    }
     let content_type = content_type.to_ascii_lowercase();
     if content_type.starts_with("video/") {
         return "Videos".to_string();

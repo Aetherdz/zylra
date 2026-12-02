@@ -255,6 +255,33 @@ function pickAsset(
   return null;
 }
 
+function listPlatformAssets(
+  release: Release | null,
+): Array<{ label: string; name: string; url: string }> {
+  if (!release) return [];
+  const assets = release.assets.filter(
+    (asset) => !/sha256|sig|latest\.json/i.test(asset.name),
+  );
+  const targets: Array<{ label: string; pattern: RegExp }> = [
+    { label: "Windows (.exe)", pattern: /\.exe$/i },
+    { label: "macOS (.dmg)", pattern: /\.dmg$/i },
+    { label: "Linux (.AppImage)", pattern: /\.appimage$/i },
+    { label: "Linux (.deb)", pattern: /\.deb$/i },
+  ];
+  const out: Array<{ label: string; name: string; url: string }> = [];
+  for (const target of targets) {
+    const found = assets.find((asset) => target.pattern.test(asset.name));
+    if (found) {
+      out.push({
+        label: target.label,
+        name: found.name,
+        url: found.browser_download_url,
+      });
+    }
+  }
+  return out;
+}
+
 function useRelease() {
   const [release, setRelease] = useState<Release | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
@@ -463,6 +490,7 @@ export default function App() {
   }, [accent]);
 
   const asset = pickAsset(release, platform);
+  const allAssets = listPlatformAssets(release);
   const platformLabel =
     platform === "linux"
       ? t.platformLinux
@@ -812,6 +840,22 @@ export default function App() {
                 {t.otherPlatforms}
               </a>
             </div>
+            {allAssets.length > 0 && (
+              <div className="platform-links">
+                {allAssets.map((item) => (
+                  <a
+                    key={item.name}
+                    className="platform-pill"
+                    href={item.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    title={item.name}
+                  >
+                    {item.label}
+                  </a>
+                ))}
+              </div>
+            )}
           </div>
           <div className="terminal">
             <div className="terminal-head">

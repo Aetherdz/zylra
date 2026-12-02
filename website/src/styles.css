@@ -694,6 +694,29 @@ html[dir="rtl"] .section-head h2 { line-height: 1.25; letter-spacing: -0.01em; }
 .install-copy h2 { margin: 12px 0 0; font-size: clamp(30px, 3.6vw, 42px); letter-spacing: -0.035em; font-weight: 800; }
 .install-copy p { color: var(--muted); margin: 14px 0 0; max-width: 460px; }
 .install-actions { display: flex; gap: 12px; margin-top: 26px; flex-wrap: wrap; }
+.platform-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.platform-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.platform-pill:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
 
 .terminal {
   position: relative;

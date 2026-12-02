@@ -26,6 +26,7 @@ export function HistoryView({
 }) {
   const [query, setQuery] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<HistoryItem | null>(null);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -60,6 +61,28 @@ export function HistoryView({
       notify("error", String(error));
     }
   }, [notify, onChanged, t]);
+
+  const run = useCallback(
+    async (action: () => Promise<unknown>, successText: string) => {
+      if (!isTauri) return;
+      try {
+        await action();
+        notify("success", successText);
+        onChanged();
+      } catch (error) {
+        notify("error", String(error));
+      }
+    },
+    [notify, onChanged],
+  );
+
+  const removeEntry = useCallback(
+    async (item: HistoryItem) => {
+      setPendingDelete(null);
+      await run(() => api.deleteHistoryEntry(item.id), t("saved"));
+    },
+    [run, t],
+  );
 
   return (
     <div className="view history-view">
@@ -105,6 +128,24 @@ export function HistoryView({
                     {t("playInApp")}
                   </button>
                 )}
+                {item.filePath && (
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    onClick={() => void run(() => api.openHistoryFile(item.id), t("saved"))}
+                  >
+                    {t("openFile")}
+                  </button>
+                )}
+                {item.filePath && (
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    onClick={() => void run(() => api.revealHistoryItem(item.id), t("saved"))}
+                  >
+                    {t("revealFolder")}
+                  </button>
+                )}
                 <button type="button" className="btn ghost small" onClick={() => void copy(item.url)}>
                   {t("copyUrl")}
                 </button>
@@ -113,10 +154,29 @@ export function HistoryView({
                     {t("filePath")}
                   </button>
                 )}
+                <button
+                  type="button"
+                  className="btn ghost small danger"
+                  onClick={() => setPendingDelete(item)}
+                >
+                  {t("deleteEntry")}
+                </button>
               </div>
             </li>
           ))}
         </ul>
+      )}
+
+      {pendingDelete && (
+        <ConfirmDialog
+          title={t("confirmTitle")}
+          body={t("confirmDeleteEntryBody")}
+          confirmLabel={t("confirmDelete")}
+          cancelLabel={t("confirmKeep")}
+          destructive
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => void removeEntry(pendingDelete)}
+        />
       )}
 
       {confirmClear && (

@@ -103,6 +103,8 @@ export const en = {
   searchHistory: "Search history",
   historySearchPlaceholder: "Title, URL, extractor or file path…",
   historySearchEmpty: "No history records match this search.",
+  deleteEntry: "Delete entry",
+  confirmDeleteEntryBody: "Delete this history record? The downloaded file stays on disk.",
 
   settingsTitle: "Settings",
   settingsSubtitle:
@@ -403,6 +405,8 @@ const ar: Record<TranslationKey, string> = {
   searchHistory: "البحث في السجل",
   historySearchPlaceholder: "العنوان أو الرابط أو المستخرج أو مسار الملف…",
   historySearchEmpty: "لا توجد سجلات تطابق هذا البحث.",
+  deleteEntry: "حذف السجل",
+  confirmDeleteEntryBody: "حذف هذا السجل من التاريخ؟ سيبقى الملف المنزَّل على القرص.",
 
   settingsTitle: "الإعدادات",
   settingsSubtitle:

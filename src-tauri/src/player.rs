@@ -46,6 +46,7 @@ pub fn is_playable_extension(path: &Path) -> bool {
             | "mkv"
             | "avi"
             | "flv"
+            | "wmv"
             | "ts"
             | "mp3"
             | "m4a"
@@ -111,6 +112,7 @@ pub fn prepare_remux_if_needed(
     match status {
         Ok(exit) if exit.success() && temp.is_file() => {
             if std::fs::rename(&temp, &cached).is_ok() {
+                enforce_cache_limit(app_data_dir, 2 * 1024 * 1024 * 1024);
                 return (cached, true);
             }
         }
@@ -119,6 +121,64 @@ pub fn prepare_remux_if_needed(
         }
     }
     (source.to_path_buf(), false)
+}
+
+/// Removes the remuxed playback copies that belong to one queue/history item.
+pub fn clear_cached_item(app_data_dir: &Path, id: i64) {
+    let dir = app_data_dir.join("playback-cache");
+    for kind in ["queue", "history"] {
+        let _ = std::fs::remove_file(dir.join(format!("{kind}-{id}.mp4")));
+    }
+}
+
+/// Removes every cached remux copy for a source kind (queue or history).
+pub fn clear_cached_kind(app_data_dir: &Path, kind: &str) {
+    let dir = app_data_dir.join("playback-cache");
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    let prefix = format!("{kind}-");
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with(&prefix) && name.ends_with(".mp4") {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Keeps the playback cache under `limit_bytes`, evicting the oldest files
+/// first. Remuxed copies are reproducible, so eviction is always safe.
+pub fn enforce_cache_limit(app_data_dir: &Path, limit_bytes: u64) {
+    let dir = app_data_dir.join("playback-cache");
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            let metadata = entry.metadata().ok()?;
+            if !metadata.is_file()
+                || path.extension().and_then(|value| value.to_str()) != Some("mp4")
+            {
+                return None;
+            }
+            Some((metadata.modified().ok()?, metadata.len(), path))
+        })
+        .collect();
+    let mut total: u64 = files.iter().map(|(_, size, _)| *size).sum();
+    if total <= limit_bytes {
+        return;
+    }
+    files.sort_by_key(|(modified, _, _)| *modified);
+    for (_, size, path) in files {
+        if total <= limit_bytes {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            total = total.saturating_sub(size);
+        }
+    }
 }
 
 pub fn parse_byte_range(header: &str, total: u64) -> Option<(u64, u64)> {

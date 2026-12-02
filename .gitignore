@@ -37,3 +37,6 @@ opencode.json
 # updater signing keys (never commit)
 .updater-key
 .updater-key.pub
+
+# build artifacts produced locally
+artifacts/

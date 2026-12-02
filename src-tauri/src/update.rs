@@ -1,5 +1,5 @@
 use std::fs::{self, File};
-use std::io::{self, BufReader};
+use std::io::{self, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -328,10 +328,22 @@ fn extract_from_tar_xz(
     let file =
         File::open(archive_path).map_err(|error| format!("cannot open tar.xz archive: {error}"))?;
     let mut reader = BufReader::new(file);
-    let mut decompressed = Vec::new();
-    lzma_rs::xz_decompress(&mut reader, &mut decompressed)
-        .map_err(|error| format!("cannot decompress xz archive: {error}"))?;
-    let mut archive = tar::Archive::new(decompressed.as_slice());
+    // Stream to a temporary tar file instead of materializing the whole archive
+    // in RAM; the ffmpeg bundle is hundreds of megabytes.
+    let tar_path = archive_path.with_extension("tar");
+    {
+        let tar_file = File::create(&tar_path)
+            .map_err(|error| format!("cannot create temporary tar: {error}"))?;
+        let mut tar_writer = BufWriter::new(tar_file);
+        lzma_rs::xz_decompress(&mut reader, &mut tar_writer)
+            .map_err(|error| format!("cannot decompress xz archive: {error}"))?;
+        tar_writer
+            .flush()
+            .map_err(|error| format!("cannot flush temporary tar: {error}"))?;
+    }
+    let tar_file =
+        File::open(&tar_path).map_err(|error| format!("cannot reopen temporary tar: {error}"))?;
+    let mut archive = tar::Archive::new(BufReader::new(tar_file));
     let mut extracted = Vec::new();
     let entries = archive
         .entries()
@@ -361,6 +373,8 @@ fn extract_from_tar_xz(
             .map_err(|error| format!("cannot extract {name}: {error}"))?;
         extracted.push((name, dest));
     }
+    drop(archive);
+    let _ = std::fs::remove_file(&tar_path);
     Ok(extracted)
 }
 

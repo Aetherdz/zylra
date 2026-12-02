@@ -24,6 +24,8 @@ pub struct ProgressUpdate {
     pub fragment_index: Option<u32>,
     pub fragment_count: Option<u32>,
     pub speed_bps: u64,
+    pub downloaded_bytes: Option<u64>,
+    pub total_bytes: Option<u64>,
 }
 
 pub fn hidden_command(path: &Path) -> Command {
@@ -217,6 +219,90 @@ pub fn probe_url(binary: &Path, url: &str) -> Option<ProbeMetadata> {
     let args = build_probe_args(url);
     let output = run_with_timeout(binary, &args, Duration::from_secs(15))?;
     parse_probe_output(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// One entry of a playlist, resolved with `--flat-playlist` so enumeration is
+/// fast and does not download anything.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlaylistEntry {
+    pub url: String,
+    pub title: String,
+    pub extractor: String,
+    pub video_id: String,
+}
+
+pub fn build_flat_playlist_args(url: &str) -> Vec<String> {
+    vec![
+        "--ignore-config".to_string(),
+        "--no-color".to_string(),
+        "--no-warnings".to_string(),
+        "--flat-playlist".to_string(),
+        "--skip-download".to_string(),
+        "-J".to_string(),
+        "--".to_string(),
+        url.to_string(),
+    ]
+}
+
+/// Enumerates the videos in a playlist URL. Returns an empty vector when the
+/// URL is not a playlist, yt-dlp is missing, or enumeration fails.
+pub fn probe_playlist(binary: &Path, url: &str) -> Vec<PlaylistEntry> {
+    let args = build_flat_playlist_args(url);
+    let Some(output) = run_with_timeout(binary, &args, Duration::from_secs(45)) else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    parse_flat_playlist(&String::from_utf8_lossy(&output.stdout))
+}
+
+pub fn parse_flat_playlist(raw: &str) -> Vec<PlaylistEntry> {
+    let Ok(root) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return Vec::new();
+    };
+    let Some(entries) = root.get("entries").and_then(|value| value.as_array()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries {
+        if entry.get("_type").and_then(|value| value.as_str()) == Some("playlist") {
+            continue;
+        }
+        let url = entry
+            .get("webpage_url")
+            .or_else(|| entry.get("url"))
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            continue;
+        }
+        let video_id = entry
+            .get("id")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .to_string();
+        let title = entry
+            .get("title")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .to_string();
+        let extractor = entry
+            .get("extractor_key")
+            .or_else(|| entry.get("extractor"))
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .to_string();
+        out.push(PlaylistEntry {
+            url,
+            title,
+            extractor,
+            video_id,
+        });
+    }
+    out
 }
 
 fn format_duration_secs(seconds: u64) -> String {
@@ -502,7 +588,7 @@ pub fn parse_file_line(line: &str) -> Option<String> {
     }
 }
 
-pub const PROGRESS_TEMPLATE: &str = "download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s";
+pub const PROGRESS_TEMPLATE: &str = "download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s";
 
 fn clean_progress_field(raw: &str) -> Option<String> {
     let value = raw.trim();
@@ -575,6 +661,9 @@ pub fn parse_progress_marker(line: &str) -> Option<ProgressUpdate> {
         .next()
         .and_then(|value| value.trim().parse::<u32>().ok());
     let speed_bps = speed.as_deref().map(parse_speed_bps).unwrap_or(0);
+    let downloaded_bytes = parse_optional_bytes(parts.next().unwrap_or(""));
+    let total_bytes = parse_optional_bytes(parts.next().unwrap_or(""))
+        .or_else(|| parse_optional_bytes(parts.next().unwrap_or("")));
     Some(ProgressUpdate {
         percent: percent.clamp(0.0, 100.0),
         speed,
@@ -582,7 +671,21 @@ pub fn parse_progress_marker(line: &str) -> Option<ProgressUpdate> {
         fragment_index,
         fragment_count,
         speed_bps,
+        downloaded_bytes,
+        total_bytes,
     })
+}
+
+fn parse_optional_bytes(raw: &str) -> Option<u64> {
+    let value = raw.trim();
+    if value.is_empty() {
+        return None;
+    }
+    let parsed = value.parse::<f64>().ok()?;
+    if !parsed.is_finite() || parsed <= 0.0 {
+        return None;
+    }
+    Some(parsed as u64)
 }
 
 pub fn parse_progress_line(line: &str) -> Option<ProgressUpdate> {
@@ -638,6 +741,8 @@ pub fn parse_progress_line(line: &str) -> Option<ProgressUpdate> {
         fragment_index,
         fragment_count,
         speed_bps,
+        downloaded_bytes: None,
+        total_bytes: None,
     })
 }
 
@@ -1104,5 +1209,22 @@ mod tests {
         assert_eq!(formats[0].height, Some(1080));
         assert_eq!(formats[2].format_id, "251");
         assert_eq!(formats[2].kind, "audio");
+    }
+
+    #[test]
+    fn flat_playlist_json_expands_http_entries_only() {
+        let json = r#"{
+            "entries": [
+                {"_type": "playlist", "url": "https://example.com/sub"},
+                {"id": "v1", "title": "First", "url": "https://www.youtube.com/watch?v=v1", "extractor_key": "Youtube"},
+                {"id": "v2", "title": "Second", "webpage_url": "https://www.youtube.com/watch?v=v2", "extractor": "youtube"},
+                {"id": "bad", "title": "Relative", "url": "bad-id-only"}
+            ]
+        }"#;
+        let entries = parse_flat_playlist(json);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].video_id, "v1");
+        assert_eq!(entries[0].extractor, "Youtube");
+        assert_eq!(entries[1].url, "https://www.youtube.com/watch?v=v2");
     }
 }

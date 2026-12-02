@@ -627,7 +627,7 @@ export function DownloadsView({
                       <span className="progress-value">{percent.toFixed(0)}%</span>
                     </div>
 
-                    <SegmentBar progress={live} />
+                    {item.engine === "idm" ? <SegmentBar progress={live} /> : null}
 
                     <div className="download-stats">
                       <span>{formatBytes(downloaded)} / {total ? formatBytes(total) : t("unknown")}</span>

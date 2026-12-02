@@ -14,6 +14,7 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::UpdaterExt;
 
 use crate::models::{AppUpdateInfo, AppUpdateInstallResult};
+use crate::util::sha256_file;
 
 pub const REPO: &str = "Aetherdz/zylra";
 #[allow(dead_code)]
@@ -227,30 +228,6 @@ fn expected_hash_for(sums: &str, asset_name: &str) -> Option<String> {
     None
 }
 
-fn sha256_file(path: &Path) -> Result<String, String> {
-    use sha2::{Digest, Sha256};
-    use std::io::Read;
-    let mut file = std::fs::File::open(path)
-        .map_err(|error| format!("cannot open downloaded package: {error}"))?;
-    let mut hasher = Sha256::new();
-    let mut buffer = [0_u8; 64 * 1024];
-    loop {
-        let read = file
-            .read(&mut buffer)
-            .map_err(|error| format!("cannot read downloaded package: {error}"))?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-    }
-    let digest = hasher.finalize();
-    let mut text = String::with_capacity(64);
-    for byte in digest {
-        text.push_str(&format!("{byte:02x}"));
-    }
-    Ok(text)
-}
-
 /// Downloads an unsigned fallback package (e.g. `.deb`) and opens it with the
 /// system installer. Returns after the file has been verified.
 pub async fn install_fallback(
@@ -305,21 +282,28 @@ pub async fn install_fallback(
         .map_err(|error| format!("cannot flush update package: {error}"))?;
     drop(file);
 
-    if let Ok(Some(sums)) = fetch_sha256sums(&client, &release.assets).await {
-        if let Some(expected) = expected_hash_for(&sums, &release.asset_name) {
-            let actual = tokio::task::spawn_blocking({
-                let path = dest.clone();
-                move || sha256_file(&path)
-            })
-            .await
-            .map_err(|error| format!("checksum task failed: {error}"))??;
-            if actual != expected {
-                let _ = std::fs::remove_file(&dest);
-                return Err(format!(
-                    "update package SHA-256 mismatch: expected {expected}, got {actual}"
-                ));
-            }
-        }
+    // Never install an unverified package: a missing checksum file is a hard
+    // failure, not a silent bypass.
+    let sums = fetch_sha256sums(&client, &release.assets)
+        .await?
+        .ok_or_else(|| "release is missing SHA256SUMS; refusing to install".to_string())?;
+    let expected = expected_hash_for(&sums, &release.asset_name).ok_or_else(|| {
+        format!(
+            "SHA256SUMS has no entry for {}; refusing to install",
+            release.asset_name
+        )
+    })?;
+    let actual = tokio::task::spawn_blocking({
+        let path = dest.clone();
+        move || sha256_file(&path)
+    })
+    .await
+    .map_err(|error| format!("checksum task failed: {error}"))??;
+    if actual != expected {
+        let _ = std::fs::remove_file(&dest);
+        return Err(format!(
+            "update package SHA-256 mismatch: expected {expected}, got {actual}"
+        ));
     }
 
     app.opener()
