@@ -1,220 +1,31 @@
 <!doctype html>
 <html lang="en" dir="ltr">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Zylra — Downloads</title>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Zylra — Native yt-dlp Desktop Studio</title>
     <meta
       name="description"
-      content="Download page for Zylra, a fast, modern cross-platform yt-dlp download studio."
+      content="Clean-room MIT desktop media studio built on native yt-dlp, Tauri 2, Rust SQLite, and first-class English and Arabic RTL support."
     />
-    <style>
-      :root {
-        color-scheme: dark;
-        --bg: #0b0f17;
-        --card: #131a26;
-        --text: #e8eef8;
-        --muted: #9aa8bd;
-        --accent: #5b8cff;
-        --border: #243044;
-        --warn: #ffb347;
-        --ok: #57d38c;
-      }
-      * { box-sizing: border-box; }
-      body {
-        margin: 0;
-        background: radial-gradient(1200px 600px at 50% -10%, #17233a 0%, var(--bg) 60%);
-        color: var(--text);
-        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
-          "Helvetica Neue", Arial, sans-serif;
-        line-height: 1.6;
-      }
-      main {
-        max-width: 900px;
-        margin: 0 auto;
-        padding: 56px 20px 80px;
-      }
-      header { text-align: center; margin-bottom: 36px; }
-      .logo {
-        display: inline-block;
-        font-size: 15px;
-        letter-spacing: 0.32em;
-        color: var(--accent);
-        border: 1px solid var(--border);
-        border-radius: 999px;
-        padding: 6px 16px;
-        margin-bottom: 18px;
-      }
-      h1 { font-size: clamp(2rem, 5vw, 3rem); margin: 0 0 10px; }
-      .tagline { color: var(--muted); font-size: 1.1rem; margin: 0; }
-      section {
-        background: var(--card);
-        border: 1px solid var(--border);
-        border-radius: 16px;
-        padding: 22px 24px;
-        margin: 18px 0;
-      }
-      h2 { margin: 0 0 12px; font-size: 1.15rem; }
-      .status { border-color: var(--ok); }
-      .status strong { color: var(--ok); }
-      .grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-        gap: 14px;
-      }
-      .os {
-        border: 1px solid var(--border);
-        border-radius: 12px;
-        padding: 16px;
-        background: #0f1521;
-      }
-      .os h3 { margin: 0 0 6px; font-size: 1rem; }
-      .os p { margin: 0 0 12px; color: var(--muted); font-size: 0.92rem; }
-      .btn {
-        display: inline-block;
-        width: 100%;
-        text-align: center;
-        padding: 9px 14px;
-        border-radius: 9px;
-        border: 1px solid var(--border);
-        color: var(--muted);
-        text-decoration: none;
-        font-size: 0.9rem;
-        cursor: not-allowed;
-        background: #101827;
-      }
-      .btn.enabled {
-        background: var(--accent);
-        border-color: var(--accent);
-        color: #06101f;
-        font-weight: 600;
-        cursor: pointer;
-      }
-      .btn + .btn { margin-top: 8px; }
-      code {
-        background: #0c1320;
-        border: 1px solid var(--border);
-        border-radius: 6px;
-        padding: 1px 6px;
-        font-size: 0.86em;
-      }
-      .hash {
-        display: block;
-        overflow-wrap: anywhere;
-        margin-top: 8px;
-        color: var(--muted);
-        font-size: 0.78rem;
-      }
-      ul { padding-left: 1.2rem; }
-      .muted { color: var(--muted); font-size: 0.9rem; }
-      footer {
-        text-align: center;
-        color: var(--muted);
-        font-size: 0.85rem;
-        margin-top: 28px;
-      }
-      a { color: var(--accent); }
-    </style>
+    <meta property="og:title" content="Zylra — Native yt-dlp Desktop Studio" />
+    <meta
+      property="og:description"
+      content="Clean-room MIT desktop media studio built on native yt-dlp, Tauri 2, Rust SQLite, and first-class English and Arabic RTL support."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="/zylra/zylra-logo.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script type="module" crossorigin src="/zylra/assets/index-CCGtN7Gl.js"></script>
+    <link rel="stylesheet" crossorigin href="/zylra/assets/index-g-3vfqiO.css">
   </head>
-  <body>
-    <main>
-      <header>
-        <div class="logo">ZY · LRA</div>
-        <h1>Zylra</h1>
-        <p class="tagline">A fast, modern, cross-platform yt-dlp download studio.</p>
-      </header>
-
-      <section class="status">
-        <h2>v0.1.0 Linux downloads are real</h2>
-        <p>
-          <strong>These buttons link directly to the attached assets of the
-          <a href="https://github.com/Aetherdz/zylra/releases/tag/v0.1.0">v0.1.0 GitHub Release</a>.</strong>
-          File names, sizes and SHA-256 values below were read from those real
-          uploaded files. The packed GUI was not manually verified in a graphical
-          session, and <code>yt-dlp</code> was not run against live sites in this
-          environment.
-        </p>
-        <p class="muted">
-          This page is a static file in the repository. It is not automatically
-          deployed as a public website.
-        </p>
-      </section>
-
-      <section>
-        <h2>Linux</h2>
-        <div class="grid">
-          <div class="os">
-            <h3>Debian / Ubuntu (.deb)</h3>
-            <p><code>Zylra_0.1.0_amd64.deb</code><br />3,161,572 bytes</p>
-            <a
-              class="btn enabled"
-              href="https://github.com/Aetherdz/zylra/releases/download/v0.1.0/Zylra_0.1.0_amd64.deb"
-            >Download .deb</a>
-            <code class="hash">sha256: 64416f827518b5fd393efb48b12b676b98c6e0edf7e14163042d7a2bb06d274e</code>
-          </div>
-          <div class="os">
-            <h3>Portable AppImage</h3>
-            <p><code>Zylra_0.1.0_amd64.AppImage</code><br />81,844,728 bytes</p>
-            <a
-              class="btn enabled"
-              href="https://github.com/Aetherdz/zylra/releases/download/v0.1.0/Zylra_0.1.0_amd64.AppImage"
-            >Download AppImage</a>
-            <code class="hash">sha256: 16a074fe373ef9db4d8e2e271b20143fcc0e7bdf3358babd542b921c81daa7b4</code>
-          </div>
-        </div>
-        <p class="muted" style="margin-top: 16px">
-          Verify with <code>sha256sum Zylra_0.1.0_amd64.deb</code> (or the
-          AppImage) before running. These two release assets were built on
-          Ubuntu 24.04; the CI <code>ubuntu-22.04</code> job produces separate
-          workflow artifacts, not release assets.
-        </p>
-      </section>
-
-      <section>
-        <h2>Windows and macOS</h2>
-        <div class="grid">
-          <div class="os">
-            <h3>Windows x64 (.exe)</h3>
-            <p>Built by the GitHub Actions <code>windows-latest</code> job as a
-              workflow artifact. It is <strong>not</strong> attached to the v0.1.0
-              release, so there is no download link here.</p>
-            <a class="btn" href="#" aria-disabled="true">No release asset yet</a>
-          </div>
-          <div class="os">
-            <h3>macOS (.dmg)</h3>
-            <p>Built by the GitHub Actions <code>macos-latest</code> job as a
-              workflow artifact. It is <strong>not</strong> attached to the v0.1.0
-              release, so there is no download link here.</p>
-            <a class="btn" href="#" aria-disabled="true">No release asset yet</a>
-          </div>
-        </div>
-        <p class="muted" style="margin-top: 16px">
-          See the
-          <a href="https://github.com/Aetherdz/zylra/actions">GitHub Actions runs</a>
-          for CI artifacts. No invented <code>.exe</code>/<code>.dmg</code> files or
-          hashes are published on this page.
-        </p>
-      </section>
-
-      <section>
-        <h2>Build from source</h2>
-        <p>Prefer to build it yourself? You need Rust, Node.js 18+ and the Tauri
-          system dependencies for your OS.</p>
-        <pre><code>git clone https://github.com/Aetherdz/zylra.git
-cd zylra
-npm ci
-npm run tauri build</code></pre>
-        <p class="muted">
-          See the
-          <a href="https://github.com/Aetherdz/zylra#readme">README</a> for full
-          prerequisites and platform notes.
-        </p>
-      </section>
-
-      <footer>
-        Zylra is MIT licensed and clean-room. yt-dlp is an external tool and is
-        not bundled.
-      </footer>
-    </main>
+  <body class="bg-[#F7F7F5] text-[#0B0F14] dark:bg-[#080A0D] dark:text-[#F3F6F9] antialiased selection:bg-teal-600/20 selection:text-teal-800 dark:selection:text-teal-300">
+    <div id="root"></div>
   </body>
 </html>
