@@ -28,6 +28,8 @@ secret*
 credentials*
 
 
-# local task notes
+# local task notes and tool config
 TASK.md
 TASK_COMPLETION.md
+opencode.json
+.opencode/

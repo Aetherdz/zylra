@@ -4,13 +4,14 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Build ${{ matrix.os }}
+    name: Build ${{ matrix.os }} (${{ matrix.bundle_args }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -18,19 +19,20 @@ jobs:
         include:
           - os: ubuntu-22.04
             artifact: zylra-linux
+            bundle_args: "--bundles deb,appimage"
             bundle: |
               src-tauri/target/release/bundle/deb/*.deb
               src-tauri/target/release/bundle/appimage/*.AppImage
           - os: windows-latest
             artifact: zylra-windows
+            bundle_args: "--bundles nsis"
             bundle: |
-              src-tauri/target/release/bundle/msi/*.msi
               src-tauri/target/release/bundle/nsis/*.exe
           - os: macos-latest
             artifact: zylra-macos
+            bundle_args: "--bundles dmg"
             bundle: |
               src-tauri/target/release/bundle/dmg/*.dmg
-              src-tauri/target/release/bundle/macos/*.app
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -59,12 +61,12 @@ jobs:
         run: npm ci
 
       - name: Build Tauri bundle
-        run: npm run tauri build
+        run: npm run tauri build -- ${{ matrix.bundle_args }}
 
       - name: Upload bundle artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.bundle }}
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14

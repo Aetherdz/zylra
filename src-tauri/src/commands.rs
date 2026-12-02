@@ -121,6 +121,14 @@ pub fn list_history(state: State<'_, AppState>) -> Result<Vec<HistoryItem>, Stri
     state.db.list_history()
 }
 
+#[tauri::command]
+pub fn search_history(
+    state: State<'_, AppState>,
+    query: String,
+) -> Result<Vec<HistoryItem>, String> {
+    state.db.search_history(&query)
+}
+
 fn detect_binaries_sync(app_data_dir: &Path) -> BinariesReport {
     let managed = ytdlp::managed_ytdlp_path(app_data_dir);
     let mut yt_dlp = ytdlp::detect_tool("yt-dlp", "yt-dlp", &["--version"]);
@@ -525,7 +533,9 @@ fn run_download(app: &AppHandle, state: &AppState, id: i64) -> Result<(), String
                 let _ = db.set_file_path(id, &path);
                 continue;
             }
-            if let Some(progress) = ytdlp::parse_progress_line(&line) {
+            if let Some(progress) =
+                ytdlp::parse_progress_marker(&line).or_else(|| ytdlp::parse_progress_line(&line))
+            {
                 let _ = db.update_progress(id, &progress);
                 if last_emit.elapsed() >= Duration::from_millis(350) {
                     let _ = app_for_stdout.emit("queue-changed", ());

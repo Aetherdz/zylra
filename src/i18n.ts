@@ -98,6 +98,9 @@ export const en = {
   downloadedAt: "Downloaded",
   filePath: "File",
   openFolderUnavailable: "History records are kept in the local database.",
+  searchHistory: "Search history",
+  historySearchPlaceholder: "Title, URL, extractor or file path…",
+  historySearchEmpty: "No history records match this search.",
 
   settingsTitle: "Settings",
   settingsSubtitle:
@@ -269,6 +272,9 @@ const ar: Record<TranslationKey, string> = {
   downloadedAt: "تم التنزيل",
   filePath: "الملف",
   openFolderUnavailable: "تُحفظ سجلات السجل في قاعدة البيانات المحلية.",
+  searchHistory: "البحث في السجل",
+  historySearchPlaceholder: "العنوان أو الرابط أو المستخرج أو مسار الملف…",
+  historySearchEmpty: "لا توجد سجلات تطابق هذا البحث.",
 
   settingsTitle: "الإعدادات",
   settingsSubtitle:

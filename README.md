@@ -32,14 +32,18 @@ database.
 These are the features actually implemented in this repository:
 
 - **Persistent queue** in SQLite via bundled `rusqlite` (queue, settings,
-  history). Interrupted items are recovered on startup.
+  history) with versioned migrations. Interrupted items are recovered on
+  startup.
+- **Searchable history** served by SQLite from the Rust backend (title, URL,
+  extractor, video ID or file path).
 - **Batch input:** add one or many URLs, paste a bulk list, or import a `.txt`
   file (one URL per line, up to 200 per batch).
 - **Presets:** Best, Audio only, 720p and 1080p.
 - **Native downloading:** `yt-dlp` with `--concurrent-fragments`, `.part`
   files, kill-and-resume via `-c`, retry, remove and clear-finished controls.
-- **Structured progress:** percent, speed, ETA and fragment `n/m` parsed from
-  `yt-dlp` output and shown in the UI.
+- **Structured progress:** `--newline` plus a machine-readable
+  `--progress-template`, with UTF-8 Python I/O forced for reliable parsing of
+  percent, speed, ETA and fragment `n/m`.
 - **Duplicate detection** by extractor + video ID, with a URL fallback when
   metadata cannot be probed.
 - **Safe filename templates:** placeholders such as `%(title)s`, illegal
@@ -73,7 +77,8 @@ here honestly rather than shown with fabricated images:
 
 - **Downloads tab:** URL input and bulk add, a queue table with preset, status,
   percent, speed, ETA and per-item pause/resume/retry/remove actions.
-- **History tab:** completed and failed items with a clear-history action.
+- **History tab:** completed items with a SQLite-backed search box (title, URL,
+  extractor, video ID or path) and a clear-history action.
 - **Settings tab:** download folder, language toggle (EN/عربي), preset,
   filename template, concurrency, SponsorBlock, proxy, rate limit and detected
   tools (paths + versions), plus the `yt-dlp` update flow.
@@ -225,7 +230,8 @@ This is an honest snapshot of what has and has not been verified.
 Zylra is released under the **MIT License** — see [`LICENSE`](LICENSE). It is a
 clean-room implementation; no GPL-3.0 or reference-project source was copied.
 Direct dependency licenses are listed in
-[`THIRD_PARTY_LICENSES`](THIRD_PARTY_LICENSES).
+[`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md), and the clean-room
+licensing decision is recorded in [`docs/LICENSING.md`](docs/LICENSING.md).
 
 ## Links
 

@@ -38,6 +38,8 @@ export const api = {
   removeDownload: (id: number) => call<void>("remove_download", { id }),
   clearFinished: () => call<number>("clear_finished"),
   listHistory: () => call<HistoryItem[]>("list_history"),
+  searchHistory: (query: string) =>
+    call<HistoryItem[]>("search_history", { query }),
   clearHistory: () => call<number>("clear_history"),
   detectBinaries: () => call<BinariesReport>("detect_binaries"),
   checkYtDlpUpdate: () => call<UpdateCheck>("check_ytdlp_update"),

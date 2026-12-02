@@ -26,6 +26,10 @@ pub struct ProgressUpdate {
 pub fn hidden_command(path: &Path) -> Command {
     #[allow(unused_mut)]
     let mut command = Command::new(path);
+    command
+        .env("PYTHONIOENCODING", "utf-8")
+        .env("PYTHONUTF8", "1")
+        .env("PYTHONUNBUFFERED", "1");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -251,6 +255,57 @@ pub fn parse_file_line(line: &str) -> Option<String> {
     }
 }
 
+pub const PROGRESS_TEMPLATE: &str = "download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s";
+
+fn clean_progress_field(raw: &str) -> Option<String> {
+    let value = raw.trim();
+    if value.is_empty()
+        || value.eq_ignore_ascii_case("na")
+        || value.eq_ignore_ascii_case("n/a")
+        || value.eq_ignore_ascii_case("none")
+        || value.eq_ignore_ascii_case("unknown")
+    {
+        None
+    } else {
+        Some(value.to_string())
+    }
+}
+
+pub fn parse_progress_marker(line: &str) -> Option<ProgressUpdate> {
+    let trimmed = line.trim();
+    let trimmed = trimmed
+        .strip_prefix("[download]")
+        .map(str::trim_start)
+        .unwrap_or(trimmed);
+    let rest = trimmed.strip_prefix("ZYLRAPROG:")?;
+    let mut parts = rest.split('|');
+    let percent = parts
+        .next()?
+        .trim()
+        .trim_end_matches('%')
+        .trim()
+        .parse::<f64>()
+        .ok()?;
+    if !percent.is_finite() {
+        return None;
+    }
+    let speed = clean_progress_field(parts.next().unwrap_or(""));
+    let eta = clean_progress_field(parts.next().unwrap_or(""));
+    let fragment_index = parts
+        .next()
+        .and_then(|value| value.trim().parse::<u32>().ok());
+    let fragment_count = parts
+        .next()
+        .and_then(|value| value.trim().parse::<u32>().ok());
+    Some(ProgressUpdate {
+        percent: percent.clamp(0.0, 100.0),
+        speed,
+        eta,
+        fragment_index,
+        fragment_count,
+    })
+}
+
 pub fn parse_progress_line(line: &str) -> Option<ProgressUpdate> {
     let rest = line.trim_start().strip_prefix("[download]")?.trim_start();
     let tokens: Vec<&str> = rest.split_whitespace().collect();
@@ -310,6 +365,8 @@ pub fn build_download_args(item: &QueueRow, output_path: &Path) -> Result<Vec<St
         "--ignore-config".to_string(),
         "--no-color".to_string(),
         "--newline".to_string(),
+        "--progress-template".to_string(),
+        PROGRESS_TEMPLATE.to_string(),
         "--no-playlist".to_string(),
         "--continue".to_string(),
         "--windows-filenames".to_string(),
@@ -388,6 +445,24 @@ pub fn build_download_args(item: &QueueRow, output_path: &Path) -> Result<Vec<St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn progress_marker_is_structured() {
+        let parsed = parse_progress_marker("ZYLRAPROG: 42.5%| 3.20MiB/s|00:07|4|30").unwrap();
+        assert_eq!(parsed.percent, 42.5);
+        assert_eq!(parsed.speed.as_deref(), Some("3.20MiB/s"));
+        assert_eq!(parsed.eta.as_deref(), Some("00:07"));
+        assert_eq!(parsed.fragment_index, Some(4));
+        assert_eq!(parsed.fragment_count, Some(30));
+
+        let unknown = parse_progress_marker("[download] ZYLRAPROG:  0.0%|NA|N/A|NA|NA").unwrap();
+        assert_eq!(unknown.percent, 0.0);
+        assert_eq!(unknown.speed, None);
+        assert_eq!(unknown.eta, None);
+        assert_eq!(unknown.fragment_index, None);
+        assert_eq!(unknown.fragment_count, None);
+        assert!(parse_progress_marker("[download]  12.3% of 1MiB").is_none());
+    }
 
     #[test]
     fn progress_standard_line() {
@@ -496,6 +571,8 @@ mod tests {
         assert_eq!(position, args.len() - 2);
         assert_eq!(args[position + 1], "https://example.com/v");
         assert!(args.contains(&"--concurrent-fragments".to_string()));
+        assert!(args.contains(&"--progress-template".to_string()));
+        assert!(args.contains(&PROGRESS_TEMPLATE.to_string()));
         assert!(args.contains(&"--sponsorblock-mark".to_string()));
         assert!(args.contains(&"--download-sections".to_string()));
     }

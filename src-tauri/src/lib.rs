@@ -63,6 +63,7 @@ pub fn run() {
             commands::runtime_info,
             commands::list_queue,
             commands::list_history,
+            commands::search_history,
             commands::detect_binaries,
             commands::add_downloads,
             commands::handle_deep_link,

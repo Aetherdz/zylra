@@ -41,6 +41,84 @@ pub fn recover_interrupted_status(status: &str) -> &'static str {
     }
 }
 
+const SCHEMA_V1: &str = "CREATE TABLE IF NOT EXISTS settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        download_dir TEXT NOT NULL,
+        language TEXT NOT NULL,
+        preset TEXT NOT NULL,
+        template TEXT NOT NULL,
+        concurrent_fragments INTEGER NOT NULL,
+        sponsorblock_enabled INTEGER NOT NULL,
+        sponsorblock_mode TEXT NOT NULL,
+        sponsorblock_categories TEXT NOT NULL,
+        proxy TEXT NOT NULL,
+        rate_limit TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS queue (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        url TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        extractor TEXT NOT NULL DEFAULT '',
+        video_id TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'queued',
+        progress REAL NOT NULL DEFAULT 0,
+        speed TEXT NOT NULL DEFAULT '',
+        eta TEXT NOT NULL DEFAULT '',
+        fragment_index INTEGER,
+        fragment_count INTEGER,
+        file_path TEXT NOT NULL DEFAULT '',
+        error TEXT NOT NULL DEFAULT '',
+        preset TEXT NOT NULL,
+        template TEXT NOT NULL,
+        download_dir TEXT NOT NULL,
+        concurrent_fragments INTEGER NOT NULL,
+        sponsorblock_enabled INTEGER NOT NULL,
+        sponsorblock_mode TEXT NOT NULL,
+        sponsorblock_categories TEXT NOT NULL,
+        trim_start TEXT NOT NULL DEFAULT '',
+        trim_end TEXT NOT NULL DEFAULT '',
+        proxy TEXT NOT NULL DEFAULT '',
+        rate_limit TEXT NOT NULL DEFAULT '',
+        retry_count INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS queue_status_idx ON queue(status, id);
+    CREATE UNIQUE INDEX IF NOT EXISTS queue_identity_idx
+        ON queue(extractor, video_id)
+        WHERE extractor <> '' AND video_id <> '' AND status <> 'canceled';
+    CREATE TABLE IF NOT EXISTS history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        queue_id INTEGER,
+        url TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        extractor TEXT NOT NULL DEFAULT '',
+        video_id TEXT NOT NULL DEFAULT '',
+        file_path TEXT NOT NULL DEFAULT '',
+        completed_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS history_completed_idx
+        ON history(completed_at DESC);";
+
+const MIGRATIONS: &[&str] = &[SCHEMA_V1];
+
+fn migrate(conn: &Connection) -> Result<(), String> {
+    let current: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(|error| format!("cannot read database schema version: {error}"))?;
+    for (index, sql) in MIGRATIONS.iter().enumerate() {
+        let version = (index + 1) as i64;
+        if current >= version {
+            continue;
+        }
+        conn.execute_batch(sql)
+            .map_err(|error| format!("cannot apply database migration {version}: {error}"))?;
+        conn.pragma_update(None, "user_version", version)
+            .map_err(|error| format!("cannot record database schema version: {error}"))?;
+    }
+    Ok(())
+}
+
 impl Db {
     pub fn open(path: &Path) -> Result<Self, String> {
         let conn =
@@ -74,67 +152,7 @@ impl Db {
 
     pub fn init(&self, default_download_dir: &str) -> Result<(), String> {
         let conn = self.lock()?;
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS settings (
-                id INTEGER PRIMARY KEY CHECK (id = 1),
-                download_dir TEXT NOT NULL,
-                language TEXT NOT NULL,
-                preset TEXT NOT NULL,
-                template TEXT NOT NULL,
-                concurrent_fragments INTEGER NOT NULL,
-                sponsorblock_enabled INTEGER NOT NULL,
-                sponsorblock_mode TEXT NOT NULL,
-                sponsorblock_categories TEXT NOT NULL,
-                proxy TEXT NOT NULL,
-                rate_limit TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS queue (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                url TEXT NOT NULL,
-                title TEXT NOT NULL DEFAULT '',
-                extractor TEXT NOT NULL DEFAULT '',
-                video_id TEXT NOT NULL DEFAULT '',
-                status TEXT NOT NULL DEFAULT 'queued',
-                progress REAL NOT NULL DEFAULT 0,
-                speed TEXT NOT NULL DEFAULT '',
-                eta TEXT NOT NULL DEFAULT '',
-                fragment_index INTEGER,
-                fragment_count INTEGER,
-                file_path TEXT NOT NULL DEFAULT '',
-                error TEXT NOT NULL DEFAULT '',
-                preset TEXT NOT NULL,
-                template TEXT NOT NULL,
-                download_dir TEXT NOT NULL,
-                concurrent_fragments INTEGER NOT NULL,
-                sponsorblock_enabled INTEGER NOT NULL,
-                sponsorblock_mode TEXT NOT NULL,
-                sponsorblock_categories TEXT NOT NULL,
-                trim_start TEXT NOT NULL DEFAULT '',
-                trim_end TEXT NOT NULL DEFAULT '',
-                proxy TEXT NOT NULL DEFAULT '',
-                rate_limit TEXT NOT NULL DEFAULT '',
-                retry_count INTEGER NOT NULL DEFAULT 0,
-                created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS queue_status_idx ON queue(status, id);
-            CREATE UNIQUE INDEX IF NOT EXISTS queue_identity_idx
-                ON queue(extractor, video_id)
-                WHERE extractor <> '' AND video_id <> '' AND status <> 'canceled';
-            CREATE TABLE IF NOT EXISTS history (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                queue_id INTEGER,
-                url TEXT NOT NULL,
-                title TEXT NOT NULL DEFAULT '',
-                extractor TEXT NOT NULL DEFAULT '',
-                video_id TEXT NOT NULL DEFAULT '',
-                file_path TEXT NOT NULL DEFAULT '',
-                completed_at INTEGER NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS history_completed_idx
-                ON history(completed_at DESC);",
-        )
-        .map_err(|error| format!("cannot initialize database schema: {error}"))?;
+        migrate(&conn)?;
 
         let defaults = Settings::defaults(default_download_dir.to_string());
         conn.execute(
@@ -526,20 +544,35 @@ impl Db {
             )
             .map_err(|error| format!("cannot prepare history query: {error}"))?;
         let rows = statement
-            .query_map([], |row| {
-                Ok(HistoryItem {
-                    id: row.get(0)?,
-                    url: row.get(1)?,
-                    title: row.get(2)?,
-                    extractor: row.get(3)?,
-                    video_id: row.get(4)?,
-                    file_path: row.get(5)?,
-                    completed_at: row.get(6)?,
-                })
-            })
+            .query_map([], map_history)
             .map_err(|error| format!("cannot read history: {error}"))?;
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|error| format!("cannot map history: {error}"))
+    }
+
+    pub fn search_history(&self, query: &str) -> Result<Vec<HistoryItem>, String> {
+        let needle = query.trim();
+        if needle.is_empty() {
+            return self.list_history();
+        }
+        let conn = self.lock()?;
+        let mut statement = conn
+            .prepare(
+                "SELECT id, url, title, extractor, video_id, file_path, completed_at
+                 FROM history
+                 WHERE instr(lower(title), lower(?1)) > 0
+                    OR instr(lower(url), lower(?1)) > 0
+                    OR instr(lower(extractor), lower(?1)) > 0
+                    OR instr(lower(video_id), lower(?1)) > 0
+                    OR instr(lower(file_path), lower(?1)) > 0
+                 ORDER BY completed_at DESC, id DESC",
+            )
+            .map_err(|error| format!("cannot prepare history search: {error}"))?;
+        let rows = statement
+            .query_map(params![needle], map_history)
+            .map_err(|error| format!("cannot search history: {error}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|error| format!("cannot map history search: {error}"))
     }
 
     pub fn clear_history(&self) -> Result<usize, String> {
@@ -547,6 +580,18 @@ impl Db {
         conn.execute("DELETE FROM history", [])
             .map_err(|error| format!("cannot clear history: {error}"))
     }
+}
+
+fn map_history(row: &Row<'_>) -> rusqlite::Result<HistoryItem> {
+    Ok(HistoryItem {
+        id: row.get(0)?,
+        url: row.get(1)?,
+        title: row.get(2)?,
+        extractor: row.get(3)?,
+        video_id: row.get(4)?,
+        file_path: row.get(5)?,
+        completed_at: row.get(6)?,
+    })
 }
 
 fn map_download_item(row: &Row<'_>) -> rusqlite::Result<DownloadItem> {
@@ -691,6 +736,16 @@ mod tests {
                 .as_deref(),
             Some("Example")
         );
+        assert_eq!(db.search_history("EXAMPLE").unwrap().len(), 1);
+        assert_eq!(db.search_history("example.com").unwrap().len(), 1);
+        assert!(db.search_history("no-such-title").unwrap().is_empty());
+        let version: i64 = db
+            .conn
+            .lock()
+            .unwrap()
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, MIGRATIONS.len() as i64);
     }
 
     #[test]
