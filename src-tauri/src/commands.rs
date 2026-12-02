@@ -1,27 +1,74 @@
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::io::{BufRead, BufReader};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_opener::OpenerExt;
 
+use crate::app_updater;
 use crate::db;
+use crate::idm_engine::{self, IdmOutcome, IdmRequest};
 use crate::models::{
-    AddResult, AddSummary, BinariesReport, DownloadItem, DownloadOptions, HistoryItem,
-    NewQueueItem, NormalizedOptions, RuntimeInfo, Settings, ToolInfo, UpdateCheck, UpdateResult,
+    AddResult, AddSummary, AppUpdateInfo, AppUpdateInstallResult, BinariesReport, DownloadItem,
+    DownloadOptions, HistoryItem, MediaStreamInfo, NewQueueItem, NormalizedOptions, RuntimeInfo,
+    SegmentRecord, Settings, Telemetry, ToolInfo, ToolsBootstrapReport, UpdateCheck, UpdateResult,
+    UrlPreview,
 };
+use crate::router;
 use crate::update;
 use crate::validate;
 use crate::ytdlp;
 use crate::AppState;
 
 const MAX_URLS_PER_BATCH: usize = 200;
-const MAX_METADATA_PROBES: usize = 50;
 
 fn emit_queue(app: &AppHandle) {
     let _ = app.emit("queue-changed", ());
+}
+
+fn rate_limit_bps(raw: &str) -> u64 {
+    let compact: String = raw.chars().filter(|ch| !ch.is_whitespace()).collect();
+    if compact.is_empty() {
+        return 0;
+    }
+    let upper = compact.to_ascii_uppercase();
+    let (number, unit) = if upper
+        .chars()
+        .last()
+        .is_some_and(|ch| ch.is_ascii_alphabetic())
+    {
+        upper.split_at(upper.len() - 1)
+    } else {
+        (upper.as_str(), "")
+    };
+    let Ok(value) = number.parse::<f64>() else {
+        return 0;
+    };
+    if !value.is_finite() || value <= 0.0 {
+        return 0;
+    }
+    let multiplier: f64 = match unit {
+        "K" => 1_000.0,
+        "M" => 1_000_000.0,
+        "G" => 1_000_000_000.0,
+        "T" => 1_000_000_000_000.0,
+        _ => 1.0,
+    };
+    (value * multiplier) as u64
+}
+
+fn effective_rate(settings: &Settings) -> u64 {
+    if settings.turtle_mode {
+        rate_limit_bps(&settings.turtle_rate_limit)
+    } else {
+        rate_limit_bps(&settings.rate_limit)
+    }
 }
 
 fn normalize_settings(settings: Settings) -> Result<Settings, String> {
@@ -40,6 +87,12 @@ fn normalize_settings(settings: Settings) -> Result<Settings, String> {
     )?;
     let proxy = validate::validate_proxy(&settings.proxy)?;
     let rate_limit = validate::validate_rate_limit(&settings.rate_limit)?;
+    let theme = validate::validate_theme(&settings.theme)?;
+    let accent = validate::validate_accent(&settings.accent)?;
+    let max_concurrent_downloads =
+        validate::validate_max_concurrent(settings.max_concurrent_downloads)?;
+    let idm_connections = validate::validate_connections(settings.idm_connections)?;
+    let turtle_rate_limit = validate::validate_rate_limit(&settings.turtle_rate_limit)?;
     Ok(Settings {
         download_dir,
         language,
@@ -51,6 +104,18 @@ fn normalize_settings(settings: Settings) -> Result<Settings, String> {
         sponsorblock_categories,
         proxy,
         rate_limit,
+        theme,
+        accent,
+        max_concurrent_downloads,
+        idm_connections,
+        smart_categories: settings.smart_categories,
+        turtle_mode: settings.turtle_mode,
+        turtle_rate_limit,
+        minimize_to_tray: settings.minimize_to_tray,
+        notify_on_complete: settings.notify_on_complete,
+        auto_check_app_updates: settings.auto_check_app_updates,
+        auto_install_tools: settings.auto_install_tools,
+        auto_update_tools: settings.auto_update_tools,
     })
 }
 
@@ -72,6 +137,15 @@ fn normalize_options(options: DownloadOptions) -> Result<NormalizedOptions, Stri
     validate::build_download_section(&trim_start, &trim_end)?;
     let proxy = validate::validate_proxy(&options.proxy)?;
     let rate_limit = validate::validate_rate_limit(&options.rate_limit)?;
+    let engine = router::normalize_engine(&options.engine)?;
+    let connections = if options.connections == 0 {
+        8
+    } else {
+        validate::validate_connections(options.connections)?
+    };
+    let subtitle_langs = validate::validate_subtitle_langs(&options.subtitle_langs)?;
+    let video_format_id = validate::validate_format_id(&options.video_format_id)?;
+    let audio_format_id = validate::validate_audio_format(&options.audio_format_id)?;
     Ok(NormalizedOptions {
         download_dir,
         preset,
@@ -84,6 +158,13 @@ fn normalize_options(options: DownloadOptions) -> Result<NormalizedOptions, Stri
         trim_end,
         proxy,
         rate_limit,
+        engine,
+        allow_playlist: options.allow_playlist,
+        download_subtitles: options.download_subtitles,
+        subtitle_langs,
+        connections,
+        video_format_id,
+        audio_format_id,
     })
 }
 
@@ -96,18 +177,24 @@ pub fn get_settings(state: State<'_, AppState>) -> Result<Settings, String> {
 pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<Settings, String> {
     let normalized = normalize_settings(settings)?;
     state.db.save_settings(&normalized)?;
+    state
+        .turtle
+        .store(normalized.turtle_mode, Ordering::Relaxed);
+    state
+        .rate
+        .store(effective_rate(&normalized), Ordering::Relaxed);
     Ok(normalized)
 }
 
 #[tauri::command]
-pub fn runtime_info(state: State<'_, AppState>) -> Result<RuntimeInfo, String> {
-    let default_download_dir = state.app_data_dir.join("Downloads");
+pub fn runtime_info(app: AppHandle, state: State<'_, AppState>) -> Result<RuntimeInfo, String> {
     Ok(RuntimeInfo {
         app_data_dir: state.app_data_dir.to_string_lossy().into_owned(),
         managed_yt_dlp_path: ytdlp::managed_ytdlp_path(&state.app_data_dir)
             .to_string_lossy()
             .into_owned(),
-        default_download_dir: default_download_dir.to_string_lossy().into_owned(),
+        default_download_dir: state.default_download_dir.to_string_lossy().into_owned(),
+        version: app.package_info().version.to_string(),
     })
 }
 
@@ -129,21 +216,39 @@ pub fn search_history(
     state.db.search_history(&query)
 }
 
+#[tauri::command]
+pub fn get_telemetry(state: State<'_, AppState>) -> Result<Telemetry, String> {
+    state.db.telemetry()
+}
+
+#[tauri::command]
+pub fn get_segments(state: State<'_, AppState>, id: i64) -> Result<Vec<SegmentRecord>, String> {
+    let id = validate::validate_id(id)?;
+    state.db.load_segments(id)
+}
+
 fn detect_binaries_sync(app_data_dir: &Path) -> BinariesReport {
     let managed = ytdlp::managed_ytdlp_path(app_data_dir);
-    let mut yt_dlp = ytdlp::detect_tool("yt-dlp", "yt-dlp", &["--version"]);
-    if !yt_dlp.found && managed.exists() {
-        yt_dlp = ToolInfo {
-            name: "yt-dlp".to_string(),
-            found: true,
-            path: Some(managed.to_string_lossy().into_owned()),
-            version: ytdlp::version_of(&managed, &["--version"]),
-        };
-    }
+    let resolve_info = |name: &str, path: Option<PathBuf>, args: &[&str]| -> ToolInfo {
+        match path {
+            Some(bin) => ToolInfo {
+                name: name.to_string(),
+                found: true,
+                path: Some(bin.to_string_lossy().into_owned()),
+                version: ytdlp::version_of(&bin, args),
+            },
+            None => ToolInfo {
+                name: name.to_string(),
+                found: false,
+                path: None,
+                version: None,
+            },
+        }
+    };
     BinariesReport {
-        yt_dlp,
-        ffmpeg: ytdlp::detect_tool("ffmpeg", "ffmpeg", &["-version"]),
-        deno: ytdlp::detect_tool("deno", "Deno", &["--version"]),
+        yt_dlp: resolve_info("yt-dlp", ytdlp::resolve_ytdlp(app_data_dir), &["--version"]),
+        ffmpeg: resolve_info("ffmpeg", ytdlp::resolve_ffmpeg(app_data_dir), &["-version"]),
+        deno: resolve_info("deno", ytdlp::resolve_deno(app_data_dir), &["--version"]),
         managed_yt_dlp_path: managed.to_string_lossy().into_owned(),
     }
 }
@@ -156,6 +261,8 @@ pub async fn detect_binaries(state: State<'_, AppState>) -> Result<BinariesRepor
         .map_err(|error| format!("detection task failed: {error}"))
 }
 
+/// Inserts URLs immediately and probes metadata in the background so adding a
+/// batch never blocks the UI.
 fn add_urls(
     app: &AppHandle,
     state: &AppState,
@@ -163,7 +270,6 @@ fn add_urls(
     options: DownloadOptions,
 ) -> Result<AddSummary, String> {
     let normalized = normalize_options(options)?;
-    let binary = ytdlp::resolve_ytdlp(&state.app_data_dir);
 
     let mut list = urls;
     let mut summary = AddSummary {
@@ -185,7 +291,7 @@ fn add_urls(
         }
     }
 
-    let probe_enabled = list.len() <= MAX_METADATA_PROBES;
+    let mut probe_targets: Vec<(i64, String, String)> = Vec::new();
 
     for raw in list {
         let candidate = raw.trim();
@@ -206,33 +312,7 @@ fn add_urls(
             }
         };
         let url_text = url.to_string();
-        let metadata = if probe_enabled {
-            binary
-                .as_ref()
-                .and_then(|path| ytdlp::probe_url(path, &url_text))
-        } else {
-            None
-        };
-        let extractor = metadata
-            .as_ref()
-            .map(|meta| meta.extractor.clone())
-            .unwrap_or_default();
-        let video_id = metadata
-            .as_ref()
-            .map(|meta| meta.id.clone())
-            .unwrap_or_default();
-        let title = metadata
-            .as_ref()
-            .map(|meta| meta.title.clone())
-            .unwrap_or_default();
-
-        let duplicate = if !extractor.is_empty() && !video_id.is_empty() {
-            state.db.find_duplicate_metadata(&extractor, &video_id)?
-        } else {
-            state.db.find_duplicate_url(&url_text)?
-        };
-
-        if let Some(existing_title) = duplicate {
+        if let Some(existing_title) = state.db.find_duplicate_url(&url_text)? {
             summary.duplicates += 1;
             let message = if existing_title.trim().is_empty() {
                 "duplicate download".to_string()
@@ -248,11 +328,18 @@ fn add_urls(
             continue;
         }
 
+        let engine = router::resolve_engine(&normalized.engine, &url_text);
+        let category = router::category_for(&url_text, "");
+        let title = if engine == "idm" {
+            idm_engine::filename_from_url(&url_text)
+        } else {
+            String::new()
+        };
         let item = NewQueueItem {
             url: url_text.clone(),
-            title: title.clone(),
-            extractor: extractor.clone(),
-            video_id: video_id.clone(),
+            title,
+            extractor: String::new(),
+            video_id: String::new(),
             preset: normalized.preset.clone(),
             template: normalized.template.clone(),
             download_dir: normalized.download_dir.clone(),
@@ -264,17 +351,29 @@ fn add_urls(
             trim_end: normalized.trim_end.clone(),
             proxy: normalized.proxy.clone(),
             rate_limit: normalized.rate_limit.clone(),
+            engine: engine.clone(),
+            thumbnail_url: String::new(),
+            connections: normalized.connections,
+            allow_playlist: normalized.allow_playlist,
+            download_subtitles: normalized.download_subtitles,
+            subtitle_langs: normalized.subtitle_langs.clone(),
+            category,
+            video_format_id: normalized.video_format_id.clone(),
+            audio_format_id: normalized.audio_format_id.clone(),
         };
 
         match state.db.insert_queue(&item) {
             Ok(id) => {
                 summary.added += 1;
                 summary.results.push(AddResult {
-                    url: url_text,
+                    url: url_text.clone(),
                     status: "added".to_string(),
                     message: String::new(),
                     id: Some(id),
                 });
+                if engine == "ytdlp" {
+                    probe_targets.push((id, url_text, engine));
+                }
             }
             Err(error) => {
                 summary.invalid += 1;
@@ -290,8 +389,36 @@ fn add_urls(
 
     if summary.added > 0 {
         emit_queue(app);
+        if !probe_targets.is_empty() {
+            spawn_metadata_probes(app.clone(), state.clone(), probe_targets);
+        }
     }
     Ok(summary)
+}
+
+fn spawn_metadata_probes(app: AppHandle, state: AppState, targets: Vec<(i64, String, String)>) {
+    tauri::async_runtime::spawn(async move {
+        for (id, url, _engine) in targets {
+            let app_data_dir = state.app_data_dir.clone();
+            let probe = tauri::async_runtime::spawn_blocking(move || {
+                ytdlp::resolve_ytdlp(&app_data_dir)
+                    .and_then(|binary| ytdlp::probe_url(&binary, &url))
+            })
+            .await
+            .ok()
+            .flatten();
+            if let Some(metadata) = probe {
+                let _ = state.db.update_metadata_extended(
+                    id,
+                    &metadata.extractor,
+                    &metadata.id,
+                    &metadata.title,
+                    &metadata.thumbnail,
+                );
+                let _ = app.emit("queue-changed", ());
+            }
+        }
+    });
 }
 
 #[tauri::command]
@@ -326,12 +453,37 @@ pub async fn handle_deep_link(
 }
 
 fn kill_child(state: &AppState, id: i64) {
-    if let Ok(children) = state.children.lock() {
-        if let Some(handle) = children.get(&id) {
-            if let Ok(mut child) = handle.lock() {
-                let _ = child.kill();
+    let handle = state
+        .children
+        .lock()
+        .ok()
+        .and_then(|children| children.get(&id).cloned());
+    if let Some(handle) = handle {
+        if let Ok(mut child) = handle.lock() {
+            #[cfg(unix)]
+            {
+                let pid = child.id() as i32;
+                if pid > 0 {
+                    // The child was spawned as its own process group leader.
+                    unsafe {
+                        libc::kill(-pid, libc::SIGTERM);
+                    }
+                }
             }
+            let _ = child.kill();
+            let _ = child.wait();
         }
+    }
+}
+
+fn cancel_idm(state: &AppState, id: i64) {
+    let flag = state
+        .idm_cancels
+        .lock()
+        .ok()
+        .and_then(|cancels| cancels.get(&id).cloned());
+    if let Some(flag) = flag {
+        flag.store(true, Ordering::Relaxed);
     }
 }
 
@@ -344,8 +496,9 @@ pub fn pause_download(app: AppHandle, state: State<'_, AppState>, id: i64) -> Re
         .ok_or_else(|| "download not found".to_string())?;
     match row.status.as_str() {
         "queued" | "downloading" => {
-            state.db.mark_paused(id)?;
+            cancel_idm(&state, id);
             kill_child(&state, id);
+            state.db.mark_paused(id)?;
             emit_queue(&app);
             Ok(())
         }
@@ -391,6 +544,7 @@ pub fn retry_download(app: AppHandle, state: State<'_, AppState>, id: i64) -> Re
 #[tauri::command]
 pub fn remove_download(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<(), String> {
     let id = validate::validate_id(id)?;
+    cancel_idm(&state, id);
     kill_child(&state, id);
     state.db.delete_queue(id)?;
     emit_queue(&app);
@@ -409,6 +563,290 @@ pub fn clear_history(state: State<'_, AppState>) -> Result<usize, String> {
     state.db.clear_history()
 }
 
+pub fn pause_all_internal(app: &AppHandle, state: &AppState) -> Result<usize, String> {
+    let items = state.db.list_queue()?;
+    let mut paused = 0;
+    for item in items {
+        if item.status == "queued" || item.status == "downloading" {
+            cancel_idm(state, item.id);
+            kill_child(state, item.id);
+            state.db.mark_paused(item.id)?;
+            paused += 1;
+        }
+    }
+    emit_queue(app);
+    Ok(paused)
+}
+
+#[tauri::command]
+pub fn pause_all(app: AppHandle, state: State<'_, AppState>) -> Result<usize, String> {
+    pause_all_internal(&app, &state)
+}
+
+pub fn resume_all_internal(app: &AppHandle, state: &AppState) -> Result<usize, String> {
+    let items = state.db.list_queue()?;
+    let mut resumed = 0;
+    for item in items {
+        if db::resume_target(&item.status).is_some() {
+            state.db.mark_queued(item.id)?;
+            resumed += 1;
+        }
+    }
+    emit_queue(app);
+    Ok(resumed)
+}
+
+#[tauri::command]
+pub fn resume_all(app: AppHandle, state: State<'_, AppState>) -> Result<usize, String> {
+    resume_all_internal(&app, &state)
+}
+
+#[tauri::command]
+pub async fn toggle_turtle_mode(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    let state = state.inner().clone();
+    let mut settings = state.db.get_settings()?;
+    settings.turtle_mode = !settings.turtle_mode;
+    state.turtle.store(settings.turtle_mode, Ordering::Relaxed);
+    state
+        .rate
+        .store(effective_rate(&settings), Ordering::Relaxed);
+    state.db.save_settings(&settings)?;
+    let _ = app.emit("settings-changed", ());
+    Ok(settings.turtle_mode)
+}
+
+#[tauri::command]
+pub async fn pick_download_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    let picked = app.dialog().file().blocking_pick_folder();
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    let path = path
+        .into_path()
+        .map_err(|error| format!("cannot resolve chosen folder: {error}"))?;
+    let canonical = validate::validate_download_dir(&path.to_string_lossy())?;
+    let value = canonical.to_string_lossy().into_owned();
+    state.db.update_download_dir(&value)?;
+    Ok(Some(value))
+}
+
+#[tauri::command]
+pub fn open_downloaded_file(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+) -> Result<(), String> {
+    let id = validate::validate_id(id)?;
+    let row = state
+        .db
+        .get_queue_row(id)?
+        .ok_or_else(|| "download not found".to_string())?;
+    if row.file_path.trim().is_empty() || !Path::new(&row.file_path).exists() {
+        return Err("the downloaded file does not exist on disk".to_string());
+    }
+    app.opener()
+        .open_path(row.file_path, Option::<String>::None)
+        .map_err(|error| format!("cannot open file: {error}"))
+}
+
+#[tauri::command]
+pub fn reveal_in_folder(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    let id = validate::validate_id(id)?;
+    let row = state
+        .db
+        .get_queue_row(id)?
+        .ok_or_else(|| "download not found".to_string())?;
+    let target = if !row.file_path.trim().is_empty() {
+        row.file_path
+    } else {
+        row.download_dir
+    };
+    if !Path::new(&target).exists() {
+        return Err("the download location does not exist on disk".to_string());
+    }
+    app.opener()
+        .reveal_item_in_dir(&target)
+        .map_err(|error| format!("cannot reveal item: {error}"))
+}
+
+#[tauri::command]
+pub async fn probe_url_preview(
+    state: State<'_, AppState>,
+    url: String,
+) -> Result<UrlPreview, String> {
+    let parsed = validate::validate_url(&url)?;
+    let url = parsed.to_string();
+    let engine = router::resolve_engine("auto", &url);
+    if engine == "idm" {
+        let client = idm_engine::build_client()?;
+        match idm_engine::probe_direct_url(&client, &url).await {
+            Ok(probe) => {
+                return Ok(UrlPreview {
+                    kind: "file".to_string(),
+                    url,
+                    engine,
+                    title: probe.file_name.clone(),
+                    extractor: String::new(),
+                    thumbnail_url: String::new(),
+                    file_name: probe.file_name,
+                    content_type: probe.content_type,
+                    duration: String::new(),
+                    size_bytes: probe.content_length.unwrap_or(0),
+                    accepts_ranges: probe.accepts_ranges,
+                    requires_https: probe.requires_https,
+                    formats: Vec::new(),
+                })
+            }
+            Err(_) => {
+                let file_name = idm_engine::filename_from_url(&url);
+                return Ok(UrlPreview {
+                    kind: "file".to_string(),
+                    url: url.clone(),
+                    engine,
+                    title: file_name.clone(),
+                    extractor: String::new(),
+                    thumbnail_url: String::new(),
+                    file_name,
+                    content_type: String::new(),
+                    duration: String::new(),
+                    size_bytes: 0,
+                    accepts_ranges: false,
+                    requires_https: url.starts_with("https"),
+                    formats: Vec::new(),
+                });
+            }
+        }
+    }
+
+    let app_data_dir = state.app_data_dir.clone();
+    let probe_url = url.clone();
+    let probed = tauri::async_runtime::spawn_blocking(move || {
+        let binary = ytdlp::resolve_ytdlp(&app_data_dir)
+            .or_else(|| update::ensure_ytdlp(&app_data_dir).ok())?;
+        ytdlp::probe_url_with_formats(&binary, &app_data_dir, &probe_url)
+    })
+    .await
+    .ok()
+    .flatten();
+
+    match probed {
+        Some((metadata, formats)) => Ok(UrlPreview {
+            kind: "media".to_string(),
+            url: url.clone(),
+            engine,
+            title: metadata.title,
+            extractor: metadata.extractor,
+            thumbnail_url: metadata.thumbnail,
+            file_name: String::new(),
+            content_type: String::new(),
+            duration: metadata.duration,
+            size_bytes: 0,
+            accepts_ranges: false,
+            requires_https: url.starts_with("https"),
+            formats,
+        }),
+        None => Ok(UrlPreview {
+            kind: "media".to_string(),
+            url: url.clone(),
+            engine,
+            title: String::new(),
+            extractor: String::new(),
+            thumbnail_url: String::new(),
+            file_name: String::new(),
+            content_type: String::new(),
+            duration: String::new(),
+            size_bytes: 0,
+            accepts_ranges: false,
+            requires_https: url.starts_with("https"),
+            formats: Vec::new(),
+        }),
+    }
+}
+
+#[tauri::command]
+pub async fn ensure_missing_tools(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<ToolsBootstrapReport, String> {
+    let app_data_dir = state.app_data_dir.clone();
+    let report =
+        tauri::async_runtime::spawn_blocking(move || update::ensure_missing_tools(&app_data_dir))
+            .await
+            .map_err(|error| format!("tool installation task failed: {error}"))?;
+    let _ = app.emit("tools-updated", &report);
+    Ok(report)
+}
+
+#[tauri::command]
+pub async fn update_all_tools(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<ToolsBootstrapReport, String> {
+    let app_data_dir = state.app_data_dir.clone();
+    let report =
+        tauri::async_runtime::spawn_blocking(move || update::update_all_tools(&app_data_dir))
+            .await
+            .map_err(|error| format!("tool update task failed: {error}"))?;
+    let _ = app.emit("tools-updated", &report);
+    Ok(report)
+}
+
+#[tauri::command]
+pub async fn prepare_media_playback(
+    state: State<'_, AppState>,
+    kind: String,
+    id: i64,
+) -> Result<MediaStreamInfo, String> {
+    let id = validate::validate_id(id)?;
+    if kind != "queue" && kind != "history" {
+        return Err("unknown media source".to_string());
+    }
+    let Some((title, raw_path)) = state.db.get_playable_item(&kind, id)? else {
+        return Err("media item not found".to_string());
+    };
+    let source = PathBuf::from(&raw_path);
+    if !source.is_file() {
+        return Err("downloaded file is missing on disk".to_string());
+    }
+    if !crate::player::is_playable_extension(&source) {
+        return Err("this file format is not playable as audio or video".to_string());
+    }
+    let app_data_dir = state.app_data_dir.clone();
+    let kind_clone = kind.clone();
+    let source_clone = source.clone();
+    let (served_path, transcoded) = tauri::async_runtime::spawn_blocking(move || {
+        crate::player::prepare_remux_if_needed(&app_data_dir, &kind_clone, id, &source_clone)
+    })
+    .await
+    .map_err(|error| format!("playback preparation failed: {error}"))?;
+
+    let (mime, is_audio) = crate::player::mime_for_path(&served_path);
+    let token = state.bridge_token.as_str();
+    let remux_flag = if transcoded { "&remux=1" } else { "" };
+    let url = format!(
+        "http://127.0.0.1:{}/media?kind={}&id={}&token={}{}",
+        crate::bridge::DEFAULT_PORT,
+        kind,
+        id,
+        token,
+        remux_flag
+    );
+    Ok(MediaStreamInfo {
+        url,
+        mime: mime.to_string(),
+        title,
+        is_audio,
+        transcoded,
+        file_path: raw_path,
+    })
+}
+
 #[tauri::command]
 pub async fn check_ytdlp_update(state: State<'_, AppState>) -> Result<UpdateCheck, String> {
     let app_data_dir = state.app_data_dir.clone();
@@ -425,75 +863,333 @@ pub async fn update_ytdlp(state: State<'_, AppState>) -> Result<UpdateResult, St
         .map_err(|error| format!("update task failed: {error}"))?
 }
 
+#[tauri::command]
+pub async fn check_app_update(app: AppHandle) -> Result<AppUpdateInfo, String> {
+    app_updater::check(&app).await
+}
+
+#[tauri::command]
+pub async fn install_app_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<AppUpdateInstallResult, String> {
+    app_updater::install(&app, &state.app_data_dir).await
+}
+
+fn notify_complete(app: &AppHandle, state: &AppState, title: &str) {
+    let Ok(settings) = state.db.get_settings() else {
+        return;
+    };
+    if !settings.notify_on_complete {
+        return;
+    }
+    let body = if title.trim().is_empty() {
+        "Download complete"
+    } else {
+        title
+    };
+    let _ = app
+        .notification()
+        .builder()
+        .title("Zylra")
+        .body(body)
+        .show();
+}
+
 pub fn start_scheduler(app: AppHandle, state: AppState) {
-    thread::spawn(move || loop {
-        thread::sleep(Duration::from_millis(500));
-        let busy = state
-            .running
-            .lock()
-            .map(|running| running.is_some())
-            .unwrap_or(true);
-        if busy {
-            continue;
-        }
-        let next = match state.db.next_queued_id() {
-            Ok(next) => next,
-            Err(_) => continue,
-        };
-        if let Some(id) = next {
-            start_download(app.clone(), state.clone(), id);
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let settings = match state.db.get_settings() {
+                Ok(settings) => settings,
+                Err(_) => continue,
+            };
+            let max = validate::validate_max_concurrent(settings.max_concurrent_downloads)
+                .unwrap_or(3) as usize;
+            let running_snapshot: HashSet<i64> = state
+                .running
+                .lock()
+                .map(|running| running.clone())
+                .unwrap_or_default();
+            if running_snapshot.len() >= max {
+                continue;
+            }
+            let slots = max - running_snapshot.len();
+            let queued = match state.db.list_queued_ids() {
+                Ok(queued) => queued,
+                Err(_) => continue,
+            };
+            let mut started = 0;
+            for id in queued {
+                if started >= slots {
+                    break;
+                }
+                if running_snapshot.contains(&id) {
+                    continue;
+                }
+                if state.db.mark_downloading(id).is_err() {
+                    continue;
+                }
+                if let Ok(mut running) = state.running.lock() {
+                    running.insert(id);
+                }
+                started += 1;
+                let app = app.clone();
+                let state = state.clone();
+                emit_queue(&app);
+                tauri::async_runtime::spawn(async move {
+                    let result = run_download_task(&app, &state, id).await;
+                    if let Err(error) = result {
+                        if let Ok(Some(row)) = state.db.get_queue_row(id) {
+                            if row.status == "queued" || row.status == "downloading" {
+                                let _ = state.db.mark_error(id, &error);
+                            }
+                        }
+                    }
+                    if let Ok(mut running) = state.running.lock() {
+                        running.remove(&id);
+                    }
+                    if let Ok(mut cancels) = state.idm_cancels.lock() {
+                        cancels.remove(&id);
+                    }
+                    emit_queue(&app);
+                });
+            }
         }
     });
 }
 
-fn start_download(app: AppHandle, state: AppState, id: i64) {
-    {
-        let mut running = match state.running.lock() {
-            Ok(running) => running,
-            Err(_) => return,
-        };
-        if running.is_some() {
-            return;
-        }
-        *running = Some(id);
-    }
-
-    let result = run_download(&app, &state, id);
-    if let Err(error) = result {
-        if let Ok(Some(row)) = state.db.get_queue_row(id) {
-            if row.status == "queued" || row.status == "downloading" {
-                let _ = state.db.mark_error(id, &error);
-            }
-        }
-    }
-    if let Ok(mut running) = state.running.lock() {
-        *running = None;
-    }
-    emit_queue(&app);
-}
-
-fn run_download(app: &AppHandle, state: &AppState, id: i64) -> Result<(), String> {
+async fn run_download_task(app: &AppHandle, state: &AppState, id: i64) -> Result<(), String> {
     let row = state
         .db
         .get_queue_row(id)?
         .ok_or_else(|| "download not found".to_string())?;
-    if row.status != "queued" {
+    if row.status != "downloading" {
         return Ok(());
     }
-    state.db.mark_downloading(id)?;
-    emit_queue(app);
+    let engine = router::resolve_engine(&row.engine, &row.url);
+    state.db.set_engine_info(
+        id,
+        &engine,
+        &row.etag,
+        &row.source_url,
+        row.total_bytes,
+        row.connections,
+    )?;
 
-    let binary = ytdlp::resolve_ytdlp(&state.app_data_dir).ok_or_else(|| {
-        "yt-dlp was not found on PATH or in Zylra's managed app-data location".to_string()
-    })?;
+    if engine == "idm" {
+        run_idm(app, state, id, row).await
+    } else {
+        let app = app.clone();
+        let state = state.clone();
+        tauri::async_runtime::spawn_blocking(move || run_ytdlp(&app, &state, id))
+            .await
+            .map_err(|error| format!("download task failed: {error}"))?
+    }
+}
+
+fn unique_destination(dir: &Path, file_name: &str) -> PathBuf {
+    let candidate = dir.join(file_name);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let path = Path::new(file_name);
+    let stem = path
+        .file_stem()
+        .map(|value| value.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "download".to_string());
+    let extension = path
+        .extension()
+        .map(|value| value.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    for counter in 1..1000 {
+        let name = if extension.is_empty() {
+            format!("{stem} ({counter})")
+        } else {
+            format!("{stem} ({counter}).{extension}")
+        };
+        let candidate = dir.join(name);
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    dir.join(file_name)
+}
+
+async fn run_idm(
+    app: &AppHandle,
+    state: &AppState,
+    id: i64,
+    row: crate::models::QueueRow,
+) -> Result<(), String> {
+    let client = idm_engine::build_client()?;
+    let probe = idm_engine::probe_direct_url(&client, &row.url).await?;
+
+    let file_name = if row.template.contains("%(") {
+        probe.file_name.clone()
+    } else {
+        validate::sanitize_template(&row.template)?
+    };
+    let settings = state.db.get_settings()?;
+    let mut dir = PathBuf::from(&row.download_dir);
+    if settings.smart_categories && !row.category.trim().is_empty() {
+        dir = dir.join(&row.category);
+    }
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|error| format!("cannot create download category folder: {error}"))?;
+    let dest = unique_destination(&dir, &file_name);
+
+    state.db.set_engine_info(
+        id,
+        "idm",
+        &probe.etag,
+        &probe.final_url,
+        probe.content_length.unwrap_or(0),
+        row.connections,
+    )?;
+
+    // A changed ETag invalidates any partial data from an older revision.
+    let mut resume = state.db.load_segments(id)?;
+    let etag_changed = !row.etag.is_empty()
+        && !probe.etag.is_empty()
+        && !row.etag.eq_ignore_ascii_case(&probe.etag);
+    if etag_changed {
+        state.db.clear_segments(id)?;
+        idm_engine::cleanup_segment_parts(&dest, &resume).await;
+        resume.clear();
+    }
+
+    let cancel = Arc::new(AtomicBool::new(false));
+    if let Ok(mut cancels) = state.idm_cancels.lock() {
+        cancels.insert(id, cancel.clone());
+    }
+
+    let expected = if row.expected_sha256.trim().is_empty() {
+        None
+    } else {
+        Some(row.expected_sha256.clone())
+    };
+    let request = IdmRequest {
+        dest: dest.clone(),
+        probe,
+        connections: row.connections.clamp(1, 16),
+        rate: state.rate.clone(),
+        expected_sha256: expected,
+        resume,
+        cancel,
+    };
+
+    let db = state.db.clone();
+    let app_for_progress = app.clone();
+    let last_save = Arc::new(AtomicU64::new(0));
+    let progress = move |progress: idm_engine::IdmProgress| {
+        let _ = db.update_idm_progress(
+            id,
+            progress.downloaded_bytes,
+            progress.total_bytes,
+            progress.speed_bps,
+            progress.connections_active,
+        );
+        let _ = app_for_progress.emit(
+            "download-progress",
+            idm_engine::telemetry_for(id, &progress),
+        );
+        let now = crate::db::now_secs();
+        let last = last_save.load(Ordering::Relaxed);
+        if now as u64 > last {
+            last_save.store(now as u64, Ordering::Relaxed);
+            let records: Vec<SegmentRecord> = progress
+                .segments
+                .iter()
+                .map(|segment| SegmentRecord {
+                    index: segment.index,
+                    start: segment.start,
+                    end: segment.end,
+                    downloaded: segment.downloaded,
+                })
+                .collect();
+            let _ = db.update_segments(id, &records);
+        }
+    };
+
+    let outcome = idm_engine::download(request, progress).await;
+    let _ = state
+        .idm_cancels
+        .lock()
+        .map(|mut cancels| cancels.remove(&id));
+
+    match outcome {
+        Ok(IdmOutcome::Completed {
+            bytes,
+            sha256,
+            resumed,
+        }) => {
+            if let Some(digest) = sha256 {
+                let _ = state.db.set_verified_sha256(id, &digest);
+            }
+            let path = dest.to_string_lossy().into_owned();
+            state.db.mark_completed(id, &path)?;
+            if let Ok(Some(history_row)) = state.db.get_queue_row(id) {
+                let _ = state.db.insert_history(id, &history_row);
+                notify_complete(app, state, &history_row.title);
+            }
+            let _ = app.emit(
+                "download-completed",
+                serde_json::json!({ "id": id, "path": path, "bytes": bytes, "resumed": resumed }),
+            );
+            emit_queue(app);
+            Ok(())
+        }
+        Ok(IdmOutcome::Paused { segments }) => {
+            let _ = state.db.update_segments(id, &segments);
+            if let Ok(Some(current)) = state.db.get_queue_row(id) {
+                if current.status == "downloading" {
+                    state.db.mark_paused(id)?;
+                }
+            }
+            emit_queue(app);
+            Ok(())
+        }
+        Err(error) => {
+            if let Ok(Some(current)) = state.db.get_queue_row(id) {
+                if current.status == "paused" {
+                    return Ok(());
+                }
+            }
+            state.db.mark_error(id, &error)?;
+            emit_queue(app);
+            Ok(())
+        }
+    }
+}
+
+fn run_ytdlp(app: &AppHandle, state: &AppState, id: i64) -> Result<(), String> {
+    let row = state
+        .db
+        .get_queue_row(id)?
+        .ok_or_else(|| "download not found".to_string())?;
+    if row.status != "downloading" {
+        return Ok(());
+    }
+
+    let binary = ytdlp::resolve_ytdlp(&state.app_data_dir)
+        .or_else(|| update::ensure_ytdlp(&state.app_data_dir).ok())
+        .ok_or_else(|| "yt-dlp was not found and automatic installation failed".to_string())?;
     let output_path = validate::build_output_path(&row.download_dir, &row.template)?;
-    let args = ytdlp::build_download_args(&row, &output_path)?;
+    let args =
+        ytdlp::build_download_args_with_tools(&row, &output_path, Some(&state.app_data_dir))?;
 
     let mut command = ytdlp::hidden_command(&binary);
     command
         .args(&args)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
     let mut child = command
         .spawn()
         .map_err(|error| format!("cannot start yt-dlp: {error}"))?;
@@ -606,6 +1302,7 @@ fn run_download(app: &AppHandle, state: &AppState, id: i64) -> Result<(), String
         let mut history_row = current;
         history_row.file_path = file_path;
         let _ = state.db.insert_history(id, &history_row);
+        notify_complete(app, state, &history_row.title);
     } else {
         let code = exit_status
             .code()
@@ -626,4 +1323,14 @@ fn run_download(app: &AppHandle, state: &AppState, id: i64) -> Result<(), String
 
     emit_queue(app);
     Ok(())
+}
+
+/// Starts any previously queued work after runtime settings are loaded.
+pub fn prime_rate(state: &AppState) {
+    if let Ok(settings) = state.db.get_settings() {
+        state.turtle.store(settings.turtle_mode, Ordering::Relaxed);
+        state
+            .rate
+            .store(effective_rate(&settings), Ordering::Relaxed);
+    }
 }

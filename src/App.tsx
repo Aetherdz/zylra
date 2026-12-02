@@ -1,22 +1,33 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, isTauri, listenQueueChanged } from "./api";
+import {
+  api,
+  isTauri,
+  listenDownloadProgress,
+  listenQueueChanged,
+  listenToolsUpdated,
+} from "./api";
 import { DownloadsView } from "./components/DownloadsView";
 import { HistoryView } from "./components/HistoryView";
+import { MediaPlayerModal } from "./components/MediaPlayerModal";
 import { SettingsView } from "./components/SettingsView";
+import { Toast, type ToastState } from "./components/Toast";
+import { UpdateModal } from "./components/UpdateModal";
 import { directionFor, makeT } from "./i18n";
+import { formatSpeed } from "./format";
 import type {
+  Accent,
+  AppUpdateInfo,
   DownloadItem,
+  DownloadTelemetry,
   HistoryItem,
   Language,
+  MediaStreamInfo,
   Settings,
+  Theme,
+  Telemetry,
 } from "./types";
 
 type Tab = "downloads" | "history" | "settings";
-
-interface Banner {
-  kind: "info" | "error" | "success";
-  text: string;
-}
 
 const DEFAULT_SETTINGS: Settings = {
   downloadDir: "",
@@ -29,6 +40,18 @@ const DEFAULT_SETTINGS: Settings = {
   sponsorblockCategories: "sponsor,selfpromo,interaction",
   proxy: "",
   rateLimit: "",
+  theme: "dark",
+  accent: "emerald",
+  maxConcurrentDownloads: 3,
+  idmConnections: 8,
+  smartCategories: true,
+  turtleMode: false,
+  turtleRateLimit: "256K",
+  minimizeToTray: false,
+  notifyOnComplete: true,
+  autoCheckAppUpdates: true,
+  autoInstallTools: true,
+  autoUpdateTools: true,
 };
 
 const storedLanguage: Language =
@@ -37,20 +60,145 @@ const storedLanguage: Language =
     ? "ar"
     : "en";
 
+const storedAccent = (): Accent => {
+  const value = window.localStorage.getItem("zylra-accent");
+  return value === "sky" || value === "vermilion" || value === "cobalt"
+    ? value
+    : "emerald";
+};
+
+const storedTheme = (): Theme => {
+  const value = window.localStorage.getItem("zylra-theme");
+  return value === "light" || value === "system" ? value : "dark";
+};
+
+function Icon({ name, size = 18 }: { name: string; size?: number }) {
+  const common = {
+    width: size,
+    height: size,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.7,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+  };
+  switch (name) {
+    case "download":
+      return (
+        <svg {...common}>
+          <path d="M12 3v12" />
+          <path d="m7 11 5 5 5-5" />
+          <path d="M5 19h14" />
+        </svg>
+      );
+    case "history":
+      return (
+        <svg {...common}>
+          <path d="M3 12a9 9 0 1 0 3-6.7" />
+          <path d="M3 4v5h5" />
+          <path d="M12 8v5l3 2" />
+        </svg>
+      );
+    case "settings":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" />
+        </svg>
+      );
+    case "turtle":
+      return (
+        <svg {...common}>
+          <path d="M12 6c4 0 7 2.7 7 6s-3 6-7 6-7-2.7-7-6 3-6 7-6Z" />
+          <path d="M12 6V4" />
+          <circle cx="17" cy="9.5" r=".8" fill="currentColor" stroke="none" />
+          <path d="M5 18l-1.5 2M8 19l-1 2M16 19l1 2M19 18l1.5 2" />
+        </svg>
+      );
+    case "sun":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+        </svg>
+      );
+    case "moon":
+      return (
+        <svg {...common}>
+          <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
+        </svg>
+      );
+    case "monitor":
+      return (
+        <svg {...common}>
+          <rect x="3" y="4" width="18" height="12" rx="2" />
+          <path d="M8 20h8M12 16v4" />
+        </svg>
+      );
+    case "link":
+      return (
+        <svg {...common}>
+          <path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1" />
+          <path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1" />
+        </svg>
+      );
+    case "folder":
+      return (
+        <svg {...common}>
+          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+        </svg>
+      );
+    case "more":
+      return (
+        <svg {...common}>
+          <circle cx="5" cy="12" r="1.2" fill="currentColor" />
+          <circle cx="12" cy="12" r="1.2" fill="currentColor" />
+          <circle cx="19" cy="12" r="1.2" fill="currentColor" />
+        </svg>
+      );
+    case "check":
+      return (
+        <svg {...common}>
+          <path d="m5 13 4 4L19 7" />
+        </svg>
+      );
+    case "x":
+      return (
+        <svg {...common}>
+          <path d="M6 6l12 12M18 6 6 18" />
+        </svg>
+      );
+    default:
+      return null;
+  }
+}
+
+export { Icon };
+
 export default function App() {
   const [tab, setTab] = useState<Tab>("downloads");
   const [language, setLanguage] = useState<Language>(storedLanguage);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [queue, setQueue] = useState<DownloadItem[]>([]);
   const [history, setHistory] = useState<HistoryItem[]>([]);
-  const [banner, setBanner] = useState<Banner | null>(null);
+  const [telemetry, setTelemetry] = useState<Telemetry | null>(null);
+  const [progress, setProgress] = useState<Record<number, DownloadTelemetry>>(
+    {},
+  );
+  const [sparklines, setSparklines] = useState<Record<number, number[]>>({});
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const [pendingUpdate, setPendingUpdate] = useState<AppUpdateInfo | null>(null);
+  const [playingMedia, setPlayingMedia] = useState<MediaStreamInfo | null>(null);
   const [ready, setReady] = useState(false);
+  const [accent, setAccent] = useState<Accent>(storedAccent);
+  const [theme, setTheme] = useState<Theme>(storedTheme);
 
   const t = useMemo(() => makeT(language), [language]);
-  const notify = useCallback(
-    (kind: Banner["kind"], text: string) => setBanner({ kind, text }),
-    [],
-  );
+  const notify = useCallback((kind: ToastState["kind"], text: string) => {
+    setToast({ id: Date.now(), kind, text });
+  }, []);
 
   const refreshQueue = useCallback(async () => {
     if (!isTauri) return;
@@ -70,15 +218,33 @@ export default function App() {
     }
   }, []);
 
+  const refreshTelemetry = useCallback(async () => {
+    if (!isTauri) return;
+    try {
+      const next = await api.getTelemetry();
+      setTelemetry(next);
+      setSparklines((current) => {
+        const updated = { ...current };
+        for (const item of next.items) {
+          const series = updated[item.id] ?? [];
+          updated[item.id] = [...series.slice(-59), item.speedBps];
+        }
+        return updated;
+      });
+    } catch (error) {
+      console.error(error);
+    }
+  }, []);
+
   const refreshAll = useCallback(async () => {
-    await Promise.all([refreshQueue(), refreshHistory()]);
-  }, [refreshQueue, refreshHistory]);
+    await Promise.all([refreshQueue(), refreshHistory(), refreshTelemetry()]);
+  }, [refreshQueue, refreshHistory, refreshTelemetry]);
 
   useEffect(() => {
     let cancelled = false;
     async function bootstrap() {
       if (!isTauri) {
-        setBanner({ kind: "error", text: makeT("en")("backendUnavailable") });
+        notify("error", makeT("en")("backendUnavailable"));
         setReady(true);
         return;
       }
@@ -87,14 +253,23 @@ export default function App() {
         if (cancelled) return;
         setSettings(loaded);
         setLanguage(loaded.language);
+        setAccent(loaded.accent);
+        setTheme(loaded.theme);
         await refreshAll();
+        if (loaded.autoCheckAppUpdates) {
+          void api
+            .checkAppUpdate()
+            .then((info) => {
+              if (!cancelled && info.updateAvailable) {
+                setPendingUpdate(info);
+              }
+            })
+            .catch(() => undefined);
+        }
       } catch (error) {
         if (!cancelled) {
           const message = error instanceof Error ? error.message : String(error);
-          setBanner({
-            kind: "error",
-            text: `${makeT("en")("actionFailed")}: ${message}`,
-          });
+          notify("error", `${makeT("en")("actionFailed")}: ${message}`);
         }
       } finally {
         if (!cancelled) setReady(true);
@@ -104,23 +279,70 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [refreshAll]);
+  }, [refreshAll, notify]);
 
   useEffect(() => {
     if (!isTauri) return;
-    let unlisten: (() => void) | undefined;
+    let unlistenQueue: (() => void) | undefined;
+    let unlistenProgress: (() => void) | undefined;
+    let unlistenTools: (() => void) | undefined;
     let disposed = false;
     void listenQueueChanged(() => {
       void refreshAll();
     }).then((fn) => {
       if (disposed) fn();
-      else unlisten = fn;
+      else unlistenQueue = fn;
+    });
+    void listenDownloadProgress((payload) => {
+      setProgress((current) => ({ ...current, [payload.id]: payload }));
+      setSparklines((current) => {
+        const series = current[payload.id] ?? [];
+        return {
+          ...current,
+          [payload.id]: [...series.slice(-59), payload.speedBps],
+        };
+      });
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlistenProgress = fn;
+    });
+    void listenToolsUpdated((report) => {
+      const updatedNames = report.results
+        .filter((item) => item.status === "installed" || item.status === "updated")
+        .map((item) => item.name);
+      if (updatedNames.length > 0) {
+        notify(
+          "success",
+          makeT(language)("toolsUpdatedToast", { tools: updatedNames.join(", ") }),
+        );
+      }
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlistenTools = fn;
     });
     return () => {
       disposed = true;
-      unlisten?.();
+      unlistenQueue?.();
+      unlistenProgress?.();
+      unlistenTools?.();
     };
-  }, [refreshAll]);
+  }, [refreshAll, language, notify]);
+
+  // Fallback poll keeps totals and speeds fresh even if an event is missed.
+  useEffect(() => {
+    if (!isTauri) return;
+    const hasActive = queue.some(
+      (item) =>
+        item.status === "downloading" || item.status === "queued",
+    );
+    const timer = window.setInterval(() => {
+      if (hasActive || tab === "downloads") {
+        void refreshQueue();
+        void refreshTelemetry();
+      }
+    }, hasActive ? 1200 : 4000);
+    return () => window.clearInterval(timer);
+  }, [queue, tab, refreshQueue, refreshTelemetry]);
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -129,111 +351,238 @@ export default function App() {
   }, [language]);
 
   useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    window.localStorage.setItem("zylra-theme", theme);
+  }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.dataset.accent = accent;
+    window.localStorage.setItem("zylra-accent", accent);
+  }, [accent]);
+
+  useEffect(() => {
     if (tab === "history") void refreshHistory();
   }, [tab, refreshHistory]);
 
   useEffect(() => {
-    if (!banner) return;
-    const timer = window.setTimeout(() => setBanner(null), 7000);
-    return () => window.clearTimeout(timer);
-  }, [banner]);
-
-  useEffect(() => {
-    if (settings.language !== language) {
-      setLanguage(settings.language);
-    }
+    if (settings.language !== language) setLanguage(settings.language);
   }, [settings.language, language]);
 
   const saveSettings = useCallback(
     async (next: Settings) => {
+      const previous = settings;
       setSettings(next);
       setLanguage(next.language);
+      setAccent(next.accent);
+      setTheme(next.theme);
       if (!isTauri) return;
       try {
         const saved = await api.saveSettings(next);
         setSettings(saved);
         setLanguage(saved.language);
+        setAccent(saved.accent);
+        setTheme(saved.theme);
       } catch (error) {
+        setSettings(previous);
         const message = error instanceof Error ? error.message : String(error);
         notify("error", `${makeT(next.language)("actionFailed")}: ${message}`);
       }
     },
-    [notify],
+    [notify, settings],
   );
 
   const changeLanguage = useCallback(
     (next: Language) => {
-      setLanguage(next);
       void saveSettings({ ...settings, language: next });
     },
     [saveSettings, settings],
   );
 
-  const navItems: { key: Tab; label: string }[] = [
-    { key: "downloads", label: t("navDownloads") },
-    { key: "history", label: t("navHistory") },
-    { key: "settings", label: t("navSettings") },
+  const toggleTurtle = useCallback(async () => {
+    if (!isTauri) return;
+    try {
+      const on = await api.toggleTurtleMode();
+      setSettings((current) => ({ ...current, turtleMode: on }));
+      notify(
+        "info",
+        on ? makeT(language)("turtleOn") : makeT(language)("turtleOff"),
+      );
+    } catch (error) {
+      notify("error", String(error));
+    }
+  }, [language, notify]);
+
+  const openPlayer = useCallback(
+    async (kind: "queue" | "history", id: number) => {
+      if (!isTauri) return;
+      try {
+        const info = await api.prepareMediaPlayback(kind, id);
+        setPlayingMedia(info);
+      } catch (error) {
+        notify("error", String(error));
+      }
+    },
+    [notify],
+  );
+
+  const navItems: { key: Tab; label: string; icon: string }[] = [
+    { key: "downloads", label: t("navDownloads"), icon: "download" },
+    { key: "history", label: t("navHistory"), icon: "history" },
+    { key: "settings", label: t("navSettings"), icon: "settings" },
   ];
+
+  const activeCount =
+    queue.filter((item) => item.status === "downloading").length;
 
   return (
     <div className="app-shell">
-      <header className="app-header">
+      <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark" aria-hidden="true">
-            Z
+            <svg viewBox="0 0 32 32" width="26" height="26">
+              <path
+                d="M8 7h16L10 25h15"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
           </div>
-          <div>
-            <h1>{t("appName")}</h1>
-            <p>{t("tagline")}</p>
+          <div className="brand-text">
+            <strong>{t("appName")}</strong>
+            <span>{t("tagline")}</span>
           </div>
         </div>
 
-        <nav className="tabs" aria-label={t("appName")}>
+        <nav className="nav" aria-label={t("appName")}>
           {navItems.map((item) => (
             <button
               key={item.key}
               type="button"
-              className={tab === item.key ? "tab active" : "tab"}
+              className={tab === item.key ? "nav-item active" : "nav-item"}
               onClick={() => setTab(item.key)}
             >
-              {item.label}
+              <Icon name={item.icon} />
+              <span>{item.label}</span>
+              {item.key === "downloads" && activeCount > 0 && (
+                <em className="nav-badge">{activeCount}</em>
+              )}
             </button>
           ))}
         </nav>
 
-        <div className="language-toggle" role="group" aria-label={t("languageLabel")}>
-          <button
-            type="button"
-            className={language === "en" ? "active" : ""}
-            onClick={() => changeLanguage("en")}
-          >
-            EN
-          </button>
-          <button
-            type="button"
-            className={language === "ar" ? "active" : ""}
-            onClick={() => changeLanguage("ar")}
-          >
-            ع
-          </button>
-        </div>
-      </header>
+        <div className="sidebar-spacer" />
 
-      {banner && (
-        <div className={`banner ${banner.kind}`} role="status">
-          <span>{banner.text}</span>
+        <div className="sidebar-panel">
+          <div className="telemetry-block">
+            <span className="eyebrow">{t("totalSpeed")}</span>
+            <strong className="telemetry-speed">
+              {formatSpeed(telemetry?.totalSpeedBps ?? 0)}
+            </strong>
+            <span className="muted small">
+              {t("activeDownloads")}: {telemetry?.activeCount ?? 0}
+            </span>
+          </div>
+
           <button
             type="button"
-            className="banner-close"
-            onClick={() => setBanner(null)}
-            aria-label={t("close")}
+            className={settings.turtleMode ? "turtle-button on" : "turtle-button"}
+            onClick={() => void toggleTurtle()}
+            title={t("turtleHint")}
           >
-            ×
+            <Icon name="turtle" />
+            <span>{settings.turtleMode ? t("turtleOn") : t("turtleMode")}</span>
           </button>
+
+          <div className="theme-switch" role="group" aria-label={t("themeLabel")}>
+            {(["dark", "light", "system"] as Theme[]).map((value) => (
+              <button
+                key={value}
+                type="button"
+                className={theme === value ? "active" : ""}
+                onClick={() => void saveSettings({ ...settings, theme: value })}
+                aria-label={t(
+                  value === "dark"
+                    ? "themeDark"
+                    : value === "light"
+                      ? "themeLight"
+                      : "themeSystem",
+                )}
+                title={t(
+                  value === "dark"
+                    ? "themeDark"
+                    : value === "light"
+                      ? "themeLight"
+                      : "themeSystem",
+                )}
+              >
+                <Icon
+                  name={value === "dark" ? "moon" : value === "light" ? "sun" : "monitor"}
+                  size={15}
+                />
+              </button>
+            ))}
+          </div>
+
+          <div className="language-toggle" role="group" aria-label={t("languageLabel")}>
+            <button
+              type="button"
+              className={language === "en" ? "active" : ""}
+              onClick={() => changeLanguage("en")}
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              className={language === "ar" ? "active" : ""}
+              onClick={() => changeLanguage("ar")}
+            >
+              ع
+            </button>
+          </div>
         </div>
-      )}
+      </aside>
 
       <main className="app-main">
+        <header className="topbar">
+          <div>
+            <h1>{t(tab === "downloads" ? "navDownloads" : tab === "history" ? "navHistory" : "navSettings")}</h1>
+            <p className="muted small">
+              {tab === "downloads"
+                ? t("queueSummary", {
+                    queued: queue.filter((item) => item.status === "queued").length,
+                    active: activeCount,
+                    done: queue.filter((item) => item.status === "completed").length,
+                  })
+                : tab === "history"
+                  ? t("historyTitle")
+                  : t("settingsSubtitle")}
+            </p>
+          </div>
+          <div className="topbar-actions">
+            <div className="mini-telemetry">
+              <span>{formatSpeed(telemetry?.totalSpeedBps ?? 0)}</span>
+              <small>{t("downloadedTotal")} {formatBytesShort(telemetry?.downloadedBytes ?? 0)}</small>
+            </div>
+            <button
+              type="button"
+              className="icon-button"
+              onClick={() => void refreshAll()}
+              title={t("refresh")}
+              aria-label={t("refresh")}
+            >
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                <path d="M3 12a9 9 0 0 1 15.5-6.2L21 8" />
+                <path d="M21 4v4h-4" />
+                <path d="M21 12a9 9 0 0 1-15.5 6.2L3 16" />
+                <path d="M3 20v-4h4" />
+              </svg>
+            </button>
+          </div>
+        </header>
+
         {!ready ? (
           <div className="loading">{t("loading")}</div>
         ) : tab === "downloads" ? (
@@ -241,7 +590,11 @@ export default function App() {
             t={t}
             settings={settings}
             items={queue}
+            telemetry={telemetry}
+            progress={progress}
+            sparklines={sparklines}
             onChanged={() => void refreshAll()}
+            onPlay={(id) => void openPlayer("queue", id)}
             notify={notify}
           />
         ) : tab === "history" ? (
@@ -250,21 +603,63 @@ export default function App() {
             language={language}
             items={history}
             onChanged={() => void refreshAll()}
+            onPlay={(id) => void openPlayer("history", id)}
             notify={notify}
           />
         ) : (
           <SettingsView
             t={t}
             settings={settings}
+            runtimeVersion={null}
             onSaved={(next) => {
               setSettings(next);
               setLanguage(next.language);
+              setAccent(next.accent);
+              setTheme(next.theme);
               void refreshAll();
             }}
             notify={notify}
           />
         )}
       </main>
+
+      {pendingUpdate && (
+        <UpdateModal
+          t={t}
+          info={pendingUpdate}
+          onClose={() => setPendingUpdate(null)}
+          notify={notify}
+        />
+      )}
+
+      {playingMedia && (
+        <MediaPlayerModal
+          t={t}
+          media={playingMedia}
+          onClose={() => setPlayingMedia(null)}
+          notify={notify}
+        />
+      )}
+
+      {toast && (
+        <Toast
+          toast={toast}
+          onDone={() => setToast(null)}
+          closeLabel={t("close")}
+        />
+      )}
     </div>
   );
+}
+
+function formatBytesShort(bytes: number): string {
+  if (!bytes) return "0 B";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(value >= 100 ? 0 : 1)} ${units[unit]}`;
 }

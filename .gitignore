@@ -33,3 +33,7 @@ TASK.md
 TASK_COMPLETION.md
 opencode.json
 .opencode/
+
+# updater signing keys (never commit)
+.updater-key
+.updater-key.pub

@@ -4,7 +4,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
-use crate::models::{DownloadItem, HistoryItem, NewQueueItem, QueueRow, Settings};
+use crate::models::{
+    DownloadItem, HistoryItem, NewQueueItem, QueueRow, SegmentRecord, Settings, Telemetry,
+    TelemetryItem,
+};
 use crate::ytdlp::ProgressUpdate;
 
 pub struct Db {
@@ -100,23 +103,205 @@ const SCHEMA_V1: &str = "CREATE TABLE IF NOT EXISTS settings (
     CREATE INDEX IF NOT EXISTS history_completed_idx
         ON history(completed_at DESC);";
 
-const MIGRATIONS: &[&str] = &[SCHEMA_V1];
+const SCHEMA_V2_SEGMENTS: &str = "CREATE TABLE IF NOT EXISTS download_segments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        queue_id INTEGER NOT NULL,
+        segment_index INTEGER NOT NULL,
+        start_byte INTEGER NOT NULL,
+        end_byte INTEGER NOT NULL,
+        downloaded INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL,
+        UNIQUE(queue_id, segment_index),
+        FOREIGN KEY(queue_id) REFERENCES queue(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS download_segments_queue_idx
+        ON download_segments(queue_id, segment_index);";
+
+const QUEUE_COLUMNS_V2: &[(&str, &str)] = &[
+    ("engine", "TEXT NOT NULL DEFAULT 'auto'"),
+    ("thumbnail_url", "TEXT NOT NULL DEFAULT ''"),
+    ("total_bytes", "INTEGER NOT NULL DEFAULT 0"),
+    ("downloaded_bytes", "INTEGER NOT NULL DEFAULT 0"),
+    ("connections", "INTEGER NOT NULL DEFAULT 8"),
+    ("expected_sha256", "TEXT NOT NULL DEFAULT ''"),
+    ("verified_sha256", "TEXT NOT NULL DEFAULT ''"),
+    ("allow_playlist", "INTEGER NOT NULL DEFAULT 0"),
+    ("download_subtitles", "INTEGER NOT NULL DEFAULT 0"),
+    ("subtitle_langs", "TEXT NOT NULL DEFAULT ''"),
+    ("category", "TEXT NOT NULL DEFAULT ''"),
+    ("speed_bps", "INTEGER NOT NULL DEFAULT 0"),
+    ("etag", "TEXT NOT NULL DEFAULT ''"),
+    ("source_url", "TEXT NOT NULL DEFAULT ''"),
+];
+
+const SETTINGS_COLUMNS_V2: &[(&str, &str)] = &[
+    ("theme", "TEXT NOT NULL DEFAULT 'dark'"),
+    ("accent", "TEXT NOT NULL DEFAULT 'emerald'"),
+    ("max_concurrent_downloads", "INTEGER NOT NULL DEFAULT 3"),
+    ("idm_connections", "INTEGER NOT NULL DEFAULT 8"),
+    ("smart_categories", "INTEGER NOT NULL DEFAULT 1"),
+    ("turtle_mode", "INTEGER NOT NULL DEFAULT 0"),
+    ("turtle_rate_limit", "TEXT NOT NULL DEFAULT '256K'"),
+    ("minimize_to_tray", "INTEGER NOT NULL DEFAULT 0"),
+    ("notify_on_complete", "INTEGER NOT NULL DEFAULT 1"),
+    ("auto_check_app_updates", "INTEGER NOT NULL DEFAULT 1"),
+    ("clipboard_watch", "INTEGER NOT NULL DEFAULT 1"),
+];
+
+const QUEUE_COLUMNS_V3: &[(&str, &str)] = &[
+    ("video_format_id", "TEXT NOT NULL DEFAULT ''"),
+    ("audio_format_id", "TEXT NOT NULL DEFAULT ''"),
+];
+
+const SETTINGS_COLUMNS_V3: &[(&str, &str)] = &[
+    ("auto_install_tools", "INTEGER NOT NULL DEFAULT 1"),
+    ("auto_update_tools", "INTEGER NOT NULL DEFAULT 1"),
+];
+
+fn column_exists(conn: &Connection, table: &str, column: &str) -> Result<bool, String> {
+    let mut statement = conn
+        .prepare(&format!("PRAGMA table_info({table})"))
+        .map_err(|error| format!("cannot inspect table {table}: {error}"))?;
+    let mut rows = statement
+        .query([])
+        .map_err(|error| format!("cannot inspect table {table}: {error}"))?;
+    while let Some(row) = rows
+        .next()
+        .map_err(|error| format!("cannot read table info for {table}: {error}"))?
+    {
+        let name: String = row
+            .get(1)
+            .map_err(|error| format!("cannot read column name: {error}"))?;
+        if name.eq_ignore_ascii_case(column) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn ensure_column(
+    conn: &Connection,
+    table: &str,
+    column: &str,
+    declaration: &str,
+) -> Result<(), String> {
+    if column_exists(conn, table, column)? {
+        return Ok(());
+    }
+    conn.execute_batch(&format!(
+        "ALTER TABLE {table} ADD COLUMN {column} {declaration};"
+    ))
+    .map_err(|error| format!("cannot add column {table}.{column}: {error}"))
+}
 
 fn migrate(conn: &Connection) -> Result<(), String> {
     let current: i64 = conn
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(|error| format!("cannot read database schema version: {error}"))?;
-    for (index, sql) in MIGRATIONS.iter().enumerate() {
-        let version = (index + 1) as i64;
-        if current >= version {
-            continue;
-        }
-        conn.execute_batch(sql)
-            .map_err(|error| format!("cannot apply database migration {version}: {error}"))?;
-        conn.pragma_update(None, "user_version", version)
+
+    if current < 1 {
+        conn.execute_batch(SCHEMA_V1)
+            .map_err(|error| format!("cannot apply database migration 1: {error}"))?;
+        conn.pragma_update(None, "user_version", 1_i64)
             .map_err(|error| format!("cannot record database schema version: {error}"))?;
     }
+
+    if current < 2 {
+        for (column, declaration) in QUEUE_COLUMNS_V2 {
+            ensure_column(conn, "queue", column, declaration)?;
+        }
+        for (column, declaration) in SETTINGS_COLUMNS_V2 {
+            ensure_column(conn, "settings", column, declaration)?;
+        }
+        conn.execute_batch(SCHEMA_V2_SEGMENTS)
+            .map_err(|error| format!("cannot create download segments table: {error}"))?;
+        conn.pragma_update(None, "user_version", 2_i64)
+            .map_err(|error| format!("cannot record database schema version: {error}"))?;
+    }
+
+    if current < 3 {
+        for (column, declaration) in QUEUE_COLUMNS_V3 {
+            ensure_column(conn, "queue", column, declaration)?;
+        }
+        for (column, declaration) in SETTINGS_COLUMNS_V3 {
+            ensure_column(conn, "settings", column, declaration)?;
+        }
+        conn.pragma_update(None, "user_version", 3_i64)
+            .map_err(|error| format!("cannot record database schema version: {error}"))?;
+    }
+
     Ok(())
+}
+
+const SETTINGS_SELECT: &str =
+    "SELECT download_dir, language, preset, template, concurrent_fragments,
+            sponsorblock_enabled, sponsorblock_mode, sponsorblock_categories,
+            proxy, rate_limit, theme, accent, max_concurrent_downloads, idm_connections,
+            smart_categories, turtle_mode, turtle_rate_limit, minimize_to_tray,
+            notify_on_complete, auto_check_app_updates, auto_install_tools, auto_update_tools
+     FROM settings WHERE id = 1";
+
+const SETTINGS_WRITE: &str = "INSERT OR REPLACE INTO settings
+     (id, download_dir, language, preset, template, concurrent_fragments,
+      sponsorblock_enabled, sponsorblock_mode, sponsorblock_categories,
+      proxy, rate_limit, theme, accent, max_concurrent_downloads, idm_connections,
+      smart_categories, turtle_mode, turtle_rate_limit, minimize_to_tray,
+      notify_on_complete, auto_check_app_updates, auto_install_tools, auto_update_tools)
+     VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
+             ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)";
+
+fn read_settings(row: &Row<'_>) -> rusqlite::Result<Settings> {
+    Ok(Settings {
+        download_dir: row.get(0)?,
+        language: row.get(1)?,
+        preset: row.get(2)?,
+        template: row.get(3)?,
+        concurrent_fragments: row.get(4)?,
+        sponsorblock_enabled: row.get(5)?,
+        sponsorblock_mode: row.get(6)?,
+        sponsorblock_categories: row.get(7)?,
+        proxy: row.get(8)?,
+        rate_limit: row.get(9)?,
+        theme: row.get(10)?,
+        accent: row.get(11)?,
+        max_concurrent_downloads: row.get(12)?,
+        idm_connections: row.get(13)?,
+        smart_categories: row.get(14)?,
+        turtle_mode: row.get(15)?,
+        turtle_rate_limit: row.get(16)?,
+        minimize_to_tray: row.get(17)?,
+        notify_on_complete: row.get(18)?,
+        auto_check_app_updates: row.get(19)?,
+        auto_install_tools: row.get(20)?,
+        auto_update_tools: row.get(21)?,
+    })
+}
+
+fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSql; 22] {
+    [
+        &settings.download_dir,
+        &settings.language,
+        &settings.preset,
+        &settings.template,
+        &settings.concurrent_fragments,
+        &settings.sponsorblock_enabled,
+        &settings.sponsorblock_mode,
+        &settings.sponsorblock_categories,
+        &settings.proxy,
+        &settings.rate_limit,
+        &settings.theme,
+        &settings.accent,
+        &settings.max_concurrent_downloads,
+        &settings.idm_connections,
+        &settings.smart_categories,
+        &settings.turtle_mode,
+        &settings.turtle_rate_limit,
+        &settings.minimize_to_tray,
+        &settings.notify_on_complete,
+        &settings.auto_check_app_updates,
+        &settings.auto_install_tools,
+        &settings.auto_update_tools,
+    ]
 }
 
 impl Db {
@@ -180,52 +365,24 @@ impl Db {
 
     pub fn get_settings(&self) -> Result<Settings, String> {
         let conn = self.lock()?;
-        conn.query_row(
-            "SELECT download_dir, language, preset, template, concurrent_fragments,
-                    sponsorblock_enabled, sponsorblock_mode, sponsorblock_categories,
-                    proxy, rate_limit
-             FROM settings WHERE id = 1",
-            [],
-            |row| {
-                Ok(Settings {
-                    download_dir: row.get(0)?,
-                    language: row.get(1)?,
-                    preset: row.get(2)?,
-                    template: row.get(3)?,
-                    concurrent_fragments: row.get(4)?,
-                    sponsorblock_enabled: row.get(5)?,
-                    sponsorblock_mode: row.get(6)?,
-                    sponsorblock_categories: row.get(7)?,
-                    proxy: row.get(8)?,
-                    rate_limit: row.get(9)?,
-                })
-            },
+        conn.query_row(SETTINGS_SELECT, [], read_settings)
+            .map_err(|error| format!("cannot read settings: {error}"))
+    }
+
+    pub fn update_download_dir(&self, download_dir: &str) -> Result<(), String> {
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE settings SET download_dir = ?1 WHERE id = 1",
+            params![download_dir],
         )
-        .map_err(|error| format!("cannot read settings: {error}"))
+        .map_err(|error| format!("cannot update download directory: {error}"))?;
+        Ok(())
     }
 
     pub fn save_settings(&self, settings: &Settings) -> Result<(), String> {
         let conn = self.lock()?;
-        conn.execute(
-            "INSERT OR REPLACE INTO settings
-             (id, download_dir, language, preset, template, concurrent_fragments,
-              sponsorblock_enabled, sponsorblock_mode, sponsorblock_categories,
-              proxy, rate_limit)
-             VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![
-                settings.download_dir,
-                settings.language,
-                settings.preset,
-                settings.template,
-                settings.concurrent_fragments,
-                settings.sponsorblock_enabled,
-                settings.sponsorblock_mode,
-                settings.sponsorblock_categories,
-                settings.proxy,
-                settings.rate_limit,
-            ],
-        )
-        .map_err(|error| format!("cannot save settings: {error}"))?;
+        conn.execute(SETTINGS_WRITE, write_settings_params(settings))
+            .map_err(|error| format!("cannot save settings: {error}"))?;
         Ok(())
     }
 
@@ -238,9 +395,12 @@ impl Db {
               fragment_index, fragment_count, file_path, error, preset, template,
               download_dir, concurrent_fragments, sponsorblock_enabled,
               sponsorblock_mode, sponsorblock_categories, trim_start, trim_end,
-              proxy, rate_limit, retry_count, created_at, updated_at)
+              proxy, rate_limit, retry_count, created_at, updated_at,
+              engine, thumbnail_url, connections, allow_playlist, download_subtitles,
+              subtitle_langs, category, video_format_id, audio_format_id)
              VALUES (?1, ?2, ?3, ?4, 'queued', 0, '', '', NULL, NULL, '', '',
-                     ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 0, ?16, ?16)",
+                     ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 0, ?16, ?16,
+                     ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
             params![
                 item.url,
                 item.title,
@@ -258,6 +418,15 @@ impl Db {
                 item.proxy,
                 item.rate_limit,
                 now,
+                item.engine,
+                item.thumbnail_url,
+                item.connections,
+                item.allow_playlist,
+                item.download_subtitles,
+                item.subtitle_langs,
+                item.category,
+                item.video_format_id,
+                item.audio_format_id,
             ],
         )
         .map_err(|error| format!("cannot add queue item: {error}"))?;
@@ -270,7 +439,10 @@ impl Db {
             .prepare(
                 "SELECT id, url, title, extractor, video_id, status, progress, speed,
                         eta, fragment_index, fragment_count, file_path, error, preset,
-                        created_at, updated_at, retry_count
+                        created_at, updated_at, retry_count, engine, thumbnail_url,
+                        total_bytes, downloaded_bytes, connections, speed_bps, category,
+                        allow_playlist, download_subtitles, subtitle_langs,
+                        video_format_id, audio_format_id
                  FROM queue ORDER BY id DESC",
             )
             .map_err(|error| format!("cannot prepare queue query: {error}"))?;
@@ -285,10 +457,14 @@ impl Db {
         let conn = self.lock()?;
         conn.query_row(
             "SELECT id, url, title, extractor, video_id, status, progress, speed, eta,
-                    fragment_index, fragment_count, file_path, error, preset, template,
-                    download_dir, concurrent_fragments, sponsorblock_enabled,
+                    fragment_index, fragment_count, file_path, error, preset,
+                    created_at, updated_at, retry_count,
+                    template, download_dir, concurrent_fragments, sponsorblock_enabled,
                     sponsorblock_mode, sponsorblock_categories, trim_start, trim_end,
-                    proxy, rate_limit, retry_count, created_at, updated_at
+                    proxy, rate_limit, engine, thumbnail_url, total_bytes,
+                    downloaded_bytes, connections, speed_bps, expected_sha256,
+                    verified_sha256, allow_playlist, download_subtitles, subtitle_langs,
+                    category, etag, source_url, video_format_id, audio_format_id
              FROM queue WHERE id = ?1",
             params![id],
             map_queue_row,
@@ -297,15 +473,36 @@ impl Db {
         .map_err(|error| format!("cannot read queue item: {error}"))
     }
 
-    pub fn next_queued_id(&self) -> Result<Option<i64>, String> {
+    pub fn get_playable_item(
+        &self,
+        kind: &str,
+        id: i64,
+    ) -> Result<Option<(String, String)>, String> {
         let conn = self.lock()?;
-        conn.query_row(
-            "SELECT id FROM queue WHERE status = 'queued' ORDER BY id ASC LIMIT 1",
-            [],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|error| format!("cannot find next queue item: {error}"))
+        let sql = match kind {
+            "queue" => "SELECT title, file_path FROM queue WHERE id = ?1 AND status = 'completed'",
+            "history" => "SELECT title, file_path FROM history WHERE id = ?1",
+            _ => return Err("unknown media source".to_string()),
+        };
+        conn.query_row(sql, params![id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()
+            .map_err(|error| format!("cannot read media item: {error}"))
+    }
+
+    pub fn list_queued_ids(&self) -> Result<Vec<i64>, String> {
+        let conn = self.lock()?;
+        let mut statement = conn
+            .prepare("SELECT id FROM queue WHERE status = 'queued' ORDER BY id ASC")
+            .map_err(|error| format!("cannot prepare queue query: {error}"))?;
+        let rows = statement
+            .query_map([], |row| row.get::<_, i64>(0))
+            .map_err(|error| format!("cannot read queued ids: {error}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|error| format!("cannot map queued ids: {error}"))
+    }
+
+    pub fn next_queued_id(&self) -> Result<Option<i64>, String> {
+        Ok(self.list_queued_ids()?.into_iter().next())
     }
 
     pub fn find_duplicate_metadata(
@@ -369,7 +566,7 @@ impl Db {
     pub fn mark_downloading(&self, id: i64) -> Result<(), String> {
         let conn = self.lock()?;
         conn.execute(
-            "UPDATE queue SET status = 'downloading', speed = '', eta = '',
+            "UPDATE queue SET status = 'downloading', speed = '', eta = '', speed_bps = 0,
                     error = '', updated_at = ?2
              WHERE id = ?1",
             params![id, now_secs()],
@@ -382,7 +579,7 @@ impl Db {
         let conn = self.lock()?;
         conn.execute(
             "UPDATE queue SET status = 'queued', error = '', speed = '', eta = '',
-                    updated_at = ?2
+                    speed_bps = 0, updated_at = ?2
              WHERE id = ?1",
             params![id, now_secs()],
         )
@@ -395,18 +592,25 @@ impl Db {
         conn.execute(
             "UPDATE queue SET status = 'queued', error = '', speed = '', eta = '',
                     progress = 0, fragment_index = NULL, fragment_count = NULL,
+                    downloaded_bytes = 0, speed_bps = 0,
                     retry_count = retry_count + 1, updated_at = ?2
              WHERE id = ?1",
             params![id, now_secs()],
         )
         .map_err(|error| format!("cannot retry item: {error}"))?;
+        conn.execute(
+            "DELETE FROM download_segments WHERE queue_id = ?1",
+            params![id],
+        )
+        .map_err(|error| format!("cannot clear retry segments: {error}"))?;
         Ok(())
     }
 
     pub fn mark_paused(&self, id: i64) -> Result<(), String> {
         let conn = self.lock()?;
         conn.execute(
-            "UPDATE queue SET status = 'paused', speed = '', eta = '', updated_at = ?2
+            "UPDATE queue SET status = 'paused', speed = '', eta = '', speed_bps = 0,
+                    updated_at = ?2
              WHERE id = ?1 AND status IN ('queued', 'downloading')",
             params![id, now_secs()],
         )
@@ -418,11 +622,18 @@ impl Db {
         let conn = self.lock()?;
         conn.execute(
             "UPDATE queue SET status = 'completed', progress = 100, speed = '', eta = '',
-                    file_path = ?2, error = '', updated_at = ?3
+                    file_path = ?2, error = '', speed_bps = 0,
+                    downloaded_bytes = CASE WHEN total_bytes > 0 THEN total_bytes ELSE downloaded_bytes END,
+                    updated_at = ?3
              WHERE id = ?1",
             params![id, file_path, now_secs()],
         )
         .map_err(|error| format!("cannot mark item completed: {error}"))?;
+        conn.execute(
+            "DELETE FROM download_segments WHERE queue_id = ?1",
+            params![id],
+        )
+        .map_err(|error| format!("cannot clear completed segments: {error}"))?;
         Ok(())
     }
 
@@ -430,7 +641,7 @@ impl Db {
         let conn = self.lock()?;
         conn.execute(
             "UPDATE queue SET status = 'error', speed = '', eta = '', error = ?2,
-                    updated_at = ?3
+                    speed_bps = 0, updated_at = ?3
              WHERE id = ?1",
             params![id, error, now_secs()],
         )
@@ -459,6 +670,29 @@ impl Db {
         Ok(())
     }
 
+    pub fn update_metadata_extended(
+        &self,
+        id: i64,
+        extractor: &str,
+        video_id: &str,
+        title: &str,
+        thumbnail_url: &str,
+    ) -> Result<(), String> {
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE queue SET
+                extractor = CASE WHEN ?2 = '' THEN extractor ELSE ?2 END,
+                video_id = CASE WHEN ?3 = '' THEN video_id ELSE ?3 END,
+                title = CASE WHEN ?4 = '' THEN title ELSE ?4 END,
+                thumbnail_url = CASE WHEN ?5 = '' THEN thumbnail_url ELSE ?5 END,
+                updated_at = ?6
+             WHERE id = ?1",
+            params![id, extractor, video_id, title, thumbnail_url, now_secs()],
+        )
+        .map_err(|error| format!("cannot update item metadata: {error}"))?;
+        Ok(())
+    }
+
     pub fn set_file_path(&self, id: i64, file_path: &str) -> Result<(), String> {
         let conn = self.lock()?;
         conn.execute(
@@ -469,11 +703,50 @@ impl Db {
         Ok(())
     }
 
+    pub fn set_engine_info(
+        &self,
+        id: i64,
+        engine: &str,
+        etag: &str,
+        source_url: &str,
+        total_bytes: u64,
+        connections: u32,
+    ) -> Result<(), String> {
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE queue SET engine = ?2, etag = ?3, source_url = ?4,
+                    total_bytes = ?5, connections = ?6, updated_at = ?7
+             WHERE id = ?1",
+            params![
+                id,
+                engine,
+                etag,
+                source_url,
+                total_bytes,
+                connections,
+                now_secs()
+            ],
+        )
+        .map_err(|error| format!("cannot record engine metadata: {error}"))?;
+        Ok(())
+    }
+
+    pub fn set_verified_sha256(&self, id: i64, digest: &str) -> Result<(), String> {
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE queue SET verified_sha256 = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, digest, now_secs()],
+        )
+        .map_err(|error| format!("cannot record checksum: {error}"))?;
+        Ok(())
+    }
+
     pub fn update_progress(&self, id: i64, progress: &ProgressUpdate) -> Result<(), String> {
         let conn = self.lock()?;
         conn.execute(
             "UPDATE queue SET progress = ?2, speed = ?3, eta = ?4,
-                    fragment_index = ?5, fragment_count = ?6, updated_at = ?7
+                    fragment_index = ?5, fragment_count = ?6, speed_bps = ?7,
+                    updated_at = ?8
              WHERE id = ?1 AND status = 'downloading'",
             params![
                 id,
@@ -482,10 +755,134 @@ impl Db {
                 progress.eta.clone().unwrap_or_default(),
                 progress.fragment_index,
                 progress.fragment_count,
+                progress.speed_bps,
                 now_secs(),
             ],
         )
         .map_err(|error| format!("cannot update progress: {error}"))?;
+        Ok(())
+    }
+
+    pub fn update_idm_progress(
+        &self,
+        id: i64,
+        downloaded: u64,
+        total: u64,
+        speed_bps: u64,
+        connections: u32,
+    ) -> Result<(), String> {
+        let percent = if total > 0 {
+            (downloaded as f64 / total as f64 * 100.0).clamp(0.0, 100.0)
+        } else {
+            0.0
+        };
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE queue SET progress = ?2, downloaded_bytes = ?3, total_bytes = ?4,
+                    speed_bps = ?5, connections = ?6, speed = '', eta = '',
+                    updated_at = ?7
+             WHERE id = ?1 AND status = 'downloading'",
+            params![
+                id,
+                percent,
+                downloaded,
+                total,
+                speed_bps,
+                connections,
+                now_secs()
+            ],
+        )
+        .map_err(|error| format!("cannot update IDM progress: {error}"))?;
+        Ok(())
+    }
+
+    pub fn replace_segments(
+        &self,
+        queue_id: i64,
+        segments: &[SegmentRecord],
+    ) -> Result<(), String> {
+        let mut conn = self.lock()?;
+        let transaction = conn
+            .transaction()
+            .map_err(|error| format!("cannot start segment transaction: {error}"))?;
+        transaction
+            .execute(
+                "DELETE FROM download_segments WHERE queue_id = ?1",
+                params![queue_id],
+            )
+            .map_err(|error| format!("cannot reset segments: {error}"))?;
+        let now = now_secs();
+        for segment in segments {
+            transaction
+                .execute(
+                    "INSERT INTO download_segments
+                     (queue_id, segment_index, start_byte, end_byte, downloaded, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![
+                        queue_id,
+                        segment.index,
+                        segment.start,
+                        segment.end,
+                        segment.downloaded,
+                        now
+                    ],
+                )
+                .map_err(|error| format!("cannot store segment: {error}"))?;
+        }
+        transaction
+            .commit()
+            .map_err(|error| format!("cannot commit segments: {error}"))
+    }
+
+    pub fn update_segments(&self, queue_id: i64, segments: &[SegmentRecord]) -> Result<(), String> {
+        let mut conn = self.lock()?;
+        let transaction = conn
+            .transaction()
+            .map_err(|error| format!("cannot start segment transaction: {error}"))?;
+        let now = now_secs();
+        for segment in segments {
+            transaction
+                .execute(
+                    "UPDATE download_segments SET downloaded = ?3, updated_at = ?4
+                     WHERE queue_id = ?1 AND segment_index = ?2",
+                    params![queue_id, segment.index, segment.downloaded, now],
+                )
+                .map_err(|error| format!("cannot update segment: {error}"))?;
+        }
+        transaction
+            .commit()
+            .map_err(|error| format!("cannot commit segments: {error}"))
+    }
+
+    pub fn load_segments(&self, queue_id: i64) -> Result<Vec<SegmentRecord>, String> {
+        let conn = self.lock()?;
+        let mut statement = conn
+            .prepare(
+                "SELECT segment_index, start_byte, end_byte, downloaded
+                 FROM download_segments WHERE queue_id = ?1 ORDER BY segment_index ASC",
+            )
+            .map_err(|error| format!("cannot prepare segment query: {error}"))?;
+        let rows = statement
+            .query_map(params![queue_id], |row| {
+                Ok(SegmentRecord {
+                    index: row.get(0)?,
+                    start: row.get(1)?,
+                    end: row.get(2)?,
+                    downloaded: row.get(3)?,
+                })
+            })
+            .map_err(|error| format!("cannot read segments: {error}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|error| format!("cannot map segments: {error}"))
+    }
+
+    pub fn clear_segments(&self, queue_id: i64) -> Result<(), String> {
+        let conn = self.lock()?;
+        conn.execute(
+            "DELETE FROM download_segments WHERE queue_id = ?1",
+            params![queue_id],
+        )
+        .map_err(|error| format!("cannot clear segments: {error}"))?;
         Ok(())
     }
 
@@ -505,10 +902,17 @@ impl Db {
         .map_err(|error| format!("cannot clear finished items: {error}"))
     }
 
+    pub fn clear_incomplete(&self) -> Result<usize, String> {
+        let conn = self.lock()?;
+        conn.execute("DELETE FROM queue WHERE status = 'queued'", [])
+            .map_err(|error| format!("cannot clear queued items: {error}"))
+    }
+
     pub fn recover_interrupted(&self) -> Result<usize, String> {
         let conn = self.lock()?;
         conn.execute(
-            "UPDATE queue SET status = 'paused', speed = '', eta = '', updated_at = ?1
+            "UPDATE queue SET status = 'paused', speed = '', eta = '', speed_bps = 0,
+                    updated_at = ?1
              WHERE status = 'downloading'",
             params![now_secs()],
         )
@@ -580,6 +984,43 @@ impl Db {
         conn.execute("DELETE FROM history", [])
             .map_err(|error| format!("cannot clear history: {error}"))
     }
+
+    pub fn telemetry(&self) -> Result<Telemetry, String> {
+        let conn = self.lock()?;
+        let mut statement = conn
+            .prepare(
+                "SELECT id, speed_bps, downloaded_bytes, total_bytes, connections
+                 FROM queue WHERE status = 'downloading' ORDER BY id ASC",
+            )
+            .map_err(|error| format!("cannot prepare telemetry query: {error}"))?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok(TelemetryItem {
+                    id: row.get(0)?,
+                    speed_bps: row.get(1)?,
+                    downloaded_bytes: row.get(2)?,
+                    total_bytes: row.get(3)?,
+                    connections: row.get(4)?,
+                })
+            })
+            .map_err(|error| format!("cannot read telemetry: {error}"))?;
+        let items = rows
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| format!("cannot map telemetry: {error}"))?;
+        let mut telemetry = Telemetry {
+            total_speed_bps: 0,
+            active_count: items.len() as u32,
+            downloaded_bytes: 0,
+            total_bytes: 0,
+            items,
+        };
+        for item in &telemetry.items {
+            telemetry.total_speed_bps += item.speed_bps;
+            telemetry.downloaded_bytes += item.downloaded_bytes;
+            telemetry.total_bytes += item.total_bytes;
+        }
+        Ok(telemetry)
+    }
 }
 
 fn map_history(row: &Row<'_>) -> rusqlite::Result<HistoryItem> {
@@ -617,6 +1058,18 @@ fn map_download_item(row: &Row<'_>) -> rusqlite::Result<DownloadItem> {
         created_at: row.get(14)?,
         updated_at: row.get(15)?,
         retry_count: row.get(16)?,
+        engine: row.get(17)?,
+        thumbnail_url: row.get(18)?,
+        total_bytes: row.get(19)?,
+        downloaded_bytes: row.get(20)?,
+        connections: row.get(21)?,
+        speed_bps: row.get(22)?,
+        category: row.get(23)?,
+        allow_playlist: row.get(24)?,
+        download_subtitles: row.get(25)?,
+        subtitle_langs: row.get(26)?,
+        video_format_id: row.get(27)?,
+        audio_format_id: row.get(28)?,
     })
 }
 
@@ -640,19 +1093,35 @@ fn map_queue_row(row: &Row<'_>) -> rusqlite::Result<QueueRow> {
         file_path: row.get(11)?,
         error: row.get(12)?,
         preset: row.get(13)?,
-        template: row.get(14)?,
-        download_dir: row.get(15)?,
-        concurrent_fragments: row.get(16)?,
-        sponsorblock_enabled: row.get(17)?,
-        sponsorblock_mode: row.get(18)?,
-        sponsorblock_categories: row.get(19)?,
-        trim_start: row.get(20)?,
-        trim_end: row.get(21)?,
-        proxy: row.get(22)?,
-        rate_limit: row.get(23)?,
-        retry_count: row.get(24)?,
-        created_at: row.get(25)?,
-        updated_at: row.get(26)?,
+        created_at: row.get(14)?,
+        updated_at: row.get(15)?,
+        retry_count: row.get(16)?,
+        template: row.get(17)?,
+        download_dir: row.get(18)?,
+        concurrent_fragments: row.get(19)?,
+        sponsorblock_enabled: row.get(20)?,
+        sponsorblock_mode: row.get(21)?,
+        sponsorblock_categories: row.get(22)?,
+        trim_start: row.get(23)?,
+        trim_end: row.get(24)?,
+        proxy: row.get(25)?,
+        rate_limit: row.get(26)?,
+        engine: row.get(27)?,
+        thumbnail_url: row.get(28)?,
+        total_bytes: row.get(29)?,
+        downloaded_bytes: row.get(30)?,
+        connections: row.get(31)?,
+        speed_bps: row.get(32)?,
+        expected_sha256: row.get(33)?,
+        verified_sha256: row.get(34)?,
+        allow_playlist: row.get(35)?,
+        download_subtitles: row.get(36)?,
+        subtitle_langs: row.get(37)?,
+        category: row.get(38)?,
+        etag: row.get(39)?,
+        source_url: row.get(40)?,
+        video_format_id: row.get(41)?,
+        audio_format_id: row.get(42)?,
     })
 }
 
@@ -660,6 +1129,35 @@ fn map_queue_row(row: &Row<'_>) -> rusqlite::Result<QueueRow> {
 mod tests {
     use super::*;
     use crate::models::Settings;
+
+    fn sample_item(url: &str) -> NewQueueItem {
+        NewQueueItem {
+            url: url.to_string(),
+            title: "Example".to_string(),
+            extractor: "youtube".to_string(),
+            video_id: "abc".to_string(),
+            preset: "best".to_string(),
+            template: "%(title)s.%(ext)s".to_string(),
+            download_dir: "/tmp/zylra-downloads".to_string(),
+            concurrent_fragments: 4,
+            sponsorblock_enabled: false,
+            sponsorblock_mode: "mark".to_string(),
+            sponsorblock_categories: "sponsor".to_string(),
+            trim_start: String::new(),
+            trim_end: String::new(),
+            proxy: String::new(),
+            rate_limit: String::new(),
+            engine: "auto".to_string(),
+            thumbnail_url: String::new(),
+            connections: 8,
+            allow_playlist: false,
+            download_subtitles: false,
+            subtitle_langs: String::new(),
+            category: "Videos".to_string(),
+            video_format_id: String::new(),
+            audio_format_id: String::new(),
+        }
+    }
 
     #[test]
     fn resume_state_is_limited_to_incomplete_items() {
@@ -685,35 +1183,46 @@ mod tests {
         db.init("/tmp/zylra-downloads").unwrap();
         let mut settings = db.get_settings().unwrap();
         assert_eq!(settings.download_dir, "/tmp/zylra-downloads");
+        assert_eq!(settings.accent, "emerald");
         settings.language = "ar".to_string();
         settings.concurrent_fragments = 8;
+        settings.accent = "sky".to_string();
+        settings.max_concurrent_downloads = 5;
+        settings.turtle_mode = true;
         db.save_settings(&settings).unwrap();
         let loaded = db.get_settings().unwrap();
         assert_eq!(loaded.language, "ar");
         assert_eq!(loaded.concurrent_fragments, 8);
+        assert_eq!(loaded.accent, "sky");
+        assert_eq!(loaded.max_concurrent_downloads, 5);
+        assert!(loaded.turtle_mode);
+    }
+
+    #[test]
+    fn migration_reaches_v3_and_adds_columns() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        let version: i64 = db
+            .conn
+            .lock()
+            .unwrap()
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 3);
+        let guard = db.conn.lock().unwrap();
+        assert!(column_exists(&guard, "queue", "engine").unwrap());
+        assert!(column_exists(&guard, "queue", "video_format_id").unwrap());
+        assert!(column_exists(&guard, "queue", "audio_format_id").unwrap());
+        assert!(column_exists(&guard, "settings", "accent").unwrap());
+        assert!(column_exists(&guard, "settings", "auto_install_tools").unwrap());
+        assert!(column_exists(&guard, "settings", "auto_update_tools").unwrap());
     }
 
     #[test]
     fn duplicate_metadata_is_detected_in_queue_and_history() {
         let db = Db::in_memory().unwrap();
         db.init("/tmp/zylra-downloads").unwrap();
-        let item = NewQueueItem {
-            url: "https://example.com/v".to_string(),
-            title: "Example".to_string(),
-            extractor: "youtube".to_string(),
-            video_id: "abc".to_string(),
-            preset: "best".to_string(),
-            template: "%(title)s.%(ext)s".to_string(),
-            download_dir: "/tmp/zylra-downloads".to_string(),
-            concurrent_fragments: 4,
-            sponsorblock_enabled: false,
-            sponsorblock_mode: "mark".to_string(),
-            sponsorblock_categories: "sponsor".to_string(),
-            trim_start: String::new(),
-            trim_end: String::new(),
-            proxy: String::new(),
-            rate_limit: String::new(),
-        };
+        let item = sample_item("https://example.com/v");
         let id = db.insert_queue(&item).unwrap();
         assert_eq!(
             db.find_duplicate_metadata("YouTube", "abc")
@@ -739,13 +1248,65 @@ mod tests {
         assert_eq!(db.search_history("EXAMPLE").unwrap().len(), 1);
         assert_eq!(db.search_history("example.com").unwrap().len(), 1);
         assert!(db.search_history("no-such-title").unwrap().is_empty());
-        let version: i64 = db
-            .conn
-            .lock()
-            .unwrap()
-            .pragma_query_value(None, "user_version", |row| row.get(0))
+    }
+
+    #[test]
+    fn segments_round_trip_and_cascade() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        let id = db
+            .insert_queue(&sample_item("https://example.com/a"))
             .unwrap();
-        assert_eq!(version, MIGRATIONS.len() as i64);
+        let segments = vec![
+            SegmentRecord {
+                index: 0,
+                start: 0,
+                end: 499,
+                downloaded: 200,
+            },
+            SegmentRecord {
+                index: 1,
+                start: 500,
+                end: 999,
+                downloaded: 0,
+            },
+        ];
+        db.replace_segments(id, &segments).unwrap();
+        let loaded = db.load_segments(id).unwrap();
+        assert_eq!(loaded.len(), 2);
+        assert_eq!(loaded[0].downloaded, 200);
+        db.update_segments(
+            id,
+            &[SegmentRecord {
+                index: 0,
+                start: 0,
+                end: 499,
+                downloaded: 500,
+            }],
+        )
+        .unwrap();
+        assert_eq!(db.load_segments(id).unwrap()[0].downloaded, 500);
+        db.delete_queue(id).unwrap();
+        assert!(db.load_segments(id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn idm_progress_updates_queue_totals() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        let id = db
+            .insert_queue(&sample_item("https://example.com/b"))
+            .unwrap();
+        db.mark_downloading(id).unwrap();
+        db.update_idm_progress(id, 500, 1000, 1024, 8).unwrap();
+        let row = db.get_queue_row(id).unwrap().unwrap();
+        assert_eq!(row.downloaded_bytes, 500);
+        assert_eq!(row.total_bytes, 1000);
+        assert_eq!(row.speed_bps, 1024);
+        assert!((row.progress - 50.0).abs() < f64::EPSILON);
+        let telemetry = db.telemetry().unwrap();
+        assert_eq!(telemetry.active_count, 1);
+        assert_eq!(telemetry.total_speed_bps, 1024);
     }
 
     #[test]
@@ -753,5 +1314,6 @@ mod tests {
         let settings = Settings::defaults("/tmp".to_string());
         assert_eq!(settings.preset, "best");
         assert!(settings.template.contains("%(title)s"));
+        assert_eq!(settings.idm_connections, 8);
     }
 }

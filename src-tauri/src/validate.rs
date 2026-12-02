@@ -25,11 +25,99 @@ pub fn normalize_language(raw: &str) -> Result<String, String> {
 pub fn validate_preset(raw: &str) -> Result<String, String> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "best" => Ok("best".to_string()),
-        "audio" => Ok("audio".to_string()),
+        "audio" | "audio_mp3" => Ok("audio_mp3".to_string()),
+        "audio_flac" => Ok("audio_flac".to_string()),
+        "360p" => Ok("360p".to_string()),
+        "480p" => Ok("480p".to_string()),
         "720p" => Ok("720p".to_string()),
         "1080p" => Ok("1080p".to_string()),
+        "1440p" => Ok("1440p".to_string()),
+        "4k" => Ok("4k".to_string()),
         _ => Err(format!("unknown preset: {}", raw.trim())),
     }
+}
+
+pub fn validate_format_id(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    if trimmed.len() > 64
+        || trimmed.starts_with('-')
+        || !trimmed
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '+' | '.'))
+    {
+        return Err("invalid media format selector".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+pub fn validate_audio_format(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("auto") {
+        return Ok(String::new());
+    }
+    match trimmed.to_ascii_lowercase().as_str() {
+        "mp3" | "m4a" | "opus" | "flac" | "wav" => Ok(trimmed.to_ascii_lowercase()),
+        _ => validate_format_id(trimmed),
+    }
+}
+
+pub fn validate_connections(value: u32) -> Result<u32, String> {
+    if (1..=16).contains(&value) {
+        Ok(value)
+    } else {
+        Err("IDM connections must be between 1 and 16".to_string())
+    }
+}
+
+pub fn validate_max_concurrent(value: u32) -> Result<u32, String> {
+    if (1..=6).contains(&value) {
+        Ok(value)
+    } else {
+        Err("concurrent downloads must be between 1 and 6".to_string())
+    }
+}
+
+pub fn validate_theme(raw: &str) -> Result<String, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "" | "dark" => Ok("dark".to_string()),
+        "light" => Ok("light".to_string()),
+        "system" => Ok("system".to_string()),
+        _ => Err("theme must be dark, light or system".to_string()),
+    }
+}
+
+pub fn validate_accent(raw: &str) -> Result<String, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "" | "emerald" => Ok("emerald".to_string()),
+        "sky" => Ok("sky".to_string()),
+        "vermilion" => Ok("vermilion".to_string()),
+        "cobalt" => Ok("cobalt".to_string()),
+        _ => Err("accent must be emerald, sky, vermilion or cobalt".to_string()),
+    }
+}
+
+pub fn validate_subtitle_langs(raw: &str) -> Result<String, String> {
+    let mut langs = Vec::new();
+    for piece in raw.split(',') {
+        let code = piece.trim();
+        if code.is_empty() {
+            continue;
+        }
+        if code.len() > 16
+            || !code
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+        {
+            return Err("subtitle languages must be comma separated language codes".to_string());
+        }
+        if !langs.contains(&code.to_string()) {
+            langs.push(code.to_string());
+        }
+    }
+    Ok(langs.join(","))
 }
 
 pub fn validate_concurrent_fragments(value: u32) -> Result<u32, String> {

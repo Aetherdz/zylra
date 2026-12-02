@@ -4,7 +4,7 @@ use std::process::{Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::models::{QueueRow, ToolInfo};
+use crate::models::QueueRow;
 use crate::validate::build_download_section;
 
 #[derive(Debug, Clone)]
@@ -12,6 +12,8 @@ pub struct ProbeMetadata {
     pub extractor: String,
     pub id: String,
     pub title: String,
+    pub thumbnail: String,
+    pub duration: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -21,6 +23,7 @@ pub struct ProgressUpdate {
     pub eta: Option<String>,
     pub fragment_index: Option<u32>,
     pub fragment_count: Option<u32>,
+    pub speed_bps: u64,
 }
 
 pub fn hidden_command(path: &Path) -> Command {
@@ -89,25 +92,45 @@ pub fn find_in_path(name: &str) -> Option<PathBuf> {
     None
 }
 
-pub fn managed_ytdlp_path(app_data_dir: &Path) -> PathBuf {
-    let name = if cfg!(windows) {
-        "yt-dlp.exe"
+pub fn managed_tool_path(app_data_dir: &Path, binary_name: &str) -> PathBuf {
+    let filename = if cfg!(windows) {
+        format!("{binary_name}.exe")
     } else {
-        "yt-dlp"
+        binary_name.to_string()
     };
-    app_data_dir.join("bin").join(name)
+    app_data_dir.join("bin").join(filename)
+}
+
+pub fn managed_ytdlp_path(app_data_dir: &Path) -> PathBuf {
+    managed_tool_path(app_data_dir, "yt-dlp")
+}
+
+pub fn managed_ffmpeg_path(app_data_dir: &Path) -> PathBuf {
+    managed_tool_path(app_data_dir, "ffmpeg")
+}
+
+pub fn managed_deno_path(app_data_dir: &Path) -> PathBuf {
+    managed_tool_path(app_data_dir, "deno")
+}
+
+pub fn resolve_tool(app_data_dir: &Path, binary_name: &str) -> Option<PathBuf> {
+    let managed = managed_tool_path(app_data_dir, binary_name);
+    if is_executable(&managed) {
+        return Some(managed);
+    }
+    find_in_path(binary_name)
 }
 
 pub fn resolve_ytdlp(app_data_dir: &Path) -> Option<PathBuf> {
-    if let Some(path) = find_in_path("yt-dlp") {
-        return Some(path);
-    }
-    let managed = managed_ytdlp_path(app_data_dir);
-    if is_executable(&managed) {
-        Some(managed)
-    } else {
-        None
-    }
+    resolve_tool(app_data_dir, "yt-dlp")
+}
+
+pub fn resolve_ffmpeg(app_data_dir: &Path) -> Option<PathBuf> {
+    resolve_tool(app_data_dir, "ffmpeg")
+}
+
+pub fn resolve_deno(app_data_dir: &Path) -> Option<PathBuf> {
+    resolve_tool(app_data_dir, "deno")
 }
 
 fn run_with_timeout(binary: &Path, args: &[String], timeout: Duration) -> Option<Output> {
@@ -150,27 +173,6 @@ pub fn version_of(binary: &Path, args: &[&str]) -> Option<String> {
     Some(line.chars().take(180).collect())
 }
 
-fn tool_info(binary_name: &str, display_name: &str, version_args: &[&str]) -> ToolInfo {
-    match find_in_path(binary_name) {
-        Some(path) => ToolInfo {
-            name: display_name.to_string(),
-            found: true,
-            path: Some(path.to_string_lossy().into_owned()),
-            version: version_of(&path, version_args),
-        },
-        None => ToolInfo {
-            name: display_name.to_string(),
-            found: false,
-            path: None,
-            version: None,
-        },
-    }
-}
-
-pub fn detect_tool(binary_name: &str, display_name: &str, version_args: &[&str]) -> ToolInfo {
-    tool_info(binary_name, display_name, version_args)
-}
-
 pub fn build_probe_args(url: &str) -> Vec<String> {
     vec![
         "--ignore-config".to_string(),
@@ -179,7 +181,7 @@ pub fn build_probe_args(url: &str) -> Vec<String> {
         "--no-playlist".to_string(),
         "--skip-download".to_string(),
         "--print".to_string(),
-        "%(extractor)s\t%(id)s\t%(title)s".to_string(),
+        "%(extractor)s\t%(id)s\t%(title)s\t%(thumbnail)s\t%(duration_string)s".to_string(),
         "--".to_string(),
         url.to_string(),
     ]
@@ -191,10 +193,12 @@ pub fn parse_probe_output(stdout: &str) -> Option<ProbeMetadata> {
         if line.is_empty() {
             continue;
         }
-        let mut parts = line.splitn(3, '\t');
+        let mut parts = line.splitn(5, '\t');
         let extractor = parts.next().unwrap_or("").trim().to_string();
         let id = parts.next().unwrap_or("").trim().to_string();
         let title = parts.next().unwrap_or("").trim().to_string();
+        let thumbnail = parts.next().unwrap_or("").trim().to_string();
+        let duration = parts.next().unwrap_or("").trim().to_string();
         if extractor.is_empty() && id.is_empty() && title.is_empty() {
             continue;
         }
@@ -202,6 +206,8 @@ pub fn parse_probe_output(stdout: &str) -> Option<ProbeMetadata> {
             extractor,
             id,
             title,
+            thumbnail,
+            duration,
         });
     }
     None
@@ -211,6 +217,245 @@ pub fn probe_url(binary: &Path, url: &str) -> Option<ProbeMetadata> {
     let args = build_probe_args(url);
     let output = run_with_timeout(binary, &args, Duration::from_secs(15))?;
     parse_probe_output(&String::from_utf8_lossy(&output.stdout))
+}
+
+fn format_duration_secs(seconds: u64) -> String {
+    let hours = seconds / 3600;
+    let mins = (seconds % 3600) / 60;
+    let secs = seconds % 60;
+    if hours > 0 {
+        format!("{hours}:{mins:02}:{secs:02}")
+    } else {
+        format!("{mins:02}:{secs:02}")
+    }
+}
+
+pub fn parse_probe_json_formats(
+    raw_json: &str,
+) -> Option<(ProbeMetadata, Vec<crate::models::MediaFormatOption>)> {
+    let root: serde_json::Value = serde_json::from_str(raw_json).ok()?;
+    let extractor = root
+        .get("extractor")
+        .or_else(|| root.get("extractor_key"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let id = root
+        .get("id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let title = root
+        .get("title")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let thumbnail = root
+        .get("thumbnail")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let duration = root
+        .get("duration_string")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .or_else(|| {
+            root.get("duration")
+                .and_then(|v| v.as_f64())
+                .map(|secs| format_duration_secs(secs.max(0.0) as u64))
+        })
+        .unwrap_or_default();
+
+    let mut videos: Vec<crate::models::MediaFormatOption> = Vec::new();
+    let mut audios: Vec<crate::models::MediaFormatOption> = Vec::new();
+
+    if let Some(items) = root.get("formats").and_then(|v| v.as_array()) {
+        for item in items {
+            let Some(format_id) = item.get("format_id").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            if crate::validate::validate_format_id(format_id)
+                .map(|v| v.is_empty())
+                .unwrap_or(true)
+            {
+                continue;
+            }
+            let vcodec = item
+                .get("vcodec")
+                .and_then(|v| v.as_str())
+                .unwrap_or("none")
+                .to_string();
+            let acodec = item
+                .get("acodec")
+                .and_then(|v| v.as_str())
+                .unwrap_or("none")
+                .to_string();
+            let ext = item
+                .get("ext")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            if ext == "mhtml" || ext == "jpg" || ext == "webp" {
+                continue;
+            }
+            let height = item
+                .get("height")
+                .and_then(|v| v.as_u64())
+                .map(|v| v as u32);
+            let tbr_kbps = item
+                .get("tbr")
+                .or_else(|| item.get("abr"))
+                .and_then(|v| v.as_f64())
+                .map(|v| v.round() as u32);
+            let filesize_bytes = item
+                .get("filesize")
+                .or_else(|| item.get("filesize_approx"))
+                .and_then(|v| v.as_u64());
+            let language = item
+                .get("language")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+
+            let has_video = vcodec != "none" && !vcodec.is_empty();
+            let has_audio = acodec != "none" && !acodec.is_empty();
+
+            if has_video {
+                let h = height.unwrap_or(0);
+                if h == 0 {
+                    continue;
+                }
+                let kind = if has_audio { "combined" } else { "video" }.to_string();
+                let short_codec = vcodec.split('.').next().unwrap_or(&vcodec);
+                let label = if let Some(fps) = item.get("fps").and_then(|v| v.as_f64()) {
+                    if fps >= 48.0 {
+                        format!("{h}p{} · {ext} ({short_codec})", fps.round() as u32)
+                    } else {
+                        format!("{h}p · {ext} ({short_codec})")
+                    }
+                } else {
+                    format!("{h}p · {ext} ({short_codec})")
+                };
+                videos.push(crate::models::MediaFormatOption {
+                    format_id: format_id.to_string(),
+                    label,
+                    kind,
+                    height: Some(h),
+                    ext,
+                    vcodec,
+                    acodec,
+                    tbr_kbps,
+                    filesize_bytes,
+                    language,
+                });
+            } else if has_audio {
+                let short_codec = acodec.split('.').next().unwrap_or(&acodec);
+                let rate = tbr_kbps.map(|k| format!(" {k}kbps")).unwrap_or_default();
+                let lang = if language.is_empty() {
+                    String::new()
+                } else {
+                    format!(" [{language}]")
+                };
+                let label = format!("{ext} ({short_codec}){rate}{lang}");
+                audios.push(crate::models::MediaFormatOption {
+                    format_id: format_id.to_string(),
+                    label,
+                    kind: "audio".to_string(),
+                    height: None,
+                    ext,
+                    vcodec,
+                    acodec,
+                    tbr_kbps,
+                    filesize_bytes,
+                    language,
+                });
+            }
+        }
+    }
+
+    videos.sort_by(|a, b| {
+        b.height
+            .unwrap_or(0)
+            .cmp(&a.height.unwrap_or(0))
+            .then_with(|| (b.ext == "mp4").cmp(&(a.ext == "mp4")))
+            .then_with(|| b.tbr_kbps.unwrap_or(0).cmp(&a.tbr_kbps.unwrap_or(0)))
+    });
+    // Keep top 2 codecs/variants per resolution height up to 12 total video choices
+    let mut picked_videos = Vec::new();
+    let mut height_counts = std::collections::HashMap::<u32, usize>::new();
+    for v in videos {
+        let h = v.height.unwrap_or(0);
+        let count = height_counts.entry(h).or_insert(0);
+        if *count < 2 {
+            *count += 1;
+            picked_videos.push(v);
+        }
+        if picked_videos.len() >= 12 {
+            break;
+        }
+    }
+
+    audios.sort_by(|a, b| {
+        b.tbr_kbps
+            .unwrap_or(0)
+            .cmp(&a.tbr_kbps.unwrap_or(0))
+            .then_with(|| (b.ext == "m4a").cmp(&(a.ext == "m4a")))
+    });
+    audios.truncate(8);
+
+    picked_videos.extend(audios);
+
+    if extractor.is_empty() && id.is_empty() && title.is_empty() && picked_videos.is_empty() {
+        return None;
+    }
+
+    Some((
+        ProbeMetadata {
+            extractor,
+            id,
+            title,
+            thumbnail,
+            duration,
+        },
+        picked_videos,
+    ))
+}
+
+pub fn probe_url_with_formats(
+    binary: &Path,
+    app_data_dir: &Path,
+    url: &str,
+) -> Option<(ProbeMetadata, Vec<crate::models::MediaFormatOption>)> {
+    let mut args = vec![
+        "--ignore-config".to_string(),
+        "--no-color".to_string(),
+        "--no-warnings".to_string(),
+        "--no-playlist".to_string(),
+        "--dump-single-json".to_string(),
+    ];
+    if let Some(deno) = resolve_deno(app_data_dir) {
+        args.push("--js-runtimes".to_string());
+        args.push(format!("deno:{}", deno.to_string_lossy()));
+    }
+    args.push("--".to_string());
+    args.push(url.to_string());
+
+    if let Some(output) = run_with_timeout(binary, &args, Duration::from_secs(20)) {
+        if output.status.success() {
+            if let Some(parsed) = parse_probe_json_formats(&String::from_utf8_lossy(&output.stdout))
+            {
+                return Some(parsed);
+            }
+        }
+    }
+    probe_url(binary, url).map(|meta| (meta, Vec::new()))
 }
 
 pub fn parse_metadata_line(line: &str) -> Option<ProbeMetadata> {
@@ -226,6 +471,8 @@ pub fn parse_metadata_line(line: &str) -> Option<ProbeMetadata> {
         extractor,
         id,
         title,
+        thumbnail: String::new(),
+        duration: String::new(),
     })
 }
 
@@ -271,6 +518,36 @@ fn clean_progress_field(raw: &str) -> Option<String> {
     }
 }
 
+pub fn parse_speed_bps(raw: &str) -> u64 {
+    let compact: String = raw.chars().filter(|ch| !ch.is_whitespace()).collect();
+    if compact.is_empty() {
+        return 0;
+    }
+    let split_at = compact
+        .find(|ch: char| ch.is_ascii_alphabetic())
+        .unwrap_or(compact.len());
+    let (number, unit) = compact.split_at(split_at);
+    let Ok(value) = number.trim_end_matches('/').parse::<f64>() else {
+        return 0;
+    };
+    let multiplier: f64 = match unit.trim_end_matches("/s").to_ascii_uppercase().as_str() {
+        "B" | "" => 1.0,
+        "K" | "KB" => 1_000.0,
+        "KIB" => 1024.0,
+        "M" | "MB" => 1_000_000.0,
+        "MIB" => 1024.0 * 1024.0,
+        "G" | "GB" => 1_000_000_000.0,
+        "GIB" => 1024.0 * 1024.0 * 1024.0,
+        "T" | "TB" => 1_000_000_000_000.0,
+        "TIB" => 1024.0 * 1024.0 * 1024.0 * 1024.0,
+        _ => 1.0,
+    };
+    if !value.is_finite() || value <= 0.0 {
+        return 0;
+    }
+    (value * multiplier) as u64
+}
+
 pub fn parse_progress_marker(line: &str) -> Option<ProgressUpdate> {
     let trimmed = line.trim();
     let trimmed = trimmed
@@ -297,12 +574,14 @@ pub fn parse_progress_marker(line: &str) -> Option<ProgressUpdate> {
     let fragment_count = parts
         .next()
         .and_then(|value| value.trim().parse::<u32>().ok());
+    let speed_bps = speed.as_deref().map(parse_speed_bps).unwrap_or(0);
     Some(ProgressUpdate {
         percent: percent.clamp(0.0, 100.0),
         speed,
         eta,
         fragment_index,
         fragment_count,
+        speed_bps,
     })
 }
 
@@ -351,16 +630,27 @@ pub fn parse_progress_line(line: &str) -> Option<ProgressUpdate> {
         }
     }
 
+    let speed_bps = speed.as_deref().map(parse_speed_bps).unwrap_or(0);
     Some(ProgressUpdate {
         percent: percent.clamp(0.0, 100.0),
         speed,
         eta,
         fragment_index,
         fragment_count,
+        speed_bps,
     })
 }
 
+#[cfg(test)]
 pub fn build_download_args(item: &QueueRow, output_path: &Path) -> Result<Vec<String>, String> {
+    build_download_args_with_tools(item, output_path, None)
+}
+
+pub fn build_download_args_with_tools(
+    item: &QueueRow,
+    output_path: &Path,
+    app_data_dir: Option<&Path>,
+) -> Result<Vec<String>, String> {
     let mut args: Vec<String> = vec![
         "--ignore-config".to_string(),
         "--no-color".to_string(),
@@ -369,7 +659,6 @@ pub fn build_download_args(item: &QueueRow, output_path: &Path) -> Result<Vec<St
         PROGRESS_TEMPLATE.to_string(),
         "--no-quiet".to_string(),
         "--progress".to_string(),
-        "--no-playlist".to_string(),
         "--continue".to_string(),
         "--windows-filenames".to_string(),
         "--trim-filenames".to_string(),
@@ -387,29 +676,166 @@ pub fn build_download_args(item: &QueueRow, output_path: &Path) -> Result<Vec<St
         "--no-simulate".to_string(),
     ];
 
-    match item.preset.as_str() {
-        "best" => {
-            args.push("-f".to_string());
-            args.push("bv*+ba/b".to_string());
+    if let Some(dir) = app_data_dir {
+        if let Some(ffmpeg) = resolve_ffmpeg(dir) {
+            args.push("--ffmpeg-location".to_string());
+            args.push(ffmpeg.to_string_lossy().into_owned());
         }
-        "audio" => {
-            args.push("-f".to_string());
-            args.push("ba/b".to_string());
-            args.push("-x".to_string());
-            args.push("--audio-format".to_string());
-            args.push("mp3".to_string());
-            args.push("--audio-quality".to_string());
-            args.push("0".to_string());
+        if let Some(deno) = resolve_deno(dir) {
+            args.push("--js-runtimes".to_string());
+            args.push(format!("deno:{}", deno.to_string_lossy()));
         }
-        "720p" => {
+    }
+
+    let video_fmt = item.video_format_id.trim();
+    let audio_fmt = item.audio_format_id.trim();
+    let is_audio_extract = matches!(
+        audio_fmt.to_ascii_lowercase().as_str(),
+        "mp3" | "m4a" | "opus" | "flac" | "wav"
+    );
+
+    if !video_fmt.is_empty() && video_fmt != "audio_only" {
+        if !audio_fmt.is_empty() && !is_audio_extract {
             args.push("-f".to_string());
-            args.push("bv*[height<=720]+ba/b[height<=720]/b".to_string());
-        }
-        "1080p" => {
+            args.push(format!("{video_fmt}+{audio_fmt}/{video_fmt}"));
+        } else {
             args.push("-f".to_string());
-            args.push("bv*[height<=1080]+ba/b[height<=1080]/b".to_string());
+            args.push(format!("{video_fmt}+ba/{video_fmt}/b"));
         }
-        other => return Err(format!("unknown preset: {other}")),
+    } else if video_fmt == "audio_only" || is_audio_extract {
+        let target = if is_audio_extract {
+            audio_fmt.to_ascii_lowercase()
+        } else {
+            "mp3".to_string()
+        };
+        args.push("-f".to_string());
+        args.push("ba/b".to_string());
+        args.push("-x".to_string());
+        args.push("--audio-format".to_string());
+        args.push(target);
+        args.push("--audio-quality".to_string());
+        args.push("0".to_string());
+    } else {
+        match item.preset.as_str() {
+            "best" => {
+                let selector = if !audio_fmt.is_empty() {
+                    format!("bv*+{audio_fmt}/bv*+ba/b")
+                } else {
+                    "bv*+ba/b".to_string()
+                };
+                args.push("-f".to_string());
+                args.push(selector);
+            }
+            "audio" | "audio_mp3" => {
+                args.push("-f".to_string());
+                args.push(if !audio_fmt.is_empty() {
+                    format!("{audio_fmt}/ba/b")
+                } else {
+                    "ba/b".to_string()
+                });
+                args.push("-x".to_string());
+                args.push("--audio-format".to_string());
+                args.push("mp3".to_string());
+                args.push("--audio-quality".to_string());
+                args.push("0".to_string());
+            }
+            "audio_flac" => {
+                args.push("-f".to_string());
+                args.push(if !audio_fmt.is_empty() {
+                    format!("{audio_fmt}/ba/b")
+                } else {
+                    "ba/b".to_string()
+                });
+                args.push("-x".to_string());
+                args.push("--audio-format".to_string());
+                args.push("flac".to_string());
+            }
+            "360p" => {
+                let selector = if !audio_fmt.is_empty() {
+                    format!("bv*[height<=360]+{audio_fmt}/bv*[height<=360]+ba/b[height<=360]/b")
+                } else {
+                    "bv*[height<=360]+ba/b[height<=360]/b".to_string()
+                };
+                args.push("-f".to_string());
+                args.push(selector);
+            }
+            "480p" => {
+                let selector = if !audio_fmt.is_empty() {
+                    format!("bv*[height<=480]+{audio_fmt}/bv*[height<=480]+ba/b[height<=480]/b")
+                } else {
+                    "bv*[height<=480]+ba/b[height<=480]/b".to_string()
+                };
+                args.push("-f".to_string());
+                args.push(selector);
+            }
+            "720p" => {
+                let selector = if !audio_fmt.is_empty() {
+                    format!("bv*[height<=720]+{audio_fmt}/bv*[height<=720]+ba/b[height<=720]/b")
+                } else {
+                    "bv*[height<=720]+ba/b[height<=720]/b".to_string()
+                };
+                args.push("-f".to_string());
+                args.push(selector);
+            }
+            "1080p" => {
+                let selector = if !audio_fmt.is_empty() {
+                    format!("bv*[height<=1080]+{audio_fmt}/bv*[height<=1080]+ba/b[height<=1080]/b")
+                } else {
+                    "bv*[height<=1080]+ba/b[height<=1080]/b".to_string()
+                };
+                args.push("-f".to_string());
+                args.push(selector);
+            }
+            "1440p" => {
+                let selector = if !audio_fmt.is_empty() {
+                    format!("bv*[height<=1440]+{audio_fmt}/bv*[height<=1440]+ba/b[height<=1440]/b")
+                } else {
+                    "bv*[height<=1440]+ba/b[height<=1440]/b".to_string()
+                };
+                args.push("-f".to_string());
+                args.push(selector);
+            }
+            "4k" => {
+                let selector = if !audio_fmt.is_empty() {
+                    format!("bv*[height<=2160]+{audio_fmt}/bv*[height<=2160]+ba/b[height<=2160]/b")
+                } else {
+                    "bv*[height<=2160]+ba/b[height<=2160]/b".to_string()
+                };
+                args.push("-f".to_string());
+                args.push(selector);
+            }
+            other => return Err(format!("unknown preset: {other}")),
+        }
+    }
+
+    if item.allow_playlist {
+        args.push("--yes-playlist".to_string());
+    } else {
+        args.push("--no-playlist".to_string());
+    }
+
+    if item.download_subtitles {
+        args.push("--write-subs".to_string());
+        args.push("--embed-subs".to_string());
+        if !item.subtitle_langs.trim().is_empty() {
+            let langs: String = item
+                .subtitle_langs
+                .split(',')
+                .map(str::trim)
+                .filter(|value| {
+                    !value.is_empty()
+                        && value.len() <= 16
+                        && value
+                            .chars()
+                            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            if !langs.is_empty() {
+                args.push("--sub-langs".to_string());
+                args.push(langs);
+            }
+        }
     }
 
     if item.sponsorblock_enabled {
@@ -569,6 +995,22 @@ mod tests {
             retry_count: 0,
             created_at: 0,
             updated_at: 0,
+            engine: "ytdlp".to_string(),
+            thumbnail_url: String::new(),
+            total_bytes: 0,
+            downloaded_bytes: 0,
+            connections: 8,
+            speed_bps: 0,
+            expected_sha256: String::new(),
+            verified_sha256: String::new(),
+            allow_playlist: false,
+            download_subtitles: false,
+            subtitle_langs: String::new(),
+            category: "Videos".to_string(),
+            etag: String::new(),
+            source_url: String::new(),
+            video_format_id: String::new(),
+            audio_format_id: String::new(),
         };
         let args = build_download_args(&item, Path::new("/tmp/%(title)s.%(ext)s")).unwrap();
         let position = args.iter().position(|arg| arg == "--").unwrap();
@@ -581,5 +1023,86 @@ mod tests {
         assert!(args.contains(&"--progress".to_string()));
         assert!(args.contains(&"--sponsorblock-mark".to_string()));
         assert!(args.contains(&"--download-sections".to_string()));
+    }
+
+    #[test]
+    fn custom_video_and_audio_formats_build_selector() {
+        let mut item = QueueRow {
+            id: 1,
+            url: "https://example.com/v".to_string(),
+            title: String::new(),
+            extractor: String::new(),
+            video_id: String::new(),
+            status: "queued".to_string(),
+            progress: 0.0,
+            speed: String::new(),
+            eta: String::new(),
+            fragment_index: None,
+            fragment_count: None,
+            file_path: String::new(),
+            error: String::new(),
+            preset: "best".to_string(),
+            template: "%(title)s.%(ext)s".to_string(),
+            download_dir: "/tmp".to_string(),
+            concurrent_fragments: 4,
+            sponsorblock_enabled: false,
+            sponsorblock_mode: "mark".to_string(),
+            sponsorblock_categories: String::new(),
+            trim_start: String::new(),
+            trim_end: String::new(),
+            proxy: String::new(),
+            rate_limit: String::new(),
+            retry_count: 0,
+            created_at: 0,
+            updated_at: 0,
+            engine: "ytdlp".to_string(),
+            thumbnail_url: String::new(),
+            total_bytes: 0,
+            downloaded_bytes: 0,
+            connections: 8,
+            speed_bps: 0,
+            expected_sha256: String::new(),
+            verified_sha256: String::new(),
+            allow_playlist: false,
+            download_subtitles: false,
+            subtitle_langs: String::new(),
+            category: "Videos".to_string(),
+            etag: String::new(),
+            source_url: String::new(),
+            video_format_id: "137".to_string(),
+            audio_format_id: "251".to_string(),
+        };
+        let args = build_download_args(&item, Path::new("/tmp/out.mp4")).unwrap();
+        let idx = args.iter().position(|a| a == "-f").unwrap();
+        assert_eq!(args[idx + 1], "137+251/137");
+
+        item.video_format_id = "audio_only".to_string();
+        item.audio_format_id = "opus".to_string();
+        let audio_args = build_download_args(&item, Path::new("/tmp/out.opus")).unwrap();
+        assert!(audio_args.contains(&"--audio-format".to_string()));
+        assert!(audio_args.contains(&"opus".to_string()));
+    }
+
+    #[test]
+    fn probe_json_extracts_sorted_video_and_audio_formats() {
+        let json = r#"{
+            "extractor": "youtube",
+            "id": "xyz",
+            "title": "Demo Video",
+            "duration": 125,
+            "formats": [
+                {"format_id": "18", "ext": "mp4", "height": 360, "vcodec": "avc1", "acodec": "mp4a", "tbr": 450.0},
+                {"format_id": "137", "ext": "mp4", "height": 1080, "fps": 60, "vcodec": "avc1.640028", "acodec": "none", "tbr": 3200.0},
+                {"format_id": "251", "ext": "webm", "vcodec": "none", "acodec": "opus", "abr": 160.0, "language": "en"}
+            ]
+        }"#;
+        let (meta, formats) = parse_probe_json_formats(json).unwrap();
+        assert_eq!(meta.title, "Demo Video");
+        assert_eq!(meta.duration, "02:05");
+        assert_eq!(formats.len(), 3);
+        assert_eq!(formats[0].format_id, "137");
+        assert_eq!(formats[0].height, Some(1080));
+        assert_eq!(formats[2].format_id, "251");
+        assert_eq!(formats[2].kind, "audio");
     }
 }

@@ -1,7 +1,22 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Minimal capability for the Zylra main window. Only Tauri core commands are allowed; all application operations go through validated Rust commands.",
+  "description": "Capabilities for the Zylra main window. Application operations go through validated Rust commands; plugins are exposed only for opening files, picking folders, notifications and the signed updater flow.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "dialog:default",
+    "dialog:allow-open",
+    "opener:default",
+    "opener:allow-open-path",
+    "opener:allow-open-url",
+    "opener:allow-reveal-item-in-dir",
+    "notification:default",
+    "process:default",
+    "updater:default"
+  ]
 }

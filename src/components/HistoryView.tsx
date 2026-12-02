@@ -1,137 +1,138 @@
-import { useEffect, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { api, isTauri } from "../api";
-import { formatDate } from "../format";
+import { formatDate, truncateMiddle } from "../format";
 import type { TFunction } from "../i18n";
 import type { HistoryItem, Language } from "../types";
+import { ConfirmDialog } from "./Dialog";
 
-interface Props {
+type Notify = (kind: "info" | "error" | "success", text: string) => void;
+
+const PLAYABLE_RE = /\.(mp4|m4v|webm|mov|mkv|avi|flv|ts|mp3|m4a|aac|ogg|opus|flac|wav)$/i;
+
+export function HistoryView({
+  t,
+  language,
+  items,
+  onChanged,
+  onPlay,
+  notify,
+}: {
   t: TFunction;
   language: Language;
   items: HistoryItem[];
   onChanged: () => void;
-  notify: (kind: "info" | "error" | "success", text: string) => void;
-}
-
-function matches(item: HistoryItem, needle: string): boolean {
-  return [item.title, item.url, item.extractor, item.videoId, item.filePath]
-    .join("\n")
-    .toLowerCase()
-    .includes(needle);
-}
-
-export function HistoryView({ t, language, items, onChanged, notify }: Props) {
+  onPlay: (id: number) => void;
+  notify: Notify;
+}) {
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<HistoryItem[] | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
 
-  useEffect(() => {
-    const needle = query.trim();
-    if (!needle) {
-      setResults(null);
-      return;
-    }
-    if (!isTauri) {
-      const lowered = needle.toLowerCase();
-      setResults(items.filter((item) => matches(item, lowered)));
-      return;
-    }
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      api
-        .searchHistory(needle)
-        .then((found) => {
-          if (!cancelled) setResults(found);
-        })
-        .catch(() => {
-          if (!cancelled) setResults([]);
-        });
-    }, 200);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [query, items]);
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return items;
+    return items.filter((item) =>
+      [item.title, item.url, item.extractor, item.filePath]
+        .join(" ")
+        .toLowerCase()
+        .includes(needle),
+    );
+  }, [items, query]);
 
-  async function clearHistory() {
-    if (!window.confirm(t("confirmClearHistory"))) return;
+  const copy = useCallback(
+    async (value: string) => {
+      try {
+        await navigator.clipboard.writeText(value);
+        notify("info", t("copied"));
+      } catch {
+        notify("error", t("actionFailed"));
+      }
+    },
+    [notify, t],
+  );
+
+  const clear = useCallback(async () => {
+    if (!isTauri) return;
     try {
       const count = await api.clearHistory();
-      if (count > 0) notify("info", t("clearedCount", { count }));
-      setQuery("");
-      setResults(null);
+      notify("info", t("clearedCount", { count }));
       onChanged();
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      notify(
-        "error",
-        message === "backend-unavailable"
-          ? t("backendUnavailable")
-          : `${t("actionFailed")}: ${message}`,
-      );
+      notify("error", String(error));
     }
-  }
-
-  const shown = query.trim() && results ? results : items;
-  const isSearching = query.trim().length > 0;
+  }, [notify, onChanged, t]);
 
   return (
-    <section className="panel">
-      <div className="panel-heading">
-        <div>
-          <h2>{t("historyTitle")}</h2>
-          <p className="muted">{t("openFolderUnavailable")}</p>
+    <div className="view history-view">
+      <div className="history-toolbar card">
+        <div className="search-field">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+          <input
+            className="text-input"
+            value={query}
+            placeholder={t("historySearchPlaceholder")}
+            onChange={(event) => setQuery(event.target.value)}
+            aria-label={t("searchHistory")}
+          />
         </div>
-        <button
-          type="button"
-          className="button secondary"
-          onClick={clearHistory}
-          disabled={!isTauri || items.length === 0}
-        >
+        <button type="button" className="btn ghost small" onClick={() => setConfirmClear(true)} disabled={!items.length}>
           {t("clearHistory")}
         </button>
       </div>
 
-      <label className="field search-field">
-        <span>{t("searchHistory")}</span>
-        <input
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.currentTarget.value)}
-          placeholder={t("historySearchPlaceholder")}
-          spellCheck={false}
-        />
-      </label>
-
-      {shown.length === 0 ? (
-        <div className="empty">
-          {isSearching ? t("historySearchEmpty") : t("historyEmpty")}
+      {filtered.length === 0 ? (
+        <div className="empty card">
+          <p>{items.length === 0 ? t("historyEmpty") : t("historySearchEmpty")}</p>
         </div>
       ) : (
-        <ul className="history">
-          {shown.map((item) => (
-            <li key={item.id}>
-              <div>
-                <strong>{item.title || t("unknownTitle")}</strong>
-                <span className="url" dir="ltr">
-                  {item.url}
+        <ul className="history-list">
+          {filtered.map((item) => (
+            <li key={item.id} className="history-card card">
+              <div className="history-main">
+                <strong>{item.title || item.url}</strong>
+                <span className="muted small">
+                  {item.extractor || "—"} · {formatDate(item.completedAt, language)}
                 </span>
-                <div className="file-path">
-                  <b>{t("filePath")}</b>
-                  <span dir="ltr">{item.filePath || t("none")}</span>
-                </div>
+                <code className="path-chip" title={item.filePath}>
+                  {item.filePath ? truncateMiddle(item.filePath, 36, 18) : "—"}
+                </code>
               </div>
-              <div className="history-meta">
-                <span>{t("downloadedAt")}</span>
-                <strong>{formatDate(item.completedAt, language)}</strong>
-                {item.extractor && (
-                  <small dir="ltr">
-                    {item.extractor}:{item.videoId}
-                  </small>
+              <div className="history-actions">
+                {item.filePath && PLAYABLE_RE.test(item.filePath) && (
+                  <button type="button" className="btn primary small" onClick={() => onPlay(item.id)}>
+                    {t("playInApp")}
+                  </button>
+                )}
+                <button type="button" className="btn ghost small" onClick={() => void copy(item.url)}>
+                  {t("copyUrl")}
+                </button>
+                {item.filePath && (
+                  <button type="button" className="btn ghost small" onClick={() => void copy(item.filePath)}>
+                    {t("filePath")}
+                  </button>
                 )}
               </div>
             </li>
           ))}
         </ul>
       )}
-    </section>
+
+      {confirmClear && (
+        <ConfirmDialog
+          title={t("confirmTitle")}
+          body={t("confirmClearHistoryBody")}
+          confirmLabel={t("confirmDelete")}
+          cancelLabel={t("confirmKeep")}
+          destructive
+          onCancel={() => setConfirmClear(false)}
+          onConfirm={() => {
+            setConfirmClear(false);
+            void clear();
+          }}
+        />
+      )}
+    </div>
   );
 }

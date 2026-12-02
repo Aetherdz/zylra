@@ -1,6 +1,21 @@
 export type Language = "en" | "ar";
 
-export type Preset = "best" | "audio" | "720p" | "1080p";
+export type Theme = "dark" | "light" | "system";
+
+export type Accent = "emerald" | "sky" | "vermilion" | "cobalt";
+
+export type Engine = "auto" | "idm" | "ytdlp";
+
+export type Preset =
+  | "best"
+  | "4k"
+  | "1440p"
+  | "1080p"
+  | "720p"
+  | "480p"
+  | "360p"
+  | "audio_mp3"
+  | "audio_flac";
 
 export type SponsorBlockMode = "mark" | "remove";
 
@@ -23,6 +38,18 @@ export interface Settings {
   sponsorblockCategories: string;
   proxy: string;
   rateLimit: string;
+  theme: Theme;
+  accent: Accent;
+  maxConcurrentDownloads: number;
+  idmConnections: number;
+  smartCategories: boolean;
+  turtleMode: boolean;
+  turtleRateLimit: string;
+  minimizeToTray: boolean;
+  notifyOnComplete: boolean;
+  autoCheckAppUpdates: boolean;
+  autoInstallTools: boolean;
+  autoUpdateTools: boolean;
 }
 
 export interface DownloadOptions {
@@ -37,6 +64,13 @@ export interface DownloadOptions {
   trimEnd: string;
   proxy: string;
   rateLimit: string;
+  engine: Engine;
+  allowPlaylist: boolean;
+  downloadSubtitles: boolean;
+  subtitleLangs: string;
+  connections: number;
+  videoFormatId: string;
+  audioFormatId: string;
 }
 
 export interface DownloadItem {
@@ -57,6 +91,18 @@ export interface DownloadItem {
   createdAt: number;
   updatedAt: number;
   retryCount: number;
+  engine: string;
+  thumbnailUrl: string;
+  totalBytes: number;
+  downloadedBytes: number;
+  connections: number;
+  speedBps: number;
+  category: string;
+  allowPlaylist: boolean;
+  downloadSubtitles: boolean;
+  subtitleLangs: string;
+  videoFormatId: string;
+  audioFormatId: string;
 }
 
 export interface AddResult {
@@ -113,10 +159,116 @@ export interface UpdateResult {
   message: string;
 }
 
+export interface AppUpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  releaseNotes: string;
+  publishedAt: string;
+  canAutoInstall: boolean;
+  assetUrl: string;
+  assetName: string;
+  releaseUrl: string;
+}
+
+export interface AppUpdateInstallResult {
+  installed: boolean;
+  version: string;
+  message: string;
+}
+
 export interface RuntimeInfo {
   appDataDir: string;
   managedYtDlpPath: string;
   defaultDownloadDir: string;
+  version: string;
+}
+
+export interface MediaFormatOption {
+  formatId: string;
+  label: string;
+  kind: "video" | "audio" | "combined";
+  height: number | null;
+  ext: string;
+  vcodec: string;
+  acodec: string;
+  tbrKbps: number | null;
+  filesizeBytes: number | null;
+  language: string;
+}
+
+export interface UrlPreview {
+  kind: "file" | "media";
+  url: string;
+  engine: string;
+  title: string;
+  extractor: string;
+  thumbnailUrl: string;
+  fileName: string;
+  contentType: string;
+  duration: string;
+  sizeBytes: number;
+  acceptsRanges: boolean;
+  requiresHttps: boolean;
+  formats: MediaFormatOption[];
+}
+
+export interface ToolInstallOutcome {
+  name: string;
+  status: string;
+  version: string;
+  path: string;
+  message: string;
+}
+
+export interface ToolsBootstrapReport {
+  results: ToolInstallOutcome[];
+  anyUpdated: boolean;
+}
+
+export interface MediaStreamInfo {
+  url: string;
+  mime: string;
+  title: string;
+  isAudio: boolean;
+  transcoded: boolean;
+  filePath: string;
+}
+
+export interface SegmentRecord {
+  index: number;
+  start: number;
+  end: number;
+  downloaded: number;
+}
+
+export interface SegmentTelemetry extends SegmentRecord {
+  active: boolean;
+}
+
+export interface DownloadTelemetry {
+  id: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  speedBps: number;
+  connectionsActive: number;
+  segments: SegmentTelemetry[];
+}
+
+export interface TelemetryItem {
+  id: number;
+  speedBps: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  connections: number;
+}
+
+export interface Telemetry {
+  totalSpeedBps: number;
+  activeCount: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  items: TelemetryItem[];
 }
 
 export interface AppError {

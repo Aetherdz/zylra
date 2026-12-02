@@ -1,18 +1,24 @@
+mod app_updater;
+mod bridge;
 mod commands;
 mod db;
 pub mod downloader;
+mod idm_engine;
 mod models;
+mod player;
+mod router;
 mod update;
 mod validate;
 mod ytdlp;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::process::Child;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use db::Db;
-use tauri::Manager;
+use tauri::{Emitter, Manager, WindowEvent};
 
 pub type ChildHandle = Arc<Mutex<Child>>;
 
@@ -20,42 +26,181 @@ pub type ChildHandle = Arc<Mutex<Child>>;
 pub struct AppState {
     pub db: Arc<Db>,
     pub app_data_dir: PathBuf,
-    pub running: Arc<Mutex<Option<i64>>>,
+    pub default_download_dir: PathBuf,
+    pub bridge_token: Arc<String>,
+    pub running: Arc<Mutex<HashSet<i64>>>,
     pub children: Arc<Mutex<HashMap<i64, ChildHandle>>>,
+    pub idm_cancels: Arc<Mutex<HashMap<i64, Arc<AtomicBool>>>>,
+    pub turtle: Arc<AtomicBool>,
+    pub rate: Arc<AtomicU64>,
 }
 
 impl AppState {
-    pub fn new(app_data_dir: PathBuf) -> Result<Self, String> {
+    pub fn new(app_data_dir: PathBuf, default_download_dir: PathBuf) -> Result<Self, String> {
         std::fs::create_dir_all(&app_data_dir)
             .map_err(|error| format!("cannot create app data directory: {error}"))?;
-        let default_downloads = app_data_dir.join("Downloads");
-        std::fs::create_dir_all(&default_downloads)
+        std::fs::create_dir_all(&default_download_dir)
             .map_err(|error| format!("cannot create default download directory: {error}"))?;
         let database_path = app_data_dir.join("zylra.db");
         let db = Db::open(&database_path)?;
-        db.init(&default_downloads.to_string_lossy())?;
+        db.init(&default_download_dir.to_string_lossy())?;
         let _ = db.recover_interrupted();
+        let bridge_token = Arc::new(bridge::load_or_create_token(&app_data_dir)?);
         Ok(Self {
             db: Arc::new(db),
             app_data_dir,
-            running: Arc::new(Mutex::new(None)),
+            default_download_dir,
+            bridge_token,
+            running: Arc::new(Mutex::new(HashSet::new())),
             children: Arc::new(Mutex::new(HashMap::new())),
+            idm_cancels: Arc::new(Mutex::new(HashMap::new())),
+            turtle: Arc::new(AtomicBool::new(false)),
+            rate: Arc::new(AtomicU64::new(0)),
         })
+    }
+}
+
+fn tray_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    let show = MenuItem::with_id(app, "show", "Show Zylra", true, None::<&str>)?;
+    let pause = MenuItem::with_id(app, "pause-all", "Pause all", true, None::<&str>)?;
+    let resume = MenuItem::with_id(app, "resume-all", "Resume all", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let separator_two = PredefinedMenuItem::separator(app)?;
+    Menu::with_items(
+        app,
+        &[&show, &separator, &pause, &resume, &separator_two, &quit],
+    )
+}
+
+fn focus_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
     }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let app_data_dir = app
                 .path()
                 .app_data_dir()
                 .map_err(|error| std::io::Error::other(error.to_string()))?;
-            let state = AppState::new(app_data_dir).map_err(std::io::Error::other)?;
+            let default_download_dir = app
+                .path()
+                .download_dir()
+                .unwrap_or_else(|_| app_data_dir.join("Downloads"));
+            let state = AppState::new(app_data_dir.clone(), default_download_dir)
+                .map_err(std::io::Error::other)?;
+            commands::prime_rate(&state);
             app.manage(state.clone());
-            commands::start_scheduler(app.handle().clone(), state);
+
+            let bridge_token = state.bridge_token.clone();
+            bridge::start(app.handle().clone(), state.clone(), bridge_token);
+            commands::start_scheduler(app.handle().clone(), state.clone());
+
+            let startup_app = app.handle().clone();
+            let startup_state = state.clone();
+            tauri::async_runtime::spawn(async move {
+                let Ok(settings) = startup_state.db.get_settings() else {
+                    return;
+                };
+                let dir = startup_state.app_data_dir.clone();
+                if settings.auto_install_tools {
+                    let install_dir = dir.clone();
+                    if let Ok(report) = tauri::async_runtime::spawn_blocking(move || {
+                        update::ensure_missing_tools(&install_dir)
+                    })
+                    .await
+                    {
+                        if report.any_updated {
+                            let _ = startup_app.emit("tools-updated", &report);
+                        }
+                    }
+                }
+                if settings.auto_update_tools {
+                    let update_dir = dir;
+                    if let Ok(report) = tauri::async_runtime::spawn_blocking(move || {
+                        update::update_managed_only(&update_dir)
+                    })
+                    .await
+                    {
+                        if report.any_updated {
+                            let _ = startup_app.emit("tools-updated", &report);
+                        }
+                    }
+                }
+            });
+
+            if let (Some(icon), Ok(menu)) =
+                (app.default_window_icon().cloned(), tray_menu(app.handle()))
+            {
+                let handle = app.handle().clone();
+                let tray = tauri::tray::TrayIconBuilder::with_id("main")
+                    .icon(icon)
+                    .tooltip("Zylra")
+                    .menu(&menu)
+                    .show_menu_on_left_click(false)
+                    .on_menu_event(move |app, event| {
+                        let id = event.id().as_ref().to_string();
+                        match id.as_str() {
+                            "show" => focus_main_window(app),
+                            "pause-all" => {
+                                if let Some(state) = app.try_state::<AppState>() {
+                                    let _ = commands::pause_all_internal(app, &state);
+                                }
+                            }
+                            "resume-all" => {
+                                if let Some(state) = app.try_state::<AppState>() {
+                                    let _ = commands::resume_all_internal(app, &state);
+                                }
+                            }
+                            "quit" => app.exit(0),
+                            _ => {}
+                        }
+                    })
+                    .on_tray_icon_event(move |_tray, event| {
+                        if let tauri::tray::TrayIconEvent::Click {
+                            button: tauri::tray::MouseButton::Left,
+                            button_state: tauri::tray::MouseButtonState::Up,
+                            ..
+                        } = event
+                        {
+                            focus_main_window(&handle);
+                        }
+                    })
+                    .build(app);
+                if let Err(error) = tray {
+                    eprintln!("could not create tray icon: {error}");
+                }
+            }
+
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() != "main" {
+                    return;
+                }
+                let minimize = window
+                    .try_state::<AppState>()
+                    .and_then(|state| state.db.get_settings().ok())
+                    .map(|settings| settings.minimize_to_tray)
+                    .unwrap_or(false);
+                if minimize {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
@@ -64,6 +209,8 @@ pub fn run() {
             commands::list_queue,
             commands::list_history,
             commands::search_history,
+            commands::get_telemetry,
+            commands::get_segments,
             commands::detect_binaries,
             commands::add_downloads,
             commands::handle_deep_link,
@@ -73,9 +220,27 @@ pub fn run() {
             commands::remove_download,
             commands::clear_finished,
             commands::clear_history,
+            commands::pause_all,
+            commands::resume_all,
+            commands::toggle_turtle_mode,
+            commands::pick_download_folder,
+            commands::open_downloaded_file,
+            commands::reveal_in_folder,
+            commands::probe_url_preview,
             commands::check_ytdlp_update,
             commands::update_ytdlp,
+            commands::ensure_missing_tools,
+            commands::update_all_tools,
+            commands::prepare_media_playback,
+            commands::check_app_update,
+            commands::install_app_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Zylra");
+}
+
+#[allow(dead_code)]
+fn _assert_state_send(state: &AppState) {
+    let _ = state.running.lock().map(|value| value.len());
+    let _ = state.turtle.load(Ordering::Relaxed);
 }

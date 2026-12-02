@@ -2,20 +2,31 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AddSummary,
+  AppUpdateInfo,
+  AppUpdateInstallResult,
   BinariesReport,
   DownloadItem,
   DownloadOptions,
+  DownloadTelemetry,
   HistoryItem,
+  MediaStreamInfo,
   RuntimeInfo,
+  SegmentRecord,
   Settings,
+  Telemetry,
+  ToolsBootstrapReport,
   UpdateCheck,
   UpdateResult,
+  UrlPreview,
 } from "./types";
 
 export const isTauri =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+async function call<T>(
+  command: string,
+  args?: Record<string, unknown>,
+): Promise<T> {
   if (!isTauri) {
     throw new Error("backend-unavailable");
   }
@@ -28,6 +39,8 @@ export const api = {
     call<Settings>("save_settings", { settings }),
   runtimeInfo: () => call<RuntimeInfo>("runtime_info"),
   listQueue: () => call<DownloadItem[]>("list_queue"),
+  getTelemetry: () => call<Telemetry>("get_telemetry"),
+  getSegments: (id: number) => call<SegmentRecord[]>("get_segments", { id }),
   addDownloads: (urls: string[], options: DownloadOptions) =>
     call<AddSummary>("add_downloads", { urls, options }),
   handleDeepLink: (link: string, options: DownloadOptions) =>
@@ -36,6 +49,8 @@ export const api = {
   resumeDownload: (id: number) => call<void>("resume_download", { id }),
   retryDownload: (id: number) => call<void>("retry_download", { id }),
   removeDownload: (id: number) => call<void>("remove_download", { id }),
+  pauseAll: () => call<number>("pause_all"),
+  resumeAll: () => call<number>("resume_all"),
   clearFinished: () => call<number>("clear_finished"),
   listHistory: () => call<HistoryItem[]>("list_history"),
   searchHistory: (query: string) =>
@@ -44,13 +59,56 @@ export const api = {
   detectBinaries: () => call<BinariesReport>("detect_binaries"),
   checkYtDlpUpdate: () => call<UpdateCheck>("check_ytdlp_update"),
   updateYtDlp: () => call<UpdateResult>("update_ytdlp"),
+  ensureMissingTools: () => call<ToolsBootstrapReport>("ensure_missing_tools"),
+  updateAllTools: () => call<ToolsBootstrapReport>("update_all_tools"),
+  prepareMediaPlayback: (kind: "queue" | "history", id: number) =>
+    call<MediaStreamInfo>("prepare_media_playback", { kind, id }),
+  openExternalPath: (path: string) =>
+    call<void>("plugin:opener|open_path", { path }),
+  openExternalUrl: (url: string) =>
+    isTauri
+      ? invoke<void>("plugin:opener|open_url", { url })
+      : Promise.resolve(void window.open(url, "_blank", "noopener,noreferrer")),
+  toggleTurtleMode: () => call<boolean>("toggle_turtle_mode"),
+  pickDownloadFolder: () => call<string | null>("pick_download_folder"),
+  openDownloadedFile: (id: number) => call<void>("open_downloaded_file", { id }),
+  revealInFolder: (id: number) => call<void>("reveal_in_folder", { id }),
+  probeUrlPreview: (url: string) => call<UrlPreview>("probe_url_preview", { url }),
+  checkAppUpdate: () => call<AppUpdateInfo>("check_app_update"),
+  installAppUpdate: () => call<AppUpdateInstallResult>("install_app_update"),
 };
 
 export async function listenQueueChanged(
   handler: () => void,
 ): Promise<UnlistenFn> {
-  if (!isTauri) {
-    return () => undefined;
-  }
+  if (!isTauri) return () => undefined;
   return listen("queue-changed", () => handler());
+}
+
+export async function listenDownloadProgress(
+  handler: (payload: DownloadTelemetry) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return () => undefined;
+  return listen<DownloadTelemetry>("download-progress", (event) =>
+    handler(event.payload),
+  );
+}
+
+export async function listenAppUpdateProgress(
+  handler: (payload: { downloaded: number; total: number }) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return () => undefined;
+  return listen<{ downloaded: number; total: number }>(
+    "app-update-progress",
+    (event) => handler(event.payload),
+  );
+}
+
+export async function listenToolsUpdated(
+  handler: (payload: ToolsBootstrapReport) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return () => undefined;
+  return listen<ToolsBootstrapReport>("tools-updated", (event) =>
+    handler(event.payload),
+  );
 }

@@ -1,80 +1,65 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, isTauri } from "../api";
+import { Picker } from "./Picker";
 import type { TFunction } from "../i18n";
 import type {
+  Accent,
+  AppUpdateInfo,
   BinariesReport,
-  Language,
   Preset,
   RuntimeInfo,
   Settings,
-  SponsorBlockMode,
-  ToolInfo,
+  Theme,
   UpdateCheck,
-  UpdateResult,
 } from "../types";
 
-interface Props {
+type Notify = (kind: "info" | "error" | "success", text: string) => void;
+
+const PRESETS: { value: Preset; key: string }[] = [
+  { value: "best", key: "presetBest" },
+  { value: "4k", key: "preset4k" },
+  { value: "1440p", key: "preset1440" },
+  { value: "1080p", key: "preset1080" },
+  { value: "720p", key: "preset720" },
+  { value: "480p", key: "preset480" },
+  { value: "360p", key: "preset360" },
+  { value: "audio_mp3", key: "presetMp3" },
+  { value: "audio_flac", key: "presetFlac" },
+];
+
+const ACCENTS: { value: Accent; key: string }[] = [
+  { value: "emerald", key: "accentEmerald" },
+  { value: "sky", key: "accentSky" },
+  { value: "vermilion", key: "accentVermilion" },
+  { value: "cobalt", key: "accentCobalt" },
+];
+
+export function SettingsView({
+  t,
+  settings,
+  runtimeVersion,
+  onSaved,
+  notify,
+}: {
   t: TFunction;
   settings: Settings;
-  onSaved: (settings: Settings) => void;
-  notify: (kind: "info" | "error" | "success", text: string) => void;
-}
-
-const PRESETS: Preset[] = ["best", "audio", "720p", "1080p"];
-
-function presetLabel(t: TFunction, preset: Preset): string {
-  switch (preset) {
-    case "best":
-      return t("presetBest");
-    case "audio":
-      return t("presetAudio");
-    case "720p":
-      return t("preset720");
-    case "1080p":
-      return t("preset1080");
-  }
-}
-
-function errorText(t: TFunction, error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  if (message === "backend-unavailable") return t("backendUnavailable");
-  return `${t("actionFailed")}: ${message}`;
-}
-
-function ToolRow({ t, tool }: { t: TFunction; tool: ToolInfo }) {
-  return (
-    <div className="tool-row">
-      <div>
-        <strong>{tool.name}</strong>
-        <span className={tool.found ? "pill ok" : "pill missing"}>
-          {tool.found ? t("toolFound") : t("toolMissing")}
-        </span>
-      </div>
-      {tool.found && (
-        <div className="tool-details">
-          <span>
-            <b>{t("toolVersion")}</b>{" "}
-            <span className="ltr-nums">{tool.version || t("unknown")}</span>
-          </span>
-          <span className="mono" dir="ltr">
-            {tool.path}
-          </span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function SettingsView({ t, settings, onSaved, notify }: Props) {
+  runtimeVersion: string | null;
+  onSaved: (next: Settings) => void;
+  notify: Notify;
+}) {
   const [draft, setDraft] = useState<Settings>(settings);
-  const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
-  const [binaries, setBinaries] = useState<BinariesReport | null>(null);
-  const [detecting, setDetecting] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [check, setCheck] = useState<UpdateCheck | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [updating, setUpdating] = useState(false);
-  const [updateResult, setUpdateResult] = useState<UpdateResult | null>(null);
+  const [binaries, setBinaries] = useState<BinariesReport | null>(null);
+  const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
+  const [checkingTools, setCheckingTools] = useState(false);
+  const [installingTools, setInstallingTools] = useState(false);
+  const [updatingAllTools, setUpdatingAllTools] = useState(false);
+  const [checkingYtdlp, setCheckingYtdlp] = useState(false);
+  const [updatingYtdlp, setUpdatingYtdlp] = useState(false);
+  const [ytdlpUpdate, setYtdlpUpdate] = useState<UpdateCheck | null>(null);
+  const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null);
+  const [checkingApp, setCheckingApp] = useState(false);
+  const [installingApp, setInstallingApp] = useState(false);
 
   useEffect(() => {
     setDraft(settings);
@@ -82,360 +67,438 @@ export function SettingsView({ t, settings, onSaved, notify }: Props) {
 
   useEffect(() => {
     if (!isTauri) return;
-    let cancelled = false;
-    api
+    void api
       .runtimeInfo()
-      .then((info) => {
-        if (!cancelled) setRuntime(info);
-      })
+      .then(setRuntime)
       .catch(() => undefined);
-    setDetecting(true);
-    api
+    void api
       .detectBinaries()
-      .then((report) => {
-        if (!cancelled) setBinaries(report);
-      })
-      .catch((error) => {
-        if (!cancelled) notify("error", errorText(t, error));
-      })
-      .finally(() => {
-        if (!cancelled) setDetecting(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [notify, t]);
+      .then(setBinaries)
+      .catch(() => undefined);
+  }, []);
 
-  function patch<K extends keyof Settings>(key: K, value: Settings[K]) {
-    setDraft((current) => ({ ...current, [key]: value }));
-  }
+  const patch = useCallback((changes: Partial<Settings>) => {
+    setDraft((current) => ({ ...current, ...changes }));
+  }, []);
 
-  async function save() {
-    setSaving(true);
+  const save = useCallback(
+    async (next: Settings) => {
+      setSaving(true);
+      if (!isTauri) {
+        onSaved(next);
+        setSaving(false);
+        return;
+      }
+      try {
+        const saved = await api.saveSettings(next);
+        setDraft(saved);
+        onSaved(saved);
+        notify("success", t("settingsSaved"));
+      } catch (error) {
+        notify("error", `${t("actionFailed")}: ${String(error)}`);
+      } finally {
+        setSaving(false);
+      }
+    },
+    [notify, onSaved, t],
+  );
+
+  const saveImmediate = useCallback(
+    (changes: Partial<Settings>) => {
+      const next = { ...draft, ...changes };
+      setDraft(next);
+      void save(next);
+    },
+    [draft, save],
+  );
+
+  const pickFolder = useCallback(async () => {
+    if (!isTauri) return;
     try {
-      const saved = await api.saveSettings(draft);
-      onSaved(saved);
-      setDraft(saved);
-      notify("success", t("settingsSaved"));
+      const picked = await api.pickDownloadFolder();
+      if (picked) {
+        patch({ downloadDir: picked });
+        notify("info", picked);
+      }
     } catch (error) {
-      notify("error", errorText(t, error));
-    } finally {
-      setSaving(false);
+      notify("error", String(error));
     }
-  }
+  }, [notify, patch]);
 
-  async function detect() {
-    setDetecting(true);
+  const detect = useCallback(async () => {
+    if (!isTauri) return;
+    setCheckingTools(true);
     try {
       setBinaries(await api.detectBinaries());
     } catch (error) {
-      notify("error", errorText(t, error));
+      notify("error", String(error));
     } finally {
-      setDetecting(false);
+      setCheckingTools(false);
     }
-  }
+  }, [notify]);
 
-  async function checkForUpdates() {
-    setChecking(true);
-    setUpdateResult(null);
+  const checkYtdlp = useCallback(async () => {
+    if (!isTauri) return;
+    setCheckingYtdlp(true);
     try {
-      setCheck(await api.checkYtDlpUpdate());
+      const result = await api.checkYtDlpUpdate();
+      setYtdlpUpdate(result);
+      notify("info", result.updateAvailable ? t("updateAvailable") : t("upToDate"));
     } catch (error) {
-      notify("error", errorText(t, error));
+      notify("error", String(error));
     } finally {
-      setChecking(false);
+      setCheckingYtdlp(false);
     }
-  }
+  }, [notify, t]);
 
-  async function installUpdate() {
-    setUpdating(true);
-    setUpdateResult(null);
+  const updateYtdlp = useCallback(async () => {
+    if (!isTauri) return;
+    setUpdatingYtdlp(true);
     try {
       const result = await api.updateYtDlp();
-      setUpdateResult(result);
-      notify(
-        "success",
-        t("updateSucceeded", { path: result.backupPath || t("none") }),
-      );
+      notify("success", result.message || t("updateSucceeded", { path: result.backupPath }));
       await detect();
     } catch (error) {
-      const message = errorText(t, error);
-      setUpdateResult({
-        updated: false,
-        version: "",
-        path: "",
-        backupPath: "",
-        message,
-      });
-      notify("error", message);
+      notify("error", `${t("updateFailed")}: ${String(error)}`);
     } finally {
-      setUpdating(false);
+      setUpdatingYtdlp(false);
     }
-  }
+  }, [detect, notify, t]);
+
+  const checkApp = useCallback(async () => {
+    if (!isTauri) return;
+    setCheckingApp(true);
+    try {
+      const result = await api.checkAppUpdate();
+      setAppUpdate(result);
+      notify(
+        "info",
+        result.updateAvailable
+          ? t("updateReady", { version: result.latestVersion })
+          : t("upToDate"),
+      );
+    } catch (error) {
+      notify("error", String(error));
+    } finally {
+      setCheckingApp(false);
+    }
+  }, [notify, t]);
+
+  const installApp = useCallback(async () => {
+    if (!isTauri) return;
+    setInstallingApp(true);
+    try {
+      const result = await api.installAppUpdate();
+      notify("success", result.message || t("updateInstalled"));
+    } catch (error) {
+      notify("error", String(error));
+    } finally {
+      setInstallingApp(false);
+    }
+  }, [notify, t]);
 
   return (
-    <div className="stack">
-      <section className="panel">
-        <div className="panel-heading">
-          <div>
-            <h2>{t("settingsTitle")}</h2>
-            <p className="muted">{t("settingsSubtitle")}</p>
-          </div>
-          <button
-            type="button"
-            className="button primary"
-            onClick={save}
-            disabled={saving || !isTauri}
-          >
-            {saving ? t("loading") : t("saveSettings")}
-          </button>
-        </div>
-
-        <div className="grid two">
+    <div className="view settings-view">
+      <div className="settings-grid">
+        <section className="card settings-card">
+          <header>
+            <h2>{t("storageTitle")}</h2>
+          </header>
           <label className="field">
-            <span>{t("downloadFolderLabel")}</span>
-            <input
-              value={draft.downloadDir}
-              onChange={(event) => patch("downloadDir", event.currentTarget.value)}
-              dir="ltr"
-            />
-            <small className="muted">{t("downloadFolderHint")}</small>
-          </label>
-          <label className="field">
-            <span>{t("defaultPresetLabel")}</span>
-            <select
-              value={draft.preset}
-              onChange={(event) =>
-                patch("preset", event.currentTarget.value as Preset)
-              }
-            >
-              {PRESETS.map((value) => (
-                <option key={value} value={value}>
-                  {presetLabel(t, value)}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        <label className="field">
-          <span>{t("templateLabel")}</span>
-          <input
-            value={draft.template}
-            onChange={(event) => patch("template", event.currentTarget.value)}
-            dir="ltr"
-          />
-          <small className="muted">{t("templateSettingsHint")}</small>
-        </label>
-
-        <div className="grid two">
-          <label className="field">
-            <span>{t("concurrentFragmentsLabel")}</span>
-            <input
-              type="number"
-              min={1}
-              max={32}
-              value={draft.concurrentFragments}
-              onChange={(event) =>
-                patch("concurrentFragments", Number(event.currentTarget.value))
-              }
-            />
-            <small className="muted">{t("concurrencySettingsHint")}</small>
-          </label>
-          <div className="field">
-            <span>{t("languageTitle")}</span>
-            <select
-              value={draft.language}
-              onChange={(event) =>
-                patch("language", event.currentTarget.value as Language)
-              }
-            >
-              <option value="en">{t("english")}</option>
-              <option value="ar">{t("arabic")}</option>
-            </select>
-            <small className="muted">{t("languageHint")}</small>
-          </div>
-        </div>
-
-        <h3>{t("sponsorblockLabel")}</h3>
-        <div className="grid two">
-          <div className="field">
-            <label className="check">
+            <span className="field-label">{t("downloadFolderLabel")}</span>
+            <div className="inline-field">
               <input
-                type="checkbox"
-                checked={draft.sponsorblockEnabled}
-                onChange={(event) =>
-                  patch("sponsorblockEnabled", event.currentTarget.checked)
-                }
+                className="text-input mono"
+                value={draft.downloadDir}
+                onChange={(event) => patch({ downloadDir: event.target.value })}
+                dir="ltr"
               />
-              {t("sponsorblockEnabledLabel")}
-            </label>
-          </div>
-          <label className="field">
-            <span>{t("sponsorblockModeLabel")}</span>
-            <select
-              value={draft.sponsorblockMode}
-              onChange={(event) =>
-                patch(
-                  "sponsorblockMode",
-                  event.currentTarget.value as SponsorBlockMode,
-                )
-              }
-              disabled={!draft.sponsorblockEnabled}
-            >
-              <option value="mark">{t("sponsorblockMark")}</option>
-              <option value="remove">{t("sponsorblockRemove")}</option>
-            </select>
+              <button type="button" className="btn ghost" onClick={() => void pickFolder()}>
+                {t("pickFolder")}
+              </button>
+            </div>
+            <span className="field-hint">{t("downloadFolderHint")}</span>
           </label>
-        </div>
-        <label className="field">
-          <span>{t("sponsorblockCategoriesLabel")}</span>
-          <input
-            value={draft.sponsorblockCategories}
-            onChange={(event) =>
-              patch("sponsorblockCategories", event.currentTarget.value)
-            }
-            disabled={!draft.sponsorblockEnabled}
-            dir="ltr"
-          />
-          <small className="muted">{t("sponsorblockCategoriesHint")}</small>
-        </label>
 
-        <h3>{t("networkTitle")}</h3>
-        <p className="muted">{t("networkHint")}</p>
-        <div className="grid two">
+          <div className="field">
+            <span className="field-label">{t("themeLabel")}</span>
+            <div className="segmented wide">
+              {(["dark", "light", "system"] as Theme[]).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={draft.theme === value ? "active" : ""}
+                  onClick={() => saveImmediate({ theme: value })}
+                >
+                  {value === "dark" ? t("themeDark") : value === "light" ? t("themeLight") : t("themeSystem")}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="field">
+            <span className="field-label">{t("accentLabel")}</span>
+            <div className="accent-row">
+              {ACCENTS.map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  className={draft.accent === item.value ? "accent-swatch active" : "accent-swatch"}
+                  data-accent-value={item.value}
+                  onClick={() => saveImmediate({ accent: item.value })}
+                  title={t(item.key as Parameters<TFunction>[0])}
+                >
+                  <span />
+                  {t(item.key as Parameters<TFunction>[0])}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="field">
+            <span className="field-label">{t("languageTitle")}</span>
+            <div className="segmented wide">
+              <button type="button" className={draft.language === "en" ? "active" : ""} onClick={() => saveImmediate({ language: "en" })}>
+                {t("english")}
+              </button>
+              <button type="button" className={draft.language === "ar" ? "active" : ""} onClick={() => saveImmediate({ language: "ar" })}>
+                {t("arabic")}
+              </button>
+            </div>
+            <span className="field-hint">{t("languageHint")}</span>
+          </div>
+        </section>
+
+        <section className="card settings-card">
+          <header>
+            <h2>{t("advancedOptions")}</h2>
+          </header>
+
           <label className="field">
-            <span>{t("proxyLabel")}</span>
-            <input
-              value={draft.proxy}
-              onChange={(event) => patch("proxy", event.currentTarget.value)}
-              placeholder="socks5://127.0.0.1:1080"
-              dir="ltr"
+            <span className="field-label">{t("defaultPresetLabel")}</span>
+            <Picker
+              value={draft.preset}
+              options={PRESETS.map((item) => ({
+                value: item.value,
+                label: t(item.key as Parameters<TFunction>[0]),
+              }))}
+              onChange={(value) => patch({ preset: value as Preset })}
+              ariaLabel={t("defaultPresetLabel")}
             />
-            <small className="muted">{t("proxyHint")}</small>
+          </label>
+
+          <label className="field">
+            <span className="field-label">{t("templateLabel")}</span>
+            <input className="text-input mono" value={draft.template} onChange={(event) => patch({ template: event.target.value })} dir="ltr" />
+            <span className="field-hint">{t("templateHint")}</span>
+          </label>
+
+          <label className="field">
+            <span className="field-label">
+              {t("connectionsLabel")} <b className="range-value">{draft.idmConnections}</b>
+            </span>
+            <input type="range" min={1} max={16} value={draft.idmConnections} onChange={(event) => patch({ idmConnections: Number(event.target.value) })} />
+            <span className="field-hint">{t("connectionsHint")}</span>
+          </label>
+
+          <label className="field">
+            <span className="field-label">
+              {t("maxConcurrentLabel")} <b className="range-value">{draft.maxConcurrentDownloads}</b>
+            </span>
+            <input type="range" min={1} max={6} value={draft.maxConcurrentDownloads} onChange={(event) => patch({ maxConcurrentDownloads: Number(event.target.value) })} />
+            <span className="field-hint">{t("maxConcurrentHint")}</span>
+          </label>
+
+          <label className="field">
+            <span className="field-label">
+              {t("concurrentFragmentsLabel")} <b className="range-value">{draft.concurrentFragments}</b>
+            </span>
+            <input type="range" min={1} max={32} value={draft.concurrentFragments} onChange={(event) => patch({ concurrentFragments: Number(event.target.value) })} />
+            <span className="field-hint">{t("concurrencySettingsHint")}</span>
+          </label>
+        </section>
+
+        <section className="card settings-card">
+          <header>
+            <h2>{t("networkTitle")}</h2>
+          </header>
+          <label className="field">
+            <span className="field-label">{t("proxyLabel")}</span>
+            <input className="text-input mono" value={draft.proxy} onChange={(event) => patch({ proxy: event.target.value })} placeholder="socks5://127.0.0.1:1080" dir="ltr" />
+            <span className="field-hint">{t("proxyHint")}</span>
           </label>
           <label className="field">
-            <span>{t("rateLimitLabel")}</span>
-            <input
-              value={draft.rateLimit}
-              onChange={(event) => patch("rateLimit", event.currentTarget.value)}
-              placeholder="2M"
-              dir="ltr"
-            />
-            <small className="muted">{t("rateLimitHint")}</small>
+            <span className="field-label">{t("rateLimitLabel")}</span>
+            <input className="text-input mono" value={draft.rateLimit} onChange={(event) => patch({ rateLimit: event.target.value })} placeholder="2M" dir="ltr" />
+            <span className="field-hint">{t("rateLimitHint")}</span>
           </label>
-        </div>
-      </section>
+          <label className="field">
+            <span className="field-label">{t("turtleSpeedLabel")}</span>
+            <input className="text-input mono" value={draft.turtleRateLimit} onChange={(event) => patch({ turtleRateLimit: event.target.value })} placeholder="256K" dir="ltr" />
+            <span className="field-hint">{t("turtleHint")}</span>
+          </label>
+        </section>
 
-      <section className="panel">
-        <div className="panel-heading">
-          <div>
-            <h2>{t("binariesTitle")}</h2>
-            <p className="muted">{t("binariesHint")}</p>
-          </div>
-          <button
-            type="button"
-            className="button secondary"
-            onClick={detect}
-            disabled={detecting || !isTauri}
-          >
-            {detecting ? t("detecting") : t("detectBinaries")}
-          </button>
-        </div>
+        <section className="card settings-card">
+          <header>
+            <h2>{t("behaviorTitle")}</h2>
+          </header>
+          <label className="switch-row">
+            <span>{t("smartCategories")}</span>
+            <input type="checkbox" checked={draft.smartCategories} onChange={(event) => patch({ smartCategories: event.target.checked })} />
+          </label>
+          <span className="field-hint">{t("smartCategoriesHint")}</span>
+          <label className="switch-row">
+            <span>{t("minimizeToTray")}</span>
+            <input type="checkbox" checked={draft.minimizeToTray} onChange={(event) => patch({ minimizeToTray: event.target.checked })} />
+          </label>
+          <label className="switch-row">
+            <span>{t("notifyOnComplete")}</span>
+            <input type="checkbox" checked={draft.notifyOnComplete} onChange={(event) => patch({ notifyOnComplete: event.target.checked })} />
+          </label>
+          <label className="switch-row">
+            <span>{t("autoCheckUpdates")}</span>
+            <input type="checkbox" checked={draft.autoCheckAppUpdates} onChange={(event) => patch({ autoCheckAppUpdates: event.target.checked })} />
+          </label>
+          <label className="switch-row">
+            <span>{t("autoInstallTools")}</span>
+            <input type="checkbox" checked={draft.autoInstallTools} onChange={(event) => patch({ autoInstallTools: event.target.checked })} />
+          </label>
+          <label className="switch-row">
+            <span>{t("autoUpdateTools")}</span>
+            <input type="checkbox" checked={draft.autoUpdateTools} onChange={(event) => patch({ autoUpdateTools: event.target.checked })} />
+          </label>
+        </section>
 
-        <div className="tool-list">
-          {binaries ? (
-            <>
-              <ToolRow t={t} tool={binaries.ytDlp} />
-              <ToolRow t={t} tool={binaries.ffmpeg} />
-              <ToolRow t={t} tool={binaries.deno} />
-            </>
-          ) : (
-            <div className="empty">{detecting ? t("detecting") : t("none")}</div>
-          )}
-        </div>
-
-        <div className="note">
-          <strong>{t("managedCopyPath")}</strong>
-          <span className="mono" dir="ltr">
-            {binaries?.managedYtDlpPath || runtime?.managedYtDlpPath || "—"}
-          </span>
-          <small className="muted">{t("managedCopyHint")}</small>
-          <small className="muted">{t("denoNote")}</small>
-        </div>
-      </section>
-
-      <section className="panel">
-        <div className="panel-heading">
-          <div>
-            <h2>{t("updatesTitle")}</h2>
-            <p className="muted">{t("updatesHint")}</p>
-          </div>
-          <div className="row wrap">
-            <button
-              type="button"
-              className="button secondary"
-              onClick={checkForUpdates}
-              disabled={checking || updating || !isTauri}
-            >
-              {checking ? t("checkingUpdates") : t("checkUpdates")}
+        <section className="card settings-card">
+          <header>
+            <h2>{t("ytdlpTitle")}</h2>
+            <button type="button" className="btn ghost small" onClick={() => void detect()} disabled={checkingTools}>
+              {checkingTools ? t("detecting") : t("detectBinaries")}
             </button>
-            <button
-              type="button"
-              className="button primary"
-              onClick={installUpdate}
-              disabled={checking || updating || !isTauri}
-            >
-              {updating ? t("updatingUpdate") : t("updateYtDlp")}
+          </header>
+          <div className="tool-list">
+            {binaries ? (
+              [binaries.ytDlp, binaries.ffmpeg, binaries.deno].map((tool) => (
+                <div key={tool.name} className="tool-row">
+                  <span className={tool.found ? "tool-dot found" : "tool-dot"} />
+                  <div className="tool-info">
+                    <strong>{tool.name}</strong>
+                    <span className="muted small" title={tool.path ?? ""}>
+                      {tool.version || (tool.found ? t("toolFound") : t("toolMissing"))}
+                    </span>
+                  </div>
+                </div>
+              ))
+            ) : (
+              <p className="muted small">{t("binariesHint")}</p>
+            )}
+          </div>
+          <div className="update-box">
+            <div className="update-meta">
+              <span className="muted small">{t("currentVersion")}</span>
+              <strong>{ytdlpUpdate?.currentVersion || binaries?.ytDlp.version || t("managedVersionUnknown")}</strong>
+              {ytdlpUpdate && (
+                <span className="muted small">
+                  {t("latestVersion")}: {ytdlpUpdate.latestVersion}
+                </span>
+              )}
+            </div>
+            <div className="update-actions">
+              <button type="button" className="btn ghost small" onClick={() => void checkYtdlp()} disabled={checkingYtdlp}>
+                {checkingYtdlp ? t("checkingUpdates") : t("checkUpdates")}
+              </button>
+              <button type="button" className="btn primary small" onClick={() => void updateYtdlp()} disabled={updatingYtdlp}>
+                {updatingYtdlp ? t("updatingUpdate") : t("updateYtDlp")}
+              </button>
+              <button
+                type="button"
+                className="btn ghost small"
+                disabled={installingTools || updatingAllTools}
+                onClick={() => {
+                  if (!isTauri) return;
+                  setInstallingTools(true);
+                  void api
+                    .ensureMissingTools()
+                    .then((report) => {
+                      const changed = report.results.filter((item) => item.status === "installed" || item.status === "updated").map((item) => item.name);
+                      const failed = report.results.find((item) => item.status === "error");
+                      if (failed) notify("error", `${failed.name}: ${failed.message}`);
+                      else notify("success", changed.length ? t("toolsUpdatedToast", { tools: changed.join(", ") }) : t("toolsReady"));
+                      return api.detectBinaries().then(setBinaries);
+                    })
+                    .catch((error) => notify("error", String(error)))
+                    .finally(() => setInstallingTools(false));
+                }}
+              >
+                {installingTools ? t("installingTools") : t("installMissingTools")}
+              </button>
+              <button
+                type="button"
+                className="btn ghost small"
+                disabled={installingTools || updatingAllTools}
+                onClick={() => {
+                  if (!isTauri) return;
+                  setUpdatingAllTools(true);
+                  void api
+                    .updateAllTools()
+                    .then((report) => {
+                      const changed = report.results.filter((item) => item.status === "installed" || item.status === "updated").map((item) => item.name);
+                      const failed = report.results.find((item) => item.status === "error");
+                      if (failed) notify("error", `${failed.name}: ${failed.message}`);
+                      else notify("success", changed.length ? t("toolsUpdatedToast", { tools: changed.join(", ") }) : t("toolsNoUpdates"));
+                      return api.detectBinaries().then(setBinaries);
+                    })
+                    .catch((error) => notify("error", String(error)))
+                    .finally(() => setUpdatingAllTools(false));
+                }}
+              >
+                {updatingAllTools ? t("updatingAllTools") : t("updateAllTools")}
+              </button>
+            </div>
+          </div>
+          <p className="field-hint">{t("managedOnlyNote")}</p>
+        </section>
+
+        <section className="card settings-card">
+          <header>
+            <h2>{t("appUpdateTitle")}</h2>
+            <button type="button" className="btn ghost small" onClick={() => void checkApp()} disabled={checkingApp}>
+              {checkingApp ? t("checkingUpdates") : t("checkAppUpdate")}
             </button>
-          </div>
-        </div>
-
-        <div className="version-grid">
-          <div>
-            <span className="muted">{t("currentVersion")}</span>
-            <strong className="ltr-nums">
-              {check?.currentVersion || t("managedVersionUnknown")}
-            </strong>
-          </div>
-          <div>
-            <span className="muted">{t("latestVersion")}</span>
-            <strong className="ltr-nums">
-              {check?.latestVersion || t("unknown")}
-            </strong>
-          </div>
-          <div>
-            <span className="muted">{t("updateBackup")}</span>
-            <strong className="ltr-nums">
-              {updateResult?.backupPath || t("none")}
-            </strong>
-          </div>
-        </div>
-
-        {check && (
-          <div className={check.updateAvailable ? "notice warn" : "notice ok"}>
-            {check.updateAvailable ? t("updateAvailable") : t("upToDate")}
-            {check.releaseUrl && (
-              <span className="mono" dir="ltr">
-                {check.releaseUrl}
+          </header>
+          <div className="update-meta">
+            <span className="muted small">{t("currentVersion")}</span>
+            <strong>{runtime?.version || appUpdate?.currentVersion || runtimeVersion || "0.2.0"}</strong>
+            {appUpdate && (
+              <span className="muted small">
+                {t("latestVersion")}: {appUpdate.latestVersion}
               </span>
             )}
           </div>
-        )}
+          {appUpdate?.updateAvailable && (
+            <>
+              <div className="release-notes">
+                <span className="eyebrow">{t("updateNotes")}</span>
+                <p>{appUpdate.releaseNotes || "—"}</p>
+              </div>
+              <div className="update-actions">
+                <button type="button" className="btn primary small" onClick={() => void installApp()} disabled={installingApp}>
+                  {installingApp ? t("installingUpdate") : t("installUpdate")}
+                </button>
+              </div>
+            </>
+          )}
+          <p className="field-hint">{t("aboutHint")}</p>
+        </section>
+      </div>
 
-        {updateResult && (
-          <div className={updateResult.updated ? "notice ok" : "notice error"}>
-            <strong>
-              {updateResult.updated ? t("updateSucceeded", {
-                path: updateResult.backupPath || t("none"),
-              }) : t("updateFailed")}
-            </strong>
-            {updateResult.message && <small>{updateResult.message}</small>}
-          </div>
-        )}
-
-        <small className="muted">{t("managedOnlyNote")}</small>
-      </section>
+      <div className="settings-savebar">
+        <span className="muted small">{t("settingsSubtitle")}</span>
+        <button type="button" className="btn primary" onClick={() => void save(draft)} disabled={saving}>
+          {saving ? t("loading") : t("saveSettings")}
+        </button>
+      </div>
     </div>
   );
 }
