@@ -95,8 +95,8 @@ Hashes were produced from the uploaded files with `sha256sum`.
 
 | Asset | Size | SHA-256 |
 | --- | --- | --- |
-| [`Zylra_0.1.0_amd64.deb`](https://github.com/Aetherdz/zylra/releases/download/v0.1.0/Zylra_0.1.0_amd64.deb) | 3,161,400 bytes | `dffd85fc31191c49347466f53e7e929ee523f9ce85899fb12de8d2800c495a09` |
-| [`Zylra_0.1.0_amd64.AppImage`](https://github.com/Aetherdz/zylra/releases/download/v0.1.0/Zylra_0.1.0_amd64.AppImage) | 81,848,824 bytes | `a339c07477818fbb5c3d5aa5806a117d443eddec8ff732d2bf2b6abcc7be52e8` |
+| [`Zylra_0.1.0_amd64.deb`](https://github.com/Aetherdz/zylra/releases/download/v0.1.0/Zylra_0.1.0_amd64.deb) | 3,161,572 bytes | `64416f827518b5fd393efb48b12b676b98c6e0edf7e14163042d7a2bb06d274e` |
+| [`Zylra_0.1.0_amd64.AppImage`](https://github.com/Aetherdz/zylra/releases/download/v0.1.0/Zylra_0.1.0_amd64.AppImage) | 81,844,728 bytes | `16a074fe373ef9db4d8e2e271b20143fcc0e7bdf3358babd542b921c81daa7b4` |
 
 ```sh
 # Debian / Ubuntu
@@ -237,6 +237,9 @@ This is an honest snapshot of what has and has not been verified.
 - Linux Tauri bundling with
   `npm run tauri build -- --bundles deb,appimage`, producing the two v0.1.0
   assets listed above.
+- A manual local run of the official `yt-dlp 2026.11.23` Linux binary against
+  an HTTP file using the app's argument set, confirming `ZYLRAPROG` progress
+  markers are emitted. Live-site extractors were not exercised.
 
 **Not yet verified:**
 
