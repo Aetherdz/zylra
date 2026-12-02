@@ -263,7 +263,7 @@ fn clean_progress_field(raw: &str) -> Option<String> {
         || value.eq_ignore_ascii_case("na")
         || value.eq_ignore_ascii_case("n/a")
         || value.eq_ignore_ascii_case("none")
-        || value.eq_ignore_ascii_case("unknown")
+        || value.to_ascii_lowercase().starts_with("unknown")
     {
         None
     } else {
@@ -367,6 +367,8 @@ pub fn build_download_args(item: &QueueRow, output_path: &Path) -> Result<Vec<St
         "--newline".to_string(),
         "--progress-template".to_string(),
         PROGRESS_TEMPLATE.to_string(),
+        "--no-quiet".to_string(),
+        "--progress".to_string(),
         "--no-playlist".to_string(),
         "--continue".to_string(),
         "--windows-filenames".to_string(),
@@ -455,7 +457,9 @@ mod tests {
         assert_eq!(parsed.fragment_index, Some(4));
         assert_eq!(parsed.fragment_count, Some(30));
 
-        let unknown = parse_progress_marker("[download] ZYLRAPROG:  0.0%|NA|N/A|NA|NA").unwrap();
+        let unknown =
+            parse_progress_marker("[download] ZYLRAPROG:  0.0%| Unknown B/s|Unknown|NA|NA")
+                .unwrap();
         assert_eq!(unknown.percent, 0.0);
         assert_eq!(unknown.speed, None);
         assert_eq!(unknown.eta, None);
@@ -573,6 +577,8 @@ mod tests {
         assert!(args.contains(&"--concurrent-fragments".to_string()));
         assert!(args.contains(&"--progress-template".to_string()));
         assert!(args.contains(&PROGRESS_TEMPLATE.to_string()));
+        assert!(args.contains(&"--no-quiet".to_string()));
+        assert!(args.contains(&"--progress".to_string()));
         assert!(args.contains(&"--sponsorblock-mark".to_string()));
         assert!(args.contains(&"--download-sections".to_string()));
     }
