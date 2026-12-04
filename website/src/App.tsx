@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { BrandMark } from "./BrandMark";
 
 type Lang = "en" | "ar";
 type Theme = "dark" | "light";
@@ -21,7 +22,7 @@ const copy = {
     navInterface: "Interface",
     navDownload: "Download",
     navGithub: "GitHub",
-    eyebrow: "v0.2.0 · MIT · Tauri 2 + Rust",
+    eyebrow: "v0.3.0 · MIT · Tauri 2 + Rust",
     heroTitle: "Every download, engineered.",
     heroLead:
       "Zylra splits direct files across up to 16 connections, hands media links to native yt-dlp, and stays out of the way. A local-first download studio that feels like a tool, not a webpage.",
@@ -59,7 +60,7 @@ const copy = {
     interfaceTitle: "Studio carbon, signal emerald.",
     interfaceLead:
       "A dense, quiet interface built around the queue. Four accents, light and dark, English and Arabic — every state designed, not defaulted.",
-    screenshotsLabel: "Captured from Zylra v0.2.0",
+    screenshotsLabel: "Captured from Zylra v0.3.0",
     shotDark: "Downloads (Dark · EN)",
     shotRtl: "Downloads (Light · Arabic RTL)",
     shotPlayer: "Built-in Rust Player",
@@ -95,6 +96,73 @@ const copy = {
       "Download the package for your system, or build from source. Linux ships as .deb and AppImage, Windows as NSIS, macOS as DMG.",
     copy: "Copy",
     copied: "Copied",
+    liveEyebrow: "Live preview",
+    liveTitle: "The real interface, not a mockup.",
+    liveBadge: "Interactive",
+    liveNote:
+      "This is the actual React interface running in demo mode — no installer, no backend. Scroll it, switch views and open a download to see the queue respond.",
+    workEyebrow: "How it works",
+    workTitle: "Three steps. No setup.",
+    workLead:
+      "No account, no companion service, no extension. Zylra is one desktop app with its own engine.",
+    step1Title: "Paste or drop",
+    step1Body:
+      "Paste a batch of links, import a .txt list, or drag them onto the window. Duplicates are caught before they reach the queue.",
+    step2Title: "The URL picks the engine",
+    step2Body:
+      "Direct files go to the segmented Rust engine, media pages go to native yt-dlp. You can override the choice per batch.",
+    step3Title: "Download, then play",
+    step3Body:
+      "Watch per-segment progress, pause and resume across restarts, then play finished media inside Zylra.",
+    specEyebrow: "Spec sheet",
+    specTitle: "Everything that ships.",
+    specLead:
+      "No roadmap promises on this page — these are the capabilities implemented in the current build.",
+    specEngine: "Engines",
+    specEngineValue: "Segmented Rust engine · native yt-dlp",
+    specConnections: "Connections",
+    specConnectionsValue: "1–16 parallel range connections",
+    specConcurrent: "Concurrent",
+    specConcurrentValue: "1–6 downloads, separate cancel token",
+    specResume: "Resume",
+    specResumeValue: "Per-chunk part files · yt-dlp -c",
+    specFormats: "Formats",
+    specFormatsValue: "Up to 4K · MP3, M4A, Opus, FLAC, WAV",
+    specPlayer: "Player",
+    specPlayerValue: "Built-in HTTP 206 range server",
+    specStorage: "Storage",
+    specStorageValue: "Local SQLite · queue, settings, history",
+    specLanguages: "Languages",
+    specLanguagesValue: "English · العربية with full RTL",
+    specPlatforms: "Platforms",
+    specPlatformsValue: "Linux · Windows · macOS",
+    specLicense: "License",
+    specLicenseValue: "MIT",
+    faqEyebrow: "Questions",
+    faqTitle: "Short answers.",
+    faqLead: "The things people ask before installing a download manager.",
+    faq1Q: "Does Zylra send my links anywhere?",
+    faq1A:
+      "No. Queue, history and settings stay in a local SQLite file, and requests go from your machine straight to the host you asked for.",
+    faq2Q: "Do I have to install yt-dlp or ffmpeg myself?",
+    faq2A:
+      "No. Missing binaries are downloaded, SHA-256 verified and kept current inside Zylra's app-data folder. A copy already on PATH is detected and reported in Settings.",
+    faq3Q: "What happens if a download is interrupted?",
+    faq3A:
+      "Part files are kept and the item is recovered on launch. Direct files resume chunk by chunk; media continues with yt-dlp -c.",
+    faq4Q: "Is the interface really bilingual?",
+    faq4A:
+      "Yes. Every string ships in English and Arabic, and the layout flips to RTL with logical CSS properties rather than a mirrored hack.",
+    footerProduct: "Product",
+    footerResources: "Resources",
+    footerInstall: "Install",
+    footerEngine: "Engine",
+    footerInterface: "Interface",
+    footerDownload: "Download",
+    footerSource: "Source",
+    footerLicenseLink: "MIT License",
+    footerIssues: "Issues",
+    footerRights: "Built with Tauri 2, Rust and React 19.",
     footerTagline: "A local-first download studio built with Tauri 2, Rust and React.",
     footerDocs: "Documentation",
     footerReleases: "Releases",
@@ -103,7 +171,7 @@ const copy = {
     mockSubtitle: "2 active · 1 done",
     mockAdd: "New download",
     mockUrl: "https://releases.ubuntu.com/24.04/ubuntu-24.04.iso",
-    mockAddButton: "Add to queue",
+    mockAddButton: "Download",
     mockRow1: "ubuntu-24.04-desktop-amd64.iso",
     mockRow1Meta: "releases.ubuntu.com · Programs",
     mockRow2: "Building a calm download manager",
@@ -121,7 +189,7 @@ const copy = {
     navInterface: "الواجهة",
     navDownload: "تحميل",
     navGithub: "GitHub",
-    eyebrow: "v0.2.0 · MIT · Tauri 2 + Rust",
+    eyebrow: "v0.3.0 · MIT · Tauri 2 + Rust",
     heroTitle: "كل تنزيل، بهندسة.",
     heroLead:
       "يقسّم زيلرا الملفات المباشرة على حتى 16 اتصالًا، ويسلّم روابط الوسائط إلى yt-dlp الأصلي، ثم يبقى بعيدًا عن طريقك. استوديو تنزيل محلي أولًا يبدو كأداة، لا كصفحة ويب.",
@@ -159,7 +227,7 @@ const copy = {
     interfaceTitle: "كربون الاستوديو، زمرد الإشارة.",
     interfaceLead:
       "واجهة كثيفة وهادئة مبنية حول قائمة الانتظار. أربعة ألوان، فاتح وداكن، إنجليزي وعربي — كل حالة مصممة، لا افتراضية.",
-    screenshotsLabel: "لقطات حقيقية من زيلرا v0.2.0",
+    screenshotsLabel: "لقطات حقيقية من زيلرا v0.3.0",
     shotDark: "التنزيلات (داكن · EN)",
     shotRtl: "التنزيلات (فاتح · عربي RTL)",
     shotPlayer: "مشغل Rust المدمج",
@@ -195,6 +263,73 @@ const copy = {
       "نزّل حزمة نظامك، أو ابنِ من المصدر. لينكس بحزم .deb وAppImage، ويندوز NSIS، ماك DMG.",
     copy: "نسخ",
     copied: "تم النسخ",
+    liveEyebrow: "معاينة حية",
+    liveTitle: "الواجهة الحقيقية، لا نموذج مصطنع.",
+    liveBadge: "تفاعلية",
+    liveNote:
+      "هذه واجهة React الفعلية تعمل في وضع العرض — بلا تثبيت وبلا خادم. مرّر داخلها، بدّل الصفحات، وافتح تنزيلاً لترى القائمة تستجيب.",
+    workEyebrow: "كيف يعمل",
+    workTitle: "ثلاث خطوات. بلا إعداد.",
+    workLead:
+      "لا حساب، لا خدمة مرافقة، لا إضافة. زيلرا تطبيق مكتبي واحد بمحركه الخاص.",
+    step1Title: "الصق أو أفلت",
+    step1Body:
+      "الصق مجموعة روابط، استورد ملف .txt، أو أفلتها على النافذة. تُكتشف التكرارات قبل وصولها للقائمة.",
+    step2Title: "الرابط يختار المحرك",
+    step2Body:
+      "الملفات المباشرة تذهب لمحرك Rust المجزّأ، وصفحات الوسائط إلى yt-dlp الأصلي. يمكنك تجاوز الاختيار لكل دفعة.",
+    step3Title: "نزّل ثم شغّل",
+    step3Body:
+      "تابع تقدم كل قطعة، أوقف واستأنف عبر إعادة التشغيل، ثم شغّل ما نزّلته داخل زيلرا.",
+    specEyebrow: "ورقة المواصفات",
+    specTitle: "كل ما يصل معك.",
+    specLead:
+      "لا وعود خارطة طريق في هذه الصفحة — هذه القدرات منفّذة فعلاً في البناء الحالي.",
+    specEngine: "المحركات",
+    specEngineValue: "محرك Rust مجزّأ · yt-dlp أصلي",
+    specConnections: "الاتصالات",
+    specConnectionsValue: "1–16 اتصال نطاقات متوازٍ",
+    specConcurrent: "التزامن",
+    specConcurrentValue: "1–6 تنزيلات، رمز إلغاء مستقل",
+    specResume: "الاستئناف",
+    specResumeValue: "ملفات أجزاء لكل قطعة · yt-dlp -c",
+    specFormats: "الصيغ",
+    specFormatsValue: "حتى 4K · MP3 وM4A وOpus وFLAC وWAV",
+    specPlayer: "المشغل",
+    specPlayerValue: "خادم نطاقات HTTP 206 مدمج",
+    specStorage: "التخزين",
+    specStorageValue: "SQLite محلي · قائمة وإعدادات وسجل",
+    specLanguages: "اللغات",
+    specLanguagesValue: "English · العربية بدعم RTL كامل",
+    specPlatforms: "الأنظمة",
+    specPlatformsValue: "لينكس · ويندوز · ماك",
+    specLicense: "الرخصة",
+    specLicenseValue: "MIT",
+    faqEyebrow: "أسئلة",
+    faqTitle: "أجوبة قصيرة.",
+    faqLead: "ما يسأله الناس قبل تثبيت مدير تنزيل.",
+    faq1Q: "هل يرسل زيلرا روابطي إلى أي مكان؟",
+    faq1A:
+      "لا. القائمة والسجل والإعدادات تبقى في ملف SQLite محلي، والطلبات تخرج من جهازك مباشرة إلى المضيف الذي طلبته.",
+    faq2Q: "هل يجب أن أثبّت yt-dlp أو ffmpeg بنفسي؟",
+    faq2A:
+      "لا. تُحمَّل المكتبات الناقصة وتُتحقَّق بصمة SHA-256 وتُحدَّث داخل مجلد بيانات زيلرا. وأي نسخة موجودة في PATH تُكتشف وتظهر في الإعدادات.",
+    faq3Q: "ماذا يحدث إذا انقطع التنزيل؟",
+    faq3A:
+      "تُحفظ ملفات الأجزاء ويُستعاد العنصر عند التشغيل. الملفات المباشرة تستأنف قطعة بقطعة، والوسائط تكمل عبر yt-dlp -c.",
+    faq4Q: "هل الواجهة ثنائية اللغة فعلاً؟",
+    faq4A:
+      "نعم. كل نص يأتي بالإنجليزية والعربية، والتصميم ينقلب إلى RTL بخصائص CSS منطقية لا بحيلة معكوسة.",
+    footerProduct: "المنتج",
+    footerResources: "المصادر",
+    footerInstall: "التثبيت",
+    footerEngine: "المحرك",
+    footerInterface: "الواجهة",
+    footerDownload: "تحميل",
+    footerSource: "المصدر",
+    footerLicenseLink: "رخصة MIT",
+    footerIssues: "المشاكل",
+    footerRights: "مبني بـ Tauri 2 وRust وReact 19.",
     footerTagline: "استوديو تنزيل محلي أولًا مبني بـ Tauri 2 وRust وReact.",
     footerDocs: "التوثيق",
     footerReleases: "الإصدارات",
@@ -203,7 +338,7 @@ const copy = {
     mockSubtitle: "2 نشط · 1 مكتمل",
     mockAdd: "تنزيل جديد",
     mockUrl: "https://releases.ubuntu.com/24.04/ubuntu-24.04.iso",
-    mockAddButton: "إضافة إلى القائمة",
+    mockAddButton: "تحميل",
     mockRow1: "ubuntu-24.04-desktop-amd64.iso",
     mockRow1Meta: "releases.ubuntu.com · برامج",
     mockRow2: "Building a calm download manager",
@@ -312,21 +447,6 @@ function useRelease() {
   return { release, state };
 }
 
-function Mark({ size = 28 }: { size?: number }) {
-  return (
-    <svg viewBox="0 0 32 32" width={size} height={size} aria-hidden="true">
-      <path
-        d="M8 7h16L10 25h15"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="3.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 function SegmentViz({ count = 8 }: { count?: number }) {
   return (
     <div className="segment-viz" aria-hidden="true">
@@ -349,7 +469,7 @@ function AppMock({ t }: { t: Copy }) {
       <div className="mock-sidebar">
         <div className="mock-brand">
           <span className="mock-logo">
-            <Mark size={18} />
+            <BrandMark size={26} />
           </span>
           <div>
             <strong>Zylra</strong>
@@ -501,7 +621,7 @@ export default function App() {
           : t.platformUnknown;
 
   const downloadHref = asset?.url ?? release?.html_url ?? RELEASES;
-  const version = release?.tag_name ?? "v0.2.0";
+  const version = release?.tag_name ?? "v0.3.0";
 
   const assetName =
     asset?.name ??
@@ -535,7 +655,7 @@ export default function App() {
       <header className="site-nav">
         <a className="site-brand" href="#top" aria-label="Zylra">
           <span className="site-mark">
-            <Mark />
+            <BrandMark size={34} />
           </span>
           <span className="site-wordmark">Zylra</span>
         </a>
@@ -635,6 +755,27 @@ export default function App() {
             <strong>2</strong>
             <span>{t.metricLanguages}</span>
           </div>
+        </section>
+
+        <section className="section steps" id="how">
+          <div className="section-head">
+            <span className="eyebrow">{t.workEyebrow}</span>
+            <h2>{t.workTitle}</h2>
+            <p>{t.workLead}</p>
+          </div>
+          <ol className="steps-grid">
+            {[
+              { n: "01", hue: "blue", title: t.step1Title, body: t.step1Body },
+              { n: "02", hue: "violet", title: t.step2Title, body: t.step2Body },
+              { n: "03", hue: "mint", title: t.step3Title, body: t.step3Body },
+            ].map((step) => (
+              <li key={step.n} className={`step-card ${step.hue}`}>
+                <span className="step-number">{step.n}</span>
+                <h3>{step.title}</h3>
+                <p>{step.body}</p>
+              </li>
+            ))}
+          </ol>
         </section>
 
         <section className="section engine" id="engine">
@@ -799,6 +940,34 @@ export default function App() {
               />
             </figure>
           </div>
+
+          <div className="live-demo">
+            <div className="live-head">
+              <div>
+                <span className="eyebrow">{t.liveEyebrow}</span>
+                <h3>{t.liveTitle}</h3>
+              </div>
+              <span className="live-pill">
+                <i />
+                {t.liveBadge}
+              </span>
+            </div>
+            <div className="live-frame">
+              <div className="live-chrome" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+                <em>zylra — live</em>
+              </div>
+              <iframe
+                key={`${theme}-${lang}-${accent}`}
+                src={`/zylra/app/?demo&theme=${theme}&lang=${lang}&accent=${accent}`}
+                title={t.liveTitle}
+                loading="lazy"
+              />
+            </div>
+            <p className="live-note">{t.liveNote}</p>
+          </div>
         </section>
 
         <section className="section features">
@@ -820,6 +989,59 @@ export default function App() {
                 <h3>{title}</h3>
                 <p>{body}</p>
               </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="section spec" id="spec">
+          <div className="spec-layout">
+            <div className="section-head spec-intro">
+              <span className="eyebrow">{t.specEyebrow}</span>
+              <h2>{t.specTitle}</h2>
+              <p>{t.specLead}</p>
+            </div>
+            <dl className="spec-table">
+              {([
+                ["blue", t.specEngine, t.specEngineValue],
+                ["mint", t.specConnections, t.specConnectionsValue],
+                ["violet", t.specConcurrent, t.specConcurrentValue],
+                ["amber", t.specResume, t.specResumeValue],
+                ["rose", t.specFormats, t.specFormatsValue],
+                ["cyan", t.specPlayer, t.specPlayerValue],
+                ["blue", t.specStorage, t.specStorageValue],
+                ["violet", t.specLanguages, t.specLanguagesValue],
+                ["mint", t.specPlatforms, t.specPlatformsValue],
+                ["amber", t.specLicense, t.specLicenseValue],
+              ] as const).map(([hue, label, value]) => (
+                <div className={`spec-row ${hue}`} key={label}>
+                  <dt>
+                    <i />
+                    {label}
+                  </dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </section>
+
+        <section className="section faq" id="faq">
+          <div className="section-head">
+            <span className="eyebrow">{t.faqEyebrow}</span>
+            <h2>{t.faqTitle}</h2>
+            <p>{t.faqLead}</p>
+          </div>
+          <div className="faq-list">
+            {([
+              [t.faq1Q, t.faq1A],
+              [t.faq2Q, t.faq2A],
+              [t.faq3Q, t.faq3A],
+              [t.faq4Q, t.faq4A],
+            ] as const).map(([question, answer]) => (
+              <details className="faq-item" key={question}>
+                <summary>{question}</summary>
+                <p>{answer}</p>
+              </details>
             ))}
           </div>
         </section>
@@ -875,25 +1097,48 @@ export default function App() {
       </main>
 
       <footer className="site-footer">
-        <div className="footer-brand">
-          <span className="site-mark small">
-            <Mark size={20} />
-          </span>
-          <div>
-            <strong>Zylra</strong>
-            <p>{t.footerTagline}</p>
+        <div className="footer-top">
+          <div className="footer-brand">
+            <BrandMark size={44} />
+            <div>
+              <strong>Zylra</strong>
+              <p>{t.footerTagline}</p>
+            </div>
+          </div>
+          <div className="footer-cols">
+            <div className="footer-col">
+              <span className="footer-title">{t.footerProduct}</span>
+              <a href="#how">{t.workEyebrow}</a>
+              <a href="#engine">{t.footerEngine}</a>
+              <a href="#interface">{t.footerInterface}</a>
+              <a href="#download">{t.footerDownload}</a>
+            </div>
+            <div className="footer-col">
+              <span className="footer-title">{t.footerResources}</span>
+              <a href={`https://github.com/${REPO}#readme`} target="_blank" rel="noreferrer">
+                {t.footerDocs}
+              </a>
+              <a href={RELEASES} target="_blank" rel="noreferrer">
+                {t.footerReleases}
+              </a>
+              <a href={`https://github.com/${REPO}/blob/main/LICENSE`} target="_blank" rel="noreferrer">
+                {t.footerLicenseLink}
+              </a>
+              <a href={`https://github.com/${REPO}/issues`} target="_blank" rel="noreferrer">
+                {t.footerIssues}
+              </a>
+            </div>
+            <div className="footer-col">
+              <span className="footer-title">{t.footerInstall}</span>
+              <a href={RELEASES} target="_blank" rel="noreferrer">{t.platformLinux}</a>
+              <a href={RELEASES} target="_blank" rel="noreferrer">{t.platformWindows}</a>
+              <a href={RELEASES} target="_blank" rel="noreferrer">{t.platformMac}</a>
+            </div>
           </div>
         </div>
-        <div className="footer-links">
-          <a href={`https://github.com/${REPO}#readme`} target="_blank" rel="noreferrer">
-            {t.footerDocs}
-          </a>
-          <a href={RELEASES} target="_blank" rel="noreferrer">
-            {t.footerReleases}
-          </a>
-          <a href={`https://github.com/${REPO}/blob/main/LICENSE`} target="_blank" rel="noreferrer">
-            {t.footerLicense}
-          </a>
+        <div className="footer-bottom">
+          <span>© {new Date().getFullYear()} Zylra · MIT</span>
+          <span>{t.footerRights}</span>
         </div>
       </footer>
     </div>

@@ -1,7 +1,7 @@
 {
   "name": "zylra",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "A clean-room yt-dlp desktop download manager built with Tauri 2 and React 19.",
   "license": "MIT",
@@ -10,7 +10,9 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "build:demo": "node scripts/build-demo.mjs",
+    "build:site": "cd website && npm run build && cd .. && npm run build:demo"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

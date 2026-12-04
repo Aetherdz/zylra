@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="88 100 344 310" width="344" height="310" role="img" aria-label="Zylra mark">
+  <defs>
+    <linearGradient id="zm-upper" x1="368" y1="116" x2="150" y2="352" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4C93FA" />
+      <stop offset="0.55" stop-color="#2F6BE8" />
+      <stop offset="1" stop-color="#1D45B8" />
+    </linearGradient>
+    <linearGradient id="zm-lower" x1="150" y1="394" x2="360" y2="170" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#59C4FF" />
+      <stop offset="0.5" stop-color="#3AA9F6" />
+      <stop offset="1" stop-color="#6EC8FF" />
+    </linearGradient>
+    <linearGradient id="zm-arrow" x1="358" y1="250" x2="358" y2="394" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5BC8FF" />
+      <stop offset="1" stop-color="#22A6F0" />
+    </linearGradient>
+  </defs>
+  <path d="M108 116H376L144 360L250 188Z" fill="url(#zm-upper)" />
+  <path d="M372 156L246 330L340 394H144Z" fill="url(#zm-lower)" />
+  <path d="M372 250V332H408L358 394L308 334H344V286Z" fill="url(#zm-arrow)" />
+</svg>

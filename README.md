@@ -1,308 +1,276 @@
-# ⚡ Zylra
+<div align="center">
+  <img src="docs/readme/banner.svg" alt="Zylra — every download, engineered" width="100%" />
+</div>
 
-**A fast, local-first desktop download manager.**
+<div align="center">
+  <a href="https://github.com/Aetherdz/zylra/releases/latest"><img src="https://img.shields.io/github/v/release/Aetherdz/zylra?style=flat-square&label=release&color=3B82F6" alt="Latest release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-10B981?style=flat-square" alt="MIT license" /></a>
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-0EA5E9?style=flat-square" alt="Linux, Windows and macOS" />
+  <img src="https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white" alt="Tauri 2" />
+  <img src="https://img.shields.io/badge/Rust-1.77%2B-B7410E?style=flat-square&logo=rust&logoColor=white" alt="Rust 1.77+" />
+  <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=06121F" alt="React 19" />
+  <img src="https://img.shields.io/badge/tests-57%20passing-10B981?style=flat-square" alt="57 tests passing" />
+</div>
 
-Zylra pairs a native **Tauri 2 + Rust** backend with a focused **React 19 +
-TypeScript** interface. Direct files run through a multi-connection segmented
-engine; media links run through native `yt-dlp`. Queue, settings, history and
-per-segment progress live in a local SQLite database.
+<p align="center">
+  <strong>A fast, local-first download studio for the desktop.</strong><br />
+  Multi-connection Rust engine for direct files. Native <code>yt-dlp</code> for media. One quiet queue.
+</p>
 
-> **Status:** `0.2.0`. The Rust engine, migration path, updater logic and
-> frontend are covered by `cargo fmt`, `clippy -D warnings`, unit tests and a
-> production frontend build. See [Verification status](#verification-status).
+<p align="center">
+  <a href="#install"><strong>Install</strong></a> ·
+  <a href="#interface">Screenshots</a> ·
+  <a href="#build-from-source">Build from source</a> ·
+  <a href="#security-model">Security</a> ·
+  <a href="https://aetherdz.github.io/zylra/">Website</a>
+</p>
 
+<img src="docs/screenshots/zylra-downloads-dark.png" alt="Zylra downloads view" width="100%" />
+
+---
+
+## What Zylra is
+
+Zylra reads the link instead of asking you a question. Direct files are split
+across a pool of HTTP range connections by a native Rust engine. Media pages are
+handed to `yt-dlp` with a safe argument array. Both streams report structured
+progress into the same queue, and the queue survives restarts in SQLite.
+
+No Electron shell. No Python sidecar. No account, telemetry or cloud round-trip.
+
+|  |  |
+| --- | --- |
+| **Two engines** | Segmented HTTP downloader and `yt-dlp`, routed from the URL — overridable per batch. |
+| **True resume** | Per-chunk `.part` files plus `yt-dlp -c`, so an interrupted download continues instead of restarting. |
+| **Local-first** | Queue, history and settings live in one SQLite file on your disk. |
+| **Bilingual** | Complete English and Arabic dictionaries with a real RTL layout. |
+
+## What's new in 0.3.0
+
+- **New brand set** — the original mark rebuilt on clean vector geometry, with a
+  matching wordmark, 16–1024 px icons, an `.ico`, a social card and README art.
+- **Redesigned interface** — a rebuilt button system, a paste action in the link
+  composer, category-coloured download cards and engine-coloured badges.
+- **Rebuilt website** — a full colour system across every section, a spec sheet,
+  FAQ, structured footer and a live in-browser demo of the real interface.
+- **Redesigned README** — banner, badges, screenshot gallery, architecture and
+  verification tables.
+
+The 0.2.0 engine work remains the foundation:
+
+- **Multi-connection engine** — HTTP range probing, 1–16 connections, dynamic
+  work distribution, resumable part files, ETag validation and optional SHA-256.
+- **Parallel queue** — 1–6 downloads at once, each with its own cancel token,
+  across both engines.
+- **Smart routing** — media hosts go to `yt-dlp`, direct files go to the
+  segmented engine, and the choice can be overridden.
+- **Signed updater** — `tauri-plugin-updater` with a GitHub Releases fallback,
+  checksum verification and a launch-time update modal.
+- **Self-provisioning tools** — missing `yt-dlp`, `ffmpeg` and `deno` binaries are
+  downloaded, SHA-256 verified and kept current inside Zylra's data folder.
+- **Format picker** — 4K/1440p/1080p/720p/480p/360p, inspected stream IDs, or
+  audio as MP3, M4A, Opus, FLAC or WAV.
+- **Built-in media player** — finished downloads stream through an authenticated
+  `HTTP 206 Range` server, with `ffmpeg` remux support for `.mkv` and friends.
+
+## Two engines, one queue
+
+```mermaid
+flowchart LR
+  A[URL batch<br/>paste, .txt, drop] --> B{URL router}
+  B -->|direct HTTP file| C[Segmented Rust engine<br/>1–16 range connections]
+  B -->|media page| D[Native yt-dlp<br/>fragments, formats, subs]
+  C --> E[(SQLite<br/>queue · settings · history)]
+  D --> E
+  E --> F[React 19 interface<br/>live telemetry · history · player]
 ```
-   ╔═══════════════════════════════════════════════╗
-   ║   Z Y L R A   ·   download studio             ║
-   ╚═══════════════════════════════════════════════╝
-```
 
-## What's new in 0.2.0
+## Features
 
-- **Multi-connection engine:** HTTP range probing, 1–16 connections, dynamic
-  work distribution, resumable per-chunk part files, ETag validation and
-  optional SHA-256.
-- **Parallel queue:** 1–6 downloads run at once, each with its own cancel
-  token, across both engines.
-- **Smart routing:** media hosts go to `yt-dlp`; direct files go to the
-  segmented engine; the choice can be overridden per batch.
-- **Signed app updater & startup modal:** `tauri-plugin-updater` with a GitHub
-  Releases fallback, `.deb` hand-off, checksum verification, and an automatic
-  launch `UpdateModal`.
-- **Auto-managed tools:** missing `yt-dlp`, `ffmpeg`, and `deno` binaries are
-  automatically installed (SHA-256 verified) and kept up to date inside Zylra's
-  local app-data folder.
-- **Video & audio format selector:** pick 4K/1440p/1080p/720p/480p/360p, exact
-  inspected stream IDs, or audio formats (`MP3`, `M4A`, `Opus`, `FLAC`, `WAV`).
-- **Built-in Rust media player:** stream finished downloads directly inside
-  Zylra over an authenticated `HTTP 206 Range` server with `ffmpeg` remux
-  support for `.mkv` and other containers.
-- **Redesigned interface:** Studio Carbon + Signal Emerald, four live accents,
-  light/dark/system themes, animated per-segment telemetry and a rebuilt
-  bilingual layout.
-- **Rebuilt website:** `website/` builds to `docs/` with an OS-aware download
-  button, real screenshots, and a live interface preview.
-
-## Why Zylra
-
-- **Native, not a web wrapper.** Rust spawns `yt-dlp` directly with argument
-  arrays — no shell strings, no Python backend.
-- **Resumable by design.** Interrupted downloads keep their `.part` files and
-  resume with HTTP `Range` / `yt-dlp -c`.
-- **Bilingual.** Full English and Arabic dictionaries with proper RTL layout.
-- **Local-first.** SQLite queue, settings and history live on your machine.
-
-## Key features
-
-These are the features actually implemented in this repository:
-
-- **Persistent queue** in SQLite via bundled `rusqlite` (queue, settings,
-  history) with versioned migrations. Interrupted items are recovered on
-  startup.
-- **Searchable history** served by SQLite from the Rust backend (title, URL,
-  extractor, video ID or file path).
-- **Batch input:** add one or many URLs, paste a bulk list, or import a `.txt`
-  file (one URL per line, up to 200 per batch).
-- **Presets & custom format picker:** Best, 4K, 1440p, 1080p, 720p, 480p,
-  360p, MP3 and FLAC, plus per-link video resolution and audio track/codec
-  selection (`MP3`, `M4A`, `Opus`, `FLAC`, `WAV`, or inspected track IDs).
-- **Two download engines:** a segmented Rust engine for direct HTTP(S) files
-  and `yt-dlp` for media, routed automatically from the URL.
-- **Built-in Rust media player:** stream finished video and audio directly
-  inside Zylra via an authenticated loopback `HTTP 206 Range` server, with
-  playback speed controls (`0.75x`–`2.0x`), keyboard shortcuts, and fast
-  `ffmpeg` container remuxing for formats such as `.mkv`.
-- **Automatic tool provisioning & updates:** missing `yt-dlp`, `ffmpeg`, and
-  `deno` binaries are downloaded, SHA-256 verified, and extracted into
-  Zylra's local data directory automatically — and kept up to date on launch.
-- **Native downloading:** `yt-dlp` with `--concurrent-fragments`, `.part`
-  files, kill-and-resume via `-c`, retry, remove and clear-finished controls.
-- **Structured progress:** `--newline` plus a machine-readable
-  `--progress-template`, with UTF-8 Python I/O forced for reliable parsing of
-  percent, speed, ETA and fragment `n/m`.
-- **Duplicate detection** by extractor + video ID, with a URL fallback when
-  metadata cannot be probed.
-- **Safe filename templates:** placeholders such as `%(title)s`, illegal
-  character removal, length limits and path-traversal protection.
-- **SponsorBlock:** enable/disable, mark or remove mode, validated categories.
-- **Trimming:** download sections with validated start/end times.
-- **Proxy and speed limit:** optional proxy URL and `--limit-rate`, validated
-  in Rust.
-- **Tool detection:** PATH-first lookup for `yt-dlp`, `ffmpeg` and Deno, with
-  paths and versions reported in Settings. Deno is a first-class detected tool
-  for YouTube JS challenges.
-- **Built-in yt-dlp updater:** fetch release metadata, download over HTTPS with
-  resume, verify the official SHA-256 checksum, keep a backup and replace only
-  Zylra's managed copy — never a binary found on `PATH`.
-- **Real resumable HTTP downloader** in Rust: range probing, per-chunk
-  `.part` files, concatenation, SHA-256 verification and end-to-end tests
-  against a local range server.
-- **English + Arabic UI** with full dictionaries and RTL layout using logical
-  CSS.
-
-### Deferred / not implemented
-
-Deferred by design: custom keyboard accelerators, batch converter, auto-sync,
-browser extension and a clipboard watcher. Explicitly cut: live-chat archive,
-mirror fallbacks, French/Spanish localization, BitTorrent/FTP/Debrid and a live
-web studio.
+| | |
+| --- | --- |
+| **Persistent queue** | `rusqlite` with versioned migrations; interrupted items are recovered on launch. |
+| **Searchable history** | SQLite-backed search on title, URL, extractor, video ID or file path. |
+| **Batch input** | Paste many links, import a `.txt` list, or drop links anywhere in the window. |
+| **Presets** | Best, 4K, 1440p, 1080p, 720p, 480p, 360p, MP3 and FLAC — plus per-link format choice. |
+| **Playlists & subtitles** | Opt-in playlist expansion with subtitle language selection. |
+| **SponsorBlock** | Mark or remove validated categories. |
+| **Trimming** | Download only a section with validated start and end times. |
+| **Proxy & rate limit** | Optional proxy URL and `--limit-rate`, validated in Rust. |
+| **Duplicate detection** | Extractor + video ID, with a URL fallback when metadata is unavailable. |
+| **Safe filenames** | Template placeholders, illegal-character removal, traversal protection. |
+| **Turtle Mode** | One switch caps every active transfer for calls and shared Wi-Fi. |
+| **Smart categories** | Finished files land in Videos, Audio, Programs, Documents, Archives or Images. |
 
 ## Interface
 
-Real screenshots captured from the packaged Linux build (`v0.2.0`):
+Every screenshot is captured from the `v0.3.0` interface. The site also embeds
+the real React UI in demo mode at
+[aetherdz.github.io/zylra](https://aetherdz.github.io/zylra/#interface) — no
+installer and no backend.
 
-| Downloads (Dark · English) | Downloads (Light · Arabic RTL) |
-| --- | --- |
-| ![Zylra Downloads Dark](docs/screenshots/zylra-downloads-dark.png) | ![Zylra Downloads Arabic RTL](docs/screenshots/zylra-downloads-rtl.png) |
+| Downloads — dark, English | Downloads — light, Arabic RTL |
+| :---: | :---: |
+| [<img src="docs/screenshots/zylra-downloads-dark.png" alt="Downloads, dark theme" />](docs/screenshots/zylra-downloads-dark.png) | [<img src="docs/screenshots/zylra-downloads-rtl.png" alt="Downloads, Arabic RTL" />](docs/screenshots/zylra-downloads-rtl.png) |
 
-| Built-in Rust Media Player | Settings & Managed Tools |
-| --- | --- |
-| ![Zylra Built-in Player](docs/screenshots/zylra-player.png) | ![Zylra Settings](docs/screenshots/zylra-settings.png) |
+| Built-in Rust player | Settings, tools and updater |
+| :---: | :---: |
+| [<img src="docs/screenshots/zylra-player.png" alt="Built-in media player" />](docs/screenshots/zylra-player.png) | [<img src="docs/screenshots/zylra-settings.png" alt="Settings" />](docs/screenshots/zylra-settings.png) |
 
-The website in [`website/`](website/) (built to [`docs/`](docs/)) also includes a
-live, interactive preview of the interface. The app itself ships:
+The site in [`website/`](website) builds to [`docs/`](docs) and ships an
+interactive preview of the interface at
+[aetherdz.github.io/zylra](https://aetherdz.github.io/zylra/).
 
-- **Downloads:** bulk URL input, link inspection with per-link video/audio
-  format selection, engine and preset controls, live per-segment bars, speed
-  sparklines, and per-item play/open/reveal/pause/resume/retry/remove actions.
-- **Built-in player:** play finished audio and video directly inside Zylra over
-  a token-gated Rust HTTP range server.
-- **History:** completed items with local search, copy, and direct playback.
-- **Settings:** folder picker, theme and accent controls, connection and
-  concurrency sliders, Turtle Mode speed, proxy, rate limits, behavior toggles,
-  automatic tool installer/updater (`yt-dlp`, `ffmpeg`, `deno`), and the signed
-  app updater with launch modal (`UpdateModal`).
+<details>
+<summary><strong>What the app includes</strong></summary>
 
-## Installation
+- **Downloads** — batch input, link inspection, per-link video and audio format
+  selection, engine and preset controls, live per-segment bars, speed sparklines,
+  and per-item play, open, reveal, pause, resume, retry and remove actions.
+- **Player** — audio and video play inside Zylra over a token-gated range server,
+  with playback speed and keyboard shortcuts.
+- **History** — completed items with local search, copy and direct playback.
+- **Settings** — folder picker, theme and accent controls, connection and
+  concurrency sliders, Turtle Mode, proxy, rate limits, tool installer and
+  updater, and the signed app updater.
 
-Download the latest release for your platform from
-[GitHub Releases](https://github.com/Aetherdz/zylra/releases/latest). The release
-workflow publishes Linux `.deb`/`.AppImage`, Windows NSIS `.exe`, macOS `.dmg`,
-signed updater metadata (`latest.json`) and `SHA256SUMS`.
+</details>
 
-```sh
-# Debian / Ubuntu (replace with the current version)
-sudo dpkg -i Zylra_<version>_amd64.deb
+## Install
 
-# AppImage
-chmod +x Zylra_<version>_amd64.AppImage
-./Zylra_<version>_amd64.AppImage
-```
+Grab the package for your platform from
+**[GitHub Releases](https://github.com/Aetherdz/zylra/releases/latest)**.
 
-The website source in [`website/`](website/) builds to [`docs/`](docs/) and is
-deployed by `.github/workflows/pages.yml`.
+| Platform | Package | Command |
+| --- | --- | --- |
+| Debian / Ubuntu | `.deb` | `sudo dpkg -i Zylra_<version>_amd64.deb` |
+| Any Linux | `.AppImage` | `chmod +x Zylra_<version>_amd64.AppImage && ./Zylra_<version>_amd64.AppImage` |
+| Windows | NSIS `.exe` | Run the installer |
+| macOS | `.dmg` | Open and drag Zylra to Applications |
+
+Releases also publish signed updater metadata (`latest.json`) and
+`SHA256SUMS`. The **website** in [`website/`](website) builds to [`docs/`](docs)
+and is deployed by `.github/workflows/pages.yml`.
 
 ## Build from source
 
-### Prerequisites
-
-- **Rust** (stable) and **Cargo**
-- **Node.js** 18+ and **npm**
-- **Tauri 2 system dependencies** for your OS — on Ubuntu 22.04+:
-
-  ```sh
-  sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev \
-    libayatana-appindicator3-dev librsvg2-dev build-essential
-  ```
-
-- **`yt-dlp`** on `PATH` (or let Zylra use a managed copy), plus `ffmpeg` and
-  optionally `deno` for best results.
-
-### Build
-
-```sh
+```bash
+git clone https://github.com/Aetherdz/zylra.git
+cd zylra
 npm install
-npm run build        # type-check TypeScript and build the frontend
-
-cd src-tauri
-cargo build          # or: cargo build --release
+npm run build            # type-check + production frontend
+cd src-tauri && cargo build --release
 ```
 
-### Run the desktop app
+**Prerequisites**
 
-```sh
-npm install
-npm run tauri dev
+- Rust stable and Cargo (MSRV 1.77)
+- Node.js 18+ and npm
+- Tauri 2 system libraries — on Ubuntu 22.04+:
+
+```bash
+sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev \
+  libayatana-appindicator3-dev librsvg2-dev build-essential
 ```
 
-### Package a desktop bundle
+**Run and package**
 
-```sh
-npm run tauri build
+```bash
+npm run tauri dev        # desktop app with hot reload
+npm run tauri build      # bundle for the host OS
 ```
 
-`tauri.conf.json` uses `"targets": "all"`, so the bundle formats depend on the
-host OS. Linux can produce `.deb` and `.AppImage`; Windows produces `.exe`/MSI;
-macOS produces `.dmg`/`.app` — each only on a matching host or CI runner.
+The marketing site and its embedded interface demo build with:
 
-## Usage
-
-1. Open the **Downloads** tab and paste one or more HTTP(S) URLs (one per line),
-   or import a `.txt` file.
-2. Pick an engine (**Auto**, multi-connection or `yt-dlp`) and a preset.
-3. Start the queue. Direct files are split across connections by the Rust
-   engine; media links launch `yt-dlp` with a safe argument array. Both stream
-   structured progress back into the UI.
-4. **Pause** kills the process but keeps the `.part` file; **Resume** continues
-   from where it stopped.
-5. Review finished items in **History**, and configure defaults, tools and the
-   `yt-dlp` updater in **Settings**. Switch between English and Arabic at any
-   time; the Arabic UI lays out right-to-left.
-
-## Security model
-
-- `yt-dlp` is an external binary; it is never bundled as source in this repo.
-- Downloads are spawned with `std::process::Command` and an argument array. No
-  shell command string is built, and every URL is placed after `--`.
-- `file://` and non-HTTP(S) URLs are rejected. `zylra://add?url=...` and
-  `zylra://download?url=...` deep links are validated before use (OS-level
-  protocol registration is not part of this MVP).
-- All user inputs (preset, template, trim times, proxy, rate limit,
-  SponsorBlock categories, ids, download folder) are validated in Rust.
-- The Tauri capability grants core window controls plus only the dialog,
-  opener, notification, process and updater plugins the interface actually
-  uses. It grants no shell or filesystem plugin access.
-- File writes are limited to the chosen download folder (sanitized filenames)
-  and Zylra's app-data directory (database, managed binary, backups, `.part`
-  files).
-
-## Development
-
-Keep build output out of the repo (useful on small disks):
-
-```sh
-export CARGO_TARGET_DIR=/tmp/zylra-target
-export CARGO_HOME=/tmp/cargo-home
-export NPM_CONFIG_CACHE=/tmp/npm-cache
+```bash
+npm run build:site       # website + live demo → docs/
 ```
 
-Frontend:
+`tauri.conf.json` uses `"targets": "all"`, so the output formats follow the host:
+`.deb`/`.AppImage` on Linux, `.exe`/MSI on Windows, `.dmg`/`.app` on macOS.
 
-```sh
-npm install
-npm run build        # tsc --noEmit && vite build
-npm run typecheck
-```
+<details>
+<summary><strong>Updater signing key</strong></summary>
 
-Backend checks and tests:
-
-```sh
-cd src-tauri
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-```
-
-Resumable-downloader smoke test (local HTTP `Range` server, no network):
-
-```sh
-cargo run --example smoke_download
-```
-
-### Updater signing key
-
-Local and CI builds need the private key that matches the public key in
+Local and CI builds need the private key matching the public key in
 `src-tauri/tauri.conf.json`:
 
-```sh
+```bash
 export TAURI_SIGNING_PRIVATE_KEY="$PWD/.updater-key"
 export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
 npm run tauri build
 ```
 
-For GitHub Actions, store the full contents of `.updater-key` in the
-`TAURI_SIGNING_PRIVATE_KEY` repository secret. Never commit the private key;
-`.updater-key*` is already ignored.
+Store the full key in the `TAURI_SIGNING_PRIVATE_KEY` repository secret for
+GitHub Actions. `.updater-key*` is ignored by git.
+
+</details>
+
+## Architecture
+
+| Path | Responsibility |
+| --- | --- |
+| `src-tauri/src/router.rs` | URL classification between the segmented engine and `yt-dlp`. |
+| `src-tauri/src/idm_engine.rs` | Range probing, chunk planning, worker pool, resume, ETag, SHA-256. |
+| `src-tauri/src/ytdlp.rs` | Process spawning, progress parsing, format inspection, tool updates. |
+| `src-tauri/src/downloader.rs` | Queue orchestration, concurrency limits, cancellation. |
+| `src-tauri/src/player.rs` | Token-gated loopback HTTP range server and remux hand-off. |
+| `src-tauri/src/db.rs` | SQLite schema, versioned migrations, queue and history queries. |
+| `src-tauri/src/validate.rs` | Every user input validated in Rust before use. |
+| `src/components/*` | React 19 views for downloads, history, settings and the player. |
+
+## Security model
+
+- `yt-dlp` is an external binary and is never bundled as source in this repo.
+- Processes are spawned with `std::process::Command` and an argument array. No
+  shell string is built, and every URL is placed after `--`.
+- `file://` and non-HTTP(S) URLs are rejected. `zylra://add?url=…` and
+  `zylra://download?url=…` deep links are validated before use.
+- User inputs — preset, template, trim times, proxy, rate limit, SponsorBlock
+  categories, ids and download folder — are validated in Rust.
+- The Tauri capability grants window controls plus only the dialog, opener,
+  notification, process and updater plugins the interface uses. No shell or
+  filesystem plugin access.
+- File writes are limited to the chosen download folder (sanitized names) and
+  Zylra's app-data directory.
 
 ## Verification status
 
-Snapshot of what has been verified for `0.2.0`.
+Snapshot for `0.3.0`. These checks ran on the repository as published.
 
-**Tested here:**
+| Check | Result |
+| --- | :---: |
+| `cargo fmt --check` | ✅ |
+| `cargo clippy --all-targets -- -D warnings` | ✅ |
+| `cargo test` | ✅ 57 passed, 0 failed |
+| `npm run typecheck && npm run build` | ✅ |
+| `npm run build:site` (`docs/` + live demo) | ✅ |
+| Linux `.deb` bundle | ✅ |
+| Live `yt-dlp` extractor runs against external sites | — |
+| Windows and macOS runtime behavior | CI only |
+| Full manual GUI pass on every desktop | — |
 
-- `cargo fmt --check`
-- `cargo clippy --all-targets -- -D warnings`
-- `cargo test` — 57 passed, 0 failed (including segmented downloads, pause and
-  resume, migration V2, router, updater parsing and validation)
-- Frontend `npm run typecheck && npm run build`
-- Website `cd website && npm run build` → `docs/`
-- A Linux `.deb` bundle build through `npm run tauri build -- --bundles deb`
+## Roadmap
 
-**Not yet verified here:**
-
-- Live `yt-dlp` extractor runs against external sites.
-- Windows and macOS runtime behavior; CI builds those installers.
-- A manual click-through of the packaged GUI on every desktop environment.
+- [x] Segmented multi-connection engine with resume
+- [x] Native `yt-dlp` pipeline with format inspection
+- [x] Signed updater and managed tool installation
+- [x] Built-in range-server media player
+- [x] English and Arabic with RTL layout
+- [ ] Automatic clipboard watcher
+- [ ] Browser extension and batch converter
+- [ ] Global keyboard accelerators
 
 ## Licensing
 
 Zylra is released under the **MIT License** — see [`LICENSE`](LICENSE). It is a
 clean-room implementation; no GPL-3.0 or reference-project source was copied.
-Direct dependency licenses are listed in
-[`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md), and the clean-room
-licensing decision is recorded in [`docs/LICENSING.md`](docs/LICENSING.md).
+Dependency licenses are listed in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md),
+and the clean-room decision is recorded in [`docs/LICENSING.md`](docs/LICENSING.md).
 
-## Links
-
-- Repository: <https://github.com/Aetherdz/zylra>
-- Releases: <https://github.com/Aetherdz/zylra/releases>
+<div align="center">
+  <br />
+  <a href="https://github.com/Aetherdz/zylra"><img src="docs/readme/lockup.svg" alt="Zylra" width="260" /></a>
+  <br /><br />
+  <sub>Built with Tauri 2, Rust and React 19 · MIT</sub>
+</div>

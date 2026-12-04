@@ -62,7 +62,8 @@ jobs:
         run: |
           cd website
           npm ci
-          npm run build
+          cd ..
+          npm run build:site
 
   build:
     name: Bundle ${{ matrix.label }}

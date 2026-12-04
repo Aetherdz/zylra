@@ -34,6 +34,30 @@ const PRESETS: { value: Preset; key: string }[] = [
 
 const PLAYABLE_RE = /\.(mp4|m4v|webm|mov|mkv|avi|flv|ts|mp3|m4a|aac|ogg|opus|flac|wav)$/i;
 
+function categoryClass(category: string): string {
+  switch (category.toLowerCase()) {
+    case "programs":
+      return "cat-programs";
+    case "videos":
+      return "cat-videos";
+    case "audio":
+      return "cat-audio";
+    case "documents":
+      return "cat-documents";
+    case "compressed":
+      return "cat-compressed";
+    case "images":
+      return "cat-images";
+    default:
+      return "cat-other";
+  }
+}
+
+function thumbLabel(item: DownloadItem): string {
+  if (item.engine === "idm") return (item.category || "FILE").slice(0, 4);
+  return item.category === "Audio" ? "AUD" : "VID";
+}
+
 function Sparkline({ values }: { values: number[] }) {
   const points = useMemo(() => {
     const series = values.length ? values : [0];
@@ -178,6 +202,43 @@ export function DownloadsView({
     () => urls.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? "",
     [urls],
   );
+
+  const linkCount = useMemo(
+    () => urls.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).length,
+    [urls],
+  );
+
+  const pasteFromClipboard = useCallback(async () => {
+    try {
+      if (!navigator.clipboard?.readText) throw new Error("unavailable");
+      const text = await navigator.clipboard.readText();
+      const lines = text
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line && !line.startsWith("#"));
+      if (!lines.length) {
+        notify("info", t("clipboardEmpty"));
+        return;
+      }
+      setUrls((current) => {
+        const existing = current
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean);
+        const seen = new Set(existing);
+        for (const line of lines) {
+          if (!seen.has(line)) {
+            seen.add(line);
+            existing.push(line);
+          }
+        }
+        return existing.join("\n");
+      });
+      notify("success", t("pasted"));
+    } catch {
+      notify("error", t("clipboardUnavailable"));
+    }
+  }, [notify, t]);
 
   const inspect = useCallback(async () => {
     if (!isTauri || !firstUrl) return;
@@ -329,13 +390,64 @@ export function DownloadsView({
   return (
     <div className="view downloads-view">
       <section className="composer card">
+        <div className="composer-head">
+          <div className="composer-title">
+            <h2>{t("sectionAdd")}</h2>
+            <span className={linkCount ? "link-count ready" : "link-count"}>
+              {linkCount ? t("linksReady", { count: linkCount }) : t("linksEmpty")}
+            </span>
+          </div>
+          <div className="composer-tools">
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={() => void pasteFromClipboard()}
+              title={`${t("paste")} · Ctrl+V`}
+            >
+              <Icon name="clipboard" size={15} />
+              <span>{t("paste")}</span>
+            </button>
+            {linkCount > 0 && (
+              <button
+                type="button"
+                className="btn subtle small icon"
+                onClick={() => {
+                  setUrls("");
+                  setPreview(null);
+                }}
+                title={t("clearLinks")}
+                aria-label={t("clearLinks")}
+              >
+                <Icon name="trash" size={15} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={() => fileInput.current?.click()}
+            >
+              <Icon name="upload" size={15} />
+              <span>{t("importTxt")}</span>
+            </button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept=".txt,text/plain"
+              hidden
+              onChange={(event) => {
+                void importFile(event.target.files?.[0]);
+                event.target.value = "";
+              }}
+            />
+          </div>
+        </div>
+
         <div className="composer-main">
-          <label className="field">
-            <span className="field-label">{t("urlsLabel")}</span>
+          <div className="link-bench">
             <textarea
               className="url-input"
               dir="ltr"
-              rows={4}
+              rows={5}
               spellCheck={false}
               value={urls}
               placeholder={t("urlsPlaceholder2")}
@@ -347,15 +459,20 @@ export function DownloadsView({
                 }
               }}
             />
-            <span className="field-hint">{t("addHint")}</span>
-          </label>
+            <div className="link-bench-foot">
+              <span className="field-hint">{t("addHint")}</span>
+              <kbd className="kbd">Ctrl V</kbd>
+            </div>
+          </div>
 
           <div className="composer-side">
             <div className="preview">
               {preview ? (
                 <>
                   <div className="preview-head">
-                    <span className="engine-badge">{preview.engine === "idm" ? t("engineIdm") : t("engineYtdlp")}</span>
+                    <span className={`engine-badge ${preview.engine === "idm" ? "idm" : "ytdlp"}`}>
+                      {preview.engine === "idm" ? t("engineIdm") : t("engineYtdlp")}
+                    </span>
                     <span className="muted small">{preview.extractor || preview.contentType || preview.fileName}</span>
                   </div>
                   <strong className="preview-title">
@@ -382,32 +499,23 @@ export function DownloadsView({
                 </>
               ) : (
                 <div className="preview-empty">
-                  <Icon name="link" size={20} />
+                  <span className="preview-icon">
+                    <Icon name="link" size={18} />
+                  </span>
                   <span>{previewing ? t("probing") : t("previewTitle")}</span>
                 </div>
               )}
             </div>
             <div className="composer-actions">
               <button type="button" className="btn ghost" onClick={() => void inspect()} disabled={!firstUrl || previewing}>
+                <Icon name="link" size={15} />
                 {previewing ? t("probing") : t("probeButton")}
               </button>
-              <button type="button" className="btn ghost" onClick={() => fileInput.current?.click()}>
-                {t("importTxt")}
-              </button>
               <button type="button" className="btn primary grow" onClick={() => void add()} disabled={busy || !urls.trim()}>
+                <Icon name="plus" size={15} />
                 {busy ? t("adding") : t("addButton")}
               </button>
             </div>
-            <input
-              ref={fileInput}
-              type="file"
-              accept=".txt,text/plain"
-              hidden
-              onChange={(event) => {
-                void importFile(event.target.files?.[0]);
-                event.target.value = "";
-              }}
-            />
           </div>
         </div>
 
@@ -564,13 +672,13 @@ export function DownloadsView({
           </div>
           <div className="queue-summary">
             <span>{formatSpeed(queueTotals.totalSpeedBps)}</span>
-            <button type="button" className="btn ghost small" onClick={() => void act(api.pauseAll)}>
+            <button type="button" className="btn subtle small" onClick={() => void act(api.pauseAll)}>
               {t("pauseAll")}
             </button>
-            <button type="button" className="btn ghost small" onClick={() => void act(api.resumeAll)}>
+            <button type="button" className="btn subtle small" onClick={() => void act(api.resumeAll)}>
               {t("resumeAll")}
             </button>
-            <button type="button" className="btn ghost small" onClick={() => setConfirmClearFinished(true)}>
+            <button type="button" className="btn subtle small" onClick={() => setConfirmClearFinished(true)}>
               {t("clearFinished")}
             </button>
           </div>
@@ -597,8 +705,8 @@ export function DownloadsView({
                     {item.thumbnailUrl ? (
                       <img src={item.thumbnailUrl} alt="" loading="lazy" />
                     ) : (
-                      <span className="thumb-fallback">
-                        {item.engine === "idm" ? (item.category || "FILE").slice(0, 4) : "YT"}
+                      <span className={`thumb-fallback ${categoryClass(item.category)}`}>
+                        {thumbLabel(item)}
                       </span>
                     )}
                   </div>
@@ -615,7 +723,9 @@ export function DownloadsView({
                         </span>
                       </div>
                       <div className="download-meta">
-                        <span className="engine-badge">{item.engine === "idm" ? t("engineIdm") : t("engineYtdlp")}</span>
+                        <span className={`engine-badge ${item.engine === "idm" ? "idm" : "ytdlp"}`}>
+                          {item.engine === "idm" ? t("engineIdm") : t("engineYtdlp")}
+                        </span>
                         <StatusPill t={t} status={item.status} />
                       </div>
                     </div>
@@ -644,6 +754,7 @@ export function DownloadsView({
                     <div className="download-actions">
                       {canPause && (
                         <button type="button" className="btn ghost small" onClick={() => void act(() => api.pauseDownload(item.id))}>
+                          <Icon name="pause" size={13} />
                           {t("pause")}
                         </button>
                       )}
@@ -661,6 +772,7 @@ export function DownloadsView({
                         <>
                           {PLAYABLE_RE.test(item.filePath) && (
                             <button type="button" className="btn primary small" onClick={() => onPlay(item.id)}>
+                              <Icon name="play" size={13} />
                               {t("playInApp")}
                             </button>
                           )}
@@ -675,7 +787,7 @@ export function DownloadsView({
                       <button type="button" className="btn ghost small" onClick={() => void copy(item.url)}>
                         {t("copyUrl")}
                       </button>
-                      <button type="button" className="btn ghost small danger-text" onClick={() => setPendingRemove(item)}>
+                      <button type="button" className="btn subtle small danger-text" onClick={() => setPendingRemove(item)}>
                         {t("remove")}
                       </button>
                     </div>

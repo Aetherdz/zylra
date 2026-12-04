@@ -6,6 +6,7 @@ import {
   listenQueueChanged,
   listenToolsUpdated,
 } from "./api";
+import { BrandMark } from "./components/BrandMark";
 import { DownloadsView } from "./components/DownloadsView";
 import { HistoryView } from "./components/HistoryView";
 import { MediaPlayerModal } from "./components/MediaPlayerModal";
@@ -13,6 +14,7 @@ import { SettingsView } from "./components/SettingsView";
 import { Toast, type ToastState } from "./components/Toast";
 import { UpdateModal } from "./components/UpdateModal";
 import { directionFor, makeT } from "./i18n";
+import { demoSnapshot } from "./demo";
 import { formatSpeed } from "./format";
 import type {
   Accent,
@@ -170,6 +172,49 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
           <path d="M6 6l12 12M18 6 6 18" />
         </svg>
       );
+    case "clipboard":
+      return (
+        <svg {...common}>
+          <rect x="8" y="3" width="8" height="4" rx="1.4" />
+          <path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2" />
+          <path d="M8 12h5M8 16h8" />
+        </svg>
+      );
+    case "upload":
+      return (
+        <svg {...common}>
+          <path d="M12 16V4" />
+          <path d="m7 9 5-5 5 5" />
+          <path d="M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" />
+        </svg>
+      );
+    case "trash":
+      return (
+        <svg {...common}>
+          <path d="M4 7h16" />
+          <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+          <path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12" />
+          <path d="M10 11v6M14 11v6" />
+        </svg>
+      );
+    case "play":
+      return (
+        <svg {...common}>
+          <path d="M8 5.5v13l11-6.5Z" />
+        </svg>
+      );
+    case "pause":
+      return (
+        <svg {...common}>
+          <path d="M9 5v14M15 5v14" />
+        </svg>
+      );
+    case "plus":
+      return (
+        <svg {...common}>
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+      );
     default:
       return null;
   }
@@ -245,6 +290,35 @@ export default function App() {
     let cancelled = false;
     async function bootstrap() {
       if (!isTauri) {
+        const params = new URLSearchParams(window.location.search);
+        if (params.has("demo")) {
+          const languageParam = params.get("lang") === "ar" ? "ar" : "en";
+          const themeParam = params.get("theme") === "light" ? "light" : "dark";
+          const accentParam = params.get("accent");
+          const accentValue =
+            accentParam === "sky" ||
+            accentParam === "vermilion" ||
+            accentParam === "cobalt"
+              ? accentParam
+              : "emerald";
+          const snapshot = demoSnapshot({
+            language: languageParam,
+            theme: themeParam,
+            accent: accentValue,
+          });
+          if (cancelled) return;
+          setSettings(snapshot.settings);
+          setLanguage(snapshot.language);
+          setTheme(snapshot.theme);
+          setAccent(snapshot.accent);
+          setQueue(snapshot.queue);
+          setHistory(snapshot.history);
+          setTelemetry(snapshot.telemetry);
+          setProgress(snapshot.progress);
+          setSparklines(snapshot.sparklines);
+          setReady(true);
+          return;
+        }
         notify("error", makeT("en")("backendUnavailable"));
         setReady(true);
         return;
@@ -450,18 +524,9 @@ export default function App() {
       )}
       <aside className={navOpen ? "sidebar open" : "sidebar"}>
         <div className="brand">
-          <div className="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 32 32" width="26" height="26">
-              <path
-                d="M8 7h16L10 25h15"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="3.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </div>
+          <span className="brand-mark">
+            <BrandMark size={38} />
+          </span>
           <div className="brand-text">
             <strong>{t("appName")}</strong>
             <span>{t("tagline")}</span>

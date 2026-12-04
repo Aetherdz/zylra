@@ -469,7 +469,7 @@ export function SettingsView({
           </header>
           <div className="update-meta">
             <span className="muted small">{t("currentVersion")}</span>
-            <strong>{runtime?.version || appUpdate?.currentVersion || runtimeVersion || "0.2.0"}</strong>
+            <strong>{runtime?.version || appUpdate?.currentVersion || runtimeVersion || "0.3.0"}</strong>
             {appUpdate && (
               <span className="muted small">
                 {t("latestVersion")}: {appUpdate.latestVersion}
