@@ -244,25 +244,32 @@ pub fn build_flat_playlist_args(url: &str) -> Vec<String> {
     ]
 }
 
-/// Enumerates the videos in a playlist URL. Returns an empty vector when the
-/// URL is not a playlist, yt-dlp is missing, or enumeration fails.
-pub fn probe_playlist(binary: &Path, url: &str) -> Vec<PlaylistEntry> {
+/// Enumerates the videos in a playlist URL and returns the playlist title with
+/// its entries. Returns empty values when the URL is not a playlist, yt-dlp is
+/// missing, or enumeration fails.
+pub fn probe_playlist_with_title(binary: &Path, url: &str) -> (String, Vec<PlaylistEntry>) {
     let args = build_flat_playlist_args(url);
     let Some(output) = run_with_timeout(binary, &args, Duration::from_secs(45)) else {
-        return Vec::new();
+        return (String::new(), Vec::new());
     };
     if !output.status.success() {
-        return Vec::new();
+        return (String::new(), Vec::new());
     }
-    parse_flat_playlist(&String::from_utf8_lossy(&output.stdout))
+    parse_flat_playlist_document(&String::from_utf8_lossy(&output.stdout))
 }
 
-pub fn parse_flat_playlist(raw: &str) -> Vec<PlaylistEntry> {
+pub fn parse_flat_playlist_document(raw: &str) -> (String, Vec<PlaylistEntry>) {
     let Ok(root) = serde_json::from_str::<serde_json::Value>(raw) else {
-        return Vec::new();
+        return (String::new(), Vec::new());
     };
+    let title = root
+        .get("title")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
     let Some(entries) = root.get("entries").and_then(|value| value.as_array()) else {
-        return Vec::new();
+        return (title, Vec::new());
     };
     let mut out = Vec::new();
     for entry in entries {
@@ -302,7 +309,7 @@ pub fn parse_flat_playlist(raw: &str) -> Vec<PlaylistEntry> {
             video_id,
         });
     }
-    out
+    (title, out)
 }
 
 fn format_duration_secs(seconds: u64) -> String {
@@ -772,6 +779,10 @@ pub fn build_download_args_with_tools(
         "5".to_string(),
         "--fragment-retries".to_string(),
         "5".to_string(),
+        // Abort and retry a format that the host is throttling instead of
+        // crawling along at a few KB/s.
+        "--throttled-rate".to_string(),
+        "100K".to_string(),
         "--concurrent-fragments".to_string(),
         item.concurrent_fragments.to_string(),
         "--print".to_string(),
@@ -1116,6 +1127,13 @@ mod tests {
             source_url: String::new(),
             video_format_id: String::new(),
             audio_format_id: String::new(),
+            batch_id: "b1".to_string(),
+            group_id: "b1.1".to_string(),
+            playlist_title: String::new(),
+            archive_json: String::new(),
+            archive_state: String::new(),
+            archive_path: String::new(),
+            not_before: 0,
         };
         let args = build_download_args(&item, Path::new("/tmp/%(title)s.%(ext)s")).unwrap();
         let position = args.iter().position(|arg| arg == "--").unwrap();
@@ -1176,6 +1194,13 @@ mod tests {
             source_url: String::new(),
             video_format_id: "137".to_string(),
             audio_format_id: "251".to_string(),
+            batch_id: "b1".to_string(),
+            group_id: "b1.1".to_string(),
+            playlist_title: String::new(),
+            archive_json: String::new(),
+            archive_state: String::new(),
+            archive_path: String::new(),
+            not_before: 0,
         };
         let args = build_download_args(&item, Path::new("/tmp/out.mp4")).unwrap();
         let idx = args.iter().position(|a| a == "-f").unwrap();
@@ -1221,7 +1246,7 @@ mod tests {
                 {"id": "bad", "title": "Relative", "url": "bad-id-only"}
             ]
         }"#;
-        let entries = parse_flat_playlist(json);
+        let entries = parse_flat_playlist_document(json).1;
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].video_id, "v1");
         assert_eq!(entries[0].extractor, "Youtube");

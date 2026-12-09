@@ -1,4 +1,5 @@
 mod app_updater;
+mod archive;
 mod bridge;
 mod commands;
 mod db;
@@ -36,6 +37,9 @@ pub struct AppState {
     pub turtle: Arc<AtomicBool>,
     pub rate: Arc<AtomicU64>,
     pub scheduler: Arc<tokio::sync::Notify>,
+    pub archive_notify: Arc<tokio::sync::Notify>,
+    pub archive_busy: Arc<AtomicBool>,
+    pub archive_cancels: Arc<Mutex<HashMap<i64, Arc<AtomicBool>>>>,
 }
 
 impl AppState {
@@ -63,6 +67,9 @@ impl AppState {
             turtle: Arc::new(AtomicBool::new(false)),
             rate: Arc::new(AtomicU64::new(0)),
             scheduler: Arc::new(tokio::sync::Notify::new()),
+            archive_notify: Arc::new(tokio::sync::Notify::new()),
+            archive_busy: Arc::new(AtomicBool::new(false)),
+            archive_cancels: Arc::new(Mutex::new(HashMap::new())),
         })
     }
 }
@@ -109,11 +116,13 @@ pub fn run() {
             let state = AppState::new(app_data_dir.clone(), default_download_dir)
                 .map_err(std::io::Error::other)?;
             commands::prime_rate(&state);
+            archive::recover(&state);
             app.manage(state.clone());
 
             let bridge_token = state.bridge_token.clone();
             bridge::start(app.handle().clone(), state.clone(), bridge_token);
             commands::start_scheduler(app.handle().clone(), state.clone());
+            archive::start_scheduler(app.handle().clone(), state.clone());
 
             let startup_app = app.handle().clone();
             let startup_state = state.clone();
@@ -244,6 +253,11 @@ pub fn run() {
             commands::prepare_media_playback,
             commands::check_app_update,
             commands::install_app_update,
+            commands::list_archive_jobs,
+            commands::cancel_archive_job,
+            commands::pack_now,
+            commands::open_path,
+            commands::reveal_path,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Zylra");
@@ -251,6 +265,7 @@ pub fn run() {
         if let tauri::RunEvent::Exit = event {
             if let Some(state) = handle.try_state::<AppState>() {
                 commands::kill_all_children(&state);
+                archive::cancel_all(&state);
             }
         }
     });

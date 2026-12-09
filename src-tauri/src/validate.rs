@@ -217,6 +217,9 @@ pub struct TemplateContext<'a> {
     pub uploader: &'a str,
     pub ext: &'a str,
     pub resolution: &'a str,
+    pub playlist: &'a str,
+    pub date: &'a str,
+    pub batch: &'a str,
 }
 
 #[allow(dead_code)]
@@ -228,12 +231,159 @@ pub fn render_template(template: &str, context: &TemplateContext<'_>) -> String 
         ("%(uploader)s", context.uploader),
         ("%(ext)s", context.ext),
         ("%(resolution)s", context.resolution),
+        ("%(playlist)s", context.playlist),
+        ("%(date)s", context.date),
+        ("%(batch)s", context.batch),
     ];
     let mut rendered = template.to_string();
     for (token, value) in replacements {
         rendered = rendered.replace(token, value);
     }
     rendered
+}
+
+/// Archive formats the packaging pipeline can write without external tools.
+pub fn validate_archive_format(raw: &str) -> Result<String, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "zip" => Ok("zip".to_string()),
+        "7z" | "sevenz" => Ok("sevenz".to_string()),
+        "tar.gz" | "targz" | "tgz" => Ok("targz".to_string()),
+        other => Err(format!("unknown archive format: {other}")),
+    }
+}
+
+pub fn validate_archive_mode(raw: &str) -> Result<String, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "batch" => Ok("batch".to_string()),
+        "link" => Ok("link".to_string()),
+        other => Err(format!("unknown archive mode: {other}")),
+    }
+}
+
+pub fn validate_archive_level(raw: &str) -> Result<String, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "store" => Ok("store".to_string()),
+        "fast" => Ok("fast".to_string()),
+        "normal" => Ok("normal".to_string()),
+        "maximum" => Ok("maximum".to_string()),
+        other => Err(format!("unknown compression level: {other}")),
+    }
+}
+
+pub fn validate_archive_password(raw: &str) -> Result<String, String> {
+    if raw.chars().count() > 128 {
+        return Err("archive password is too long".to_string());
+    }
+    if raw.chars().any(|ch| ch.is_control()) {
+        return Err("archive password contains control characters".to_string());
+    }
+    Ok(raw.to_string())
+}
+
+/// Parses a human size such as `500MB`, `1.5G` or `2 GiB` into bytes.
+/// An empty string means "no split".
+pub fn parse_size_bytes(raw: &str) -> Result<u64, String> {
+    let compact: String = raw.chars().filter(|ch| !ch.is_whitespace()).collect();
+    if compact.is_empty() {
+        return Ok(0);
+    }
+    let upper = compact.to_ascii_uppercase();
+    let trimmed = upper
+        .trim_end_matches("IB")
+        .trim_end_matches('B')
+        .to_string();
+    let split_at = trimmed
+        .find(|ch: char| ch.is_ascii_alphabetic())
+        .unwrap_or(trimmed.len());
+    let (number, unit) = trimmed.split_at(split_at);
+    let value: f64 = number
+        .parse()
+        .map_err(|_| "split size must look like 500MB or 2GB".to_string())?;
+    if !value.is_finite() || value <= 0.0 {
+        return Err("split size must be greater than zero".to_string());
+    }
+    let multiplier: f64 = match unit {
+        "" | "K" => 1_000.0,
+        "M" => 1_000_000.0,
+        "G" => 1_000_000_000.0,
+        "T" => 1_000_000_000_000.0,
+        _ => return Err("split size unit must be KB, MB, GB or TB".to_string()),
+    };
+    let bytes = value * multiplier;
+    if bytes < 64.0 * 1024.0 {
+        return Err("split size must be at least 64KB".to_string());
+    }
+    Ok(bytes as u64)
+}
+
+pub fn validate_split_size(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    parse_size_bytes(trimmed)?;
+    Ok(trimmed.to_string())
+}
+
+fn is_reserved_windows_name(stem: &str) -> bool {
+    let upper = stem.trim_end_matches(['.', ' ']).to_ascii_uppercase();
+    if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
+        return true;
+    }
+    let bytes = upper.as_bytes();
+    if bytes.len() == 4 {
+        let prefix = &upper[..3];
+        let digit = bytes[3];
+        if matches!(prefix, "COM" | "LPT") && digit.is_ascii_digit() && digit != b'0' {
+            return true;
+        }
+    }
+    false
+}
+
+/// Archive names are single file names with no path components. Tokens such as
+/// `%(playlist)s` survive this pass and are expanded later; the expanded value
+/// goes through the same function again before it touches the filesystem.
+pub fn sanitize_archive_name(raw: &str) -> Result<String, String> {
+    let raw_trimmed = raw.trim();
+    if raw_trimmed.is_empty()
+        || raw_trimmed
+            .chars()
+            .all(|ch| ch == '.' || ch.is_whitespace())
+    {
+        return Err("archive name is empty".to_string());
+    }
+    let mut output = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        if ch.is_control() {
+            continue;
+        }
+        match ch {
+            '/' | '\\' => output.push('-'),
+            '<' | '>' | ':' | '"' | '|' | '?' | '*' => output.push('_'),
+            _ => output.push(ch),
+        }
+    }
+    while output.contains("..") {
+        output = output.replace("..", "_");
+    }
+    let mut cleaned = output.trim().trim_matches('.').trim().to_string();
+    if cleaned.chars().count() > 120 {
+        cleaned = cleaned.chars().take(120).collect();
+        cleaned = cleaned.trim_end_matches(['.', ' ']).to_string();
+    }
+    if cleaned.is_empty() {
+        return Err("archive name is empty".to_string());
+    }
+    let stem = cleaned.split('.').next().unwrap_or(&cleaned).to_string();
+    if is_reserved_windows_name(&stem) {
+        return Err("archive name is reserved on Windows".to_string());
+    }
+    if cleaned.contains('/') || cleaned.contains('\\') {
+        return Err("archive name contains a path separator".to_string());
+    }
+    let mut components = Path::new(&cleaned).components();
+    match (components.next(), components.next()) {
+        (Some(Component::Normal(_)), None) => Ok(cleaned),
+        _ => Err("archive name must be a single file name".to_string()),
+    }
 }
 
 pub fn validate_url(raw: &str) -> Result<Url, String> {
@@ -513,9 +663,54 @@ mod tests {
                 uploader: "Someone",
                 ext: "mp4",
                 resolution: "1080p",
+                playlist: "Series",
+                date: "2026-12-09",
+                batch: "b1",
             },
         );
         assert_eq!(rendered, "A video [abc123] (youtube).mp4");
+    }
+
+    #[test]
+    fn archive_name_blocks_traversal_and_reserved_names() {
+        let cleaned = sanitize_archive_name("../../etc/batch_%(date)s").unwrap();
+        assert!(!cleaned.contains('/'));
+        assert!(!cleaned.contains(".."));
+        assert!(sanitize_archive_name("CON.zip").is_err());
+        assert!(sanitize_archive_name("com1").is_err());
+        assert!(sanitize_archive_name("...").is_err());
+        assert!(
+            sanitize_archive_name(&"x".repeat(400))
+                .unwrap()
+                .chars()
+                .count()
+                <= 120
+        );
+    }
+
+    #[test]
+    fn archive_options_are_normalized() {
+        assert_eq!(validate_archive_format("ZIP").unwrap(), "zip");
+        assert_eq!(validate_archive_format("7z").unwrap(), "sevenz");
+        assert_eq!(validate_archive_format("tar.gz").unwrap(), "targz");
+        assert!(validate_archive_format("rar").is_err());
+        assert_eq!(validate_archive_mode("link").unwrap(), "link");
+        assert!(validate_archive_mode("nope").is_err());
+        assert_eq!(validate_archive_level("Maximum").unwrap(), "maximum");
+        assert!(validate_archive_level("ultra").is_err());
+        assert!(validate_archive_password("ok").is_ok());
+        assert!(validate_archive_password("bad\u{0}pass").is_err());
+    }
+
+    #[test]
+    fn split_sizes_parse_to_bytes() {
+        assert_eq!(parse_size_bytes("").unwrap(), 0);
+        assert_eq!(parse_size_bytes("2GB").unwrap(), 2_000_000_000);
+        assert_eq!(parse_size_bytes("500 MB").unwrap(), 500_000_000);
+        assert_eq!(parse_size_bytes("1.5GiB").unwrap(), 1_500_000_000);
+        assert!(parse_size_bytes("2XB").is_err());
+        assert!(parse_size_bytes("abc").is_err());
+        assert!(parse_size_bytes("1KB").is_err());
     }
 
     #[test]

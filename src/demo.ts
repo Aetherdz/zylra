@@ -1,5 +1,6 @@
 import type {
   Accent,
+  ArchiveJob,
   DownloadItem,
   DownloadTelemetry,
   HistoryItem,
@@ -47,6 +48,13 @@ function queueItems(): DownloadItem[] {
     videoFormatId: "",
     audioFormatId: "",
     thumbnailUrl: "",
+    batchId: "demo-batch",
+    groupId: "demo-batch.1",
+    playlistTitle: "",
+    archiveState: "" as const,
+    archivePath: "",
+    notBefore: 0,
+    scheduled: false,
   };
   return [
     {
@@ -202,6 +210,7 @@ export interface DemoSnapshot {
   telemetry: Telemetry;
   progress: Record<number, DownloadTelemetry>;
   sparklines: Record<number, number[]>;
+  archiveJobs: ArchiveJob[];
   language: Language;
   theme: Theme;
   accent: Accent;
@@ -231,7 +240,7 @@ export function demoSnapshot(options?: {
       language: options?.language ?? "en",
       preset: "best",
       template: "%(title)s [%(id)s].%(ext)s",
-      concurrentFragments: 4,
+      concurrentFragments: 8,
       sponsorblockEnabled: false,
       sponsorblockMode: "mark",
       sponsorblockCategories: "sponsor,selfpromo,interaction",
@@ -240,7 +249,7 @@ export function demoSnapshot(options?: {
       theme: options?.theme ?? "dark",
       accent: options?.accent ?? "emerald",
       maxConcurrentDownloads: 3,
-      idmConnections: 8,
+      idmConnections: 12,
       smartCategories: true,
       turtleMode: false,
       turtleRateLimit: "256K",
@@ -249,6 +258,27 @@ export function demoSnapshot(options?: {
       autoCheckAppUpdates: true,
       autoInstallTools: true,
       autoUpdateTools: true,
+      archiveDefaultFormat: "zip",
+      archiveDefaultMode: "batch",
+      archiveDefaultLevel: "fast",
+      archiveDeleteOriginals: false,
+      archiveNameTemplate: "batch_%(date)s",
+      archiveSplitSize: "",
+      archiveVerify: true,
+      siteProfiles: JSON.stringify([
+        {
+          id: "demo-youtube",
+          host: "youtube.com",
+          preset: "1080p",
+          engine: "ytdlp",
+          connections: 12,
+          downloadDir: "/home/user/Downloads",
+          compress: false,
+          format: "zip",
+          level: "fast",
+          deleteOriginals: false,
+        },
+      ]),
     },
     queue,
     history: historyItems(),
@@ -289,6 +319,25 @@ export function demoSnapshot(options?: {
       1: wave(3, 40, 44_000_000),
       2: wave(9, 40, 5_200_000),
     },
+    archiveJobs: [
+      {
+        id: 1,
+        batchId: "demo-batch",
+        groupId: "demo-batch.1",
+        name: "batch_2026-12-09.zip",
+        format: "zip",
+        state: "running",
+        progress: 62,
+        totalBytes: 3_400 * MB,
+        doneBytes: 2_108 * MB,
+        entryCount: 4,
+        path: "",
+        error: "",
+        failures: [],
+        createdAt: now() - 120,
+        updatedAt: now(),
+      },
+    ],
     language: options?.language ?? "en",
     theme: options?.theme ?? "dark",
     accent: options?.accent ?? "emerald",

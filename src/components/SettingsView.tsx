@@ -5,10 +5,14 @@ import type { TFunction } from "../i18n";
 import type {
   Accent,
   AppUpdateInfo,
+  ArchiveFormat,
+  ArchiveLevel,
   BinariesReport,
+  Engine,
   Preset,
   RuntimeInfo,
   Settings,
+  SiteProfile,
   Theme,
   UpdateCheck,
 } from "../types";
@@ -26,6 +30,35 @@ const PRESETS: { value: Preset; key: string }[] = [
   { value: "audio_mp3", key: "presetMp3" },
   { value: "audio_flac", key: "presetFlac" },
 ];
+
+const ARCHIVE_FORMATS: { value: ArchiveFormat; label: string }[] = [
+  { value: "zip", label: "ZIP" },
+  { value: "sevenz", label: "7z" },
+  { value: "targz", label: "tar.gz" },
+];
+
+const ARCHIVE_LEVELS: { value: ArchiveLevel; key: string }[] = [
+  { value: "store", key: "archiveLevelStore" },
+  { value: "fast", key: "archiveLevelFast" },
+  { value: "normal", key: "archiveLevelNormal" },
+  { value: "maximum", key: "archiveLevelMaximum" },
+];
+
+const ARCHIVE_MODES = [
+  { value: "batch", key: "archiveModeBatch" },
+  { value: "link", key: "archiveModeLink" },
+] as const;
+
+const ENGINES: Engine[] = ["auto", "idm", "ytdlp"];
+
+function readProfiles(raw: string): SiteProfile[] {
+  try {
+    const parsed = JSON.parse(raw || "[]");
+    return Array.isArray(parsed) ? (parsed as SiteProfile[]) : [];
+  } catch {
+    return [];
+  }
+}
 
 const ACCENTS: { value: Accent; key: string }[] = [
   { value: "emerald", key: "accentEmerald" },
@@ -80,6 +113,60 @@ export function SettingsView({
   const patch = useCallback((changes: Partial<Settings>) => {
     setDraft((current) => ({ ...current, ...changes }));
   }, []);
+
+  const [profiles, setProfiles] = useState<SiteProfile[]>(() =>
+    readProfiles(settings.siteProfiles),
+  );
+
+  useEffect(() => {
+    setProfiles(readProfiles(settings.siteProfiles));
+  }, [settings.siteProfiles]);
+
+  const commitProfiles = useCallback(
+    (next: SiteProfile[]) => {
+      setProfiles(next);
+      patch({ siteProfiles: JSON.stringify(next) });
+    },
+    [patch],
+  );
+
+  const updateProfile = useCallback(
+    (id: string, changes: Partial<SiteProfile>) => {
+      commitProfiles(
+        profiles.map((profile) =>
+          profile.id === id ? { ...profile, ...changes } : profile,
+        ),
+      );
+    },
+    [commitProfiles, profiles],
+  );
+
+  const addProfile = useCallback(() => {
+    const host = window.prompt(t("profileHost"), "");
+    const clean = (host ?? "").trim().toLowerCase().replace(/^www\./, "");
+    if (!clean) return;
+    if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(clean)) {
+      notify("error", t("profileInvalidHost"));
+      return;
+    }
+    if (profiles.some((profile) => profile.host === clean)) return;
+    commitProfiles([
+      ...profiles,
+      {
+        id: `p${Date.now().toString(36)}`,
+        host: clean,
+        preset: draft.preset,
+        engine: "auto",
+        connections: draft.idmConnections,
+        downloadDir: draft.downloadDir,
+        compress: false,
+        format: draft.archiveDefaultFormat,
+        level: draft.archiveDefaultLevel,
+        deleteOriginals: false,
+      },
+    ]);
+    notify("success", t("profileSaved"));
+  }, [commitProfiles, draft, notify, profiles, t]);
 
   const save = useCallback(
     async (next: Settings) => {
@@ -316,6 +403,217 @@ export function SettingsView({
             <input type="range" min={1} max={32} value={draft.concurrentFragments} onChange={(event) => patch({ concurrentFragments: Number(event.target.value) })} />
             <span className="field-hint">{t("concurrencySettingsHint")}</span>
           </label>
+        </section>
+
+        <section className="card settings-card">
+          <header>
+            <h2>{t("packSectionTitle")}</h2>
+            <p className="muted small">{t("packSectionHint")}</p>
+          </header>
+
+          <label className="field">
+            <span className="field-label">{t("packDefaultFormat")}</span>
+            <Picker
+              value={draft.archiveDefaultFormat}
+              options={ARCHIVE_FORMATS}
+              onChange={(value) =>
+                patch({ archiveDefaultFormat: value as ArchiveFormat })
+              }
+              ariaLabel={t("packDefaultFormat")}
+            />
+          </label>
+
+          <label className="field">
+            <span className="field-label">{t("packDefaultMode")}</span>
+            <Picker
+              value={draft.archiveDefaultMode}
+              options={ARCHIVE_MODES.map((entry) => ({
+                value: entry.value,
+                label: t(entry.key as Parameters<TFunction>[0]),
+              }))}
+              onChange={(value) =>
+                patch({ archiveDefaultMode: value as Settings["archiveDefaultMode"] })
+              }
+              ariaLabel={t("packDefaultMode")}
+            />
+          </label>
+
+          <label className="field">
+            <span className="field-label">{t("packDefaultLevel")}</span>
+            <Picker
+              value={draft.archiveDefaultLevel}
+              options={ARCHIVE_LEVELS.map((entry) => ({
+                value: entry.value,
+                label: t(entry.key as Parameters<TFunction>[0]),
+              }))}
+              onChange={(value) =>
+                patch({ archiveDefaultLevel: value as ArchiveLevel })
+              }
+              ariaLabel={t("packDefaultLevel")}
+            />
+          </label>
+
+          <label className="field">
+            <span className="field-label">{t("packNameDefault")}</span>
+            <input
+              className="text-input mono"
+              dir="ltr"
+              value={draft.archiveNameTemplate}
+              onChange={(event) => patch({ archiveNameTemplate: event.target.value })}
+            />
+            <span className="field-hint">{t("archiveNameHint")}</span>
+          </label>
+
+          <label className="field">
+            <span className="field-label">{t("packSplitDefault")}</span>
+            <input
+              className="text-input"
+              dir="ltr"
+              placeholder="2GB"
+              value={draft.archiveSplitSize}
+              onChange={(event) => patch({ archiveSplitSize: event.target.value })}
+            />
+            <span className="field-hint">{t("archiveSplitHint")}</span>
+          </label>
+
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={draft.archiveDeleteOriginals}
+              onChange={(event) => patch({ archiveDeleteOriginals: event.target.checked })}
+            />
+            <span>{t("packDeleteDefault")}</span>
+          </label>
+
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={draft.archiveVerify}
+              onChange={(event) => patch({ archiveVerify: event.target.checked })}
+            />
+            <span>{t("packVerifyLabel")}</span>
+          </label>
+          <span className="field-hint">{t("packVerifyHint")}</span>
+        </section>
+
+        <section className="card settings-card">
+          <header>
+            <h2>{t("profilesTitle")}</h2>
+            <p className="muted small">{t("profilesHint")}</p>
+          </header>
+
+          {profiles.length === 0 ? (
+            <p className="muted small">{t("profilesEmpty")}</p>
+          ) : (
+            <ul className="profile-list">
+              {profiles.map((profile) => (
+                <li key={profile.id} className="profile-row">
+                  <div className="profile-row-head">
+                    <input
+                      className="text-input mono"
+                      dir="ltr"
+                      value={profile.host}
+                      onChange={(event) =>
+                        updateProfile(profile.id, {
+                          host: event.target.value.trim().toLowerCase(),
+                        })
+                      }
+                      aria-label={t("profileHost")}
+                    />
+                    <button
+                      type="button"
+                      className="btn subtle small danger-text"
+                      onClick={() =>
+                        commitProfiles(profiles.filter((entry) => entry.id !== profile.id))
+                      }
+                    >
+                      {t("profileRemove")}
+                    </button>
+                  </div>
+                  <div className="profile-row-grid">
+                    <Picker
+                      value={profile.preset}
+                      options={PRESETS.map((item) => ({
+                        value: item.value,
+                        label: t(item.key as Parameters<TFunction>[0]),
+                      }))}
+                      onChange={(value) =>
+                        updateProfile(profile.id, { preset: value as Preset })
+                      }
+                      ariaLabel={t("presetLabel")}
+                    />
+                    <Picker
+                      value={profile.engine}
+                      options={ENGINES.map((value) => ({
+                        value,
+                        label:
+                          value === "auto"
+                            ? t("engineAuto")
+                            : value === "idm"
+                              ? t("engineIdm")
+                              : t("engineYtdlp"),
+                      }))}
+                      onChange={(value) =>
+                        updateProfile(profile.id, { engine: value as Engine })
+                      }
+                      ariaLabel={t("engineLabel")}
+                    />
+                    <Picker
+                      value={profile.format}
+                      options={ARCHIVE_FORMATS}
+                      onChange={(value) =>
+                        updateProfile(profile.id, { format: value as ArchiveFormat })
+                      }
+                      ariaLabel={t("archiveFormatLabel")}
+                    />
+                    <Picker
+                      value={profile.level}
+                      options={ARCHIVE_LEVELS.map((entry) => ({
+                        value: entry.value,
+                        label: t(entry.key as Parameters<TFunction>[0]),
+                      }))}
+                      onChange={(value) =>
+                        updateProfile(profile.id, { level: value as ArchiveLevel })
+                      }
+                      ariaLabel={t("archiveLevelLabel")}
+                    />
+                    <label className="mini-field">
+                      <span>{t("connectionsLabel")}</span>
+                      <input
+                        type="range"
+                        min={1}
+                        max={16}
+                        value={profile.connections}
+                        onChange={(event) =>
+                          updateProfile(profile.id, {
+                            connections: Number(event.target.value),
+                          })
+                        }
+                      />
+                      <b>{profile.connections}</b>
+                    </label>
+                    <label className="checkbox">
+                      <input
+                        type="checkbox"
+                        checked={profile.compress}
+                        onChange={(event) =>
+                          updateProfile(profile.id, { compress: event.target.checked })
+                        }
+                      />
+                      <span>{t("archiveLabel")}</span>
+                    </label>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="profiles-actions">
+            <button type="button" className="btn ghost small" onClick={addProfile}>
+              {t("profileAdd")}
+            </button>
+            <span className="field-hint">{t("profileApplyHint")}</span>
+          </div>
         </section>
 
         <section className="card settings-card">

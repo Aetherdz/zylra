@@ -28,6 +28,11 @@ pub fn resume_target(status: &str) -> Option<&'static str> {
     }
 }
 
+/// Statuses that can be paused from the UI.
+pub fn pausable(status: &str) -> bool {
+    matches!(status, "queued" | "downloading" | "expanding" | "scheduled")
+}
+
 #[cfg(test)]
 pub fn recover_interrupted_status(status: &str) -> &'static str {
     if status == "downloading" {
@@ -35,6 +40,8 @@ pub fn recover_interrupted_status(status: &str) -> &'static str {
     } else {
         match status {
             "queued" => "queued",
+            "expanding" => "queued",
+            "scheduled" => "scheduled",
             "paused" => "paused",
             "completed" => "completed",
             "error" => "error",
@@ -158,6 +165,55 @@ const SETTINGS_COLUMNS_V3: &[(&str, &str)] = &[
     ("auto_update_tools", "INTEGER NOT NULL DEFAULT 1"),
 ];
 
+const QUEUE_COLUMNS_V4: &[(&str, &str)] = &[
+    ("batch_id", "TEXT NOT NULL DEFAULT ''"),
+    ("group_id", "TEXT NOT NULL DEFAULT ''"),
+    ("playlist_title", "TEXT NOT NULL DEFAULT ''"),
+    ("archive_json", "TEXT NOT NULL DEFAULT ''"),
+    ("archive_state", "TEXT NOT NULL DEFAULT ''"),
+    ("archive_path", "TEXT NOT NULL DEFAULT ''"),
+    ("not_before", "INTEGER NOT NULL DEFAULT 0"),
+];
+
+const SETTINGS_COLUMNS_V4: &[(&str, &str)] = &[
+    ("archive_default_format", "TEXT NOT NULL DEFAULT 'zip'"),
+    ("archive_default_mode", "TEXT NOT NULL DEFAULT 'batch'"),
+    ("archive_default_level", "TEXT NOT NULL DEFAULT 'fast'"),
+    ("archive_delete_originals", "INTEGER NOT NULL DEFAULT 0"),
+    (
+        "archive_name_template",
+        "TEXT NOT NULL DEFAULT 'batch_%(date)s'",
+    ),
+    ("archive_split_size", "TEXT NOT NULL DEFAULT ''"),
+    ("archive_verify", "INTEGER NOT NULL DEFAULT 1"),
+    ("site_profiles", "TEXT NOT NULL DEFAULT '[]'"),
+];
+
+const SCHEMA_V4_ARCHIVES: &str = "CREATE TABLE IF NOT EXISTS archive_jobs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        batch_id TEXT NOT NULL,
+        group_id TEXT NOT NULL DEFAULT '',
+        name TEXT NOT NULL,
+        format TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'pending',
+        progress REAL NOT NULL DEFAULT 0,
+        total_bytes INTEGER NOT NULL DEFAULT 0,
+        done_bytes INTEGER NOT NULL DEFAULT 0,
+        entry_count INTEGER NOT NULL DEFAULT 0,
+        path TEXT NOT NULL DEFAULT '',
+        error TEXT NOT NULL DEFAULT '',
+        failures_json TEXT NOT NULL DEFAULT '[]',
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS archive_jobs_state_idx ON archive_jobs(state, id);
+    CREATE TABLE IF NOT EXISTS archive_job_items (
+        job_id INTEGER NOT NULL,
+        queue_id INTEGER NOT NULL,
+        PRIMARY KEY (job_id, queue_id)
+    );
+    CREATE INDEX IF NOT EXISTS archive_job_items_queue_idx ON archive_job_items(queue_id);";
+
 fn column_exists(conn: &Connection, table: &str, column: &str) -> Result<bool, String> {
     let mut statement = conn
         .prepare(&format!("PRAGMA table_info({table})"))
@@ -192,6 +248,19 @@ fn ensure_column(
         "ALTER TABLE {table} ADD COLUMN {column} {declaration};"
     ))
     .map_err(|error| format!("cannot add column {table}.{column}: {error}"))
+}
+
+#[cfg(test)]
+fn table_exists(conn: &Connection, table: &str) -> bool {
+    conn.query_row(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+        [table],
+        |_| Ok(true),
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .unwrap_or(false)
 }
 
 fn migrate(conn: &Connection) -> Result<(), String> {
@@ -230,6 +299,19 @@ fn migrate(conn: &Connection) -> Result<(), String> {
             .map_err(|error| format!("cannot record database schema version: {error}"))?;
     }
 
+    if current < 4 {
+        for (column, declaration) in QUEUE_COLUMNS_V4 {
+            ensure_column(conn, "queue", column, declaration)?;
+        }
+        for (column, declaration) in SETTINGS_COLUMNS_V4 {
+            ensure_column(conn, "settings", column, declaration)?;
+        }
+        conn.execute_batch(SCHEMA_V4_ARCHIVES)
+            .map_err(|error| format!("cannot create archive tables: {error}"))?;
+        conn.pragma_update(None, "user_version", 4_i64)
+            .map_err(|error| format!("cannot record database schema version: {error}"))?;
+    }
+
     Ok(())
 }
 
@@ -238,7 +320,10 @@ const SETTINGS_SELECT: &str =
             sponsorblock_enabled, sponsorblock_mode, sponsorblock_categories,
             proxy, rate_limit, theme, accent, max_concurrent_downloads, idm_connections,
             smart_categories, turtle_mode, turtle_rate_limit, minimize_to_tray,
-            notify_on_complete, auto_check_app_updates, auto_install_tools, auto_update_tools
+            notify_on_complete, auto_check_app_updates, auto_install_tools, auto_update_tools,
+            archive_default_format, archive_default_mode, archive_default_level,
+            archive_delete_originals, archive_name_template, archive_split_size,
+            archive_verify, site_profiles
      FROM settings WHERE id = 1";
 
 const SETTINGS_WRITE: &str = "INSERT OR REPLACE INTO settings
@@ -246,9 +331,13 @@ const SETTINGS_WRITE: &str = "INSERT OR REPLACE INTO settings
       sponsorblock_enabled, sponsorblock_mode, sponsorblock_categories,
       proxy, rate_limit, theme, accent, max_concurrent_downloads, idm_connections,
       smart_categories, turtle_mode, turtle_rate_limit, minimize_to_tray,
-      notify_on_complete, auto_check_app_updates, auto_install_tools, auto_update_tools)
+      notify_on_complete, auto_check_app_updates, auto_install_tools, auto_update_tools,
+      archive_default_format, archive_default_mode, archive_default_level,
+      archive_delete_originals, archive_name_template, archive_split_size,
+      archive_verify, site_profiles)
      VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-             ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)";
+             ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27,
+             ?28, ?29, ?30)";
 
 fn read_settings(row: &Row<'_>) -> rusqlite::Result<Settings> {
     Ok(Settings {
@@ -274,10 +363,18 @@ fn read_settings(row: &Row<'_>) -> rusqlite::Result<Settings> {
         auto_check_app_updates: row.get(19)?,
         auto_install_tools: row.get(20)?,
         auto_update_tools: row.get(21)?,
+        archive_default_format: row.get(22)?,
+        archive_default_mode: row.get(23)?,
+        archive_default_level: row.get(24)?,
+        archive_delete_originals: row.get(25)?,
+        archive_name_template: row.get(26)?,
+        archive_split_size: row.get(27)?,
+        archive_verify: row.get(28)?,
+        site_profiles: row.get(29)?,
     })
 }
 
-fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSql; 22] {
+fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSql; 30] {
     [
         &settings.download_dir,
         &settings.language,
@@ -301,6 +398,14 @@ fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSql; 22] {
         &settings.auto_check_app_updates,
         &settings.auto_install_tools,
         &settings.auto_update_tools,
+        &settings.archive_default_format,
+        &settings.archive_default_mode,
+        &settings.archive_default_level,
+        &settings.archive_delete_originals,
+        &settings.archive_name_template,
+        &settings.archive_split_size,
+        &settings.archive_verify,
+        &settings.site_profiles,
     ]
 }
 
@@ -397,10 +502,11 @@ impl Db {
               sponsorblock_mode, sponsorblock_categories, trim_start, trim_end,
               proxy, rate_limit, retry_count, created_at, updated_at,
               engine, thumbnail_url, connections, allow_playlist, download_subtitles,
-              subtitle_langs, category, video_format_id, audio_format_id)
+              subtitle_langs, category, video_format_id, audio_format_id,
+              batch_id, group_id, playlist_title, archive_json, not_before)
              VALUES (?1, ?2, ?3, ?4, 'queued', 0, '', '', NULL, NULL, '', '',
                      ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 0, ?16, ?16,
-                     ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
+                     ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30)",
             params![
                 item.url,
                 item.title,
@@ -427,6 +533,11 @@ impl Db {
                 item.category,
                 item.video_format_id,
                 item.audio_format_id,
+                item.batch_id,
+                item.group_id,
+                item.playlist_title,
+                item.archive_json,
+                item.not_before,
             ],
         )
         .map_err(|error| format!("cannot add queue item: {error}"))?;
@@ -437,17 +548,21 @@ impl Db {
         let conn = self.lock()?;
         let mut statement = conn
             .prepare(
-                "SELECT id, url, title, extractor, video_id, status, progress, speed,
+                "SELECT id, url, title, extractor, video_id,
+                        CASE WHEN status IN ('queued', 'scheduled') AND not_before > ?1 THEN 'scheduled' ELSE status END,
+                        progress, speed,
                         eta, fragment_index, fragment_count, file_path, error, preset,
                         created_at, updated_at, retry_count, engine, thumbnail_url,
                         total_bytes, downloaded_bytes, connections, speed_bps, category,
                         allow_playlist, download_subtitles, subtitle_langs,
-                        video_format_id, audio_format_id
+                        video_format_id, audio_format_id,
+                        batch_id, group_id, playlist_title, archive_state, archive_path,
+                        not_before
                  FROM queue ORDER BY id DESC",
             )
             .map_err(|error| format!("cannot prepare queue query: {error}"))?;
         let rows = statement
-            .query_map([], map_download_item)
+            .query_map(params![now_secs()], map_download_item)
             .map_err(|error| format!("cannot read queue: {error}"))?;
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|error| format!("cannot map queue: {error}"))
@@ -464,7 +579,9 @@ impl Db {
                     proxy, rate_limit, engine, thumbnail_url, total_bytes,
                     downloaded_bytes, connections, speed_bps, expected_sha256,
                     verified_sha256, allow_playlist, download_subtitles, subtitle_langs,
-                    category, etag, source_url, video_format_id, audio_format_id
+                    category, etag, source_url, video_format_id, audio_format_id,
+                    batch_id, group_id, playlist_title, archive_json, archive_state,
+                    archive_path, not_before
              FROM queue WHERE id = ?1",
             params![id],
             map_queue_row,
@@ -492,13 +609,315 @@ impl Db {
     pub fn list_queued_ids(&self) -> Result<Vec<i64>, String> {
         let conn = self.lock()?;
         let mut statement = conn
-            .prepare("SELECT id FROM queue WHERE status = 'queued' ORDER BY id ASC")
+            .prepare(
+                "SELECT id FROM queue
+             WHERE status IN ('queued', 'scheduled') AND (not_before = 0 OR not_before <= ?1)
+                 ORDER BY id ASC",
+            )
             .map_err(|error| format!("cannot prepare queue query: {error}"))?;
         let rows = statement
-            .query_map([], |row| row.get::<_, i64>(0))
+            .query_map(params![now_secs()], |row| row.get::<_, i64>(0))
             .map_err(|error| format!("cannot read queued ids: {error}"))?;
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|error| format!("cannot map queued ids: {error}"))
+    }
+
+    pub fn mark_expanding(&self, id: i64) -> Result<(), String> {
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE queue SET status = 'expanding', speed = '', eta = '', speed_bps = 0,
+                    error = '', updated_at = ?2
+             WHERE id = ?1 AND status IN ('queued', 'scheduled', 'expanding')",
+            params![id, now_secs()],
+        )
+        .map_err(|error| format!("cannot mark item expanding: {error}"))?;
+        Ok(())
+    }
+
+    /// Every row that belongs to a packaging scope (`batch_id` or `group_id`),
+    /// with the full column set so the packer can compute names and paths.
+    pub fn list_scope_rows(&self, column: &str, value: &str) -> Result<Vec<QueueRow>, String> {
+        if !matches!(column, "batch_id" | "group_id") {
+            return Err("invalid archive group column".to_string());
+        }
+        let conn = self.lock()?;
+        let sql = format!(
+            "SELECT id, url, title, extractor, video_id, status, progress, speed, eta,
+                    fragment_index, fragment_count, file_path, error, preset,
+                    created_at, updated_at, retry_count,
+                    template, download_dir, concurrent_fragments, sponsorblock_enabled,
+                    sponsorblock_mode, sponsorblock_categories, trim_start, trim_end,
+                    proxy, rate_limit, engine, thumbnail_url, total_bytes,
+                    downloaded_bytes, connections, speed_bps, expected_sha256,
+                    verified_sha256, allow_playlist, download_subtitles, subtitle_langs,
+                    category, etag, source_url, video_format_id, audio_format_id,
+                    batch_id, group_id, playlist_title, archive_json, archive_state,
+                    archive_path, not_before
+             FROM queue WHERE {column} = ?1 ORDER BY id ASC"
+        );
+        let mut statement = conn
+            .prepare(&sql)
+            .map_err(|error| format!("cannot prepare archive scope query: {error}"))?;
+        let rows = statement
+            .query_map(params![value], map_queue_row)
+            .map_err(|error| format!("cannot read archive scope: {error}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|error| format!("cannot map archive scope: {error}"))
+    }
+
+    /// Interrupted jobs are re-queued on startup instead of being reported as
+    /// failures: the temporary archive was already thrown away.
+    pub fn reset_interrupted_archives(&self) -> Result<usize, String> {
+        let conn = self.lock()?;
+        let jobs = conn
+            .execute(
+                "UPDATE archive_jobs
+                 SET state = 'pending', progress = 0, done_bytes = 0, updated_at = ?1
+                 WHERE state IN ('running', 'verifying')",
+                params![now_secs()],
+            )
+            .map_err(|error| format!("cannot reset interrupted archive jobs: {error}"))?;
+        conn.execute(
+            "UPDATE queue SET archive_state = 'queued'
+             WHERE archive_state IN ('running', 'verifying')",
+            [],
+        )
+        .map_err(|error| format!("cannot reset interrupted archive states: {error}"))?;
+        Ok(jobs)
+    }
+
+    pub fn list_batch_ids(&self, batch_id: &str) -> Result<Vec<i64>, String> {
+        if batch_id.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        let conn = self.lock()?;
+        let mut statement = conn
+            .prepare("SELECT id FROM queue WHERE batch_id = ?1 ORDER BY id ASC")
+            .map_err(|error| format!("cannot prepare batch query: {error}"))?;
+        let rows = statement
+            .query_map(params![batch_id], |row| row.get::<_, i64>(0))
+            .map_err(|error| format!("cannot read batch ids: {error}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|error| format!("cannot map batch ids: {error}"))
+    }
+
+    pub fn list_group_ids(&self, group_id: &str) -> Result<Vec<i64>, String> {
+        if group_id.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        let conn = self.lock()?;
+        let mut statement = conn
+            .prepare("SELECT id FROM queue WHERE group_id = ?1 ORDER BY id ASC")
+            .map_err(|error| format!("cannot prepare group query: {error}"))?;
+        let rows = statement
+            .query_map(params![group_id], |row| row.get::<_, i64>(0))
+            .map_err(|error| format!("cannot read group ids: {error}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|error| format!("cannot map group ids: {error}"))
+    }
+
+    /// Counts items that still block packaging: active, waiting, expanding or
+    /// paused. Paused blocks on purpose so a half-finished batch is not packed
+    /// behind the user's back; the UI offers an explicit "Pack now" action.
+    pub fn pending_in(&self, column: &str, value: &str) -> Result<usize, String> {
+        if !matches!(column, "batch_id" | "group_id") {
+            return Err("invalid archive group column".to_string());
+        }
+        let sql = format!(
+            "SELECT COUNT(*) FROM queue
+             WHERE {column} = ?1
+               AND status IN ('queued', 'downloading', 'expanding', 'paused')"
+        );
+        let conn = self.lock()?;
+        conn.query_row(&sql, params![value], |row| row.get::<_, i64>(0))
+            .map(|count| count as usize)
+            .map_err(|error| format!("cannot count pending items: {error}"))
+    }
+
+    pub fn set_archive_state(&self, id: i64, state: &str) -> Result<(), String> {
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE queue SET archive_state = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, state, now_secs()],
+        )
+        .map_err(|error| format!("cannot update archive state: {error}"))?;
+        Ok(())
+    }
+
+    pub fn set_archive_path(&self, id: i64, path: &str) -> Result<(), String> {
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE queue SET archive_path = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, path, now_secs()],
+        )
+        .map_err(|error| format!("cannot update archive path: {error}"))?;
+        Ok(())
+    }
+
+    /// Rewrites history rows that still point at an original file which was
+    /// removed after packaging, so Open/Reveal keep working.
+    pub fn retarget_history_for_queue(&self, queue_id: i64, path: &str) -> Result<(), String> {
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE history SET file_path = ?2 WHERE queue_id = ?1",
+            params![queue_id, path],
+        )
+        .map_err(|error| format!("cannot retarget history entry: {error}"))?;
+        Ok(())
+    }
+
+    pub fn create_archive_job(
+        &self,
+        batch_id: &str,
+        group_id: &str,
+        name: &str,
+        format: &str,
+        total_bytes: u64,
+        items: &[i64],
+    ) -> Result<i64, String> {
+        let conn = self.lock()?;
+        let now = now_secs();
+        conn.execute(
+            "INSERT INTO archive_jobs
+             (batch_id, group_id, name, format, state, progress, total_bytes, done_bytes,
+              entry_count, path, error, failures_json, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, 'pending', 0, ?5, 0, 0, '', '', '[]', ?6, ?6)",
+            params![batch_id, group_id, name, format, total_bytes as i64, now],
+        )
+        .map_err(|error| format!("cannot create archive job: {error}"))?;
+        let job_id = conn.last_insert_rowid();
+        for item in items {
+            conn.execute(
+                "INSERT OR IGNORE INTO archive_job_items (job_id, queue_id) VALUES (?1, ?2)",
+                params![job_id, item],
+            )
+            .map_err(|error| format!("cannot link archive item: {error}"))?;
+        }
+        Ok(job_id)
+    }
+
+    pub fn update_archive_progress(
+        &self,
+        id: i64,
+        done_bytes: u64,
+        total_bytes: u64,
+        entry_count: u32,
+    ) -> Result<(), String> {
+        let progress = if total_bytes > 0 {
+            (done_bytes as f64 / total_bytes as f64 * 100.0).clamp(0.0, 100.0)
+        } else {
+            0.0
+        };
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE archive_jobs SET done_bytes = ?2, total_bytes = ?3, entry_count = ?4,
+                    progress = ?5, updated_at = ?6
+             WHERE id = ?1",
+            params![
+                id,
+                done_bytes as i64,
+                total_bytes as i64,
+                entry_count,
+                progress,
+                now_secs()
+            ],
+        )
+        .map_err(|error| format!("cannot update archive progress: {error}"))?;
+        Ok(())
+    }
+
+    pub fn set_archive_job_state(
+        &self,
+        id: i64,
+        state: &str,
+        path: &str,
+        error: &str,
+        failures: &[String],
+    ) -> Result<(), String> {
+        let failures_json = serde_json::to_string(failures).unwrap_or_else(|_| "[]".to_string());
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE archive_jobs SET state = ?2, path = ?3, error = ?4, failures_json = ?5,
+                    progress = CASE WHEN ?2 = 'done' THEN 100 ELSE progress END,
+                    updated_at = ?6
+             WHERE id = ?1",
+            params![id, state, path, error, failures_json, now_secs()],
+        )
+        .map_err(|error| format!("cannot update archive job: {error}"))?;
+        Ok(())
+    }
+
+    pub fn list_archive_jobs(&self) -> Result<Vec<crate::models::ArchiveJob>, String> {
+        let conn = self.lock()?;
+        let mut statement = conn
+            .prepare(
+                "SELECT id, batch_id, group_id, name, format, state, progress, total_bytes,
+                        done_bytes, entry_count, path, error, failures_json, created_at,
+                        updated_at
+                 FROM archive_jobs ORDER BY id DESC LIMIT 50",
+            )
+            .map_err(|error| format!("cannot prepare archive jobs query: {error}"))?;
+        let rows = statement
+            .query_map([], map_archive_job)
+            .map_err(|error| format!("cannot read archive jobs: {error}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|error| format!("cannot map archive jobs: {error}"))
+    }
+
+    pub fn get_archive_job(&self, id: i64) -> Result<Option<crate::models::ArchiveJob>, String> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT id, batch_id, group_id, name, format, state, progress, total_bytes,
+                    done_bytes, entry_count, path, error, failures_json, created_at,
+                    updated_at
+             FROM archive_jobs WHERE id = ?1",
+            params![id],
+            map_archive_job,
+        )
+        .optional()
+        .map_err(|error| format!("cannot read archive job: {error}"))
+    }
+
+    pub fn archive_job_items(&self, job_id: i64) -> Result<Vec<i64>, String> {
+        let conn = self.lock()?;
+        let mut statement = conn
+            .prepare("SELECT queue_id FROM archive_job_items WHERE job_id = ?1 ORDER BY queue_id")
+            .map_err(|error| format!("cannot prepare archive items query: {error}"))?;
+        let rows = statement
+            .query_map(params![job_id], |row| row.get::<_, i64>(0))
+            .map_err(|error| format!("cannot read archive items: {error}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|error| format!("cannot map archive items: {error}"))
+    }
+
+    pub fn pending_archive_job_ids(&self) -> Result<Vec<i64>, String> {
+        let conn = self.lock()?;
+        let mut statement = conn
+            .prepare(
+                "SELECT id FROM archive_jobs WHERE state IN ('pending', 'running') ORDER BY id",
+            )
+            .map_err(|error| format!("cannot prepare pending archive query: {error}"))?;
+        let rows = statement
+            .query_map([], |row| row.get::<_, i64>(0))
+            .map_err(|error| format!("cannot read pending archive jobs: {error}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|error| format!("cannot map pending archive jobs: {error}"))
+    }
+
+    pub fn queue_has_archive_job(&self, queue_id: i64) -> Result<bool, String> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT 1 FROM archive_job_items
+             JOIN archive_jobs ON archive_jobs.id = archive_job_items.job_id
+             WHERE archive_job_items.queue_id = ?1
+               AND archive_jobs.state IN ('pending', 'running', 'verifying')
+             LIMIT 1",
+            params![queue_id],
+            |_| Ok(true),
+        )
+        .optional()
+        .map(|found| found.is_some())
+        .map_err(|error| format!("cannot check archive membership: {error}"))
     }
 
     pub fn next_queued_id(&self) -> Result<Option<i64>, String> {
@@ -568,7 +987,7 @@ impl Db {
         conn.execute(
             "UPDATE queue SET status = 'downloading', speed = '', eta = '', speed_bps = 0,
                     error = '', updated_at = ?2
-             WHERE id = ?1",
+             WHERE id = ?1 AND status IN ('queued', 'scheduled')",
             params![id, now_secs()],
         )
         .map_err(|error| format!("cannot mark item downloading: {error}"))?;
@@ -578,8 +997,8 @@ impl Db {
     pub fn mark_queued(&self, id: i64) -> Result<(), String> {
         let conn = self.lock()?;
         conn.execute(
-            "UPDATE queue SET status = 'queued', error = '', speed = '', eta = '',
-                    speed_bps = 0, updated_at = ?2
+            "UPDATE queue SET status = CASE WHEN not_before > ?2 THEN 'scheduled' ELSE 'queued' END,
+                    error = '', speed = '', eta = '', speed_bps = 0, updated_at = ?2
              WHERE id = ?1",
             params![id, now_secs()],
         )
@@ -590,9 +1009,9 @@ impl Db {
     pub fn mark_retry(&self, id: i64) -> Result<(), String> {
         let conn = self.lock()?;
         conn.execute(
-            "UPDATE queue SET status = 'queued', error = '', speed = '', eta = '',
-                    progress = 0, fragment_index = NULL, fragment_count = NULL,
-                    downloaded_bytes = 0, speed_bps = 0,
+            "UPDATE queue SET status = CASE WHEN not_before > ?2 THEN 'scheduled' ELSE 'queued' END,
+                    error = '', speed = '', eta = '', progress = 0, fragment_index = NULL,
+                    fragment_count = NULL, downloaded_bytes = 0, speed_bps = 0,
                     retry_count = retry_count + 1, updated_at = ?2
              WHERE id = ?1",
             params![id, now_secs()],
@@ -611,7 +1030,7 @@ impl Db {
         conn.execute(
             "UPDATE queue SET status = 'paused', speed = '', eta = '', speed_bps = 0,
                     updated_at = ?2
-             WHERE id = ?1 AND status IN ('queued', 'downloading')",
+             WHERE id = ?1 AND status IN ('queued', 'downloading', 'expanding', 'scheduled')",
             params![id, now_secs()],
         )
         .map_err(|error| format!("cannot pause item: {error}"))?;
@@ -915,7 +1334,8 @@ impl Db {
     pub fn clear_finished(&self) -> Result<usize, String> {
         let conn = self.lock()?;
         conn.execute(
-            "DELETE FROM queue WHERE status IN ('completed', 'canceled')",
+            "DELETE FROM queue WHERE status IN ('completed', 'canceled')
+             AND archive_state NOT IN ('queued', 'running', 'verifying')",
             [],
         )
         .map_err(|error| format!("cannot clear finished items: {error}"))
@@ -923,19 +1343,33 @@ impl Db {
 
     pub fn clear_incomplete(&self) -> Result<usize, String> {
         let conn = self.lock()?;
-        conn.execute("DELETE FROM queue WHERE status = 'queued'", [])
-            .map_err(|error| format!("cannot clear queued items: {error}"))
+        conn.execute(
+            "DELETE FROM queue WHERE status IN ('queued', 'scheduled')
+             AND archive_state NOT IN ('queued', 'running', 'verifying')",
+            [],
+        )
+        .map_err(|error| format!("cannot clear queued items: {error}"))
     }
 
     pub fn recover_interrupted(&self) -> Result<usize, String> {
         let conn = self.lock()?;
-        conn.execute(
-            "UPDATE queue SET status = 'paused', speed = '', eta = '', speed_bps = 0,
-                    updated_at = ?1
-             WHERE status = 'downloading'",
-            params![now_secs()],
-        )
-        .map_err(|error| format!("cannot recover interrupted queue items: {error}"))
+        let paused = conn
+            .execute(
+                "UPDATE queue SET status = 'paused', speed = '', eta = '', speed_bps = 0,
+                        updated_at = ?1
+                 WHERE status = 'downloading'",
+                params![now_secs()],
+            )
+            .map_err(|error| format!("cannot recover interrupted queue items: {error}"))?;
+        let requeued = conn
+            .execute(
+            "UPDATE queue SET status = CASE WHEN not_before > ?1 THEN 'scheduled' ELSE 'queued' END,
+                        speed = '', eta = '', speed_bps = 0, updated_at = ?1
+                 WHERE status = 'expanding'",
+                params![now_secs()],
+            )
+            .map_err(|error| format!("cannot recover interrupted playlist expansion: {error}"))?;
+        Ok(paused + requeued)
     }
 
     pub fn insert_history(&self, queue_id: i64, row: &QueueRow) -> Result<(), String> {
@@ -1075,13 +1509,18 @@ fn map_history(row: &Row<'_>) -> rusqlite::Result<HistoryItem> {
 }
 
 fn map_download_item(row: &Row<'_>) -> rusqlite::Result<DownloadItem> {
+    let status: String = row.get(5)?;
     Ok(DownloadItem {
         id: row.get(0)?,
         url: row.get(1)?,
         title: row.get(2)?,
         extractor: row.get(3)?,
         video_id: row.get(4)?,
-        status: row.get(5)?,
+        status: if status == "scheduled" {
+            "queued".to_string()
+        } else {
+            status
+        },
         progress: row.get(6)?,
         speed: row.get(7)?,
         eta: row.get(8)?,
@@ -1109,6 +1548,13 @@ fn map_download_item(row: &Row<'_>) -> rusqlite::Result<DownloadItem> {
         subtitle_langs: row.get(26)?,
         video_format_id: row.get(27)?,
         audio_format_id: row.get(28)?,
+        batch_id: row.get(29)?,
+        group_id: row.get(30)?,
+        playlist_title: row.get(31)?,
+        archive_state: row.get(32)?,
+        archive_path: row.get(33)?,
+        not_before: row.get(34)?,
+        scheduled: row.get::<_, String>(5)? == "scheduled",
     })
 }
 
@@ -1161,6 +1607,35 @@ fn map_queue_row(row: &Row<'_>) -> rusqlite::Result<QueueRow> {
         source_url: row.get(40)?,
         video_format_id: row.get(41)?,
         audio_format_id: row.get(42)?,
+        batch_id: row.get(43)?,
+        group_id: row.get(44)?,
+        playlist_title: row.get(45)?,
+        archive_json: row.get(46)?,
+        archive_state: row.get(47)?,
+        archive_path: row.get(48)?,
+        not_before: row.get(49)?,
+    })
+}
+
+fn map_archive_job(row: &Row<'_>) -> rusqlite::Result<crate::models::ArchiveJob> {
+    let failures_json: String = row.get(12)?;
+    let failures = serde_json::from_str::<Vec<String>>(&failures_json).unwrap_or_default();
+    Ok(crate::models::ArchiveJob {
+        id: row.get(0)?,
+        batch_id: row.get(1)?,
+        group_id: row.get(2)?,
+        name: row.get(3)?,
+        format: row.get(4)?,
+        state: row.get(5)?,
+        progress: row.get(6)?,
+        total_bytes: row.get(7)?,
+        done_bytes: row.get(8)?,
+        entry_count: row.get(9)?,
+        path: row.get(10)?,
+        error: row.get(11)?,
+        failures,
+        created_at: row.get(13)?,
+        updated_at: row.get(14)?,
     })
 }
 
@@ -1195,6 +1670,11 @@ mod tests {
             category: "Videos".to_string(),
             video_format_id: String::new(),
             audio_format_id: String::new(),
+            batch_id: String::new(),
+            group_id: String::new(),
+            playlist_title: String::new(),
+            archive_json: String::new(),
+            not_before: 0,
         }
     }
 
@@ -1238,7 +1718,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_reaches_v3_and_adds_columns() {
+    fn migration_reaches_v4_and_adds_columns() {
         let db = Db::in_memory().unwrap();
         db.init("/tmp/zylra-downloads").unwrap();
         let version: i64 = db
@@ -1247,7 +1727,7 @@ mod tests {
             .unwrap()
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 3);
+        assert_eq!(version, 4);
         let guard = db.conn.lock().unwrap();
         assert!(column_exists(&guard, "queue", "engine").unwrap());
         assert!(column_exists(&guard, "queue", "video_format_id").unwrap());
@@ -1255,6 +1735,12 @@ mod tests {
         assert!(column_exists(&guard, "settings", "accent").unwrap());
         assert!(column_exists(&guard, "settings", "auto_install_tools").unwrap());
         assert!(column_exists(&guard, "settings", "auto_update_tools").unwrap());
+        assert!(column_exists(&guard, "queue", "batch_id").unwrap());
+        assert!(column_exists(&guard, "queue", "archive_json").unwrap());
+        assert!(column_exists(&guard, "queue", "not_before").unwrap());
+        assert!(column_exists(&guard, "settings", "archive_default_format").unwrap());
+        assert!(column_exists(&guard, "settings", "site_profiles").unwrap());
+        assert!(table_exists(&guard, "archive_jobs"));
     }
 
     #[test]
@@ -1353,7 +1839,7 @@ mod tests {
         let settings = Settings::defaults("/tmp".to_string());
         assert_eq!(settings.preset, "best");
         assert!(settings.template.contains("%(title)s"));
-        assert_eq!(settings.idm_connections, 8);
+        assert_eq!(settings.idm_connections, 12);
     }
 
     #[test]

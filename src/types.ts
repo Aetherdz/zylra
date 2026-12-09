@@ -21,11 +21,80 @@ export type SponsorBlockMode = "mark" | "remove";
 
 export type DownloadStatus =
   | "queued"
+  | "expanding"
   | "downloading"
   | "paused"
   | "completed"
   | "error"
   | "canceled";
+
+export type ArchiveFormat = "zip" | "sevenz" | "targz";
+
+export type ArchiveMode = "batch" | "link";
+
+export type ArchiveLevel = "store" | "fast" | "normal" | "maximum";
+
+export type ArchiveState =
+  | ""
+  | "queued"
+  | "running"
+  | "verifying"
+  | "done"
+  | "failed"
+  | "canceled";
+
+export interface ArchiveOptions {
+  enabled: boolean;
+  format: ArchiveFormat;
+  mode: ArchiveMode;
+  level: ArchiveLevel;
+  deleteOriginals: boolean;
+  nameTemplate: string;
+  password: string;
+  splitSize: string;
+  verify: boolean;
+}
+
+export interface ArchiveJob {
+  id: number;
+  batchId: string;
+  groupId: string;
+  name: string;
+  format: ArchiveFormat;
+  state: string;
+  progress: number;
+  totalBytes: number;
+  doneBytes: number;
+  entryCount: number;
+  path: string;
+  error: string;
+  failures: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ArchiveProgress {
+  jobId: number;
+  percent: number;
+  doneBytes: number;
+  totalBytes: number;
+  state: ArchiveState;
+  entries: number;
+  failures: string[];
+}
+
+export interface SiteProfile {
+  id: string;
+  host: string;
+  preset: Preset;
+  engine: Engine;
+  connections: number;
+  downloadDir: string;
+  compress: boolean;
+  format: ArchiveFormat;
+  level: ArchiveLevel;
+  deleteOriginals: boolean;
+}
 
 export interface Settings {
   downloadDir: string;
@@ -50,6 +119,14 @@ export interface Settings {
   autoCheckAppUpdates: boolean;
   autoInstallTools: boolean;
   autoUpdateTools: boolean;
+  archiveDefaultFormat: ArchiveFormat;
+  archiveDefaultMode: ArchiveMode;
+  archiveDefaultLevel: ArchiveLevel;
+  archiveDeleteOriginals: boolean;
+  archiveNameTemplate: string;
+  archiveSplitSize: string;
+  archiveVerify: boolean;
+  siteProfiles: string;
 }
 
 export interface DownloadOptions {
@@ -71,6 +148,8 @@ export interface DownloadOptions {
   connections: number;
   videoFormatId: string;
   audioFormatId: string;
+  archive: ArchiveOptions;
+  scheduledAt: number;
 }
 
 export interface DownloadItem {
@@ -103,6 +182,13 @@ export interface DownloadItem {
   subtitleLangs: string;
   videoFormatId: string;
   audioFormatId: string;
+  batchId: string;
+  groupId: string;
+  playlistTitle: string;
+  archiveState: ArchiveState;
+  archivePath: string;
+  notBefore: number;
+  scheduled: boolean;
 }
 
 export interface AddResult {

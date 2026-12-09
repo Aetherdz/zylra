@@ -28,10 +28,142 @@ pub struct Settings {
     pub auto_install_tools: bool,
     #[serde(default = "default_true")]
     pub auto_update_tools: bool,
+    #[serde(default = "default_archive_format")]
+    pub archive_default_format: String,
+    #[serde(default = "default_archive_mode")]
+    pub archive_default_mode: String,
+    #[serde(default = "default_archive_level")]
+    pub archive_default_level: String,
+    #[serde(default)]
+    pub archive_delete_originals: bool,
+    #[serde(default = "default_archive_name")]
+    pub archive_name_template: String,
+    #[serde(default)]
+    pub archive_split_size: String,
+    #[serde(default = "default_true")]
+    pub archive_verify: bool,
+    #[serde(default = "default_site_profiles")]
+    pub site_profiles: String,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn default_archive_format() -> String {
+    "zip".to_string()
+}
+
+fn default_archive_mode() -> String {
+    "batch".to_string()
+}
+
+fn default_archive_level() -> String {
+    "fast".to_string()
+}
+
+fn default_archive_name() -> String {
+    "batch_%(date)s".to_string()
+}
+
+fn default_site_profiles() -> String {
+    "[]".to_string()
+}
+
+/// Per-download packaging options. `password` is request-only; persisted
+/// options use the password-free representation below.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveOptions {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_archive_format")]
+    pub format: String,
+    #[serde(default = "default_archive_mode")]
+    pub mode: String,
+    #[serde(default = "default_archive_level")]
+    pub level: String,
+    #[serde(default)]
+    pub delete_originals: bool,
+    #[serde(default = "default_archive_name")]
+    pub name_template: String,
+    /// Request-only password; the durable type excludes it entirely.
+    #[serde(default, skip_serializing, skip_deserializing)]
+    pub password: String,
+    #[serde(default)]
+    pub split_size: String,
+    #[serde(default = "default_true")]
+    pub verify: bool,
+}
+
+/// Durable archive settings stored alongside a queue row. The request-time
+/// password is deliberately excluded from this representation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersistedArchiveOptions {
+    pub enabled: bool,
+    pub format: String,
+    pub mode: String,
+    pub level: String,
+    pub delete_originals: bool,
+    pub name_template: String,
+    pub split_size: String,
+    #[serde(default = "default_true")]
+    pub verify: bool,
+}
+
+impl From<&ArchiveOptions> for PersistedArchiveOptions {
+    fn from(options: &ArchiveOptions) -> Self {
+        Self {
+            enabled: options.enabled,
+            format: options.format.clone(),
+            mode: options.mode.clone(),
+            level: options.level.clone(),
+            delete_originals: options.delete_originals,
+            name_template: options.name_template.clone(),
+            split_size: options.split_size.clone(),
+            verify: options.verify,
+        }
+    }
+}
+
+#[cfg(test)]
+mod archive_option_tests {
+    use super::*;
+
+    #[test]
+    fn archive_password_is_neither_persisted_nor_loaded() {
+        let value = ArchiveOptions {
+            enabled: true,
+            password: "private-secret".to_string(),
+            ..ArchiveOptions::default()
+        };
+        let encoded = serde_json::to_string(&PersistedArchiveOptions::from(&value)).unwrap();
+        assert!(!encoded.contains("password"));
+        assert!(!encoded.contains("private-secret"));
+
+        let loaded: ArchiveOptions = serde_json::from_str(
+            r#"{"enabled":true,"format":"zip","mode":"batch","level":"fast","deleteOriginals":false,"nameTemplate":"x","splitSize":"","password":"from-old-db"}"#,
+        )
+        .unwrap();
+        assert!(loaded.password.is_empty());
+    }
+}
+
+impl Default for ArchiveOptions {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            format: default_archive_format(),
+            mode: default_archive_mode(),
+            level: default_archive_level(),
+            delete_originals: false,
+            name_template: default_archive_name(),
+            password: String::new(),
+            split_size: String::new(),
+            verify: true,
+        }
+    }
 }
 
 impl Settings {
@@ -41,7 +173,7 @@ impl Settings {
             language: "en".to_string(),
             preset: "best".to_string(),
             template: "%(title)s [%(id)s].%(ext)s".to_string(),
-            concurrent_fragments: 4,
+            concurrent_fragments: 8,
             sponsorblock_enabled: false,
             sponsorblock_mode: "mark".to_string(),
             sponsorblock_categories: "sponsor,selfpromo,interaction".to_string(),
@@ -50,7 +182,7 @@ impl Settings {
             theme: "dark".to_string(),
             accent: "emerald".to_string(),
             max_concurrent_downloads: 3,
-            idm_connections: 8,
+            idm_connections: 12,
             smart_categories: true,
             turtle_mode: false,
             turtle_rate_limit: "256K".to_string(),
@@ -59,6 +191,14 @@ impl Settings {
             auto_check_app_updates: true,
             auto_install_tools: true,
             auto_update_tools: true,
+            archive_default_format: "zip".to_string(),
+            archive_default_mode: "batch".to_string(),
+            archive_default_level: "fast".to_string(),
+            archive_delete_originals: false,
+            archive_name_template: "batch_%(date)s".to_string(),
+            archive_split_size: String::new(),
+            archive_verify: true,
+            site_profiles: "[]".to_string(),
         }
     }
 }
@@ -91,6 +231,11 @@ pub struct DownloadOptions {
     pub video_format_id: String,
     #[serde(default)]
     pub audio_format_id: String,
+    #[serde(default)]
+    pub archive: ArchiveOptions,
+    /// Unix seconds before which the queue must not start. `0` means immediately.
+    #[serde(default)]
+    pub scheduled_at: i64,
 }
 
 fn default_engine() -> String {
@@ -117,6 +262,8 @@ pub struct NormalizedOptions {
     pub connections: u32,
     pub video_format_id: String,
     pub audio_format_id: String,
+    pub archive: ArchiveOptions,
+    pub scheduled_at: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -151,6 +298,14 @@ pub struct DownloadItem {
     pub subtitle_langs: String,
     pub video_format_id: String,
     pub audio_format_id: String,
+    pub batch_id: String,
+    pub group_id: String,
+    pub playlist_title: String,
+    pub archive_state: String,
+    pub archive_path: String,
+    pub not_before: i64,
+    #[serde(default)]
+    pub scheduled: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -198,6 +353,13 @@ pub struct QueueRow {
     pub source_url: String,
     pub video_format_id: String,
     pub audio_format_id: String,
+    pub batch_id: String,
+    pub group_id: String,
+    pub playlist_title: String,
+    pub archive_json: String,
+    pub archive_state: String,
+    pub archive_path: String,
+    pub not_before: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -226,6 +388,11 @@ pub struct NewQueueItem {
     pub category: String,
     pub video_format_id: String,
     pub audio_format_id: String,
+    pub batch_id: String,
+    pub group_id: String,
+    pub playlist_title: String,
+    pub archive_json: String,
+    pub not_before: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -437,4 +604,38 @@ pub struct DownloadTelemetry {
     pub speed_bps: u64,
     pub connections_active: u32,
     pub segments: Vec<SegmentTelemetry>,
+}
+
+/// One compression job. A batch job can span several queue rows; a link job
+/// spans every item that came from the same source URL (playlist included).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveJob {
+    pub id: i64,
+    pub batch_id: String,
+    pub group_id: String,
+    pub name: String,
+    pub format: String,
+    pub state: String,
+    pub progress: f64,
+    pub total_bytes: u64,
+    pub done_bytes: u64,
+    pub entry_count: u32,
+    pub path: String,
+    pub error: String,
+    pub failures: Vec<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveProgress {
+    pub job_id: i64,
+    pub percent: f64,
+    pub done_bytes: u64,
+    pub total_bytes: u64,
+    pub state: String,
+    pub entries: u32,
+    pub failures: Vec<String>,
 }

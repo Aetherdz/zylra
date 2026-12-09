@@ -3,6 +3,8 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AddSummary,
   AppUpdateInfo,
+  ArchiveJob,
+  ArchiveProgress,
   AppUpdateInstallResult,
   BinariesReport,
   DownloadItem,
@@ -77,6 +79,11 @@ export const api = {
   revealHistoryItem: (id: number) => call<void>("reveal_history_item", { id }),
   deleteHistoryEntry: (id: number) => call<boolean>("delete_history_entry", { id }),
   probeUrlPreview: (url: string) => call<UrlPreview>("probe_url_preview", { url }),
+  listArchiveJobs: () => call<ArchiveJob[]>("list_archive_jobs"),
+  cancelArchiveJob: (id: number) => call<void>("cancel_archive_job", { id }),
+  packNow: (id: number) => call<number>("pack_now", { id }),
+  openPath: (path: string) => call<void>("open_path", { path }),
+  revealPath: (path: string) => call<void>("reveal_path", { path }),
   checkAppUpdate: () => call<AppUpdateInfo>("check_app_update"),
   installAppUpdate: () => call<AppUpdateInstallResult>("install_app_update"),
 };
@@ -95,6 +102,22 @@ export async function listenDownloadProgress(
   return listen<DownloadTelemetry>("download-progress", (event) =>
     handler(event.payload),
   );
+}
+
+export async function listenArchiveProgress(
+  handler: (payload: ArchiveProgress) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return () => undefined;
+  return listen<ArchiveProgress>("archive-progress", (event) =>
+    handler(event.payload),
+  );
+}
+
+export async function listenArchiveChanged(
+  handler: () => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return () => undefined;
+  return listen("archive-changed", () => handler());
 }
 
 export async function listenAppUpdateProgress(

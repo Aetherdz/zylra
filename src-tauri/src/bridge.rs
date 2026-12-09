@@ -136,8 +136,9 @@ fn insert_urls(state: &AppState, urls: &[String]) -> Vec<String> {
         Ok(settings) => settings,
         Err(_) => return Vec::new(),
     };
+    let batch_id = crate::util::new_batch_id();
     let mut added = Vec::new();
-    for raw in urls.iter().take(50) {
+    for (sequence, raw) in urls.iter().take(50).enumerate() {
         let Ok(parsed) = validate::validate_url(raw) else {
             continue;
         };
@@ -172,6 +173,11 @@ fn insert_urls(state: &AppState, urls: &[String]) -> Vec<String> {
             category,
             video_format_id: String::new(),
             audio_format_id: String::new(),
+            batch_id: batch_id.clone(),
+            group_id: format!("{batch_id}.{}", sequence + 1),
+            playlist_title: String::new(),
+            archive_json: String::new(),
+            not_before: 0,
         };
         if state.db.insert_queue(&item).is_ok() {
             added.push(url);

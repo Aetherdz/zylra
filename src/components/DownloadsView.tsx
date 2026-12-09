@@ -4,12 +4,17 @@ import { formatBytes, formatPercentOf, formatSpeed } from "../format";
 import { Picker } from "./Picker";
 import type { TFunction } from "../i18n";
 import type {
+  ArchiveFormat,
+  ArchiveJob,
+  ArchiveLevel,
+  ArchiveMode,
   DownloadItem,
   DownloadOptions,
   DownloadTelemetry,
   Engine,
   Preset,
   Settings,
+  SiteProfile,
   Telemetry,
   UrlPreview,
 } from "../types";
@@ -33,6 +38,80 @@ const PRESETS: { value: Preset; key: string }[] = [
 ];
 
 const PLAYABLE_RE = /\.(mp4|m4v|webm|mov|mkv|avi|flv|ts|mp3|m4a|aac|ogg|opus|flac|wav)$/i;
+
+const ALREADY_COMPRESSED_RE =
+  /\.(mp4|m4v|mkv|webm|mov|avi|flv|ts|mp3|m4a|aac|ogg|opus|flac|wav|zip|7z|rar|gz|xz|bz2|zst|jpe?g|png|gif|webp|avif)$/i;
+
+const ARCHIVE_FORMATS: { value: ArchiveFormat; label: string }[] = [
+  { value: "zip", label: "ZIP" },
+  { value: "sevenz", label: "7z" },
+  { value: "targz", label: "tar.gz" },
+];
+
+const ARCHIVE_LEVELS: { value: ArchiveLevel; key: string }[] = [
+  { value: "store", key: "archiveLevelStore" },
+  { value: "fast", key: "archiveLevelFast" },
+  { value: "normal", key: "archiveLevelNormal" },
+  { value: "maximum", key: "archiveLevelMaximum" },
+];
+
+const ARCHIVE_MODES: { value: ArchiveMode; key: string }[] = [
+  { value: "batch", key: "archiveModeBatch" },
+  { value: "link", key: "archiveModeLink" },
+];
+
+function parseProfiles(raw: string): SiteProfile[] {
+  try {
+    const parsed = JSON.parse(raw || "[]");
+    return Array.isArray(parsed) ? (parsed as SiteProfile[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function hostMatches(host: string, target: string): boolean {
+  const clean = host.trim().toLowerCase().replace(/^www\./, "");
+  const value = target.trim().toLowerCase().replace(/^www\./, "");
+  if (!clean || !value) return false;
+  return value === clean || value.endsWith(`.${clean}`);
+}
+
+function urlHost(value: string): string {
+  try {
+    return new URL(value).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function archiveStateLabel(t: TFunction, state: string): string | null {
+  switch (state) {
+    case "queued":
+      return t("archiveStateQueued");
+    case "running":
+      return t("archiveStateRunning");
+    case "verifying":
+      return t("archiveStateVerifying");
+    case "done":
+      return t("archiveStateDone");
+    case "failed":
+      return t("archiveStateFailed");
+    case "canceled":
+      return t("archiveStateCanceled");
+    default:
+      return null;
+  }
+}
+
+function jobForItem(item: DownloadItem, jobs: ArchiveJob[]): ArchiveJob | undefined {
+  return jobs.find(
+    (job) =>
+      job.batchId === item.batchId &&
+      (job.groupId === "" || job.groupId === item.groupId) &&
+      job.state !== "canceled" &&
+      job.state !== "failed",
+  );
+}
 
 function categoryClass(category: string): string {
   switch (category.toLowerCase()) {
@@ -105,6 +184,7 @@ function SegmentBar({ progress }: { progress?: DownloadTelemetry }) {
 function StatusPill({ t, status }: { t: TFunction; status: DownloadItem["status"] }) {
   const labels: Record<DownloadItem["status"], string> = {
     queued: t("statusQueued"),
+    expanding: t("statusExpanding"),
     downloading: t("statusDownloading"),
     paused: t("statusPaused"),
     completed: t("statusCompleted"),
@@ -121,6 +201,7 @@ export function DownloadsView({
   telemetry,
   progress,
   sparklines,
+  archiveJobs,
   onChanged,
   onPlay,
   notify,
@@ -131,6 +212,7 @@ export function DownloadsView({
   telemetry: Telemetry | null;
   progress: Record<number, DownloadTelemetry>;
   sparklines: Record<number, number[]>;
+  archiveJobs: ArchiveJob[];
   onChanged: () => void;
   onPlay: (id: number) => void;
   notify: Notify;
@@ -157,7 +239,43 @@ export function DownloadsView({
   const [pendingRemove, setPendingRemove] = useState<DownloadItem | null>(null);
   const [confirmClearFinished, setConfirmClearFinished] = useState(false);
   const [dragActive, setDragActive] = useState(false);
+  const [archiveEnabled, setArchiveEnabled] = useState(false);
+  const [archiveFormat, setArchiveFormat] = useState<ArchiveFormat>(
+    settings.archiveDefaultFormat,
+  );
+  const [archiveMode, setArchiveMode] = useState<ArchiveMode>(
+    settings.archiveDefaultMode,
+  );
+  const [archiveLevel, setArchiveLevel] = useState<ArchiveLevel>(
+    settings.archiveDefaultLevel,
+  );
+  const [archiveLevelTouched, setArchiveLevelTouched] = useState(false);
+  const [archiveDelete, setArchiveDelete] = useState(
+    settings.archiveDeleteOriginals,
+  );
+  const [archiveName, setArchiveName] = useState(settings.archiveNameTemplate);
+  const [archivePassword, setArchivePassword] = useState("");
+  const [archiveSplit, setArchiveSplit] = useState(settings.archiveSplitSize);
+  const [scheduleAt, setScheduleAt] = useState("");
   const fileInput = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    // Never leave an encryption secret resident after submission or when the
+    // archive setup is switched off.
+    if (!archiveEnabled) setArchivePassword("");
+  }, [archiveEnabled]);
+
+  const profiles = useMemo(
+    () => parseProfiles(settings.siteProfiles),
+    [settings.siteProfiles],
+  );
+
+  const scheduleValue = useMemo(() => {
+    if (!scheduleAt) return 0;
+    const parsed = new Date(scheduleAt).getTime();
+    if (!Number.isFinite(parsed)) return 0;
+    return Math.floor(parsed / 1000);
+  }, [scheduleAt]);
 
   const buildOptions = useCallback(
     (): DownloadOptions => ({
@@ -179,6 +297,18 @@ export function DownloadsView({
       connections,
       videoFormatId,
       audioFormatId,
+      archive: {
+        enabled: archiveEnabled,
+        format: archiveFormat,
+        mode: archiveMode,
+        level: archiveLevel,
+        deleteOriginals: archiveDelete,
+        nameTemplate: archiveName.trim() || "batch_%(date)s",
+        password: archivePassword,
+        splitSize: archiveSplit.trim(),
+        verify: settings.archiveVerify,
+      },
+      scheduledAt: scheduleValue,
     }),
     [
       settings,
@@ -195,6 +325,15 @@ export function DownloadsView({
       connections,
       videoFormatId,
       audioFormatId,
+      archiveEnabled,
+      archiveFormat,
+      archiveMode,
+      archiveLevel,
+      archiveDelete,
+      archiveName,
+      archivePassword,
+      archiveSplit,
+      scheduleValue,
     ],
   );
 
@@ -262,6 +401,10 @@ export function DownloadsView({
       notify("error", t("noValidUrls"));
       return;
     }
+    if (scheduleAt && scheduleValue * 1000 <= Date.now()) {
+      notify("error", t("scheduleFutureError"));
+      return;
+    }
     if (!isTauri) {
       notify("error", t("backendUnavailable"));
       return;
@@ -277,13 +420,15 @@ export function DownloadsView({
       notify(summary.added > 0 ? "success" : "info", parts.join(" · "));
       setUrls("");
       setPreview(null);
+      setScheduleAt("");
+      setArchivePassword("");
       onChanged();
     } catch (error) {
       notify("error", `${t("actionFailed")}: ${String(error)}`);
     } finally {
       setBusy(false);
     }
-  }, [urls, buildOptions, notify, t, onChanged]);
+  }, [urls, buildOptions, notify, t, onChanged, scheduleAt, scheduleValue]);
 
   const importFile = useCallback(
     async (file: File | undefined) => {
@@ -309,7 +454,65 @@ export function DownloadsView({
     setTemplate(settings.template);
     setProxy(settings.proxy);
     setRateLimit(settings.rateLimit);
-  }, [settings.preset, settings.idmConnections, settings.template, settings.proxy, settings.rateLimit]);
+    setArchiveFormat(settings.archiveDefaultFormat);
+    setArchiveMode(settings.archiveDefaultMode);
+    setArchiveLevel(settings.archiveDefaultLevel);
+    setArchiveLevelTouched(false);
+    setArchiveDelete(settings.archiveDeleteOriginals);
+    setArchiveName(settings.archiveNameTemplate);
+    setArchiveSplit(settings.archiveSplitSize);
+  }, [
+    settings.preset,
+    settings.idmConnections,
+    settings.template,
+    settings.proxy,
+    settings.rateLimit,
+    settings.archiveDefaultFormat,
+    settings.archiveDefaultMode,
+    settings.archiveDefaultLevel,
+    settings.archiveDeleteOriginals,
+    settings.archiveNameTemplate,
+    settings.archiveSplitSize,
+  ]);
+
+  // A matching site profile seeds the composer as soon as its host appears.
+  useEffect(() => {
+    if (!profiles.length || !firstUrl) return;
+    const host = urlHost(firstUrl);
+    if (!host) return;
+    const profile = profiles.find((entry) => hostMatches(entry.host, host));
+    if (!profile) return;
+    if (profile.preset) setPreset(profile.preset);
+    if (profile.engine) setEngine(profile.engine);
+    if (profile.connections) setConnections(profile.connections);
+    setArchiveEnabled(profile.compress);
+    if (profile.format) setArchiveFormat(profile.format);
+    if (profile.level) setArchiveLevel(profile.level);
+    setArchiveDelete(Boolean(profile.deleteOriginals));
+  }, [firstUrl, profiles]);
+
+  // Avoid spending CPU recompressing media, archives, and images that are
+  // already compressed. Respect an explicit level choice by the user.
+  const smartStore = useMemo(() => {
+    const sources = urls
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (!sources.length) return false;
+    return sources.every((source) => {
+      const candidate = source === firstUrl
+        ? preview?.fileName || preview?.title || source
+        : source;
+      return ALREADY_COMPRESSED_RE.test(candidate);
+    });
+  }, [firstUrl, preview?.fileName, preview?.title, urls]);
+
+  useEffect(() => {
+    if (!smartStore || archiveLevelTouched) return;
+    setArchiveLevel("store");
+  }, [smartStore, archiveLevelTouched]);
+
+
 
   useEffect(() => {
     const onDragOver = (event: DragEvent) => {
@@ -361,7 +564,15 @@ export function DownloadsView({
 
   const filtered = items.filter((item) => {
     if (filter === "active") {
-      return item.status === "downloading" || item.status === "queued" || item.status === "paused";
+      return (
+        item.status === "downloading" ||
+        item.status === "queued" ||
+        item.status === "expanding" ||
+        item.status === "paused" ||
+        item.archiveState === "queued" ||
+        item.archiveState === "running" ||
+        item.archiveState === "verifying"
+      );
     }
     if (filter === "done") return item.status === "completed";
     return true;
@@ -445,6 +656,7 @@ export function DownloadsView({
         <div className="composer-main">
           <div className="link-bench">
             <textarea
+              id="composer-urls"
               className="url-input"
               dir="ltr"
               rows={5}
@@ -539,7 +751,7 @@ export function DownloadsView({
               value: item.value,
               label: t(item.key as Parameters<TFunction>[0]),
             }))}
-            onChange={(value) => {
+              onChange={(value) => {
               setPreset(value as Preset);
               setVideoFormatId("");
             }}
@@ -629,10 +841,162 @@ export function DownloadsView({
             />
           )}
 
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={archiveEnabled}
+              onChange={(event) => setArchiveEnabled(event.target.checked)}
+            />
+            <span>{t("archiveLabel")}</span>
+          </label>
+
+          {archiveEnabled && (
+            <label className="mini-field schedule-field">
+              <span>{t("scheduleLabel")}</span>
+              <input
+                type="datetime-local"
+                className="text-input small-input"
+                value={scheduleAt}
+                onChange={(event) => setScheduleAt(event.target.value)}
+                title={t("scheduleHint")}
+              />
+              {scheduleAt && (
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => setScheduleAt("")}
+                >
+                  {t("scheduleClear")}
+                </button>
+              )}
+            </label>
+          )}
+
           <button type="button" className="link-button" onClick={() => setAdvanced((value) => !value)}>
             {advanced ? "−" : "+"} {t("advancedOptions")}
           </button>
         </div>
+
+        {archiveEnabled && (
+          <div className="archive-panel">
+            <div className="archive-panel-head">
+              <strong>{t("archivePanelTitle")}</strong>
+              <span className="field-hint">{t("archivePanelHint")}</span>
+            </div>
+            <div className="archive-grid">
+              <label className="field">
+                <span className="field-label">{t("archiveFormatLabel")}</span>
+                <Picker
+                  value={archiveFormat}
+                  options={ARCHIVE_FORMATS}
+                  onChange={(value) => setArchiveFormat(value as ArchiveFormat)}
+                  ariaLabel={t("archiveFormatLabel")}
+                />
+              </label>
+
+              <label className="field">
+                <span className="field-label">{t("archiveModeLabel")}</span>
+                <Picker
+                  value={archiveMode}
+                  options={ARCHIVE_MODES.map((entry) => ({
+                    value: entry.value,
+                    label: t(entry.key as Parameters<TFunction>[0]),
+                  }))}
+                  onChange={(value) => setArchiveMode(value as ArchiveMode)}
+                  ariaLabel={t("archiveModeLabel")}
+                />
+              </label>
+
+              <label className="field">
+                <span className="field-label">{t("archiveLevelLabel")}</span>
+                <Picker
+                  value={archiveLevel}
+                  options={ARCHIVE_LEVELS.map((entry) => ({
+                    value: entry.value,
+                    label: t(entry.key as Parameters<TFunction>[0]),
+                  }))}
+                  onChange={(value) => {
+                    setArchiveLevelTouched(true);
+                    setArchiveLevel(value as ArchiveLevel);
+                  }}
+                  ariaLabel={t("archiveLevelLabel")}
+                />
+              </label>
+
+              <label className="field">
+                <span className="field-label">{t("archiveNameLabel")}</span>
+                <input
+                  className="text-input"
+                  value={archiveName}
+                  onChange={(event) => setArchiveName(event.target.value)}
+                  placeholder="batch_%(date)s"
+                />
+                <span className="field-hint">{t("archiveNameHint")}</span>
+              </label>
+
+              <label className="field">
+                <span className="field-label">{t("archiveSplitLabel")}</span>
+                <input
+                  className="text-input"
+                  value={archiveSplit}
+                  onChange={(event) => setArchiveSplit(event.target.value)}
+                  placeholder="2GB"
+                />
+                <span className="field-hint">{t("archiveSplitHint")}</span>
+              </label>
+
+              <label className="field">
+                <span className="field-label">{t("archivePasswordLabel")}</span>
+                <input
+                  className="text-input"
+                  type="password"
+                  autoComplete="new-password"
+                  value={archivePassword}
+                  onChange={(event) => setArchivePassword(event.target.value)}
+                  disabled={archiveFormat === "targz"}
+                />
+                <span className="field-hint">
+                  {archiveFormat === "targz"
+                    ? t("archivePasswordUnsupported")
+                    : t("archivePasswordHint")}
+                </span>
+              </label>
+            </div>
+
+            <div className="archive-flags">
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={archiveDelete}
+                  onChange={(event) => setArchiveDelete(event.target.checked)}
+                />
+                <span>{t("archiveDeleteLabel")}</span>
+              </label>
+              <span className="field-hint">{t("archiveDeleteHint")}</span>
+            </div>
+
+            <div className="archive-tips">
+              {smartStore && (
+                <p className="archive-tip">
+                  {t("archiveSmartStore")}{" "}
+                  {archiveLevel !== "store" && (
+                    <button
+                      type="button"
+                      className="archive-tip-action"
+                      onClick={() => {
+                        setArchiveLevelTouched(false);
+                        setArchiveLevel("store");
+                      }}
+                    >
+                      {t("archiveAlreadyCompressed")}
+                    </button>
+                  )}
+                </p>
+              )}
+              <span className="field-hint">{t("scheduleHint")}</span>
+            </div>
+          </div>
+        )}
 
         {advanced && (
           <div className="advanced-grid">
@@ -698,7 +1062,19 @@ export function DownloadsView({
               const percent = total ? formatPercentOf(downloaded, total) : item.progress;
               const speed = live?.speedBps ?? item.speedBps;
               const isActive = item.status === "downloading";
-              const canPause = item.status === "downloading" || item.status === "queued";
+              const canPause =
+                item.status === "downloading" ||
+                item.status === "queued" ||
+                item.status === "expanding";
+              const job = jobForItem(item, archiveJobs);
+              const archiveLabel = archiveStateLabel(t, item.archiveState);
+              const archiveRunning =
+                item.archiveState === "queued" ||
+                item.archiveState === "running" ||
+                item.archiveState === "verifying";
+              const archivePercent = job
+                ? Math.max(0, Math.min(100, job.progress))
+                : 0;
               return (
                 <li key={item.id} className={`download-card card ${item.status}`}>
                   <div className="download-thumb">
@@ -727,8 +1103,22 @@ export function DownloadsView({
                           {item.engine === "idm" ? t("engineIdm") : t("engineYtdlp")}
                         </span>
                         <StatusPill t={t} status={item.status} />
+                        {archiveLabel && (
+                          <span className={`archive-chip ${item.archiveState}`}>
+                            {archiveLabel}
+                            {archiveRunning && job
+                              ? ` · ${archivePercent.toFixed(0)}%`
+                              : ""}
+                          </span>
+                        )}
                       </div>
                     </div>
+
+                    {archiveRunning && job && (
+                      <div className="archive-track" aria-hidden="true">
+                        <span style={{ width: `${archivePercent}%` }} />
+                      </div>
+                    )}
 
                     <div className="progress-row">
                       <div className="progress-track">
@@ -747,6 +1137,24 @@ export function DownloadsView({
                         <span>{live?.connectionsActive ?? item.connections} {t("segmentsLabel")}</span>
                       )}
                       {item.status === "error" && <span className="error-text" title={item.error}>{item.error}</span>}
+                      {item.status === "completed" &&
+                        job &&
+                        job.state === "done" &&
+                        job.failures.length > 0 && (
+                          <span
+                            className="error-text"
+                            title={job.failures.join("\n")}
+                          >
+                            {t("archiveFailures", { count: job.failures.length })}
+                          </span>
+                        )}
+                      {item.scheduled && item.status === "queued" && (
+                        <span>
+                          {t("schedulePending", {
+                            time: new Date(item.notBefore * 1000).toLocaleString(),
+                          })}
+                        </span>
+                      )}
                       <span className="spacer" />
                       <Sparkline values={sparklines[item.id] ?? []} />
                     </div>
@@ -768,6 +1176,34 @@ export function DownloadsView({
                           {t("retry")}
                         </button>
                       )}
+                      {item.archiveState === "done" && item.archivePath && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn primary small"
+                            onClick={() => void act(() => api.openPath(item.archivePath))}
+                          >
+                            <Icon name="archive" size={13} />
+                            {t("archiveOpen")}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn ghost small"
+                            onClick={() => void act(() => api.revealPath(item.archivePath))}
+                          >
+                            {t("archiveReveal")}
+                          </button>
+                        </>
+                      )}
+                      {archiveRunning && job && (
+                        <button
+                          type="button"
+                          className="btn ghost small danger-text"
+                          onClick={() => void act(() => api.cancelArchiveJob(job.id))}
+                        >
+                          {t("archiveCancel")}
+                        </button>
+                      )}
                       {item.status === "completed" && item.filePath && (
                         <>
                           {PLAYABLE_RE.test(item.filePath) && (
@@ -784,6 +1220,30 @@ export function DownloadsView({
                           </button>
                         </>
                       )}
+                      {item.archiveState === "" &&
+                        item.batchId !== "" &&
+                        items.some(
+                          (entry) =>
+                            (item.groupId
+                              ? entry.groupId === item.groupId
+                              : entry.batchId === item.batchId) &&
+                            entry.status === "completed",
+                        ) &&
+                        job === undefined && (
+                          <button
+                            type="button"
+                            className="btn ghost small"
+                            title={t("archivePackNowHint")}
+                            onClick={() =>
+                              void act(async () => {
+                                await api.packNow(item.id);
+                                notify("info", t("archiveStateQueued"));
+                              })
+                            }
+                          >
+                            {t("archivePackNow")}
+                          </button>
+                        )}
                       <button type="button" className="btn ghost small" onClick={() => void copy(item.url)}>
                         {t("copyUrl")}
                       </button>

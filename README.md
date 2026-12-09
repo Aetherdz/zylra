@@ -228,6 +228,13 @@ GitHub Actions. `.updater-key*` is ignored by git.
   `zylra://download?url=…` deep links are validated before use.
 - User inputs — preset, template, trim times, proxy, rate limit, SponsorBlock
   categories, ids and download folder — are validated in Rust.
+- Archive passwords are used only for the current add request; queue metadata
+  deliberately stores no password and cannot restore one after restart.
+- Archive paths are rendered as a single sanitized filename inside the chosen
+  download folder. Existing archive names are never overwritten.
+- Split archives are verified by joining their temporary parts before
+  publication; originals are retained for split outputs to avoid breaking
+  access when only the first part is opened.
 - The Tauri capability grants window controls plus only the dialog, opener,
   notification, process and updater plugins the interface uses. No shell or
   filesystem plugin access.
@@ -236,14 +243,16 @@ GitHub Actions. `.updater-key*` is ignored by git.
 
 ## Verification status
 
-Snapshot for `0.3.0`. These checks ran on the repository as published.
+Snapshot for `0.4.0`. This release adds archive packaging, batch/site profiles,
+scheduling and keyboard shortcuts; run the checks below against the current
+checkout before publishing.
 
 | Check | Result |
 | --- | :---: |
 | `cargo fmt --check` | ✅ |
 | `cargo clippy --all-targets -- -D warnings` | ✅ |
-| `cargo test` | ✅ 57 passed, 0 failed |
-| `npm run typecheck && npm run build` | ✅ |
+| `cargo test` | run before release |
+| `npm run typecheck && npm run build` | run before release |
 | `npm run build:site` (`docs/` + live demo) | ✅ |
 | Linux `.deb` bundle | ✅ |
 | Live `yt-dlp` extractor runs against external sites | — |
@@ -259,7 +268,7 @@ Snapshot for `0.3.0`. These checks ran on the repository as published.
 - [x] English and Arabic with RTL layout
 - [ ] Automatic clipboard watcher
 - [ ] Browser extension and batch converter
-- [ ] Global keyboard accelerators
+- [x] Global keyboard accelerators
 
 ## Licensing
 

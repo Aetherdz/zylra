@@ -15,10 +15,10 @@ use crate::app_updater;
 use crate::db;
 use crate::idm_engine::{self, IdmOutcome, IdmRequest};
 use crate::models::{
-    AddResult, AddSummary, AppUpdateInfo, AppUpdateInstallResult, BinariesReport, DownloadItem,
-    DownloadOptions, HistoryItem, MediaStreamInfo, NewQueueItem, NormalizedOptions, RuntimeInfo,
-    SegmentRecord, Settings, Telemetry, ToolInfo, ToolsBootstrapReport, UpdateCheck, UpdateResult,
-    UrlPreview,
+    AddResult, AddSummary, AppUpdateInfo, AppUpdateInstallResult, ArchiveJob, ArchiveOptions,
+    BinariesReport, DownloadItem, DownloadOptions, HistoryItem, MediaStreamInfo, NewQueueItem,
+    NormalizedOptions, RuntimeInfo, SegmentRecord, Settings, Telemetry, ToolInfo,
+    ToolsBootstrapReport, UpdateCheck, UpdateResult, UrlPreview,
 };
 use crate::router;
 use crate::update;
@@ -93,6 +93,13 @@ fn normalize_settings(settings: Settings) -> Result<Settings, String> {
         validate::validate_max_concurrent(settings.max_concurrent_downloads)?;
     let idm_connections = validate::validate_connections(settings.idm_connections)?;
     let turtle_rate_limit = validate::validate_rate_limit(&settings.turtle_rate_limit)?;
+    let archive_default_format =
+        validate::validate_archive_format(&settings.archive_default_format)?;
+    let archive_default_mode = validate::validate_archive_mode(&settings.archive_default_mode)?;
+    let archive_default_level = validate::validate_archive_level(&settings.archive_default_level)?;
+    let archive_name_template = validate::sanitize_archive_name(&settings.archive_name_template)?;
+    let archive_split_size = validate::validate_split_size(&settings.archive_split_size)?;
+    let site_profiles = normalize_site_profiles(&settings.site_profiles)?;
     Ok(Settings {
         download_dir,
         language,
@@ -116,6 +123,14 @@ fn normalize_settings(settings: Settings) -> Result<Settings, String> {
         auto_check_app_updates: settings.auto_check_app_updates,
         auto_install_tools: settings.auto_install_tools,
         auto_update_tools: settings.auto_update_tools,
+        archive_default_format,
+        archive_default_mode,
+        archive_default_level,
+        archive_delete_originals: settings.archive_delete_originals,
+        archive_name_template,
+        archive_split_size,
+        archive_verify: settings.archive_verify,
+        site_profiles,
     })
 }
 
@@ -139,13 +154,39 @@ fn normalize_options(options: DownloadOptions) -> Result<NormalizedOptions, Stri
     let rate_limit = validate::validate_rate_limit(&options.rate_limit)?;
     let engine = router::normalize_engine(&options.engine)?;
     let connections = if options.connections == 0 {
-        8
+        12
     } else {
         validate::validate_connections(options.connections)?
     };
     let subtitle_langs = validate::validate_subtitle_langs(&options.subtitle_langs)?;
     let video_format_id = validate::validate_format_id(&options.video_format_id)?;
     let audio_format_id = validate::validate_audio_format(&options.audio_format_id)?;
+    let archive = if options.archive.enabled {
+        let format = validate::validate_archive_format(&options.archive.format)?;
+        ArchiveOptions {
+            enabled: true,
+            password: if format == "targz" {
+                String::new()
+            } else {
+                validate::validate_archive_password(&options.archive.password)?
+            },
+            format,
+            mode: validate::validate_archive_mode(&options.archive.mode)?,
+            level: validate::validate_archive_level(&options.archive.level)?,
+            delete_originals: options.archive.delete_originals,
+            name_template: validate::sanitize_archive_name(&options.archive.name_template)?,
+            split_size: validate::validate_split_size(&options.archive.split_size)?,
+            verify: options.archive.verify,
+        }
+    } else {
+        ArchiveOptions::default()
+    };
+    let scheduled_at = if options.scheduled_at <= 0 {
+        0
+    } else {
+        let now = db::now_secs();
+        options.scheduled_at.clamp(now, now + 60 * 60 * 24 * 365)
+    };
     Ok(NormalizedOptions {
         download_dir,
         preset,
@@ -165,14 +206,84 @@ fn normalize_options(options: DownloadOptions) -> Result<NormalizedOptions, Stri
         connections,
         video_format_id,
         audio_format_id,
+        archive,
+        scheduled_at,
     })
+}
+
+/// Site profiles are stored as JSON so the schema stays small. They are
+/// validated for shape here; individual values are normalized when applied.
+fn normalize_site_profiles(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok("[]".to_string());
+    }
+    let value: serde_json::Value = serde_json::from_str(trimmed)
+        .map_err(|_| "site profiles must be valid JSON".to_string())?;
+    let array = value
+        .as_array()
+        .ok_or_else(|| "site profiles must be a JSON list".to_string())?;
+    if array.len() > 200 {
+        return Err("too many site profiles (limit 200)".to_string());
+    }
+    serde_json::to_string(&value).map_err(|error| format!("cannot store site profiles: {error}"))
+}
+
+fn new_batch_id() -> String {
+    crate::util::new_batch_id()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_queue_item(
+    normalized: &NormalizedOptions,
+    url: String,
+    title: String,
+    extractor: String,
+    video_id: String,
+    engine: &str,
+    category: String,
+    batch_id: &str,
+    group_id: &str,
+    playlist_title: String,
+    archive_json: &str,
+) -> NewQueueItem {
+    NewQueueItem {
+        url,
+        title,
+        extractor,
+        video_id,
+        preset: normalized.preset.clone(),
+        template: normalized.template.clone(),
+        download_dir: normalized.download_dir.clone(),
+        concurrent_fragments: normalized.concurrent_fragments,
+        sponsorblock_enabled: normalized.sponsorblock_enabled,
+        sponsorblock_mode: normalized.sponsorblock_mode.clone(),
+        sponsorblock_categories: normalized.sponsorblock_categories.clone(),
+        trim_start: normalized.trim_start.clone(),
+        trim_end: normalized.trim_end.clone(),
+        proxy: normalized.proxy.clone(),
+        rate_limit: normalized.rate_limit.clone(),
+        engine: engine.to_string(),
+        thumbnail_url: String::new(),
+        connections: normalized.connections,
+        allow_playlist: normalized.allow_playlist,
+        download_subtitles: normalized.download_subtitles,
+        subtitle_langs: normalized.subtitle_langs.clone(),
+        category,
+        video_format_id: normalized.video_format_id.clone(),
+        audio_format_id: normalized.audio_format_id.clone(),
+        batch_id: batch_id.to_string(),
+        group_id: group_id.to_string(),
+        playlist_title,
+        archive_json: archive_json.to_string(),
+        not_before: normalized.scheduled_at,
+    }
 }
 
 #[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> Result<Settings, String> {
     state.db.get_settings()
 }
-
 #[tauri::command]
 pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<Settings, String> {
     let normalized = normalize_settings(settings)?;
@@ -264,6 +375,100 @@ pub async fn detect_binaries(state: State<'_, AppState>) -> Result<BinariesRepor
 
 /// Inserts URLs immediately and probes metadata in the background so adding a
 /// batch never blocks the UI.
+/// Applies the first matching site profile to a set of normalized options.
+/// Matching is a host suffix check (`youtube.com` also matches `m.youtube.com`)
+/// so the same profile covers subdomains.
+fn apply_site_profile(
+    settings: &Settings,
+    base: &NormalizedOptions,
+    url: &str,
+) -> NormalizedOptions {
+    let Some(host) = url::Url::parse(url)
+        .ok()
+        .and_then(|parsed| parsed.host_str().map(str::to_ascii_lowercase))
+    else {
+        return base.clone();
+    };
+    let Ok(profiles) = serde_json::from_str::<Vec<serde_json::Value>>(&settings.site_profiles)
+    else {
+        return base.clone();
+    };
+    let matched = profiles.into_iter().find(|profile| {
+        let Some(raw_host) = profile.get("host").and_then(|value| value.as_str()) else {
+            return false;
+        };
+        let candidate = raw_host.trim().to_ascii_lowercase();
+        let candidate = candidate.trim_start_matches("www.");
+        if candidate.is_empty() {
+            return false;
+        }
+        host == candidate || host.ends_with(&format!(".{candidate}"))
+    });
+    let Some(profile) = matched else {
+        return base.clone();
+    };
+
+    let mut next = base.clone();
+    if let Some(preset) = profile.get("preset").and_then(|value| value.as_str()) {
+        if let Ok(preset) = validate::validate_preset(preset) {
+            next.preset = preset;
+        }
+    }
+    if let Some(engine) = profile.get("engine").and_then(|value| value.as_str()) {
+        if matches!(engine, "auto" | "idm" | "ytdlp") {
+            next.engine = engine.to_string();
+        }
+    }
+    if let Some(connections) = profile.get("connections").and_then(|value| value.as_u64()) {
+        next.connections = (connections as u32).clamp(1, 16);
+    }
+    if let Some(dir) = profile.get("downloadDir").and_then(|value| value.as_str()) {
+        if !dir.trim().is_empty() {
+            next.download_dir = dir.to_string();
+        }
+    }
+    if profile
+        .get("compress")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false)
+    {
+        // The composer wins: an explicit packaging setup is never overridden.
+        if !next.archive.enabled {
+            next.archive = ArchiveOptions {
+                enabled: true,
+                format: profile
+                    .get("format")
+                    .and_then(|value| value.as_str())
+                    .and_then(|value| validate::validate_archive_format(value).ok())
+                    .unwrap_or_else(|| "zip".to_string()),
+                level: profile
+                    .get("level")
+                    .and_then(|value| value.as_str())
+                    .and_then(|value| validate::validate_archive_level(value).ok())
+                    .unwrap_or_else(|| "fast".to_string()),
+                delete_originals: profile
+                    .get("deleteOriginals")
+                    .and_then(|value| value.as_bool())
+                    .unwrap_or(false),
+                password: String::new(),
+                ..next.archive.clone()
+            };
+        }
+    }
+    next
+}
+
+fn archive_json_for(options: &NormalizedOptions) -> String {
+    if options.archive.enabled {
+        serde_json::to_string(&crate::models::PersistedArchiveOptions::from(
+            &options.archive,
+        ))
+        .unwrap_or_default()
+    } else {
+        String::new()
+    }
+}
+
 fn add_urls(
     app: &AppHandle,
     state: &AppState,
@@ -271,6 +476,7 @@ fn add_urls(
     options: DownloadOptions,
 ) -> Result<AddSummary, String> {
     let normalized = normalize_options(options)?;
+    let settings = state.db.get_settings().ok();
 
     let mut list = urls;
     let mut summary = AddSummary {
@@ -292,7 +498,8 @@ fn add_urls(
         }
     }
 
-    let mut probe_targets: Vec<(i64, String, String)> = Vec::new();
+    let batch_id = new_batch_id();
+    let mut sequence: u32 = 0;
 
     for raw in list {
         let candidate = raw.trim();
@@ -329,96 +536,56 @@ fn add_urls(
             continue;
         }
 
-        let engine = router::resolve_engine(&normalized.engine, &url_text);
+        let options = match settings.as_ref() {
+            Some(settings) => apply_site_profile(settings, &normalized, &url_text),
+            None => normalized.clone(),
+        };
+        let archive_json = archive_json_for(&options);
+        let engine = router::resolve_engine(&options.engine, &url_text);
+        sequence += 1;
+        let group_id = if normalized.archive.enabled && normalized.archive.mode == "link" {
+            format!("{}.{}", batch_id, sequence)
+        } else {
+            batch_id.clone()
+        };
 
-        // Expand a playlist into one queue entry per video so each item gets its
-        // own progress, pause/retry state and destination file. When enumeration
-        // fails we fall back to a single row and let yt-dlp handle the playlist.
-        let mut candidates: Vec<(String, String, String, String)> = Vec::new();
+        // Playlist enumeration is a network round-trip (or several). Insert a
+        // placeholder immediately and expand it in the background so adding a
+        // batch never delays the first download.
         if engine == "ytdlp" && normalized.allow_playlist {
-            if let Some(binary) = ytdlp::resolve_ytdlp(&state.app_data_dir) {
-                let entries = ytdlp::probe_playlist(&binary, &url_text);
-                if entries.len() > 1 {
-                    for entry in entries {
-                        candidates.push((entry.url, entry.title, entry.extractor, entry.video_id));
-                    }
-                }
-            }
-        }
-        if candidates.is_empty() {
-            let title = if engine == "idm" {
-                idm_engine::filename_from_url(&url_text)
-            } else {
-                String::new()
-            };
-            candidates.push((url_text.clone(), title, String::new(), String::new()));
-        }
-
-        for (item_url, item_title, item_extractor, item_video_id) in candidates {
-            if item_url != url_text {
-                if let Some(existing_title) = state.db.find_duplicate_url(&item_url)? {
-                    summary.duplicates += 1;
-                    let message = if existing_title.trim().is_empty() {
-                        "duplicate download".to_string()
-                    } else {
-                        format!("duplicate of: {existing_title}")
-                    };
-                    summary.results.push(AddResult {
-                        url: item_url,
-                        status: "duplicate".to_string(),
-                        message,
-                        id: None,
-                    });
-                    continue;
-                }
-            }
-            let category = router::category_for(&item_url, "");
-            let item = NewQueueItem {
-                url: item_url.clone(),
-                title: item_title,
-                extractor: item_extractor,
-                video_id: item_video_id,
-                preset: normalized.preset.clone(),
-                template: normalized.template.clone(),
-                download_dir: normalized.download_dir.clone(),
-                concurrent_fragments: normalized.concurrent_fragments,
-                sponsorblock_enabled: normalized.sponsorblock_enabled,
-                sponsorblock_mode: normalized.sponsorblock_mode.clone(),
-                sponsorblock_categories: normalized.sponsorblock_categories.clone(),
-                trim_start: normalized.trim_start.clone(),
-                trim_end: normalized.trim_end.clone(),
-                proxy: normalized.proxy.clone(),
-                rate_limit: normalized.rate_limit.clone(),
-                engine: engine.clone(),
-                thumbnail_url: String::new(),
-                connections: normalized.connections,
-                allow_playlist: normalized.allow_playlist,
-                download_subtitles: normalized.download_subtitles,
-                subtitle_langs: normalized.subtitle_langs.clone(),
+            let category = router::category_for(&url_text, "");
+            let item = build_queue_item(
+                &options,
+                url_text.clone(),
+                String::new(),
+                String::new(),
+                String::new(),
+                &engine,
                 category,
-                video_format_id: normalized.video_format_id.clone(),
-                audio_format_id: normalized.audio_format_id.clone(),
-            };
-
+                &batch_id,
+                &group_id,
+                String::new(),
+                &archive_json,
+            );
             match state.db.insert_queue(&item) {
                 Ok(id) => {
-                    state.scheduler.notify_one();
+                    if let Err(error) = state.db.mark_expanding(id) {
+                        let _ = state.db.delete_queue(id);
+                        return Err(error);
+                    }
                     summary.added += 1;
                     summary.results.push(AddResult {
-                        url: item_url.clone(),
+                        url: url_text.clone(),
                         status: "added".to_string(),
-                        message: String::new(),
+                        message: "reading playlist".to_string(),
                         id: Some(id),
                     });
-                    if engine == "ytdlp" {
-                        probe_targets.push((id, item_url, engine.clone()));
-                    }
+                    spawn_playlist_expansion(app.clone(), state.clone(), id, url_text);
                 }
                 Err(error) if error.contains("UNIQUE constraint failed") => {
-                    // The (extractor, video_id) identity already exists in the queue.
                     summary.duplicates += 1;
                     summary.results.push(AddResult {
-                        url: item_url,
+                        url: url_text,
                         status: "duplicate".to_string(),
                         message: "already in the queue".to_string(),
                         id: None,
@@ -427,47 +594,180 @@ fn add_urls(
                 Err(error) => {
                     summary.invalid += 1;
                     summary.results.push(AddResult {
-                        url: item_url,
+                        url: url_text,
                         status: "invalid".to_string(),
                         message: error,
                         id: None,
                     });
                 }
             }
+            continue;
+        }
+
+        let title = if engine == "idm" {
+            idm_engine::filename_from_url(&url_text)
+        } else {
+            String::new()
+        };
+        let category = router::category_for(&url_text, "");
+        let item = build_queue_item(
+            &options,
+            url_text.clone(),
+            title,
+            String::new(),
+            String::new(),
+            &engine,
+            category,
+            &batch_id,
+            &group_id,
+            String::new(),
+            &archive_json,
+        );
+
+        match state.db.insert_queue(&item) {
+            Ok(id) => {
+                summary.added += 1;
+                summary.results.push(AddResult {
+                    url: url_text.clone(),
+                    status: "added".to_string(),
+                    message: String::new(),
+                    id: Some(id),
+                });
+            }
+            Err(error) if error.contains("UNIQUE constraint failed") => {
+                // The (extractor, video_id) identity already exists in the queue.
+                summary.duplicates += 1;
+                summary.results.push(AddResult {
+                    url: url_text,
+                    status: "duplicate".to_string(),
+                    message: "already in the queue".to_string(),
+                    id: None,
+                });
+            }
+            Err(error) => {
+                summary.invalid += 1;
+                summary.results.push(AddResult {
+                    url: url_text,
+                    status: "invalid".to_string(),
+                    message: error,
+                    id: None,
+                });
+            }
         }
     }
 
     if summary.added > 0 {
         emit_queue(app);
-        if !probe_targets.is_empty() {
-            spawn_metadata_probes(app.clone(), state.clone(), probe_targets);
-        }
+        state.scheduler.notify_one();
     }
     Ok(summary)
 }
 
-fn spawn_metadata_probes(app: AppHandle, state: AppState, targets: Vec<(i64, String, String)>) {
+/// Builds a queue item from an existing row, reusing every normalized option.
+fn requeue_from_row(
+    row: &crate::models::QueueRow,
+    url: String,
+    title: String,
+    extractor: String,
+    video_id: String,
+    playlist_title: String,
+) -> NewQueueItem {
+    NewQueueItem {
+        url: url.clone(),
+        title,
+        extractor,
+        video_id,
+        preset: row.preset.clone(),
+        template: row.template.clone(),
+        download_dir: row.download_dir.clone(),
+        concurrent_fragments: row.concurrent_fragments,
+        sponsorblock_enabled: row.sponsorblock_enabled,
+        sponsorblock_mode: row.sponsorblock_mode.clone(),
+        sponsorblock_categories: row.sponsorblock_categories.clone(),
+        trim_start: row.trim_start.clone(),
+        trim_end: row.trim_end.clone(),
+        proxy: row.proxy.clone(),
+        rate_limit: row.rate_limit.clone(),
+        engine: row.engine.clone(),
+        thumbnail_url: String::new(),
+        connections: row.connections,
+        allow_playlist: row.allow_playlist,
+        download_subtitles: row.download_subtitles,
+        subtitle_langs: row.subtitle_langs.clone(),
+        category: router::category_for(&url, ""),
+        video_format_id: row.video_format_id.clone(),
+        audio_format_id: row.audio_format_id.clone(),
+        batch_id: row.batch_id.clone(),
+        group_id: row.group_id.clone(),
+        playlist_title,
+        archive_json: row.archive_json.clone(),
+        not_before: row.not_before,
+    }
+}
+
+fn spawn_playlist_expansion(app: AppHandle, state: AppState, id: i64, url: String) {
     tauri::async_runtime::spawn(async move {
-        for (id, url, _engine) in targets {
-            let app_data_dir = state.app_data_dir.clone();
-            let probe = tauri::async_runtime::spawn_blocking(move || {
-                ytdlp::resolve_ytdlp(&app_data_dir)
-                    .and_then(|binary| ytdlp::probe_url(&binary, &url))
-            })
-            .await
-            .ok()
-            .flatten();
-            if let Some(metadata) = probe {
-                let _ = state.db.update_metadata_extended(
-                    id,
-                    &metadata.extractor,
-                    &metadata.id,
-                    &metadata.title,
-                    &metadata.thumbnail,
-                );
-                let _ = app.emit("queue-changed", ());
-            }
+        let app_data_dir = state.app_data_dir.clone();
+        let probe_url = url.clone();
+        let (playlist_title, entries) = tauri::async_runtime::spawn_blocking(move || {
+            ytdlp::resolve_ytdlp(&app_data_dir)
+                .map(|binary| ytdlp::probe_playlist_with_title(&binary, &probe_url))
+                .unwrap_or_default()
+        })
+        .await
+        .unwrap_or_default();
+
+        let row = match state.db.get_queue_row(id) {
+            Ok(Some(row)) => row,
+            _ => return,
+        };
+        if row.status != "expanding" {
+            emit_queue(&app);
+            return;
         }
+
+        if entries.len() > 1 {
+            let mut inserted = 0_usize;
+            for entry in entries {
+                let entry_url = entry.url.clone();
+                if state
+                    .db
+                    .find_duplicate_url(&entry_url)
+                    .ok()
+                    .flatten()
+                    .is_some()
+                {
+                    continue;
+                }
+                let item = requeue_from_row(
+                    &row,
+                    entry.url,
+                    entry.title,
+                    entry.extractor,
+                    entry.video_id,
+                    playlist_title.clone(),
+                );
+                if state.db.insert_queue(&item).is_ok() {
+                    inserted += 1;
+                }
+            }
+            if inserted > 0 {
+                let _ = state.db.delete_queue(id);
+            } else {
+                let _ = state.db.mark_queued(id);
+            }
+            if inserted > 0 {
+                if let Err(error) =
+                    crate::archive::on_playlist_expanded(&app, &state, &row, inserted)
+                {
+                    eprintln!("archive expansion update failed for queue item {id}: {error}");
+                }
+            }
+        } else {
+            let _ = state.db.mark_queued(id);
+        }
+        emit_queue(&app);
+        state.scheduler.notify_one();
     });
 }
 
@@ -568,7 +868,7 @@ pub fn pause_download(app: AppHandle, state: State<'_, AppState>, id: i64) -> Re
         .get_queue_row(id)?
         .ok_or_else(|| "download not found".to_string())?;
     match row.status.as_str() {
-        "queued" | "downloading" => {
+        status if db::pausable(status) => {
             cancel_idm(&state, id);
             kill_child(&state, id);
             state.db.mark_paused(id)?;
@@ -629,6 +929,9 @@ fn cleanup_partial_files(dest: &Path) {
 #[tauri::command]
 pub fn remove_download(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<(), String> {
     let id = validate::validate_id(id)?;
+    if state.db.queue_has_archive_job(id)? {
+        return Err("this download is currently part of an archive job".to_string());
+    }
     cancel_idm(&state, id);
     kill_child(&state, id);
     if let Ok(Some(row)) = state.db.get_queue_row(id) {
@@ -713,7 +1016,7 @@ pub fn pause_all_internal(app: &AppHandle, state: &AppState) -> Result<usize, St
     let items = state.db.list_queue()?;
     let mut paused = 0;
     for item in items {
-        if item.status == "queued" || item.status == "downloading" {
+        if db::pausable(&item.status) {
             cancel_idm(state, item.id);
             kill_child(state, item.id);
             state.db.mark_paused(item.id)?;
@@ -1103,6 +1406,9 @@ pub fn start_scheduler(app: AppHandle, state: AppState) {
                             }
                         }
                     }
+                    // Archiving starts only once the whole batch settled; the
+                    // check is a no-op for items that are not packaging.
+                    crate::archive::on_download_finished(&app, &state, id);
                     if let Ok(mut running) = state.running.lock() {
                         running.remove(&id);
                     }
@@ -1510,6 +1816,55 @@ fn run_ytdlp(app: &AppHandle, state: &AppState, id: i64) -> Result<(), String> {
 
     emit_queue(app);
     Ok(())
+}
+
+/// Packaging jobs newest first, for the archive panel and batch chips.
+#[tauri::command]
+pub fn list_archive_jobs(state: State<'_, AppState>) -> Result<Vec<ArchiveJob>, String> {
+    state.db.list_archive_jobs()
+}
+
+#[tauri::command]
+pub fn cancel_archive_job(state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    let id = validate::validate_id(id)?;
+    crate::archive::cancel_job(&state, id)
+}
+
+/// Packs a batch immediately even when some members are still paused.
+#[tauri::command]
+pub fn pack_now(state: State<'_, AppState>, id: i64) -> Result<i64, String> {
+    let id = validate::validate_id(id)?;
+    crate::archive::pack_now(&state, id)
+}
+
+/// Opens any absolute path that the app itself produced (an archive part, for
+/// example). Paths are canonicalized and must exist.
+#[tauri::command]
+pub fn open_path(app: AppHandle, path: String) -> Result<(), String> {
+    let path = existing_path(&path)?;
+    app.opener()
+        .open_path(path.to_string_lossy().into_owned(), Option::<String>::None)
+        .map_err(|error| format!("cannot open file: {error}"))
+}
+
+#[tauri::command]
+pub fn reveal_path(app: AppHandle, path: String) -> Result<(), String> {
+    let path = existing_path(&path)?;
+    app.opener()
+        .reveal_item_in_dir(path.to_string_lossy().into_owned())
+        .map_err(|error| format!("cannot reveal item: {error}"))
+}
+
+fn existing_path(raw: &str) -> Result<PathBuf, String> {
+    let path = PathBuf::from(raw.trim());
+    if !path.is_absolute() {
+        return Err("path must be absolute".to_string());
+    }
+    if !path.exists() {
+        return Err("file does not exist on disk".to_string());
+    }
+    path.canonicalize()
+        .map_err(|error| format!("cannot resolve path: {error}"))
 }
 
 /// Starts any previously queued work after runtime settings are loaded.

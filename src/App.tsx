@@ -3,10 +3,13 @@ import {
   api,
   isTauri,
   listenDownloadProgress,
+  listenArchiveChanged,
+  listenArchiveProgress,
   listenQueueChanged,
   listenToolsUpdated,
 } from "./api";
 import { BrandMark } from "./components/BrandMark";
+import { Modal } from "./components/Dialog";
 import { DownloadsView } from "./components/DownloadsView";
 import { HistoryView } from "./components/HistoryView";
 import { MediaPlayerModal } from "./components/MediaPlayerModal";
@@ -18,6 +21,7 @@ import { demoSnapshot } from "./demo";
 import { formatSpeed } from "./format";
 import type {
   Accent,
+  ArchiveJob,
   AppUpdateInfo,
   DownloadItem,
   DownloadTelemetry,
@@ -36,7 +40,7 @@ const DEFAULT_SETTINGS: Settings = {
   language: "en",
   preset: "best",
   template: "%(title)s [%(id)s].%(ext)s",
-  concurrentFragments: 4,
+  concurrentFragments: 8,
   sponsorblockEnabled: false,
   sponsorblockMode: "mark",
   sponsorblockCategories: "sponsor,selfpromo,interaction",
@@ -45,7 +49,7 @@ const DEFAULT_SETTINGS: Settings = {
   theme: "dark",
   accent: "emerald",
   maxConcurrentDownloads: 3,
-  idmConnections: 8,
+  idmConnections: 12,
   smartCategories: true,
   turtleMode: false,
   turtleRateLimit: "256K",
@@ -54,6 +58,14 @@ const DEFAULT_SETTINGS: Settings = {
   autoCheckAppUpdates: true,
   autoInstallTools: true,
   autoUpdateTools: true,
+  archiveDefaultFormat: "zip",
+  archiveDefaultMode: "batch",
+  archiveDefaultLevel: "fast",
+  archiveDeleteOriginals: false,
+  archiveNameTemplate: "batch_%(date)s",
+  archiveSplitSize: "",
+  archiveVerify: true,
+  siteProfiles: "[]",
 };
 
 const storedLanguage: Language =
@@ -197,6 +209,21 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
           <path d="M10 11v6M14 11v6" />
         </svg>
       );
+    case "keyboard":
+      return (
+        <svg {...common}>
+          <rect x="2.5" y="6" width="19" height="12" rx="2.2" />
+          <path d="M6 10h1M10 10h1M14 10h1M18 10h.5M6 14h1M18 14h.5M9 14h6" />
+        </svg>
+      );
+    case "archive":
+      return (
+        <svg {...common}>
+          <rect x="3" y="4" width="18" height="5" rx="1.4" />
+          <path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9" />
+          <path d="M10 13h4" />
+        </svg>
+      );
     case "play":
       return (
         <svg {...common}>
@@ -233,6 +260,7 @@ export default function App() {
     {},
   );
   const [sparklines, setSparklines] = useState<Record<number, number[]>>({});
+  const [archiveJobs, setArchiveJobs] = useState<ArchiveJob[]>([]);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [pendingUpdate, setPendingUpdate] = useState<AppUpdateInfo | null>(null);
   const [playingMedia, setPlayingMedia] = useState<MediaStreamInfo | null>(null);
@@ -240,6 +268,7 @@ export default function App() {
   const [accent, setAccent] = useState<Accent>(storedAccent);
   const [theme, setTheme] = useState<Theme>(storedTheme);
   const [navOpen, setNavOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const t = useMemo(() => makeT(language), [language]);
   const notify = useCallback((kind: ToastState["kind"], text: string) => {
@@ -264,6 +293,15 @@ export default function App() {
     }
   }, []);
 
+  const refreshArchives = useCallback(async () => {
+    if (!isTauri) return;
+    try {
+      setArchiveJobs(await api.listArchiveJobs());
+    } catch (error) {
+      console.error(error);
+    }
+  }, []);
+
   const refreshTelemetry = useCallback(async () => {
     if (!isTauri) return;
     try {
@@ -283,8 +321,13 @@ export default function App() {
   }, []);
 
   const refreshAll = useCallback(async () => {
-    await Promise.all([refreshQueue(), refreshHistory(), refreshTelemetry()]);
-  }, [refreshQueue, refreshHistory, refreshTelemetry]);
+    await Promise.all([
+      refreshQueue(),
+      refreshHistory(),
+      refreshTelemetry(),
+      refreshArchives(),
+    ]);
+  }, [refreshQueue, refreshHistory, refreshTelemetry, refreshArchives]);
 
   useEffect(() => {
     let cancelled = false;
@@ -316,6 +359,7 @@ export default function App() {
           setTelemetry(snapshot.telemetry);
           setProgress(snapshot.progress);
           setSparklines(snapshot.sparklines);
+          setArchiveJobs(snapshot.archiveJobs);
           setReady(true);
           return;
         }
@@ -361,6 +405,8 @@ export default function App() {
     let unlistenQueue: (() => void) | undefined;
     let unlistenProgress: (() => void) | undefined;
     let unlistenTools: (() => void) | undefined;
+    let unlistenArchive: (() => void) | undefined;
+    let unlistenArchiveProgress: (() => void) | undefined;
     let disposed = false;
     void listenQueueChanged(() => {
       // Queue mutations only affect the queue and totals; refetching the whole
@@ -398,20 +444,35 @@ export default function App() {
       if (disposed) fn();
       else unlistenTools = fn;
     });
+    void listenArchiveChanged(() => {
+      void refreshArchives();
+      void refreshQueue();
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlistenArchive = fn;
+    });
+    void listenArchiveProgress(() => {
+      void refreshArchives();
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlistenArchiveProgress = fn;
+    });
     return () => {
       disposed = true;
       unlistenQueue?.();
       unlistenProgress?.();
       unlistenTools?.();
+      unlistenArchive?.();
+      unlistenArchiveProgress?.();
     };
-  }, [refreshQueue, refreshTelemetry, language, notify]);
+  }, [refreshQueue, refreshTelemetry, refreshArchives, language, notify]);
 
   // Fallback poll keeps totals and speeds fresh even if an event is missed.
   useEffect(() => {
     if (!isTauri) return;
     const hasActive = queue.some(
       (item) =>
-        item.status === "downloading" || item.status === "queued",
+        item.status === "downloading" || item.status === "queued" || item.status === "expanding",
     );
     const timer = window.setInterval(() => {
       if (hasActive || tab === "downloads") {
@@ -508,6 +569,69 @@ export default function App() {
     { key: "history", label: t("navHistory"), icon: "history" },
     { key: "settings", label: t("navSettings"), icon: "settings" },
   ];
+
+  // Global shortcuts. Typing in a field always wins, so the composer never
+  // loses keystrokes to a hotkey.
+  useEffect(() => {
+    function isTyping(target: EventTarget | null): boolean {
+      const element = target as HTMLElement | null;
+      if (!element) return false;
+      const tag = element.tagName;
+      return (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        element.isContentEditable
+      );
+    }
+
+    function onKeyDown(event: KeyboardEvent) {
+      const mod = event.ctrlKey || event.metaKey;
+
+      if (mod && !event.shiftKey) {
+        if (isTyping(event.target)) return;
+        if (event.key === "1" || event.key === "2" || event.key === "3") {
+          event.preventDefault();
+          setTab(
+            event.key === "1"
+              ? "downloads"
+              : event.key === "2"
+                ? "history"
+                : "settings",
+          );
+          setNavOpen(false);
+          return;
+        }
+        if (event.key === "n" || event.key === "k") {
+          event.preventDefault();
+          setTab("downloads");
+          setNavOpen(false);
+          requestAnimationFrame(() => {
+            document.getElementById("composer-urls")?.focus();
+          });
+          return;
+        }
+        if (event.key === "r") {
+          event.preventDefault();
+          void refreshAll();
+          return;
+        }
+      }
+
+      if (event.key === "?" && !isTyping(event.target)) {
+        event.preventDefault();
+        setShortcutsOpen((open) => !open);
+        return;
+      }
+      if (event.key === "Escape") {
+        setNavOpen(false);
+        setShortcutsOpen(false);
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [refreshAll]);
 
   const activeCount =
     queue.filter((item) => item.status === "downloading").length;
@@ -662,6 +786,15 @@ export default function App() {
             <button
               type="button"
               className="icon-button"
+              onClick={() => setShortcutsOpen(true)}
+              title={t("shortcutsButton")}
+              aria-label={t("shortcutsButton")}
+            >
+              <Icon name="keyboard" size={17} />
+            </button>
+            <button
+              type="button"
+              className="icon-button"
               onClick={() => void refreshAll()}
               title={t("refresh")}
               aria-label={t("refresh")}
@@ -686,6 +819,7 @@ export default function App() {
             telemetry={telemetry}
             progress={progress}
             sparklines={sparklines}
+            archiveJobs={archiveJobs}
             onChanged={() => void refreshAll()}
             onPlay={(id) => void openPlayer("queue", id)}
             notify={notify}
@@ -715,6 +849,34 @@ export default function App() {
           />
         )}
       </main>
+
+      {shortcutsOpen && (
+        <Modal
+          title={t("shortcutsTitle")}
+          onClose={() => setShortcutsOpen(false)}
+          closeLabel={t("close")}
+        >
+          <p className="muted small">{t("shortcutsHint")}</p>
+          <ul className="shortcut-list">
+            {[
+              { keys: ["Ctrl", "1 / 2 / 3"], label: t("shortcutNavigate") },
+              { keys: ["Ctrl", "N"], label: t("shortcutFocus") },
+              { keys: ["Ctrl", "R"], label: t("shortcutRefresh") },
+              { keys: ["?"], label: t("shortcutHelp") },
+              { keys: ["Esc"], label: t("shortcutClose") },
+            ].map((entry) => (
+              <li key={entry.label}>
+                <span>{entry.label}</span>
+                <span className="shortcut-keys">
+                  {entry.keys.map((key) => (
+                    <kbd key={key}>{key}</kbd>
+                  ))}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Modal>
+      )}
 
       {pendingUpdate && (
         <UpdateModal
