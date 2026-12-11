@@ -57,6 +57,7 @@ const dom = {
 };
 
 let pageUrl = '';
+let pageTitle = '';
 let pageIsPlaylist = false;
 let probeResult: ProbeResult | null = null;
 let jobs = new Map<number, Job>();
@@ -206,6 +207,17 @@ function showTarget(probe: ProbeResult) {
   fillQuality(probe);
 }
 
+function showPendingTitle(title: string) {
+  hideNotice();
+  dom.skeleton.classList.add('hidden');
+  dom.target.classList.remove('hidden');
+  dom.title.textContent = title;
+  dom.subtitle.textContent = t('analyzingHint');
+  dom.thumb.classList.add('hidden');
+  dom.playlistField.classList.add('hidden');
+  dom.quality.innerHTML = '';
+}
+
 function showSkeleton() {
   hideNotice();
   dom.target.classList.add('hidden');
@@ -341,9 +353,9 @@ async function renderRecent() {
   }
 }
 
-async function currentTabUrl(): Promise<string> {
+async function currentTab(): Promise<{ url: string; title: string }> {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-  return tab?.url ?? '';
+  return { url: tab?.url ?? '', title: (tab?.title ?? '').trim() };
 }
 
 function isHttp(url: string): boolean {
@@ -368,7 +380,13 @@ function looksLikePlaylist(url: string): boolean {
 async function analyze(url: string) {
   if (probing) return;
   probing = true;
-  showSkeleton();
+  // The tab already knows its title. Showing it immediately means the popup
+  // never looks stuck while yt-dlp resolves the formats behind it.
+  if (pageTitle) {
+    showPendingTitle(pageTitle);
+  } else {
+    showSkeleton();
+  }
   setBusy(true);
   try {
     const result = await bg<ProbeResult>('probe', { url });
@@ -509,7 +527,9 @@ async function init() {
     if (data?.scope === 'zylra' && data.kind === 'event') onEvent(data.event);
   });
 
-  pageUrl = await currentTabUrl();
+  const tab = await currentTab();
+  pageUrl = tab.url;
+  pageTitle = tab.title;
   pageIsPlaylist = isHttp(pageUrl) && looksLikePlaylist(pageUrl);
   if (!isHttp(pageUrl)) {
     showNotice({

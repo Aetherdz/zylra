@@ -480,6 +480,21 @@ impl Db {
         Ok(())
     }
 
+    /// Replaces a legacy default download folder with the platform one. Only
+    /// an empty value or the exact old default moves, so a folder the user
+    /// chose is never touched.
+    pub fn adopt_download_dir(&self, legacy: &Path, replacement: &str) -> Result<(), String> {
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE settings
+             SET download_dir = ?1
+             WHERE trim(download_dir) = '' OR download_dir = ?2",
+            params![replacement, legacy.to_string_lossy()],
+        )
+        .map_err(|error| format!("cannot move the default download folder: {error}"))?;
+        Ok(())
+    }
+
     pub fn get_settings(&self) -> Result<Settings, String> {
         let conn = self.lock()?;
         conn.query_row(SETTINGS_SELECT, [], read_settings)
@@ -1706,6 +1721,29 @@ mod tests {
         assert_eq!(recover_interrupted_status("queued"), "queued");
         assert_eq!(recover_interrupted_status("completed"), "completed");
         assert_eq!(recover_interrupted_status("error"), "error");
+    }
+
+    #[test]
+    fn legacy_download_dir_moves_to_the_new_default() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-legacy/Downloads").unwrap();
+        db.adopt_download_dir(
+            std::path::Path::new("/tmp/zylra-legacy/Downloads"),
+            "/home/u/Downloads",
+        )
+        .unwrap();
+        assert_eq!(db.get_settings().unwrap().download_dir, "/home/u/Downloads");
+
+        // A folder the user picked is never rewritten.
+        let mut settings = db.get_settings().unwrap();
+        settings.download_dir = "/mnt/media".to_string();
+        db.save_settings(&settings).unwrap();
+        db.adopt_download_dir(
+            std::path::Path::new("/tmp/zylra-legacy/Downloads"),
+            "/home/u/Downloads",
+        )
+        .unwrap();
+        assert_eq!(db.get_settings().unwrap().download_dir, "/mnt/media");
     }
 
     #[test]

@@ -576,16 +576,24 @@ async fn serve_connection<S>(
         }
     }
 
+    // Requests run concurrently. A probe takes seconds on sites that run a
+    // JavaScript challenge; making the download click or the jobs refresh wait
+    // behind it is exactly the delay the popup used to show. Replies carry an
+    // id, so out-of-order frames are fine.
+    let slots = Arc::new(tokio::sync::Semaphore::new(8));
     while let Some(envelope) = read_frame(&mut read_half).await {
-        let response = dispatch(app.clone(), state.clone(), envelope).await;
-        match encode_frame(&response) {
-            Some(frame) => {
-                if tx_out.send(frame).await.is_err() {
-                    break;
-                }
+        let Ok(permit) = slots.clone().acquire_owned().await else {
+            break;
+        };
+        let app = app.clone();
+        let state = state.clone();
+        let tx = tx_out.clone();
+        tauri::async_runtime::spawn(async move {
+            let _permit = permit;
+            if let Some(frame) = encode_frame(&dispatch(app, state, envelope).await) {
+                let _ = tx.send(frame).await;
             }
-            None => break,
-        }
+        });
     }
     drop(tx_out);
     let _ = writer.await;

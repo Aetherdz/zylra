@@ -3,7 +3,7 @@
     "ExtensionSettings": {
       "zylra@zylra.app": {
         "installation_mode": "force_installed",
-        "install_url": "https://REPLACE-WITH-YOUR-HOST/zylra/zylra-extension-1.0.1.xpi"
+        "install_url": "https://REPLACE-WITH-YOUR-HOST/zylra/zylra-extension-1.0.2.xpi"
       }
     }
   }

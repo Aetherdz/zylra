@@ -7,6 +7,12 @@ use std::time::{Duration, Instant};
 use crate::models::QueueRow;
 use crate::validate::build_download_section;
 
+/// A probe JSON older than this is not trusted for a download any more; the
+/// media URLs inside it start expiring around six hours.
+const PROBE_CACHE_TTL: Duration = Duration::from_secs(3 * 60 * 60);
+/// Keeps the cache bounded on machines that probe hundreds of links.
+const PROBE_CACHE_MAX_FILES: usize = 120;
+
 #[derive(Debug, Clone)]
 pub struct ProbeMetadata {
     pub extractor: String,
@@ -521,11 +527,88 @@ pub fn parse_probe_json_formats(
     ))
 }
 
+/// Where the raw info JSON for a URL is kept. The download path reuses it with
+/// `--load-info-json`, which skips the extractor round-trip (seconds on sites
+/// that run a JavaScript challenge).
+pub fn probe_cache_path(app_data_dir: &Path, url: &str) -> PathBuf {
+    app_data_dir
+        .join("probe-cache")
+        .join(format!("{}.json", crate::util::sha256_hex(url.as_bytes())))
+}
+
+pub fn fresh_probe_cache(app_data_dir: &Path, url: &str) -> Option<PathBuf> {
+    let path = probe_cache_path(app_data_dir, url);
+    let modified = std::fs::metadata(&path).ok()?.modified().ok()?;
+    if modified.elapsed().ok()? > PROBE_CACHE_TTL {
+        let _ = std::fs::remove_file(&path);
+        return None;
+    }
+    Some(path)
+}
+
+fn store_probe_cache(app_data_dir: &Path, url: &str, body: &[u8]) {
+    if body.len() < 64 || body.len() > 8 * 1024 * 1024 || !body.starts_with(b"{") {
+        return;
+    }
+    let path = probe_cache_path(app_data_dir, url);
+    let Some(dir) = path.parent() else {
+        return;
+    };
+    if std::fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    let temporary = path.with_extension("json.tmp");
+    if std::fs::write(&temporary, body).is_err() {
+        return;
+    }
+    let _ = std::fs::rename(&temporary, &path);
+    prune_probe_cache(dir);
+}
+
+fn prune_probe_cache(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let now = std::time::SystemTime::now();
+    let mut kept: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        if !metadata.is_file() {
+            continue;
+        }
+        let modified = metadata.modified().unwrap_or(now);
+        if now.duration_since(modified).unwrap_or_default() > PROBE_CACHE_TTL {
+            let _ = std::fs::remove_file(&path);
+            continue;
+        }
+        kept.push((modified, path));
+    }
+    if kept.len() > PROBE_CACHE_MAX_FILES {
+        kept.sort_by_key(|(modified, _)| *modified);
+        for (_, path) in kept.iter().take(kept.len() - PROBE_CACHE_MAX_FILES) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
 pub fn probe_url_with_formats(
     binary: &Path,
     app_data_dir: &Path,
     url: &str,
 ) -> Option<(ProbeMetadata, Vec<crate::models::MediaFormatOption>)> {
+    // Reopening the popup on the same page must not pay for another extractor
+    // round-trip. The cached JSON is the same data the download will use.
+    if let Some(cache) = fresh_probe_cache(app_data_dir, url) {
+        if let Ok(bytes) = std::fs::read(&cache) {
+            if let Some(parsed) = parse_probe_json_formats(&String::from_utf8_lossy(&bytes)) {
+                return Some(parsed);
+            }
+            let _ = std::fs::remove_file(&cache);
+        }
+    }
     let mut args = vec![
         "--ignore-config".to_string(),
         "--no-color".to_string(),
@@ -544,6 +627,7 @@ pub fn probe_url_with_formats(
         if output.status.success() {
             if let Some(parsed) = parse_probe_json_formats(&String::from_utf8_lossy(&output.stdout))
             {
+                store_probe_cache(app_data_dir, url, &output.stdout);
                 return Some(parsed);
             }
         }
@@ -796,6 +880,9 @@ pub fn build_download_args_with_tools(
         "--print".to_string(),
         "after_move:ZYLRAFILE:%(filepath)s".to_string(),
         "--no-simulate".to_string(),
+        // The probe already resolved the formats; skip the extra availability
+        // round-trip before the first byte.
+        "--no-check-formats".to_string(),
     ];
 
     if let Some(dir) = app_data_dir {
@@ -1217,6 +1304,23 @@ mod tests {
         let audio_args = build_download_args(&item, Path::new("/tmp/out.opus")).unwrap();
         assert!(audio_args.contains(&"--audio-format".to_string()));
         assert!(audio_args.contains(&"opus".to_string()));
+    }
+
+    #[test]
+    fn probe_cache_is_keyed_by_url() {
+        let dir = std::env::temp_dir().join(format!("zylra-probe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let url = "https://example.com/watch?v=1";
+        let path = probe_cache_path(&dir, url);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"{\"title\":\"x\"}").unwrap();
+        assert_eq!(
+            fresh_probe_cache(&dir, url).as_deref(),
+            Some(path.as_path())
+        );
+        assert!(fresh_probe_cache(&dir, "https://example.com/watch?v=2").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

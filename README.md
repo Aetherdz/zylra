@@ -309,16 +309,18 @@ The extension architecture, protocol and install paths are documented in
 
 ## Verification status
 
-Snapshot for `0.5.1`. This release installs the extension from a single button
-in the app, pins its toolbar icon, starts Zylra hidden with the computer so the
-extension works without the window, and ships extension `1.0.1`; run the checks
+Snapshot for `0.5.2`. This release makes extension downloads start in about a
+second by reusing the probe yt-dlp already ran, serves bridge requests
+concurrently so a slow probe never delays a download click, opens only the
+default browser when adding the extension, and defaults new downloads to the
+operating system's Downloads folder. It ships extension `1.0.2`; run the checks
 below against the current checkout before publishing.
 
 | Check | Result |
 | --- | :---: |
 | `cargo fmt --check` | ✅ |
 | `cargo clippy --all-targets -- -D warnings` | ✅ |
-| `cargo test` (90 tests) | ✅ |
+| `cargo test` (94 tests) | ✅ |
 | `npm run typecheck && npm run build` | ✅ |
 | `cargo test ext_install` (host discovery + manifests) | ✅ |
 | Extension build (`wxt build`, Chromium + Firefox) | ✅ |

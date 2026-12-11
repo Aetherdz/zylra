@@ -18,7 +18,7 @@ mod validate;
 mod ytdlp;
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -55,6 +55,13 @@ impl AppState {
         let database_path = app_data_dir.join("zylra.db");
         let db = Db::open(&database_path)?;
         db.init(&default_download_dir.to_string_lossy())?;
+        // Builds before 0.5.2 defaulted to `<app-data>/Downloads`, which is a
+        // hidden folder the user never sees. Move that old default to the
+        // real Downloads folder; a folder the user picked is left alone.
+        db.adopt_download_dir(
+            &app_data_dir.join("Downloads"),
+            &default_download_dir.to_string_lossy(),
+        )?;
         let _ = db.recover_interrupted();
         let bridge_token = Arc::new(bridge::load_or_create_token(&app_data_dir)?);
         Ok(Self {
@@ -142,6 +149,36 @@ fn refresh_toolchain(app: &tauri::AppHandle, state: &AppState, install_missing: 
     }
 }
 
+/// Where new downloads land. The platform answer wins; the fallbacks cover a
+/// Linux session without XDG user directories, where `download_dir()` is empty
+/// and the old build silently used the hidden app-data folder.
+fn default_download_dir(platform_dir: Option<PathBuf>, app_data_dir: &Path) -> PathBuf {
+    if let Some(dir) = platform_dir.filter(|dir| !dir.as_os_str().is_empty()) {
+        return dir;
+    }
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        if let Ok(text) = std::fs::read_to_string(home.join(".config/user-dirs.dirs")) {
+            for line in text.lines() {
+                let Some(rest) = line.trim().strip_prefix("XDG_DOWNLOAD_DIR=\"") else {
+                    continue;
+                };
+                let Some(value) = rest.strip_suffix('"') else {
+                    continue;
+                };
+                let value = value.replace("$HOME", &home.to_string_lossy());
+                if !value.trim().is_empty() {
+                    return PathBuf::from(value);
+                }
+            }
+        }
+        let downloads = home.join("Downloads");
+        if downloads.is_dir() {
+            return downloads;
+        }
+    }
+    app_data_dir.join("Downloads")
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -158,10 +195,8 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .map_err(|error| std::io::Error::other(error.to_string()))?;
-            let default_download_dir = app
-                .path()
-                .download_dir()
-                .unwrap_or_else(|_| app_data_dir.join("Downloads"));
+            let default_download_dir =
+                default_download_dir(app.path().download_dir().ok(), &app_data_dir);
             let state = AppState::new(app_data_dir.clone(), default_download_dir)
                 .map_err(std::io::Error::other)?;
             commands::prime_rate(&state);
@@ -333,4 +368,24 @@ pub fn run() {
 fn _assert_state_send(state: &AppState) {
     let _ = state.running.lock().map(|value| value.len());
     let _ = state.turtle.load(Ordering::Relaxed);
+}
+
+#[cfg(test)]
+mod download_dir_tests {
+    use super::default_download_dir;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn platform_directory_wins() {
+        let dir =
+            default_download_dir(Some(PathBuf::from("/home/u/Downloads")), Path::new("/data"));
+        assert_eq!(dir, PathBuf::from("/home/u/Downloads"));
+    }
+
+    #[test]
+    fn missing_platform_answer_still_returns_a_usable_folder() {
+        let dir = default_download_dir(None, Path::new("/data/app"));
+        assert!(dir.is_absolute());
+        assert!(!dir.as_os_str().is_empty());
+    }
 }

@@ -183,22 +183,129 @@ pub fn launch(label: &str) -> Result<(), String> {
     spawn(binary)
 }
 
-/// Opens the first configured browser that is not already running. Returns the
-/// label that was started, or `None` when every browser was already open — the
-/// policy still applies, the window only needs to be brought forward.
-fn launch_first(installed: &[BrowserInstall], commands: &[String]) -> Option<String> {
-    for entry in installed {
-        let Some(launcher) = entry.launcher.as_deref() else {
-            continue;
-        };
-        if is_running(commands, launcher) {
-            continue;
+/// The browser this desktop opens links with. Rotating through every browser
+/// on the machine is wrong: a person expects the one they actually use.
+#[cfg(target_os = "linux")]
+fn default_browser_label() -> Option<String> {
+    let output = Command::new("xdg-settings")
+        .args(["get", "default-web-browser"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if output.status.success() {
+        if let Some(label) = label_for_desktop_id(&String::from_utf8_lossy(&output.stdout)) {
+            return Some(label.to_string());
         }
-        if spawn(launcher).is_ok() {
-            return Some(entry.label.clone());
+    }
+    let output = Command::new("gio")
+        .args(["mime", "x-scheme-handler/https"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if output.status.success() {
+        if let Some(label) = label_for_desktop_id(&String::from_utf8_lossy(&output.stdout)) {
+            return Some(label.to_string());
         }
     }
     None
+}
+
+#[cfg(target_os = "windows")]
+fn default_browser_label() -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    let mut command = Command::new("reg");
+    command
+        .args([
+            "query",
+            r"HKCU\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice",
+            "/v",
+            "ProgId",
+        ])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        // No console window may flash while the app is in the foreground.
+        .creation_flags(0x0800_0000);
+    let output = command.output().ok()?;
+    let text = String::from_utf8_lossy(&output.stdout).to_lowercase();
+    if text.contains("chromehtml") {
+        return Some("Google Chrome".to_string());
+    }
+    if text.contains("msedgehtm") {
+        return Some("Microsoft Edge".to_string());
+    }
+    if text.contains("bravehtml") {
+        return Some("Brave".to_string());
+    }
+    if text.contains("vivaldihtm") {
+        return Some("Vivaldi".to_string());
+    }
+    None
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+fn default_browser_label() -> Option<String> {
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn label_for_desktop_id(text: &str) -> Option<&'static str> {
+    let lower = text.to_lowercase();
+    // `xdg-settings` prints the id alone; `gio` wraps it in a sentence.
+    let id = lower
+        .split(|ch: char| {
+            ch.is_whitespace() || ch == ':' || ch == '"' || ch == '\u{201c}' || ch == '\u{201d}'
+        })
+        .find(|token| token.ends_with(".desktop"))
+        .unwrap_or_else(|| lower.trim());
+    if id.starts_with("google-chrome") {
+        Some("Google Chrome")
+    } else if id.starts_with("chromium") {
+        Some("Chromium")
+    } else if id.starts_with("microsoft-edge") {
+        Some("Microsoft Edge")
+    } else if id.starts_with("brave") {
+        Some("Brave")
+    } else if id.starts_with("vivaldi") {
+        Some("Vivaldi")
+    } else {
+        None
+    }
+}
+
+/// Starts the browser that was just configured: the desktop default when it is
+/// one of them, otherwise the only/first path policy was written to. A browser
+/// that is already open is left alone — the policy is picked up on its next
+/// start and the page says so.
+fn open_preferred(report: &mut PolicyReport) {
+    let installed: Vec<&BrowserInstall> = report
+        .browsers
+        .iter()
+        .filter(|entry| entry.status == InstallState::Installed && entry.launcher.is_some())
+        .collect();
+    let preferred = default_browser_label();
+    let Some(chosen) = preferred
+        .as_deref()
+        .and_then(|label| installed.iter().copied().find(|entry| entry.label == label))
+        .or_else(|| installed.first().copied())
+    else {
+        return;
+    };
+    let Some(launcher) = chosen.launcher.as_deref() else {
+        return;
+    };
+    if is_running(&running_commands(), launcher) {
+        report.warnings.push(format!(
+            "{} is already open. Restart it once to pick up the extension.",
+            chosen.label
+        ));
+        return;
+    }
+    match spawn(launcher) {
+        Ok(()) => report.launched = Some(chosen.label.clone()),
+        Err(error) => report.warnings.push(error),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -464,8 +571,7 @@ fn install(app_data_dir: &Path, body: &str) -> Result<PolicyReport, String> {
         .iter()
         .any(|entry| entry.status == InstallState::Installed)
     {
-        let commands = running_commands();
-        report.launched = launch_first(&report.browsers, &commands);
+        open_preferred(&mut report);
     }
 
     Ok(report)
@@ -573,7 +679,7 @@ fn install(_app_data_dir: &Path, _body: &str) -> Result<PolicyReport, String> {
         .iter()
         .any(|entry| entry.status == InstallState::Installed)
     {
-        report.launched = launch_first(&report.browsers, &running_commands());
+        open_preferred(&mut report);
     }
 
     Ok(report)

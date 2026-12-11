@@ -1731,6 +1731,15 @@ fn salvage_completed_file(row: &crate::models::QueueRow, saw_final: bool) -> Opt
 }
 
 fn run_ytdlp(app: &AppHandle, state: &AppState, id: i64) -> Result<(), String> {
+    run_ytdlp_with_cache(app, state, id, true)
+}
+
+fn run_ytdlp_with_cache(
+    app: &AppHandle,
+    state: &AppState,
+    id: i64,
+    use_cache: bool,
+) -> Result<(), String> {
     let mut row = state
         .db
         .get_queue_row(id)?
@@ -1759,8 +1768,18 @@ fn run_ytdlp(app: &AppHandle, state: &AppState, id: i64) -> Result<(), String> {
         .or_else(|| update::ensure_ytdlp(&state.app_data_dir).ok())
         .ok_or_else(|| "yt-dlp was not found and automatic installation failed".to_string())?;
     let output_path = validate::build_output_path(&base_dir.to_string_lossy(), &row.template)?;
-    let args =
+    let mut args =
         ytdlp::build_download_args_with_tools(&row, &output_path, Some(&state.app_data_dir))?;
+    // A probe from the last few hours already contains every format URL. Feed
+    // it back to yt-dlp so the click does not pay for a second extraction.
+    let cache = use_cache
+        .then(|| ytdlp::fresh_probe_cache(&state.app_data_dir, &row.url))
+        .flatten();
+    if let Some(cache) = cache.as_ref() {
+        let position = args.len().saturating_sub(2);
+        args.insert(position, "--load-info-json".to_string());
+        args.insert(position + 1, cache.to_string_lossy().into_owned());
+    }
 
     let mut command = ytdlp::hidden_command(&binary);
     command
@@ -1896,6 +1915,12 @@ fn run_ytdlp(app: &AppHandle, state: &AppState, id: i64) -> Result<(), String> {
         history_row.file_path = path_text;
         let _ = state.db.insert_history(id, &history_row);
         notify_complete(app, state, &history_row.title);
+    } else if let Some(cache) = cache.as_ref() {
+        // The cached info can expire or reference a moved format. Drop it and
+        // let yt-dlp extract fresh once instead of failing the download.
+        let _ = std::fs::remove_file(cache);
+        emit_queue(app);
+        return run_ytdlp_with_cache(app, state, id, false);
     } else {
         let code = exit_status
             .code()

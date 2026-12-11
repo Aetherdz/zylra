@@ -1,6 +1,6 @@
 [package]
 name = "zylra"
-version = "0.5.1"
+version = "0.5.2"
 description = "A hybrid high-speed download studio built with Tauri 2 and React 19"
 authors = ["Zylra contributors"]
 edition = "2021"

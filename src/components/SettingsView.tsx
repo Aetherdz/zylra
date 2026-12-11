@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, isTauri, listenToolsUpdated } from "../api";
 import { ExtensionTeaser } from "./ExtensionTeaser";
 import { Picker } from "./Picker";
@@ -122,6 +122,23 @@ export function SettingsView({
   const patch = useCallback((changes: Partial<Settings>) => {
     setDraft((current) => ({ ...current, ...changes }));
   }, []);
+
+  // The save bar is a fixed overlay, so it only exists while something is
+  // actually unsaved; a clean page keeps the content visible. Fields that save
+  // themselves on click are left out, otherwise the bar flashes on every theme
+  // or language change.
+  const dirty = useMemo(() => {
+    const pending = (value: Settings) => {
+      const copy: Record<string, unknown> = { ...value };
+      delete copy.theme;
+      delete copy.accent;
+      delete copy.language;
+      delete copy.autoUpdateTools;
+      delete copy.autoInstallTools;
+      return JSON.stringify(copy);
+    };
+    return pending(draft) !== pending(settings);
+  }, [draft, settings]);
 
   const [profiles, setProfiles] = useState<SiteProfile[]>(() =>
     readProfiles(settings.siteProfiles),
@@ -755,12 +772,14 @@ export function SettingsView({
         </section>
       </div>
 
-      <div className="settings-savebar">
-        <span className="muted small">{t("settingsSubtitle")}</span>
-        <button type="button" className="btn primary" onClick={() => void save(draft)} disabled={saving}>
-          {saving ? t("loading") : t("saveSettings")}
-        </button>
-      </div>
+      {dirty && (
+        <div className="settings-savebar">
+          <span className="muted small">{t("settingsSubtitle")}</span>
+          <button type="button" className="btn primary" onClick={() => void save(draft)} disabled={saving}>
+            {saving ? t("loading") : t("saveSettings")}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
