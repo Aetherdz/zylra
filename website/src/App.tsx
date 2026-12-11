@@ -380,7 +380,7 @@ const COMPARE: Record<Lang, Array<[string, string, string]>> = {
     ["Connections per file", "One", "Up to sixteen"],
     ["One queue for everything", "No", "Yes"],
     ["Grabs video on a page", "Link only", "Finds the media"],
-    ["Account or sign-in", "No", "No"],
+    ["Paste a list of links", "No", "Yes"],
     ["Source code", "Closed", "MIT"],
   ],
   ar: [
@@ -388,7 +388,7 @@ const COMPARE: Record<Lang, Array<[string, string, string]>> = {
     ["الاتصالات لكل ملف", "اتصال واحد", "حتى ستة عشر"],
     ["قائمة واحدة لكل شيء", "لا", "نعم"],
     ["التقاط فيديو من صفحة", "الرابط فقط", "يجد الوسائط"],
-    ["حساب أو تسجيل دخول", "لا", "لا"],
+    ["استيراد قائمة روابط", "لا", "نعم"],
     ["الشيفرة المصدرية", "مغلقة", "MIT"],
   ],
 };
