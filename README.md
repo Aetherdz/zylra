@@ -309,16 +309,16 @@ The extension architecture, protocol and install paths are documented in
 
 ## Verification status
 
-Snapshot for `0.5.0`. This release adds the browser extension and its native
-bridge, finish-line salvage for media downloads, a faster transfer path and the
-rebuilt website; run the checks below against the current checkout before
-publishing.
+Snapshot for `0.5.1`. This release installs the extension from a single button
+in the app, pins its toolbar icon, starts Zylra hidden with the computer so the
+extension works without the window, and ships extension `1.0.1`; run the checks
+below against the current checkout before publishing.
 
 | Check | Result |
 | --- | :---: |
 | `cargo fmt --check` | ✅ |
 | `cargo clippy --all-targets -- -D warnings` | ✅ |
-| `cargo test` (87 tests) | ✅ |
+| `cargo test` (90 tests) | ✅ |
 | `npm run typecheck && npm run build` | ✅ |
 | `cargo test ext_install` (host discovery + manifests) | ✅ |
 | Extension build (`wxt build`, Chromium + Firefox) | ✅ |
