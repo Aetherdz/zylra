@@ -646,6 +646,11 @@ export function SettingsView({
           </label>
           <span className="field-hint">{t("smartCategoriesHint")}</span>
           <label className="switch-row">
+            <span>{t("runInBackground")}</span>
+            <input type="checkbox" checked={draft.runInBackground} onChange={(event) => patch({ runInBackground: event.target.checked })} />
+          </label>
+          <span className="field-hint">{t("runInBackgroundHint")}</span>
+          <label className="switch-row">
             <span>{t("minimizeToTray")}</span>
             <input type="checkbox" checked={draft.minimizeToTray} onChange={(event) => patch({ minimizeToTray: event.target.checked })} />
           </label>

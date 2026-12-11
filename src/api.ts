@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AddSummary,
   AppUpdateInfo,
+  BrowserSetupReport,
   ArchiveJob,
   ArchiveProgress,
   AppUpdateInstallResult,
@@ -45,6 +46,10 @@ export const api = {
   extensionStatus: () => call<ExtensionStatus>("extension_status"),
   installExtensionHost: (path?: string) =>
     call<InstallReport>("install_extension_host", { path: path ?? null }),
+  installBrowserExtension: () =>
+    call<BrowserSetupReport>("install_browser_extension"),
+  launchBrowser: (label: string) =>
+    call<void>("launch_browser", { label }),
   listQueue: () => call<DownloadItem[]>("list_queue"),
   getTelemetry: () => call<Telemetry>("get_telemetry"),
   getSegments: (id: number) => call<SegmentRecord[]>("get_segments", { id }),

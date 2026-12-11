@@ -115,6 +115,7 @@ export interface Settings {
   turtleMode: boolean;
   turtleRateLimit: string;
   minimizeToTray: boolean;
+  runInBackground: boolean;
   notifyOnComplete: boolean;
   autoCheckAppUpdates: boolean;
   autoInstallTools: boolean;
@@ -280,6 +281,29 @@ export interface InstallReport {
   hostVersion: string;
   targets: string[];
   warnings: string[];
+}
+
+export type BrowserInstallState = "installed" | "pending" | "failed";
+
+export interface BrowserInstall {
+  label: string;
+  policyPath: string;
+  status: BrowserInstallState;
+  detail: string;
+  launcher: string | null;
+}
+
+export interface PolicyReport {
+  browsers: BrowserInstall[];
+  elevated: boolean;
+  launched: string | null;
+  warnings: string[];
+}
+
+export interface BrowserSetupReport {
+  host: InstallReport | null;
+  hostError: string | null;
+  policy: PolicyReport;
 }
 
 export interface RuntimeInfo {

@@ -22,6 +22,8 @@ pub struct Settings {
     pub turtle_mode: bool,
     pub turtle_rate_limit: String,
     pub minimize_to_tray: bool,
+    #[serde(default = "default_true")]
+    pub run_in_background: bool,
     pub notify_on_complete: bool,
     pub auto_check_app_updates: bool,
     #[serde(default = "default_true")]
@@ -187,6 +189,7 @@ impl Settings {
             turtle_mode: false,
             turtle_rate_limit: "256K".to_string(),
             minimize_to_tray: false,
+            run_in_background: true,
             notify_on_complete: true,
             auto_check_app_updates: true,
             auto_install_tools: true,

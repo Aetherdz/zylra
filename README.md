@@ -179,11 +179,16 @@ copy of the same build is published to GitHub Pages by
 
 ### Browser extension
 
-Chrome and Edge will not install an extension from a web page, so the site
-offers one command that writes the local policy `ExtensionSettings` for every
-Chromium browser found. It installs the signed CRX from
-`https://zylra.aetherdz.cv/extension/`, keeps it updated through `updates.xml`,
-and opens the browser:
+Open Zylra → **Extension** → **Add to browser**. The app registers the local
+bridge, writes the `ExtensionSettings` policy that installs and pins the signed
+CRX for every Chromium browser it finds, and opens the browser. Zylra starts
+hidden with the computer by default (Settings → **Start with the computer**), so
+the extension keeps working while the window stays closed.
+
+The website keeps the same policy as copy-paste scripts for headless installs
+and managed fleets. They install the signed CRX from
+`https://zylra.aetherdz.cv/extension/` and keep it updated through
+`updates.xml`:
 
 ```bash
 # Linux: writes /etc/opt/{chrome,edge} and /etc/{chromium,brave} policies
@@ -200,9 +205,8 @@ irm https://zylra.aetherdz.cv/extension/install-windows.ps1 | iex
 curl -fsSL https://zylra.aetherdz.cv/extension/install-macos.sh | bash
 ```
 
-Then open Zylra → **Extension** → **Install bridge**. Firefox release builds
-accept only a Mozilla-signed XPI, so that path is AMO-only; `--remove` on any
-script above undoes the policy.
+Firefox release builds accept only a Mozilla-signed XPI, so that path is
+AMO-only; `--remove` on any script above undoes the policy.
 
 ## Build from source
 

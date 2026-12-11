@@ -254,6 +254,7 @@ export function demoSnapshot(options?: {
       turtleMode: false,
       turtleRateLimit: "256K",
       minimizeToTray: false,
+      runInBackground: true,
       notifyOnComplete: true,
       autoCheckAppUpdates: true,
       autoInstallTools: true,

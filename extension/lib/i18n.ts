@@ -34,8 +34,8 @@ const en: Dict = {
   connecting: 'Connecting…',
   hostMissingTitle: 'Zylra desktop app not found',
   hostMissingBody:
-    'Open the Zylra desktop app, then Settings → Browser extension → “Install bridge”. The extension only talks to the app on this computer.',
-  installHint: 'Or, for a headless setup, run this in a terminal inside the Zylra folder:',
+    'Open the Zylra desktop app, go to Extension, and press “Add to browser”. That installs the bridge, adds this extension and pins its icon. The extension only talks to the app on this computer.',
+  installHint: 'After an app update, press “Add to browser” again, then reload this extension.',
   retry: 'Check again',
   jobs: 'Queue',
   noJobs: 'No active downloads',
@@ -70,10 +70,11 @@ const en: Dict = {
   onboardingLead:
     'The extension is the remote control. Zylra does the downloading, with yt-dlp and ffmpeg, on this computer.',
   onboardingStep1:
-    'Install and open the Zylra desktop app, then press “Install bridge” in its Browser extension settings.',
-  onboardingStep2: 'For a headless setup, run this in the Zylra folder instead:',
-  onboardingStep3: 'Reload the extension, then click the Zylra icon on any video page.',
+    'Open the Zylra desktop app, go to Extension, and press “Add to browser”. It installs the bridge, adds this extension and pins its icon.',
+  onboardingStep2: 'If the browser was already open, restart it once so the new policy applies.',
+  onboardingStep3: 'Press “Check again” below. When the status turns green, open any video page.',
   openOptions: 'Extension settings',
+  downloadApp: 'Download Zylra',
   analyzingHint: 'Analysis uses the local Zylra engine. Nothing leaves this computer.',
   selectQuality: 'Choose a format',
   autoQuality: 'Automatic (preset)',
@@ -114,8 +115,8 @@ const ar: Dict = {
   connecting: 'جارٍ الاتصال…',
   hostMissingTitle: 'لم يُعثر على تطبيق زيلرا المكتبي',
   hostMissingBody:
-    'افتح تطبيق زيلرا المكتبي ثم الإعدادات ← إضافة المتصفح ← «تثبيت الجسر». الإضافة تتحدث مع التطبيق على هذا الجهاز فقط.',
-  installHint: 'أو شغّل هذا الأمر في الطرفية داخل مجلد زيلرا (لتثبيت بلا واجهة):',
+    'افتح تطبيق زيلرا المكتبي ثم الإضافة ← «أضفها إلى المتصفح». يثبّت ذلك الجسر ويضيف الإضافة ويثبّت أيقونتها. الإضافة تتحدث مع التطبيق على هذا الجهاز فقط.',
+  installHint: 'بعد تحديث التطبيق اضغط «أضفها إلى المتصفح» مرة أخرى ثم أعد تحميل الإضافة.',
   retry: 'تحقق مرة أخرى',
   jobs: 'قائمة الانتظار',
   noJobs: 'لا توجد تنزيلات نشطة',
@@ -149,10 +150,11 @@ const ar: Dict = {
   onboardingLead:
     'الإضافة هي وحدة التحكم. زيلرا هو من ينزّل باستخدام yt-dlp و ffmpeg على هذا الجهاز.',
   onboardingStep1:
-    'ثبّت تطبيق زيلرا المكتبي وافتحه ثم اضغط «تثبيت الجسر» في إعدادات إضافة المتصفح.',
-  onboardingStep2: 'لتثبيت بلا واجهة، شغّل هذا الأمر داخل مجلد زيلرا:',
-  onboardingStep3: 'أعد تحميل الإضافة ثم اضغط أيقونة زيلرا في أي صفحة فيديو.',
+    'افتح تطبيق زيلرا ثم الإضافة واضغط «أضفها إلى المتصفح». يثبّت الجسر ويضيف الإضافة ويثبّت أيقونتها.',
+  onboardingStep2: 'إن كان المتصفح مفتوحاً فأعد تشغيله مرة واحدة لتُطبّق السياسة الجديدة.',
+  onboardingStep3: 'اضغط «تحقق مرة أخرى» بالأسفل. عندما يصبح الحالة أخضر افتح أي صفحة فيديو.',
   openOptions: 'إعدادات الإضافة',
+  downloadApp: 'نزّل زيلرا',
   analyzingHint: 'التحليل يستخدم محرك زيلرا المحلي. لا يغادر شيء هذا الجهاز.',
   selectQuality: 'اختر صيغة',
   autoQuality: 'تلقائي (حسب الإعداد)',

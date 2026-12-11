@@ -1,11 +1,13 @@
 mod app_updater;
 mod archive;
+mod autostart;
 mod bridge;
 mod commands;
 mod db;
 pub mod downloader;
 mod ext_bridge;
 mod ext_install;
+mod ext_policy;
 mod idm_engine;
 mod models;
 mod player;
@@ -95,7 +97,26 @@ fn focus_main_window(app: &tauri::AppHandle) {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
+        return;
     }
+    match build_main_window(app) {
+        Ok(window) => {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        Err(error) => eprintln!("could not open the main window: {error}"),
+    }
+}
+
+/// The window is built on demand instead of at launch, so a background start
+/// costs no webview memory until someone opens the app.
+fn build_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWindow> {
+    tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("/".into()))
+        .title("Zylra")
+        .inner_size(1180.0, 800.0)
+        .min_inner_size(820.0, 600.0)
+        .center()
+        .build()
 }
 
 /// Installs anything missing (launch only) and refreshes every managed tool.
@@ -124,6 +145,9 @@ fn refresh_toolchain(app: &tauri::AppHandle, state: &AppState, install_missing: 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            focus_main_window(app);
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -208,6 +232,20 @@ pub fn run() {
                 }
             }
 
+            let start_hidden = state
+                .db
+                .get_settings()
+                .map(|settings| settings.run_in_background)
+                .unwrap_or(true);
+            if let Err(error) = autostart::apply(start_hidden) {
+                eprintln!("cannot update the background startup entry: {error}");
+            }
+            if !autostart::launched_hidden() {
+                if let Err(error) = build_main_window(app.handle()) {
+                    eprintln!("could not open the main window: {error}");
+                }
+            }
+
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -256,6 +294,8 @@ pub fn run() {
             commands::probe_url_preview,
             commands::extension_status,
             commands::install_extension_host,
+            commands::install_browser_extension,
+            commands::launch_browser,
             commands::check_ytdlp_update,
             commands::update_ytdlp,
             commands::ensure_missing_tools,
@@ -271,13 +311,21 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building Zylra");
-    app.run(|handle, event| {
-        if let tauri::RunEvent::Exit = event {
+    app.run(|handle, event| match event {
+        tauri::RunEvent::ExitRequested { api, code, .. } => {
+            // Closing the window keeps the bridge alive for the extension; only
+            // an explicit quit (tray menu) is allowed to end the process.
+            if code.is_none() && handle.tray_by_id("main").is_some() {
+                api.prevent_exit();
+            }
+        }
+        tauri::RunEvent::Exit => {
             if let Some(state) = handle.try_state::<AppState>() {
                 commands::kill_all_children(&state);
                 archive::cancel_all(&state);
             }
         }
+        _ => {}
     });
 }
 

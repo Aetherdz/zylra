@@ -381,7 +381,6 @@ async function analyze(url: string) {
       showNotice({
         title: t('hostMissingTitle'),
         body: t('hostMissingBody'),
-        command: './native-host/install.sh',
         retry: true,
         more: t('openOptions'),
       });

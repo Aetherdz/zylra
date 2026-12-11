@@ -1,26 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, isTauri } from "../api";
 import type { TFunction } from "../i18n";
-import type { ExtensionStatus, InstallReport } from "../types";
+import type {
+  BrowserSetupReport,
+  ExtensionStatus,
+  InstallReport,
+} from "../types";
 
 type Notify = (kind: "info" | "error" | "success", text: string) => void;
 
-const CAPABILITIES = [
-  "extensionCap1",
-  "extensionCap2",
-  "extensionCap3",
-  "extensionCap4",
-  "extensionCap5",
-] as const;
-
 const BROWSERS = ["Chrome", "Edge", "Brave", "Opera", "Vivaldi", "Firefox"];
-
-const EXTENSION_SETTINGS = [
-  "extensionSettingQuality",
-  "extensionSettingPlaylist",
-  "extensionSettingLanguage",
-  "extensionSettingNotifications",
-] as const;
 
 /**
  * Dedicated home for the browser extension: connection state, the one-time
@@ -40,6 +29,8 @@ export function ExtensionView({
   const [report, setReport] = useState<InstallReport | null>(null);
   const [manualOpen, setManualOpen] = useState(false);
   const [manualPath, setManualPath] = useState("");
+  const [setup, setSetup] = useState<BrowserSetupReport | null>(null);
+  const [adding, setAdding] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!isTauri) return;
@@ -80,10 +71,42 @@ export function ExtensionView({
     [notify, refresh, t],
   );
 
+  const addToBrowser = useCallback(async () => {
+    setAdding(true);
+    try {
+      const result = await api.installBrowserExtension();
+      setSetup(result);
+      const written = result.policy.browsers.filter(
+        (entry) => entry.status === "installed",
+      );
+      if (written.length > 0) {
+        notify("success", t("extensionBrowserDoneHint"));
+      } else if (result.policy.browsers.length === 0) {
+        notify("error", t("extensionBrowserNone"));
+      }
+      await refresh();
+    } catch (error) {
+      notify("error", String(error));
+    } finally {
+      setAdding(false);
+    }
+  }, [notify, refresh, t]);
+
   const connected = status?.connected ?? false;
   const installed = status?.hostInstalled ?? false;
   const source = status?.hostSource ?? "";
-  const busy = installing || checking;
+  const busy = installing || checking || adding;
+  const launch = useCallback(
+    async (label: string) => {
+      try {
+        await api.launchBrowser(label);
+        notify("success", t("extensionBrowserLaunched", { browser: label }));
+      } catch (error) {
+        notify("error", String(error));
+      }
+    },
+    [notify, t],
+  );
   const clients = status?.clients ?? 0;
 
   return (
@@ -106,14 +129,10 @@ export function ExtensionView({
           <button
             type="button"
             className="btn primary small"
-            onClick={() => void install()}
-            disabled={busy || !source}
+            onClick={() => void addToBrowser()}
+            disabled={busy}
           >
-            {installing
-              ? t("extensionInstalling")
-              : installed
-                ? t("extensionReinstall")
-                : t("extensionInstall")}
+            {adding ? t("extensionAdding") : t("extensionAddToBrowser")}
           </button>
           <button
             type="button"
@@ -121,7 +140,7 @@ export function ExtensionView({
             onClick={() => void refresh()}
             disabled={busy}
           >
-            {checking && !installing ? t("loading") : t("refresh")}
+            {checking && !adding ? t("loading") : t("refresh")}
           </button>
         </div>
       </section>
@@ -180,6 +199,14 @@ export function ExtensionView({
             </div>
 
             <div className="extension-setup-side">
+              <button
+                type="button"
+                className="btn subtle small"
+                onClick={() => void install()}
+                disabled={busy || !source}
+              >
+                {installing ? t("extensionInstalling") : t("extensionBridgeOnly")}
+              </button>
               <span className="eyebrow">{t("extensionManualTitle")}</span>
               <p className="field-hint">{t("extensionManualHint")}</p>
               <button
@@ -221,6 +248,80 @@ export function ExtensionView({
 
         <section className="card settings-card">
           <header>
+            <h2>{t("extensionBrowserResults")}</h2>
+            {setup?.policy.elevated && (
+              <span className="muted small">{t("extensionBrowserElevated")}</span>
+            )}
+          </header>
+
+          {!setup && <p className="field-hint">{t("extensionBrowserHint")}</p>}
+
+          {setup && (
+            <>
+              {setup.policy.browsers.length === 0 ? (
+                <p className="field-hint warn-text">{t("extensionBrowserNone")}</p>
+              ) : (
+                <ul className="browser-results">
+                  {setup.policy.browsers.map((entry) => (
+                    <li key={entry.policyPath + entry.label}>
+                      <div className="browser-result-main">
+                        <span className="browser-name" dir="ltr">
+                          {entry.label}
+                        </span>
+                      </div>
+                      <div className="browser-result-side">
+                        <span
+                          className={
+                            entry.status === "installed"
+                              ? "ok-text small"
+                              : entry.status === "pending"
+                                ? "small"
+                                : "warn-text small"
+                          }
+                        >
+                          {entry.status === "installed"
+                            ? t("extensionBrowserInstalled")
+                            : entry.status === "pending"
+                              ? t("extensionBrowserPending")
+                              : t("extensionBrowserFailed")}
+                        </span>
+                        {entry.launcher && (
+                          <button
+                            type="button"
+                            className="btn ghost small"
+                            onClick={() => void launch(entry.label)}
+                          >
+                            {t("extensionBrowserOpen", { browser: entry.label })}
+                          </button>
+                        )}
+                      </div>
+                      {entry.detail && (
+                        <p className="field-hint" dir="auto">
+                          {entry.detail}
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {setup.hostError && (
+                <p className="field-hint warn-text" dir="auto">
+                  {setup.hostError}
+                </p>
+              )}
+              {setup.policy.warnings.map((warning) => (
+                <p key={warning} className="field-hint warn-text" dir="auto">
+                  {warning}
+                </p>
+              ))}
+              <p className="field-hint">{t("extensionBrowserFirefox")}</p>
+            </>
+          )}
+        </section>
+
+        <section className="card settings-card">
+          <header>
             <h2>{t("extensionDiagnostics")}</h2>
           </header>
           <div className="extension-rows">
@@ -237,33 +338,6 @@ export function ExtensionView({
               {status?.geckoId || "—"}
             </code>
           </div>
-          <p className="field-hint">{t("extensionPrivacy")}</p>
-        </section>
-
-        <section className="card settings-card">
-          <header>
-            <h2>{t("extensionCapabilities")}</h2>
-          </header>
-          <ul className="extension-capabilities">
-            {CAPABILITIES.map((key) => (
-              <li key={key}>
-                <svg
-                  viewBox="0 0 24 24"
-                  width="15"
-                  height="15"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.1"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M5 12.5 9.5 17 19 7" />
-                </svg>
-                <span>{t(key)}</span>
-              </li>
-            ))}
-          </ul>
           <div className="extension-chips">
             {BROWSERS.map((browser) => (
               <span key={browser} className="chip" dir="ltr">
@@ -271,21 +345,7 @@ export function ExtensionView({
               </span>
             ))}
           </div>
-        </section>
-
-        <section className="card settings-card">
-          <header>
-            <h2>{t("extensionSettingsTitle")}</h2>
-          </header>
-          <p className="field-hint">{t("extensionSettingsLead")}</p>
-          <ul className="extension-settings-list">
-            {EXTENSION_SETTINGS.map((key) => (
-              <li key={key} className="small">
-                {t(key)}
-              </li>
-            ))}
-          </ul>
-          <p className="field-hint">{t("extensionSettingsHint")}</p>
+          <p className="field-hint">{t("extensionPrivacy")}</p>
         </section>
       </div>
     </div>

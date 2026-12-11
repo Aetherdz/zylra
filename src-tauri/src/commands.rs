@@ -119,6 +119,7 @@ fn normalize_settings(settings: Settings) -> Result<Settings, String> {
         turtle_mode: settings.turtle_mode,
         turtle_rate_limit,
         minimize_to_tray: settings.minimize_to_tray,
+        run_in_background: settings.run_in_background,
         notify_on_complete: settings.notify_on_complete,
         auto_check_app_updates: settings.auto_check_app_updates,
         auto_install_tools: settings.auto_install_tools,
@@ -288,6 +289,9 @@ pub fn get_settings(state: State<'_, AppState>) -> Result<Settings, String> {
 pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<Settings, String> {
     let normalized = normalize_settings(settings)?;
     state.db.save_settings(&normalized)?;
+    if let Err(error) = crate::autostart::apply(normalized.run_in_background) {
+        eprintln!("cannot update the background startup entry: {error}");
+    }
     state
         .turtle
         .store(normalized.turtle_mode, Ordering::Relaxed);
@@ -2011,6 +2015,55 @@ pub async fn install_extension_host(
     })
     .await
     .map_err(|error| format!("install task failed: {error}"))?
+}
+
+/// Everything the Extension page needs for the one-button install: the native
+/// bridge, the browser policy that force-installs and pins the extension, and
+/// the browser that was opened afterwards.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserSetupReport {
+    pub host: Option<crate::ext_install::InstallReport>,
+    pub host_error: Option<String>,
+    pub policy: crate::ext_policy::PolicyReport,
+}
+
+/// Installs the bridge and the extension, then opens the browser.
+///
+/// Chrome and Edge refuse an off-store CRX unless a policy force-installs it,
+/// so this writes that policy (with `toolbar_pin: force_pinned`) for every
+/// Chromium browser it can find. Linux escalates once through pkexec; Windows
+/// writes HKCU; macOS opens a configuration profile for approval.
+#[tauri::command]
+pub async fn install_browser_extension(
+    state: State<'_, AppState>,
+) -> Result<BrowserSetupReport, String> {
+    let app_data_dir = state.app_data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (host, host_error) = match crate::ext_install::install(&app_data_dir, None) {
+            Ok(report) => (Some(report), None),
+            Err(error) => (None, Some(error)),
+        };
+        let policy = crate::ext_policy::install_policy(&app_data_dir).unwrap_or_else(|error| {
+            crate::ext_policy::PolicyReport {
+                warnings: vec![error],
+                ..Default::default()
+            }
+        });
+        BrowserSetupReport {
+            host,
+            host_error,
+            policy,
+        }
+    })
+    .await
+    .map_err(|error| format!("install task failed: {error}"))
+}
+
+/// Opens a browser that the setup just configured.
+#[tauri::command]
+pub fn launch_browser(label: String) -> Result<(), String> {
+    crate::ext_policy::launch(&label)
 }
 
 #[cfg(test)]

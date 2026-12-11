@@ -5,7 +5,7 @@
 <gupdate xmlns='http://www.google.com/update2/response' protocol='2.0'>
   <app appid='ddohmgenibpfpkokfihlndlbdmohchip'>
     <updatecheck
-      codebase='https://zylra.aetherdz.cv/extension/zylra-extension-1.0.0.crx'
-      version='1.0.0' />
+      codebase='https://zylra.aetherdz.cv/extension/zylra-extension-1.0.1.crx'
+      version='1.0.1' />
   </app>
 </gupdate>

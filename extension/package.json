@@ -1,7 +1,7 @@
 {
   "name": "zylra-extension",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "description": "Zylra browser extension: send the page or video you are viewing to the Zylra desktop app.",
   "license": "MIT",

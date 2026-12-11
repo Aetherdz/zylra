@@ -189,6 +189,8 @@ const SETTINGS_COLUMNS_V4: &[(&str, &str)] = &[
     ("site_profiles", "TEXT NOT NULL DEFAULT '[]'"),
 ];
 
+const SETTINGS_COLUMNS_V5: &[(&str, &str)] = &[("run_in_background", "INTEGER NOT NULL DEFAULT 1")];
+
 const SCHEMA_V4_ARCHIVES: &str = "CREATE TABLE IF NOT EXISTS archive_jobs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         batch_id TEXT NOT NULL,
@@ -312,6 +314,14 @@ fn migrate(conn: &Connection) -> Result<(), String> {
             .map_err(|error| format!("cannot record database schema version: {error}"))?;
     }
 
+    if current < 5 {
+        for (column, declaration) in SETTINGS_COLUMNS_V5 {
+            ensure_column(conn, "settings", column, declaration)?;
+        }
+        conn.pragma_update(None, "user_version", 5_i64)
+            .map_err(|error| format!("cannot record database schema version: {error}"))?;
+    }
+
     Ok(())
 }
 
@@ -323,7 +333,7 @@ const SETTINGS_SELECT: &str =
             notify_on_complete, auto_check_app_updates, auto_install_tools, auto_update_tools,
             archive_default_format, archive_default_mode, archive_default_level,
             archive_delete_originals, archive_name_template, archive_split_size,
-            archive_verify, site_profiles
+            archive_verify, site_profiles, run_in_background
      FROM settings WHERE id = 1";
 
 const SETTINGS_WRITE: &str = "INSERT OR REPLACE INTO settings
@@ -334,10 +344,10 @@ const SETTINGS_WRITE: &str = "INSERT OR REPLACE INTO settings
       notify_on_complete, auto_check_app_updates, auto_install_tools, auto_update_tools,
       archive_default_format, archive_default_mode, archive_default_level,
       archive_delete_originals, archive_name_template, archive_split_size,
-      archive_verify, site_profiles)
+      archive_verify, site_profiles, run_in_background)
      VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
              ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27,
-             ?28, ?29, ?30)";
+             ?28, ?29, ?30, ?31)";
 
 fn read_settings(row: &Row<'_>) -> rusqlite::Result<Settings> {
     Ok(Settings {
@@ -371,10 +381,11 @@ fn read_settings(row: &Row<'_>) -> rusqlite::Result<Settings> {
         archive_split_size: row.get(27)?,
         archive_verify: row.get(28)?,
         site_profiles: row.get(29)?,
+        run_in_background: row.get(30)?,
     })
 }
 
-fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSql; 30] {
+fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSql; 31] {
     [
         &settings.download_dir,
         &settings.language,
@@ -406,6 +417,7 @@ fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSql; 30] {
         &settings.archive_split_size,
         &settings.archive_verify,
         &settings.site_profiles,
+        &settings.run_in_background,
     ]
 }
 
@@ -1718,7 +1730,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_reaches_v4_and_adds_columns() {
+    fn migration_reaches_v5_and_adds_columns() {
         let db = Db::in_memory().unwrap();
         db.init("/tmp/zylra-downloads").unwrap();
         let version: i64 = db
@@ -1727,7 +1739,7 @@ mod tests {
             .unwrap()
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
         let guard = db.conn.lock().unwrap();
         assert!(column_exists(&guard, "queue", "engine").unwrap());
         assert!(column_exists(&guard, "queue", "video_format_id").unwrap());
@@ -1740,6 +1752,7 @@ mod tests {
         assert!(column_exists(&guard, "queue", "not_before").unwrap());
         assert!(column_exists(&guard, "settings", "archive_default_format").unwrap());
         assert!(column_exists(&guard, "settings", "site_profiles").unwrap());
+        assert!(column_exists(&guard, "settings", "run_in_background").unwrap());
         assert!(table_exists(&guard, "archive_jobs"));
     }
 

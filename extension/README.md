@@ -130,16 +130,20 @@ returned by the probe.
 
 ### Individual user (no store)
 
-The shortest path is one command, because Chrome and Edge refuse an off-store
-`.crx` unless a policy force-installs it:
+Open Zylra → **Extension** → **Add to browser**. It registers `zylra-host` and
+writes `ExtensionSettings` for every Chromium browser it finds, pointing at
+`https://zylra.aetherdz.cv/extension/updates.xml` with the icon pinned, then
+opens the browser. Zylra starts hidden with the session by default, so the
+extension works without keeping the window open.
+
+The same policy is scriptable when the app cannot be opened (headless servers,
+managed fleets), because Chrome and Edge refuse an off-store `.crx` otherwise:
 
 ```bash
 curl -fsSL https://zylra.aetherdz.cv/extension/install-linux.sh | bash   # or install-windows.ps1 / install-macos.sh
 ```
 
-It writes `ExtensionSettings` for every Chromium browser it finds, points it at
-`https://zylra.aetherdz.cv/extension/updates.xml`, and opens the browser. The
-scripts live in `website/public/extension/`; `--remove` undoes the policy.
+The scripts live in `website/public/extension/`; `--remove` undoes the policy.
 
 Manual path, when you would rather not run a script:
 

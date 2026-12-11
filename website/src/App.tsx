@@ -92,15 +92,17 @@ const copy = {
     extLead:
       "Install the extension once and the page you are on becomes a download. The browser only sends the link; Zylra does the work with the same engines, on your machine.",
     extBrowsers: "Chrome · Edge · Brave · Opera · Vivaldi · Firefox",
-    extStep1: "Run the command for your system. It installs the extension and opens the browser.",
-    extStep2: "Open Zylra, go to Extension and press Install bridge.",
+    extStep1:
+      "Open Zylra's Extension page and press Add to browser. It installs the extension, pins its icon, and opens the browser.",
+    extStep2:
+      "Zylra starts with your computer from then on, so the extension keeps working while the window stays closed.",
     extStep3: "Pick a video, press download, and it joins the same queue.",
     extChrome: "Chromium zip",
     extFirefox: "Firefox zip",
     extNote: "Local messaging only. No server, no account, and no access to tabs you did not choose.",
-    extAutoTitle: "Add it in one command",
+    extAutoTitle: "Or install from a terminal",
     extAutoLead:
-      "Chrome and Edge refuse to install an extension from a web page. This writes a local policy that installs Zylra silently, keeps it updated, then opens the browser.",
+      "Prefer the command line? This writes the same local policy from the website.",
     extAutoNote:
       "Asks for your password once on Linux and macOS. No administrator rights on Windows.",
     extCopy: "Copy command",
@@ -268,15 +270,17 @@ const copy = {
     extLead:
       "ثبّت الإضافة مرة واحدة ليصبح أي صفحة تنزيلاً. المتصفح يرسل الرابط فقط، وزيلرا ينفّذ بالمحركات نفسها على جهازك.",
     extBrowsers: "كروم · إيدج · برايف · أوبرا · فيفالدي · فايرفوكس",
-    extStep1: "شغّل الأمر الخاص بنظامك. يثبّت الإضافة ويفتح المتصفح.",
-    extStep2: "افتح زيلرا، اذهب إلى الإضافة واضغط «تثبيت الجسر».",
+    extStep1:
+      "افتح صفحة الإضافة في زيلرا واضغط «أضفها إلى المتصفح». يثبّت الإضافة وأيقونتها ثم يفتح المتصفح.",
+    extStep2:
+      "بعدها يبدأ زيلرا مع تشغيل الجهاز، فتبقى الإضافة تعمل حتى والنافذة مغلقة.",
     extStep3: "اختر فيديو، اضغط تنزيل، ويدخل القائمة نفسها.",
     extChrome: "ملف كروم",
     extFirefox: "ملف فايرفوكس",
     extNote: "تواصل محلي فقط. بلا خادم، بلا حساب، وبلا وصول لتبويبات لم تخترها.",
-    extAutoTitle: "أضفها بأمر واحد",
+    extAutoTitle: "أو ثبّتها من الطرفية",
     extAutoLead:
-      "كروم وإيدج يرفضان تثبيت إضافة من صفحة ويب. هذا الأمر يكتب سياسة محلية تثبّت زيلرا بصمت، وتبقى محدّثة، ثم يفتح المتصفح.",
+      "تفضل سطر الأوامر؟ هذا يكتب السياسة المحلية نفسها من الموقع.",
     extAutoNote: "يطلب كلمة المرور مرة واحدة على لينكس وماك. بلا صلاحيات مدير على ويندوز.",
     extCopy: "انسخ الأمر",
     extCopied: "تم النسخ",

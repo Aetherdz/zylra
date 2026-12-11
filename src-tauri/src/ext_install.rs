@@ -188,12 +188,18 @@ fn chromium_profiles() -> &'static [(&'static str, &'static str)] {
     }
     #[cfg(not(target_os = "macos"))]
     {
+        // Linux user-data directories are lower-case and brand-specific;
+        // `Google/Chrome` and `Microsoft Edge` are the macOS paths and used to
+        // send the manifest to a directory the browser never reads.
         &[
-            ("Google Chrome", "Google/Chrome"),
-            ("Chromium", "Chromium"),
-            ("Microsoft Edge", "Microsoft Edge"),
+            ("Google Chrome", "google-chrome"),
+            ("Google Chrome Beta", "google-chrome-beta"),
+            ("Chromium", "chromium"),
+            ("Microsoft Edge", "microsoft-edge"),
+            ("Microsoft Edge Beta", "microsoft-edge-beta"),
             ("Brave", "BraveSoftware/Brave-Browser"),
-            ("Vivaldi", "Vivaldi"),
+            ("Brave Beta", "BraveSoftware/Brave-Browser-Beta"),
+            ("Vivaldi", "vivaldi"),
             ("Opera", "opera"),
         ]
     }
@@ -237,6 +243,28 @@ fn browser_targets() -> Vec<BrowserTarget> {
         })
         .collect();
 
+    #[cfg(not(target_os = "macos"))]
+    {
+        // Snap builds keep their user data outside ~/.config, so a policy or
+        // manifest written to the usual directory is invisible to them.
+        for (label, relative) in [
+            ("Chromium (Snap)", "snap/chromium/current/.config/chromium"),
+            (
+                "Brave (Snap)",
+                "snap/brave/current/.config/BraveSoftware/Brave-Browser",
+            ),
+        ] {
+            let root = home.join(relative);
+            let present = root.is_dir();
+            targets.push(BrowserTarget {
+                label,
+                root,
+                gecko: false,
+                present,
+            });
+        }
+    }
+
     #[cfg(target_os = "macos")]
     let firefox_roots: Vec<(&'static str, PathBuf)> =
         vec![("Firefox", home.join("Library/Application Support/Mozilla"))];
@@ -244,6 +272,10 @@ fn browser_targets() -> Vec<BrowserTarget> {
     let firefox_roots: Vec<(&'static str, PathBuf)> = vec![
         ("Firefox", home.join(".mozilla")),
         ("Firefox (Snap)", home.join("snap/firefox/common/.mozilla")),
+        (
+            "Firefox (Flatpak)",
+            home.join(".var/app/org.mozilla.firefox/.mozilla"),
+        ),
     ];
 
     targets.extend(firefox_roots.into_iter().map(|(label, root)| {

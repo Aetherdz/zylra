@@ -44,6 +44,7 @@ function paint() {
   byId('step3').textContent = t('onboardingStep3');
   byId('retry').textContent = t('retry');
   byId('options').textContent = t('openOptions');
+  byId('download').textContent = t('downloadApp');
   byId('foot').textContent = t('analyzingHint');
 }
 

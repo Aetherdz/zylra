@@ -2266,6 +2266,50 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   gap: 2px;
 }
 
+/* Browser install results */
+.browser-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.browser-results li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 14px;
+  align-items: center;
+  padding-block: 10px;
+  border-block-start: 1px solid var(--border);
+}
+.browser-results li:first-child {
+  border-block-start: 0;
+  padding-block-start: 0;
+}
+.browser-result-main {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.browser-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.browser-result-main code {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.browser-result-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.browser-results li > .field-hint {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
 /* Browser extension page */
 .extension-body {
   display: grid;

@@ -1,6 +1,6 @@
 [package]
 name = "zylra"
-version = "0.5.0"
+version = "0.5.1"
 description = "A hybrid high-speed download studio built with Tauri 2 and React 19"
 authors = ["Zylra contributors"]
 edition = "2021"
@@ -31,6 +31,7 @@ tauri-plugin-opener = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+tauri-plugin-single-instance = "2"
 zip = { version = "2", default-features = false, features = ["deflate", "aes-crypto"] }
 tar = "0.4"
 flate2 = "1"

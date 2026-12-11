@@ -7,7 +7,10 @@ The product has two install paths that share the same artifacts:
 | An individual user | Extract the Chromium zip, `Load unpacked` in `chrome://extensions` (or `Load Temporary Add-on` in Firefox) | Press **Install bridge** on Zylra → **Extension** |
 | A managed fleet | Browser policy pushes a signed CRX/XPI | Same in-app button, or a system-wide manifest placed by your software deployment tool |
 
-Nothing on either path requires publishing to a store.
+Nothing on either path requires publishing to a store. For an individual
+machine, the desktop app writes exactly these policies itself: open Zylra →
+**Extension** → **Add to browser**. The commands below are for headless hosts
+and managed fleets.
 
 ## What a managed deployment needs
 
