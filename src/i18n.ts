@@ -326,6 +326,8 @@ export const en = {
   extensionBrowserDoneHint: 'Extension installed. Its icon is pinned to the toolbar.',
   extensionBrowserFirefox:
     'Firefox installs only Mozilla-signed add-ons, so its path stays the add-ons listing.',
+  extensionBrowserOpera:
+    'Opera ignores extension policies. Load the zip from opera://extensions in developer mode.',
   extensionVersion: 'Bridge version',
   extensionSubtitle: "Send the page you are watching straight into the download queue.",
   extensionHeroConnected:
@@ -770,6 +772,8 @@ const ar: Record<TranslationKey, string> = {
   extensionBrowserDoneHint: 'ثُبّتت الإضافة، وأصبحت أيقونتها مثبّتة في شريط الأدوات.',
   extensionBrowserFirefox:
     'فايرفوكس يقبل فقط إضافات موقّعة من موزيلا، فمساره يبقى صفحة الإضافات.',
+  extensionBrowserOpera:
+    'أوبرا لا تطبّق سياسات الإضافات. حمّل الملف من opera://extensions بوضع المطوّر.',
   extensionVersion: "إصدار الجسر",
   extensionSubtitle: "أرسل الصفحة التي تشاهدها مباشرة إلى قائمة التنزيل.",
   extensionHeroConnected: "الجسر يستمع الآن. كل ما ترسله من المتصفح يصل إلى قائمة الانتظار.",

@@ -316,6 +316,7 @@ export function ExtensionView({
                 </p>
               ))}
               <p className="field-hint">{t("extensionBrowserFirefox")}</p>
+              <p className="field-hint">{t("extensionBrowserOpera")}</p>
             </>
           )}
         </section>
