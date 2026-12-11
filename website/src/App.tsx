@@ -92,12 +92,20 @@ const copy = {
     extLead:
       "Install the extension once and the page you are on becomes a download. The browser only sends the link; Zylra does the work with the same engines, on your machine.",
     extBrowsers: "Chrome · Edge · Brave · Opera · Vivaldi · Firefox",
-    extStep1: "Download the zip for your browser and load it unpacked.",
+    extStep1: "Run the command for your system. It installs the extension and opens the browser.",
     extStep2: "Open Zylra, go to Extension and press Install bridge.",
     extStep3: "Pick a video, press download, and it joins the same queue.",
     extChrome: "Chromium zip",
     extFirefox: "Firefox zip",
     extNote: "Local messaging only. No server, no account, and no access to tabs you did not choose.",
+    extAutoTitle: "Add it in one command",
+    extAutoLead:
+      "Chrome and Edge refuse to install an extension from a web page. This writes a local policy that installs Zylra silently, keeps it updated, then opens the browser.",
+    extAutoNote:
+      "Asks for your password once on Linux and macOS. No administrator rights on Windows.",
+    extCopy: "Copy command",
+    extCopied: "Copied",
+    extManual: "Or install the zip by hand",
 
     featTitle: "Small app, serious plumbing",
     featLead: "The parts you only notice when they are missing.",
@@ -260,12 +268,19 @@ const copy = {
     extLead:
       "ثبّت الإضافة مرة واحدة ليصبح أي صفحة تنزيلاً. المتصفح يرسل الرابط فقط، وزيلرا ينفّذ بالمحركات نفسها على جهازك.",
     extBrowsers: "كروم · إيدج · برايف · أوبرا · فيفالدي · فايرفوكس",
-    extStep1: "نزّل ملف المتصفح الخاص بك وثبّته غير مضغوط.",
+    extStep1: "شغّل الأمر الخاص بنظامك. يثبّت الإضافة ويفتح المتصفح.",
     extStep2: "افتح زيلرا، اذهب إلى الإضافة واضغط «تثبيت الجسر».",
     extStep3: "اختر فيديو، اضغط تنزيل، ويدخل القائمة نفسها.",
     extChrome: "ملف كروم",
     extFirefox: "ملف فايرفوكس",
     extNote: "تواصل محلي فقط. بلا خادم، بلا حساب، وبلا وصول لتبويبات لم تخترها.",
+    extAutoTitle: "أضفها بأمر واحد",
+    extAutoLead:
+      "كروم وإيدج يرفضان تثبيت إضافة من صفحة ويب. هذا الأمر يكتب سياسة محلية تثبّت زيلرا بصمت، وتبقى محدّثة، ثم يفتح المتصفح.",
+    extAutoNote: "يطلب كلمة المرور مرة واحدة على لينكس وماك. بلا صلاحيات مدير على ويندوز.",
+    extCopy: "انسخ الأمر",
+    extCopied: "تم النسخ",
+    extManual: "أو ثبّت الملف يدوياً",
 
     featTitle: "تطبيق صغير، أساس متين",
     featLead: "الأجزاء التي لا تلاحظها إلا عند غيابها.",
@@ -357,6 +372,20 @@ const copy = {
 } as const;
 
 type Copy = Record<keyof (typeof copy)["en"], string>;
+
+const INSTALL_COMMANDS = {
+  linux: "curl -fsSL https://zylra.aetherdz.cv/extension/install-linux.sh | bash",
+  windows: "irm https://zylra.aetherdz.cv/extension/install-windows.ps1 | iex",
+  macos: "curl -fsSL https://zylra.aetherdz.cv/extension/install-macos.sh | bash",
+} as const;
+
+const BASE = import.meta.env.BASE_URL;
+// The live demo is built by `npm run build:site` into <site>/app/. A host that
+// only builds this package (the Vercel project) has no copy, so it falls back
+// to the GitHub Pages build instead of embedding a 404.
+const DEMO =
+  import.meta.env.VITE_DEMO_URL ??
+  (BASE === "/" ? "https://aetherdz.github.io/zylra/app/" : `${BASE}app/`);
 
 const REPO = "Aetherdz/zylra";
 const RELEASES = `https://github.com/${REPO}/releases/latest`;
@@ -476,6 +505,11 @@ export default function App() {
     initial("accent", ["emerald", "sky", "vermilion", "cobalt"], "emerald"),
   );
   const [shot, setShot] = useState<Shot>("dark");
+  const [copied, setCopied] = useState(false);
+  const [installOs, setInstallOs] = useState<"linux" | "windows" | "macos">(() => {
+    const detected = detectPlatform();
+    return detected === "windows" || detected === "macos" ? detected : "linux";
+  });
   const release = useRelease();
   const platform = useMemo(detectPlatform, []);
   const t: Copy = copy[lang] as Copy;
@@ -631,7 +665,7 @@ export default function App() {
 
             <div className="hero-visual">
               <img
-                src={`/zylra/screenshots/${SHOTS[0].file}`}
+                src={`${BASE}screenshots/${SHOTS[0].file}`}
                 alt={t.shotDark}
                 width={2360}
                 height={1600}
@@ -738,7 +772,7 @@ export default function App() {
               <figure className="shot-frame">
                 <img
                   key={activeShot.key}
-                  src={`/zylra/screenshots/${activeShot.file}`}
+                  src={`${BASE}screenshots/${activeShot.file}`}
                   alt={shotLabels[activeShot.key]}
                   width={2360}
                   height={1600}
@@ -806,7 +840,7 @@ export default function App() {
               <div className="live-frame">
                 <iframe
                   key={`${theme}-${lang}-${accent}`}
-                  src={`/zylra/app/?demo&theme=${theme}&lang=${lang}&accent=${accent}`}
+                  src={`${DEMO}?demo&theme=${theme}&lang=${lang}&accent=${accent}`}
                   title={t.tryTitle}
                   loading="lazy"
                 />
@@ -821,25 +855,6 @@ export default function App() {
               <h2 className="section-title">{t.extTitle}</h2>
               <p className="section-lead">{t.extLead}</p>
               <p className="ext-browsers">{t.extBrowsers}</p>
-              <div className="ext-actions">
-                <a
-                  className="btn btn-solid"
-                  href={ext.chrome ?? RELEASES}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {t.extChrome}
-                </a>
-                <a
-                  className="btn btn-ghost"
-                  href={ext.firefox ?? RELEASES}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {t.extFirefox}
-                </a>
-              </div>
-              <p className="fine-print">{t.extNote}</p>
             </div>
             <ol className="ext-steps">
               <li>
@@ -855,6 +870,64 @@ export default function App() {
                 <p>{t.extStep3}</p>
               </li>
             </ol>
+          </div>
+
+          <div className="wrap">
+                <div className="install-box">
+                  <h3>{t.extAutoTitle}</h3>
+                  <p className="install-lead">{t.extAutoLead}</p>
+
+                  <div className="os-tabs" role="tablist" aria-label={t.extAutoTitle}>
+                    {(["linux", "windows", "macos"] as const).map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        role="tab"
+                        aria-selected={installOs === value}
+                        className={installOs === value ? "active" : ""}
+                        onClick={() => {
+                          setInstallOs(value);
+                          setCopied(false);
+                        }}
+                      >
+                        {value === "linux"
+                          ? t.platformLinux
+                          : value === "windows"
+                            ? t.platformWindows
+                            : t.platformMac}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="cmd-row">
+                    <code dir="ltr">{INSTALL_COMMANDS[installOs]}</code>
+                    <button
+                      type="button"
+                      className="copy-btn"
+                      onClick={() => {
+                        void navigator.clipboard
+                          ?.writeText(INSTALL_COMMANDS[installOs])
+                          .then(() => setCopied(true))
+                          .catch(() => setCopied(false));
+                      }}
+                    >
+                      {copied ? t.extCopied : t.extCopy}
+                    </button>
+                  </div>
+
+                  <p className="install-note">{t.extAutoNote}</p>
+                  <p className="install-note">{t.extNote}</p>
+
+                  <p className="manual-links">
+                    <span>{t.extManual}</span>
+                    <a href={ext.chrome ?? RELEASES} target="_blank" rel="noreferrer">
+                      {t.extChrome}
+                    </a>
+                    <a href={ext.firefox ?? RELEASES} target="_blank" rel="noreferrer">
+                      {t.extFirefox}
+                    </a>
+                  </p>
+                </div>
           </div>
         </section>
 

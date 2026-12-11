@@ -130,6 +130,19 @@ returned by the probe.
 
 ### Individual user (no store)
 
+The shortest path is one command, because Chrome and Edge refuse an off-store
+`.crx` unless a policy force-installs it:
+
+```bash
+curl -fsSL https://zylra.aetherdz.cv/extension/install-linux.sh | bash   # or install-windows.ps1 / install-macos.sh
+```
+
+It writes `ExtensionSettings` for every Chromium browser it finds, points it at
+`https://zylra.aetherdz.cv/extension/updates.xml`, and opens the browser. The
+scripts live in `website/public/extension/`; `--remove` undoes the policy.
+
+Manual path, when you would rather not run a script:
+
 ```bash
 cd extension && npm install && npm run build   # or use the release zip
 ```

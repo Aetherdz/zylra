@@ -2,7 +2,9 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 export default defineConfig({
-  base: "/zylra/",
+  // GitHub Pages serves the site under /zylra/; a custom domain such as
+  // zylra.aetherdz.cv serves it at the root. SITE_BASE lets the build decide.
+  base: process.env.SITE_BASE ?? "/zylra/",
   plugins: [react()],
   build: {
     outDir: "../docs",

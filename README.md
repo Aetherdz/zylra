@@ -172,8 +172,37 @@ Grab the package for your platform from
 | macOS | `.dmg` | Open and drag Zylra to Applications |
 
 Releases also publish signed updater metadata (`latest.json`) and
-`SHA256SUMS`. The **website** in [`website/`](website) builds to [`docs/`](docs)
-and is deployed by `.github/workflows/pages.yml`.
+`SHA256SUMS`. The **website** in [`website/`](website) is served at
+[zylra.aetherdz.cv](https://zylra.aetherdz.cv/) from the Vercel project, and a
+copy of the same build is published to GitHub Pages by
+`.github/workflows/pages.yml`.
+
+### Browser extension
+
+Chrome and Edge will not install an extension from a web page, so the site
+offers one command that writes the local policy `ExtensionSettings` for every
+Chromium browser found. It installs the signed CRX from
+`https://zylra.aetherdz.cv/extension/`, keeps it updated through `updates.xml`,
+and opens the browser:
+
+```bash
+# Linux: writes /etc/opt/{chrome,edge} and /etc/{chromium,brave} policies
+curl -fsSL https://zylra.aetherdz.cv/extension/install-linux.sh | bash
+```
+
+```powershell
+# Windows: HKCU only, no administrator rights
+irm https://zylra.aetherdz.cv/extension/install-windows.ps1 | iex
+```
+
+```bash
+# macOS: writes and opens a configuration profile
+curl -fsSL https://zylra.aetherdz.cv/extension/install-macos.sh | bash
+```
+
+Then open Zylra → **Extension** → **Install bridge**. Firefox release builds
+accept only a Mozilla-signed XPI, so that path is AMO-only; `--remove` on any
+script above undoes the policy.
 
 ## Build from source
 
