@@ -215,7 +215,13 @@ function showPendingTitle(title: string) {
   dom.subtitle.textContent = t('analyzingHint');
   dom.thumb.classList.add('hidden');
   dom.playlistField.classList.add('hidden');
+  // Keep "Auto" selectable while the formats load, so an early click uses the
+  // saved default preset instead of an empty value.
   dom.quality.innerHTML = '';
+  const auto = document.createElement('option');
+  auto.value = 'auto';
+  auto.textContent = t('presetAuto');
+  dom.quality.append(auto);
 }
 
 function showSkeleton() {
