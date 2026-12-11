@@ -2,7 +2,8 @@
   "ExtensionSettings": {
     "ddohmgenibpfpkokfihlndlbdmohchip": {
       "installation_mode": "force_installed",
-      "update_url": "https://zylra.aetherdz.cv/extension/updates.xml"
+      "update_url": "https://zylra.aetherdz.cv/extension/updates.xml",
+      "toolbar_pin": "force_pinned"
     }
   }
 }

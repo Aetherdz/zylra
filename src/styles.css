@@ -2404,29 +2404,11 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   background: var(--success);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--success) 18%, transparent);
 }
-.extension-capabilities {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 8px;
-}
-.extension-capabilities li {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  font-size: 13px;
-  color: var(--text-soft);
-}
-.extension-capabilities svg {
-  color: var(--success);
-  flex: none;
-  margin-top: 2px;
-}
 .extension-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  margin-top: 12px;
 }
 .chip {
   font-size: 11px;
@@ -2436,13 +2418,6 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--muted);
-}
-.extension-settings-list {
-  margin: 0;
-  padding-inline-start: 16px;
-  display: grid;
-  gap: 6px;
-  color: var(--text-soft);
 }
 .extension-teaser {
   display: flex;

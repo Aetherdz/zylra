@@ -30,6 +30,7 @@ foreach ($root in $roots) {
   New-Item -Path $key -Force | Out-Null
   New-ItemProperty -Path $key -Name "installation_mode" -Value "force_installed" -PropertyType String -Force | Out-Null
   New-ItemProperty -Path $key -Name "update_url" -Value $url -PropertyType String -Force | Out-Null
+  New-ItemProperty -Path $key -Name "toolbar_pin" -Value "force_pinned" -PropertyType String -Force | Out-Null
   Write-Host "Registered $key"
 }
 

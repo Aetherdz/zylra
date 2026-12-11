@@ -20,7 +20,8 @@ read -r -d '' POLICY <<JSON || true
   "ExtensionSettings": {
     "${EXT_ID}": {
       "installation_mode": "force_installed",
-      "update_url": "${UPDATE_URL}"
+      "update_url": "${UPDATE_URL}",
+      "toolbar_pin": "force_pinned"
     }
   }
 }

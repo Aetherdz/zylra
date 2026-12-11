@@ -55,6 +55,7 @@ payload() {
                   <dict>
                     <key>installation_mode</key><string>force_installed</string>
                     <key>update_url</key><string>${UPDATE_URL}</string>
+                    <key>toolbar_pin</key><string>force_pinned</string>
                   </dict>
                 </dict>
               </dict>
