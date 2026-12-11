@@ -200,8 +200,10 @@ class NativeClient {
 
 export const native = new NativeClient();
 
+/// A probe is a convenience: the engine extracts the same metadata again when
+/// it downloads. Cap it so a slow extractor cannot pin the popup for a minute.
 export async function probe(url: string): Promise<ProbeResult> {
-  return native.request<ProbeResult>('probe', { url }, 90000);
+  return native.request<ProbeResult>('probe', { url }, 12000);
 }
 
 export async function enqueue(request: EnqueueRequest): Promise<{ jobId: number; duplicate?: boolean }> {

@@ -1,7 +1,7 @@
 {
   "name": "zylra",
   "private": true,
-  "version": "0.5.2",
+  "version": "0.5.3",
   "type": "module",
   "description": "A clean-room yt-dlp desktop download manager built with Tauri 2 and React 19.",
   "license": "MIT",

@@ -35,7 +35,7 @@ const MAX_APP_FRAME: usize = 4 * 1024 * 1024;
 
 const HOST_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// How long a cold app start may take before the host gives up.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(35);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
 /// Do not relaunch the app more than once per window if it keeps dying.
 const RELAUNCH_COOLDOWN: Duration = Duration::from_secs(20);
 

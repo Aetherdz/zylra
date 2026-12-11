@@ -65,6 +65,45 @@ let renderQueued = false;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let probing = false;
 
+/// A probe result is reusable for the actual download, so reopening the popup
+/// on the same page must not pay for the extraction again.
+const PROBE_CACHE_TTL = 10 * 60 * 1000;
+const PROBE_CACHE_LIMIT = 40;
+const probeKey = (url: string) => `probe:${url}`;
+
+async function rememberedProbe(url: string): Promise<ProbeResult | null> {
+  try {
+    const key = probeKey(url);
+    const stored = await browser.storage.local.get(key);
+    const entry = stored?.[key] as { at?: number; value?: ProbeResult } | undefined;
+    if (entry?.value && typeof entry.at === 'number' && Date.now() - entry.at < PROBE_CACHE_TTL) {
+      return entry.value;
+    }
+    if (entry) await browser.storage.local.remove(key);
+  } catch {
+    // A cache miss is always safe; the popup probes again.
+  }
+  return null;
+}
+
+async function rememberProbe(url: string, value: ProbeResult) {
+  try {
+    await browser.storage.local.set({ [probeKey(url)]: { at: Date.now(), value } });
+    const all = await browser.storage.local.get(null);
+    const keys = Object.keys(all).filter((name) => name.startsWith('probe:'));
+    const entries = keys
+      .map((name) => ({ name, at: (all[name] as { at?: number } | undefined)?.at ?? 0 }))
+      .sort((left, right) => right.at - left.at);
+    const stale = entries
+      .filter((entry) => Date.now() - entry.at >= PROBE_CACHE_TTL)
+      .concat(entries.slice(PROBE_CACHE_LIMIT))
+      .map((entry) => entry.name);
+    if (stale.length > 0) await browser.storage.local.remove([...new Set(stale)]);
+  } catch {
+    // The cache is an optimisation; never fail a probe over storage.
+  }
+}
+
 async function bg<T>(method: string, params?: Record<string, unknown>): Promise<T> {
   const response = (await browser.runtime.sendMessage({
     scope: 'zylra',
@@ -386,18 +425,29 @@ function looksLikePlaylist(url: string): boolean {
 async function analyze(url: string) {
   if (probing) return;
   probing = true;
+  const cached = await rememberedProbe(url);
+  if (cached) {
+    probing = false;
+    showTarget(cached);
+    setOnline(true);
+    dom.download.disabled = false;
+    return;
+  }
   // The tab already knows its title. Showing it immediately means the popup
-  // never looks stuck while yt-dlp resolves the formats behind it.
+  // never looks stuck while yt-dlp resolves the formats behind it, and the
+  // download button stays usable: the engine extracts what it needs anyway.
   if (pageTitle) {
     showPendingTitle(pageTitle);
   } else {
     showSkeleton();
   }
+  dom.download.disabled = false;
   setBusy(true);
   try {
     const result = await bg<ProbeResult>('probe', { url });
     showTarget(result);
     setOnline(true);
+    void rememberProbe(url, result);
   } catch (error) {
     const missing = (error as { code?: string }).code === 'HOST_MISSING';
     const message = error instanceof Error ? error.message : String(error);
@@ -416,7 +466,7 @@ async function analyze(url: string) {
       showTarget({
         url,
         engine: 'ytdlp',
-        title: '',
+        title: pageTitle,
         extractor: '',
         thumbnail: '',
         duration: '',
@@ -455,7 +505,7 @@ async function download() {
       preset,
       formatId: explicitFormat,
       playlist: pageIsPlaylist ? currentPlaylist() : settings.defaultPlaylist,
-      title: probeResult?.title ?? '',
+      title: probeResult?.title || pageTitle,
     });
     toast(result.duplicate ? t('duplicate') : t('started'));
     await refreshJobs();
@@ -549,7 +599,8 @@ async function init() {
   }
 
   void renderRecent();
-  await analyze(pageUrl);
+  // Never let metadata resolution hold the queue behind it.
+  void analyze(pageUrl);
   await refreshJobs();
 }
 

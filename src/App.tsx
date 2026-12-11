@@ -10,11 +10,12 @@ import {
 } from "./api";
 import { BrandMark } from "./components/BrandMark";
 import { Modal } from "./components/Dialog";
-import { DownloadsView } from "./components/DownloadsView";
+import { DownloadsView, type QueueFilter } from "./components/DownloadsView";
 import { ExtensionView } from "./components/ExtensionView";
 import { HistoryView } from "./components/HistoryView";
 import { MediaPlayerModal } from "./components/MediaPlayerModal";
 import { SettingsView } from "./components/SettingsView";
+import { SpeedSparkline } from "./components/SpeedSparkline";
 import { Toast, type ToastState } from "./components/Toast";
 import { UpdateModal } from "./components/UpdateModal";
 import { directionFor, makeT } from "./i18n";
@@ -48,7 +49,7 @@ const DEFAULT_SETTINGS: Settings = {
   proxy: "",
   rateLimit: "",
   theme: "dark",
-  accent: "emerald",
+  accent: "brass",
   maxConcurrentDownloads: 3,
   idmConnections: 12,
   smartCategories: true,
@@ -78,15 +79,37 @@ const storedLanguage: Language =
 
 const storedAccent = (): Accent => {
   const value = window.localStorage.getItem("zylra-accent");
-  return value === "sky" || value === "vermilion" || value === "cobalt"
+  return value === "brass" ||
+    value === "emerald" ||
+    value === "sky" ||
+    value === "vermilion" ||
+    value === "cobalt"
     ? value
-    : "emerald";
+    : "brass";
 };
 
 const storedTheme = (): Theme => {
   const value = window.localStorage.getItem("zylra-theme");
   return value === "light" || value === "system" ? value : "dark";
 };
+
+// Seed the sidebar sparkline with the combined throughput of every queue row,
+// aligned to the most recent samples.
+function totalSeries(sparklines: Record<number, number[]>): number[] {
+  const series = Object.values(sparklines).filter((entry) => entry.length > 0);
+  if (!series.length) return [];
+  const length = Math.min(
+    48,
+    Math.max(...series.map((entry) => entry.length)),
+  );
+  return Array.from({ length }, (_, index) =>
+    series.reduce((sum, entry) => {
+      const offset = length - entry.length;
+      const value = index + offset >= 0 ? entry[index + offset] ?? 0 : 0;
+      return sum + value;
+    }, 0),
+  );
+}
 
 function Icon({ name, size = 18 }: { name: string; size?: number }) {
   const common = {
@@ -252,6 +275,50 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
           <path d="M12 5v14M5 12h14" />
         </svg>
       );
+    case "clock":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M12 7.5V12l3 2" />
+        </svg>
+      );
+    case "film":
+      return (
+        <svg {...common}>
+          <rect x="3" y="5" width="18" height="14" rx="2.2" />
+          <path d="M7 5v14M17 5v14M3 9.5h4M17 9.5h4M3 14.5h4M17 14.5h4" />
+        </svg>
+      );
+    case "music":
+      return (
+        <svg {...common}>
+          <path d="M9 18V6l9-2v12" />
+          <circle cx="6.5" cy="18" r="2.5" />
+          <circle cx="15.5" cy="16" r="2.5" />
+        </svg>
+      );
+    case "file":
+      return (
+        <svg {...common}>
+          <path d="M6 3h8l4 4v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" />
+          <path d="M14 3v5h5M8 13h7M8 17h5" />
+        </svg>
+      );
+    case "image":
+      return (
+        <svg {...common}>
+          <rect x="3" y="4" width="18" height="16" rx="2.2" />
+          <circle cx="9" cy="10" r="1.6" />
+          <path d="m4 18 5-5 4 4 3-2 4 3" />
+        </svg>
+      );
+    case "box":
+      return (
+        <svg {...common}>
+          <path d="m12 3 8 4.2v9.6L12 21l-8-4.2V7.2Z" />
+          <path d="m4 7.2 8 4.3 8-4.3M12 11.5V21" />
+        </svg>
+      );
     default:
       return null;
   }
@@ -279,6 +346,8 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>(storedTheme);
   const [navOpen, setNavOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [queueFilter, setQueueFilter] = useState<QueueFilter>("all");
+  const [speedSeed, setSpeedSeed] = useState<number[] | null>(null);
 
   const t = useMemo(() => makeT(language), [language]);
   const notify = useCallback((kind: ToastState["kind"], text: string) => {
@@ -348,12 +417,14 @@ export default function App() {
           const languageParam = params.get("lang") === "ar" ? "ar" : "en";
           const themeParam = params.get("theme") === "light" ? "light" : "dark";
           const accentParam = params.get("accent");
-          const accentValue =
+          const accentValue: Accent =
+            accentParam === "brass" ||
+            accentParam === "emerald" ||
             accentParam === "sky" ||
             accentParam === "vermilion" ||
             accentParam === "cobalt"
               ? accentParam
-              : "emerald";
+              : "brass";
           const snapshot = demoSnapshot({
             language: languageParam,
             theme: themeParam,
@@ -369,6 +440,7 @@ export default function App() {
           setTelemetry(snapshot.telemetry);
           setProgress(snapshot.progress);
           setSparklines(snapshot.sparklines);
+          setSpeedSeed(totalSeries(snapshot.sparklines));
           setArchiveJobs(snapshot.archiveJobs);
           setReady(true);
           return;
@@ -576,6 +648,15 @@ export default function App() {
 
   const activeCount =
     queue.filter((item) => item.status === "downloading").length;
+  const queuedCount = queue.filter(
+    (item) => item.status === "queued" || item.status === "expanding",
+  ).length;
+  const doneCount = queue.filter((item) => item.status === "completed").length;
+  const chooseFilter = useCallback((next: QueueFilter) => {
+    setTab("downloads");
+    setQueueFilter((current) => (current === next ? "all" : next));
+    setNavOpen(false);
+  }, []);
 
   const navItems: { key: Tab; label: string; icon: string }[] = [
     { key: "downloads", label: t("navDownloads"), icon: "download" },
@@ -593,7 +674,7 @@ export default function App() {
         done: queue.filter((item) => item.status === "completed").length,
       }),
     },
-    history: { title: t("navHistory"), subtitle: t("historyTitle") },
+    history: { title: t("navHistory"), subtitle: t("historySubtitle") },
     extension: { title: t("extensionTitle"), subtitle: t("extensionSubtitle") },
     settings: { title: t("navSettings"), subtitle: t("settingsSubtitle") },
   };
@@ -704,74 +785,142 @@ export default function App() {
           ))}
         </nav>
 
+        <div
+          className="sidebar-chips"
+          role="group"
+          aria-label={t("statusChipsLabel")}
+        >
+          <button
+            type="button"
+            className={`status-chip${queueFilter === "queued" ? " selected" : ""}`}
+            onClick={() => chooseFilter("queued")}
+            aria-pressed={queueFilter === "queued"}
+            title={`${t("filterQueued")} · ${t("chipQueuedHint")}`}
+          >
+            <Icon name="clock" size={14} />
+            <span className="chip-count">{queuedCount}</span>
+            <span className="chip-caption">{t("filterQueued")}</span>
+          </button>
+          <button
+            type="button"
+            className={`status-chip accent${queueFilter === "active" ? " selected" : ""}`}
+            onClick={() => chooseFilter("active")}
+            aria-pressed={queueFilter === "active"}
+            title={`${t("filterActive")} · ${t("chipActiveHint")}`}
+          >
+            <Icon name="download" size={14} />
+            <span className="chip-count">{activeCount}</span>
+            <span className="chip-caption">{t("filterActive")}</span>
+          </button>
+          <button
+            type="button"
+            className={`status-chip${queueFilter === "done" ? " selected" : ""}`}
+            onClick={() => chooseFilter("done")}
+            aria-pressed={queueFilter === "done"}
+            title={`${t("filterDone")} · ${t("chipDoneHint")}`}
+          >
+            <Icon name="check" size={14} />
+            <span className="chip-count">{doneCount}</span>
+            <span className="chip-caption">{t("filterDone")}</span>
+          </button>
+        </div>
+
         <div className="sidebar-spacer" />
 
         <div className="sidebar-panel">
-          <div className="telemetry-block">
-            <span className="eyebrow">{t("totalSpeed")}</span>
-            <strong className="telemetry-speed">
-              {formatSpeed(telemetry?.totalSpeedBps ?? 0)}
-            </strong>
+          <div className="sidebar-telemetry">
+            <div className="spark-head">
+              <span className="eyebrow">{t("totalSpeed")}</span>
+              <span className="spark-value mono" dir="ltr">
+                {formatSpeed(telemetry?.totalSpeedBps ?? 0)}
+              </span>
+            </div>
+            <SpeedSparkline
+              value={telemetry?.totalSpeedBps ?? 0}
+              seed={speedSeed}
+              label={t("speedSparkLabel")}
+            />
             <span className="muted small">
-              {t("activeDownloads")}: {telemetry?.activeCount ?? 0}
+              {t("activeDownloads")} · {telemetry?.activeCount ?? 0}
             </span>
           </div>
 
           <button
             type="button"
-            className={settings.turtleMode ? "turtle-button on" : "turtle-button"}
+            className={settings.turtleMode ? "limit-button on" : "limit-button"}
             onClick={() => void toggleTurtle()}
             title={t("turtleHint")}
+            aria-pressed={settings.turtleMode}
           >
-            <Icon name="turtle" />
-            <span>{settings.turtleMode ? t("turtleOn") : t("turtleMode")}</span>
+            <Icon name="turtle" size={15} />
+            <span>{t("turtleMode")}</span>
+            <span className="limit-track" aria-hidden="true">
+              <span />
+            </span>
           </button>
 
-          <div className="theme-switch" role="group" aria-label={t("themeLabel")}>
-            {(["dark", "light", "system"] as Theme[]).map((value) => (
-              <button
-                key={value}
-                type="button"
-                className={theme === value ? "active" : ""}
-                onClick={() => void saveSettings({ ...settings, theme: value })}
-                aria-label={t(
-                  value === "dark"
-                    ? "themeDark"
-                    : value === "light"
-                      ? "themeLight"
-                      : "themeSystem",
-                )}
-                title={t(
-                  value === "dark"
-                    ? "themeDark"
-                    : value === "light"
-                      ? "themeLight"
-                      : "themeSystem",
-                )}
-              >
-                <Icon
-                  name={value === "dark" ? "moon" : value === "light" ? "sun" : "monitor"}
-                  size={15}
-                />
-              </button>
-            ))}
-          </div>
+          <div className="sidebar-controls">
+            <div
+              className="segmented-mini"
+              role="group"
+              aria-label={t("themeLabel")}
+            >
+              {(["dark", "light", "system"] as Theme[]).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={theme === value ? "active" : ""}
+                  onClick={() => void saveSettings({ ...settings, theme: value })}
+                  aria-pressed={theme === value}
+                  aria-label={t(
+                    value === "dark"
+                      ? "themeDark"
+                      : value === "light"
+                        ? "themeLight"
+                        : "themeSystem",
+                  )}
+                  title={t(
+                    value === "dark"
+                      ? "themeDark"
+                      : value === "light"
+                        ? "themeLight"
+                        : "themeSystem",
+                  )}
+                >
+                  <Icon
+                    name={
+                      value === "dark" ? "moon" : value === "light" ? "sun" : "monitor"
+                    }
+                    size={15}
+                  />
+                </button>
+              ))}
+            </div>
 
-          <div className="language-toggle" role="group" aria-label={t("languageLabel")}>
-            <button
-              type="button"
-              className={language === "en" ? "active" : ""}
-              onClick={() => changeLanguage("en")}
+            <div
+              className="segmented-mini lang"
+              role="group"
+              aria-label={t("languageLabel")}
             >
-              EN
-            </button>
-            <button
-              type="button"
-              className={language === "ar" ? "active" : ""}
-              onClick={() => changeLanguage("ar")}
-            >
-              ع
-            </button>
+              <button
+                type="button"
+                className={language === "en" ? "active" : ""}
+                onClick={() => changeLanguage("en")}
+                aria-pressed={language === "en"}
+                title={t("english")}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                className={language === "ar" ? "active" : ""}
+                onClick={() => changeLanguage("ar")}
+                aria-pressed={language === "ar"}
+                title={t("arabic")}
+              >
+                ع
+              </button>
+            </div>
           </div>
         </div>
       </aside>
@@ -797,8 +946,13 @@ export default function App() {
           </div>
           <div className="topbar-actions">
             <div className="mini-telemetry">
-              <span>{formatSpeed(telemetry?.totalSpeedBps ?? 0)}</span>
-              <small>{t("downloadedTotal")} {formatBytesShort(telemetry?.downloadedBytes ?? 0)}</small>
+              <span dir="ltr">{formatSpeed(telemetry?.totalSpeedBps ?? 0)}</span>
+              <small>
+                {t("downloadedTotal")}{" "}
+                <bdi dir="ltr">
+                  {formatBytesShort(telemetry?.downloadedBytes ?? 0)}
+                </bdi>
+              </small>
             </div>
             <button
               type="button"

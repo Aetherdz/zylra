@@ -1167,6 +1167,7 @@ pub(crate) async fn probe_preview(state: &AppState, url: String) -> Result<UrlPr
         })?;
         match idm_engine::probe_direct_url(&client, &url).await {
             Ok(probe) => {
+                idm_engine::remember_probe(&probe);
                 return Ok(UrlPreview {
                     kind: "file".to_string(),
                     url,
@@ -1181,7 +1182,7 @@ pub(crate) async fn probe_preview(state: &AppState, url: String) -> Result<UrlPr
                     accepts_ranges: probe.accepts_ranges,
                     requires_https: probe.requires_https,
                     formats: Vec::new(),
-                })
+                });
             }
             Err(_) => {
                 let file_name = idm_engine::filename_from_url(&url);
@@ -1518,7 +1519,9 @@ async fn run_idm(
         Some(settings.proxy.as_str())
     };
     let client = idm_engine::build_client_with_proxy(proxy)?;
-    let probe = idm_engine::probe_direct_url(&client, &row.url).await?;
+    // The preview already asked once; reuse it so the first byte does not wait
+    // behind metadata the app already knows.
+    let probe = idm_engine::probe_or_start(&client, &row.url).await;
 
     let file_name = if row.template.contains("%(") {
         probe.file_name.clone()
@@ -2011,6 +2014,7 @@ pub fn extension_status(state: State<'_, AppState>) -> Result<serde_json::Value,
     Ok(serde_json::json!({
         "connected": clients > 0,
         "clients": clients,
+        "installed": crate::ext_policy::installed_versions(),
         "socket": crate::ext_bridge::socket_description(&state.app_data_dir),
         "appDataDir": state.app_data_dir.to_string_lossy(),
         "extensionId": crate::ext_install::CHROME_EXTENSION_ID,
@@ -2087,8 +2091,8 @@ pub async fn install_browser_extension(
 
 /// Opens a browser that the setup just configured.
 #[tauri::command]
-pub fn launch_browser(label: String) -> Result<(), String> {
-    crate::ext_policy::launch(&label)
+pub fn launch_browser(launcher: String) -> Result<(), String> {
+    crate::ext_policy::launch(&launcher)
 }
 
 #[cfg(test)]

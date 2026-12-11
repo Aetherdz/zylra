@@ -1,10 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
-import { BrandMark } from "./BrandMark";
+import { type CSSProperties, useEffect, useMemo, useState } from "react";
 
 type Lang = "en" | "ar";
 type Theme = "light" | "dark";
-type Accent = "emerald" | "sky" | "vermilion" | "cobalt";
-type Shot = "dark" | "rtl" | "player" | "settings";
+type ThemePref = Theme | "system";
 
 interface ReleaseAsset {
   name: string;
@@ -17,365 +15,310 @@ interface Release {
   assets: ReleaseAsset[];
 }
 
-const copy = {
-  en: {
-    navHow: "How it works",
-    navEngine: "Engine",
-    navInterface: "Interface",
-    navExtension: "Extension",
-    navDownload: "Download",
-    navSource: "GitHub",
-    themeLabel: "Theme",
-    light: "Light",
-    dark: "Dark",
-    langLabel: "Language",
+const en = {
+  navLabel: "Sections",
+  navHow: "How it works",
+  navApp: "The app",
+  navExtension: "Extension",
+  navQuestions: "Questions",
+  navDownload: "Download",
 
-    heroMeta: "Version {version} · Linux, Windows and macOS",
-    heroMetaFallback: "A desktop download manager for Linux, Windows and macOS",
-    heroTitle: "Every download, engineered.",
-    heroLead:
-      "Zylra splits large files across 16 connections, hands video pages to yt-dlp, and keeps the whole queue on your machine. One quiet app, in English and Arabic.",
-    downloadFor: "Download for",
-    viewAll: "All releases",
-    checkingRelease: "Checking the latest release…",
-    latestRelease: "Latest release",
-    heroNote: "Free and open source, MIT licensed.",
+  themeLabel: "Theme",
+  light: "Light",
+  dark: "Dark",
+  system: "System",
+  langLabel: "Language",
 
-    statConnections: "parallel connections",
-    statConcurrent: "downloads at once",
-    statPlatforms: "desktop platforms",
-    statLanguages: "languages, full RTL",
+  heroEyebrow: "Desktop app · Linux, Windows, macOS",
+  heroTitle1: "Every link.",
+  heroTitle2: "One queue.",
+  heroLead:
+    "Zylra is a download manager for your computer. It fetches big files over several connections, resumes where it stopped, and keeps every download in one list. No account, no cloud.",
+  downloadFor: "Download for",
+  addToBrowser: "Add to browser",
+  heroPlatformNote: "Installers and checksums are published on GitHub Releases.",
+  heroReleaseLabel: "Current release",
+  heroChecksumLine: "SHA-256 with every release",
+  heroSource: "Source on GitHub",
+  heroLicenseNote: "MIT · free to use",
 
-    howTitle: "Paste a link. That is the setup.",
-    howLead:
-      "No account, no companion service, no cloud round-trip. Zylra reads the link and routes it to the right engine on its own.",
-    step1Title: "Paste or drop",
-    step1Body:
-      "Paste a batch of links, import a text file, or drop them on the window. Duplicates are caught before they reach the queue.",
-    step2Title: "The link picks the engine",
-    step2Body:
-      "Direct files go to the multi-connection downloader. Video and audio pages go to yt-dlp at the quality you choose.",
-    step3Title: "Watch it finish, or play it",
-    step3Body:
-      "Follow each connection, pause and resume across restarts, then play finished media inside Zylra.",
+  folioHow: "01 · How it works",
+  benefitsTitle: "What it does, without the pitch.",
+  benefitsLead: "Four things you will notice on the first large file.",
+  benefit1Title: "Big files stop crawling.",
+  benefit1Body:
+    "A direct file is fetched over up to sixteen connections at once, so a slow server no longer means a slow afternoon.",
+  benefit2Title: "One queue for everything.",
+  benefit2Body:
+    "Paste a link, import a list, or drop links on the window. They join the same queue, in the order you added them.",
+  benefit3Title: "Resume is real.",
+  benefit3Body:
+    "Each part of a file keeps its place on disk. Close the app mid-transfer and it continues from the last byte it wrote, not zero.",
+  benefit4Title: "Your disk is the cloud.",
+  benefit4Body:
+    "The queue, history and settings live in one local database. No account, no sync, no telemetry.",
 
-    engineTitle: "Two engines, one queue",
-    engineLead:
-      "Direct files and media pages behave differently, so Zylra treats them differently. You can still override the choice for a batch.",
-    engine1Title: "Direct files, many connections",
-    engine1Body:
-      "Zylra asks the server how large the file is, splits it into chunks and pulls them in parallel. Resume, ETag checks and optional SHA-256 come with it.",
-    engine1Point1: "1 to 16 connections, rebalanced while they run",
-    engine1Point2: "Per-chunk part files, safe resume, no corrupt writes",
-    engine1Point3: "A rate limit and a one-switch Turtle Mode",
-    engine2Title: "Video and audio through yt-dlp",
-    engine2Body:
-      "A first-class yt-dlp integration with quality presets up to 4K, playlists, subtitles and SponsorBlock. Pausing stops the process group cleanly.",
-    engine2Point1: "1 to 6 media downloads at the same time",
-    engine2Point2: "Per-link quality, audio format, subtitles and trimming",
-    engine2Point3: "yt-dlp, ffmpeg and Deno installed and kept current for you",
+  folioApp: "02 · The app",
+  surfacesTitle: "Three screens. Nothing to learn.",
+  surfacesLead: "The first download is the tutorial.",
+  surface1Title: "Fig. 1 — The queue",
+  surface1Body:
+    "Every download in one list, in order. Each row shows the name, where it is going, how far along it is and how fast it is moving. Finished rows stay put, with open, reveal and play.",
+  surface2Title: "Fig. 2 — The browser button",
+  surface2Body:
+    "On a page with a file or video, press Zylra. The popup shows what that page offers and waits for you. It never starts a download on its own.",
+  surface3Title: "Fig. 3 — The whole page",
+  surface3Body:
+    "Some pages keep a dozen files behind a dozen links. The page tool lists every file and video it can see, with size and type. Tick what you want and send it to the queue in one go. It reads only the tab you opened it on.",
+  surfaceLiveLink: "Open the real interface in your browser",
 
-    interfaceTitle: "A quiet queue, not a dashboard",
-    interfaceLead:
-      "Built around the list of downloads. Four accents, light and dark, English and Arabic with a real right-to-left layout.",
-    galleryLabel: "Screenshots",
-    shotDark: "Downloads, dark",
-    shotRtl: "Downloads, Arabic, light",
-    shotPlayer: "Built-in player",
-    shotSettings: "Settings and tools",
-    tryTitle: "Try the real interface",
-    tryLead:
-      "The actual React interface in demo mode. No installer, no backend: switch views, open a download, watch the queue respond.",
-    accentLabel: "Accent",
+  folioExtension: "03 · Extension",
+  extTitle: "A button, not a second downloader.",
+  extLead:
+    "The extension finds the link and hands it to Zylra on your computer. It never downloads anything itself.",
+  matrixBrowser: "Browser",
+  matrixBuild: "Build",
+  matrixDownload: "Download",
+  matrixChromium: "Chromium",
+  matrixChromiumBrowsers: "Chrome, Edge, Brave, Opera, Vivaldi",
+  matrixFirefox: "Firefox",
+  matrixFirefoxBuild: "Firefox",
+  matrixSafari: "Safari",
+  matrixSafariNote: "Not supported. The desktop app still runs on macOS.",
+  matrixNone: "—",
+  extChromeZip: "Chromium zip",
+  extFirefoxZip: "Firefox zip",
+  extMatrixNote:
+    "Opera always takes the zip. Firefox keeps a temporary add-on only until the browser closes.",
+  extStep1Title: "Install the desktop app first.",
+  extStep1Body:
+    "The extension has nothing to talk to until Zylra is installed. Take the package for your system above, then come back.",
+  extStep2Title: "Download the zip for your browser.",
+  extStep2Body:
+    "The Chromium zip covers Chrome, Edge, Brave, Opera and Vivaldi. Firefox takes its own file. Both are hosted here — no store, no review queue.",
+  extStep3Title: "Load it in a Chromium browser.",
+  extStep3Body:
+    "Unzip the build. Open your browser's extensions page, turn on Developer mode, choose Load unpacked, and select the folder.",
+  extStep4Title: "Load it in Firefox.",
+  extStep4Body:
+    "Unzip the build. Open the debugging page, choose Load Temporary Add-on, and pick manifest.json inside the folder. Firefox keeps it until the browser closes, so load it again after a restart.",
+  extManagedTitle: "More than one machine.",
+  extManagedLead:
+    "A small script installs the app, registers the extension and approves it, so nobody has to load it by hand.",
+  extManagedNote:
+    "Asks for your password once on Linux and macOS. No administrator rights on Windows.",
+  commandLabel: "Install script",
+  extCopy: "Copy",
+  extCopied: "Copied",
 
-    extTitle: "It also lives in your browser",
-    extLead:
-      "Install the extension once and the page you are on becomes a download. The browser only sends the link; Zylra does the work with the same engines, on your machine.",
-    extBrowsers: "Chrome · Edge · Brave · Opera · Vivaldi · Firefox",
-    extStep1:
-      "Open Zylra's Extension page and press Add to browser. It installs the extension, pins its icon, and opens the browser.",
-    extStep2:
-      "Zylra starts with your computer from then on, so the extension keeps working while the window stays closed.",
-    extStep3: "Pick a video, press download, and it joins the same queue.",
-    extChrome: "Chromium zip",
-    extFirefox: "Firefox zip",
-    extNote: "Local messaging only. No server, no account, and no access to tabs you did not choose.",
-    extAutoTitle: "Or install from a terminal",
-    extAutoLead:
-      "Prefer the command line? This writes the same local policy from the website.",
-    extAutoNote:
-      "Asks for your password once on Linux and macOS. No administrator rights on Windows.",
-    extCopy: "Copy command",
-    extCopied: "Copied",
-    extManual: "Or install the zip by hand",
+  folioDownload: "04 · Download",
+  dlTitle: "Download Zylra",
+  dlLead:
+    "Installers for all three systems come from the same source. If the page guessed wrong, choose a package below.",
+  dlAll: "All releases",
+  dlNote:
+    "Checksums are published with every release. Check the file before you install.",
+  dlChecksums: "SHA256SUMS",
+  platformLinux: "Linux",
+  platformWindows: "Windows",
+  platformMac: "macOS",
+  platformAppImage: "Linux AppImage",
+  platformDeb: "Linux deb",
+  platformUnknown: "your system",
 
-    featTitle: "Small app, serious plumbing",
-    featLead: "The parts you only notice when they are missing.",
-    feat1Title: "Signed updates",
-    feat1Body:
-      "Every release is signed and verified before it installs. A failed check stops the update instead of running it.",
-    feat2Title: "Real resume",
-    feat2Body:
-      "Close the app in the middle of a 12 GB file. Each connection resumes from its own offset on launch.",
-    feat3Title: "Tools that stay current",
-    feat3Body:
-      "One button installs or updates yt-dlp, ffmpeg and Deno. The background check runs at launch and every six hours, and one switch turns it off.",
-    feat4Title: "Finishes what it started",
-    feat4Body:
-      "If a cover image or subtitle step fails after the media is on disk, the finished file is kept and added to history.",
-    feat5Title: "Built-in player",
-    feat5Body:
-      "Play finished video and audio inside Zylra, with speed control and remuxing for containers it does not natively read.",
-    feat6Title: "Smart categories",
-    feat6Body:
-      "Finished files land in Videos, Audio, Programs, Documents, Archives or Images on their own.",
-    feat7Title: "Turtle Mode",
-    feat7Body:
-      "One switch caps every transfer, so calls and shared Wi-Fi stop competing for bandwidth.",
-    feat8Title: "Bilingual by design",
-    feat8Body:
-      "Every string ships in English and Arabic, with a right-to-left layout built from logical properties, not a mirrored hack.",
+  folioFaq: "05 · Questions",
+  faqTitle: "Questions, answered plainly.",
+  faqLead: "If yours is missing, the issues are open on GitHub.",
+  faq1Q: "What does Zylra cost?",
+  faq1A:
+    "Nothing. It is open source under the MIT license, with no account, no trial and no paid tier.",
+  faq2Q: "Where do my links and downloads go?",
+  faq2A:
+    "They stay on your computer. Downloads go from the website to your disk, and the queue, history and settings sit in one local folder. There is no sync and no analytics.",
+  faq3Q: "Can I close the app during a download?",
+  faq3A:
+    "Yes. Each part of the file keeps its place on disk, and the next launch continues from there.",
+  faq4Q: "What can I download?",
+  faq4A:
+    "Any file you have a link for, however large. On video pages you can pick the quality you want, and save audio, playlists or subtitles when they are offered.",
+  faq5Q: "Which systems are supported?",
+  faq5A:
+    "Linux as .deb and AppImage, Windows as an installer, and macOS as a DMG. All three are built from the same source.",
+  faq6Q: "Do I need the browser extension?",
+  faq6A:
+    "No. Paste a link into the app and it downloads. The extension saves you the copy and paste and lets you choose from what a page offers.",
+  faq7Q: "How do I install the extension without a store?",
+  faq7A:
+    "Download the zip for your browser, unzip it, and load the folder from the browser's extensions page. Chromium browsers take the Chromium build; Firefox takes its own.",
+  faq8Q: "Does it work in Safari?",
+  faq8A:
+    "No. The extension is built for Chromium and Firefox. The desktop app still runs on macOS, so you can paste a link into it.",
 
-    specTitle: "What ships today",
-    specLead: "No roadmap promises on this page. This is what the current build does.",
-    specEngine: "Engines",
-    specEngineValue: "Segmented HTTP downloader · yt-dlp",
-    specConnections: "Connections",
-    specConnectionsValue: "1 to 16 parallel range requests",
-    specConcurrent: "Concurrent",
-    specConcurrentValue: "1 to 6 downloads, separate cancel per item",
-    specResume: "Resume",
-    specResumeValue: "Per-chunk part files · yt-dlp -c",
-    specFormats: "Formats",
-    specFormatsValue: "Up to 4K · MP3, M4A, Opus, FLAC, WAV",
-    specPlayer: "Player",
-    specPlayerValue: "Built-in HTTP 206 range server",
-    specExtension: "Extension",
-    specExtensionValue: "Chrome, Edge, Brave, Opera, Vivaldi, Firefox",
-    specStorage: "Storage",
-    specStorageValue: "Local SQLite: queue, settings, history",
-    specLanguages: "Languages",
-    specLanguagesValue: "English and Arabic with full RTL",
-    specPlatforms: "Platforms",
-    specPlatformsValue: "Linux · Windows · macOS",
-    specLicense: "License",
-    specLicenseValue: "MIT",
-
-    faqTitle: "Questions people ask first",
-    faqLead: "Short answers, without the marketing.",
-    faq1Q: "Does Zylra send my links anywhere?",
-    faq1A:
-      "No. The queue, history and settings live in one local SQLite file, and requests go from your computer straight to the host you asked for.",
-    faq2Q: "Do I have to install yt-dlp or ffmpeg myself?",
-    faq2A:
-      "No. A missing binary is downloaded, checksum-verified and kept inside Zylra's data folder. Anything already on your PATH is detected and shown in Settings.",
-    faq3Q: "What happens if a download is interrupted?",
-    faq3A:
-      "Part files stay on disk and the item is recovered at launch. Direct files resume chunk by chunk; media continues with yt-dlp -c.",
-    faq4Q: "What does the extension ask for?",
-    faq4A:
-      "Native messaging, context menus, the active tab, storage and notifications. It cannot read your history and does not ask for access to every site.",
-
-    dlTitle: "Download Zylra",
-    dlLead:
-      "Pick the package for your system. Linux ships as .deb and AppImage, Windows as an installer, macOS as a DMG.",
-    dlAll: "See every release",
-    dlNote: "Signed builds · checksums published with every release",
-    platformLinux: "Linux",
-    platformWindows: "Windows",
-    platformMac: "macOS",
-    platformUnknown: "your system",
-
-    footerTagline: "A local-first download studio for Linux, Windows and macOS.",
-    footerProduct: "Product",
-    footerResources: "Resources",
-    footerInstall: "Install",
-    footerReleases: "Releases",
-    footerDocs: "Documentation",
-    footerLicenseLink: "License",
-    footerIssues: "Issues",
-    footerRights: "Built with Tauri, Rust and React.",
-  },
-  ar: {
-    navHow: "كيف يعمل",
-    navEngine: "المحرك",
-    navInterface: "الواجهة",
-    navExtension: "الإضافة",
-    navDownload: "تحميل",
-    navSource: "GitHub",
-    themeLabel: "المظهر",
-    light: "فاتح",
-    dark: "داكن",
-    langLabel: "اللغة",
-
-    heroMeta: "الإصدار {version} · لينكس وويندوز وماك",
-    heroMetaFallback: "مدير تنزيل مكتبي للينكس وويندوز وماك",
-    heroTitle: "كل تنزيل، بهندسة.",
-    heroLead:
-      "يقسّم زيلرا الملفات الكبيرة على 16 اتصالاً، ويسلّم صفحات الفيديو إلى yt-dlp، ويُبقي القائمة كلها على جهازك. تطبيق واحد هادئ، بالعربية والإنجليزية.",
-    downloadFor: "تحميل لـ",
-    viewAll: "كل الإصدارات",
-    checkingRelease: "جارٍ التحقق من أحدث إصدار…",
-    latestRelease: "أحدث إصدار",
-    heroNote: "مجاني ومفتوح المصدر برخصة MIT.",
-
-    statConnections: "اتصال متوازٍ",
-    statConcurrent: "تنزيلات في وقت واحد",
-    statPlatforms: "أنظمة مكتبية",
-    statLanguages: "لغتان بدعم RTL كامل",
-
-    howTitle: "الصق رابطاً. هذا هو الإعداد.",
-    howLead:
-      "بلا حساب، بلا خدمة مرافقة، وبلا رحلة إلى السحابة. يقرأ زيلرا الرابط ويوجّهه إلى المحرك المناسب وحده.",
-    step1Title: "الصق أو أفلت",
-    step1Body:
-      "الصق مجموعة روابط، أو استورد ملفاً نصياً، أو أفلتها على النافذة. تُكتشف التكرارات قبل أن تصل إلى القائمة.",
-    step2Title: "الرابط يختار المحرك",
-    step2Body:
-      "الملفات المباشرة تذهب إلى المنزّل متعدد الاتصالات، وصفحات الفيديو والصوت تذهب إلى yt-dlp بالجودة التي تختارها.",
-    step3Title: "تابع الانتهاء أو شغّل الملف",
-    step3Body:
-      "تابع كل اتصال، وأوقف واستأنف عبر إعادة التشغيل، ثم شغّل الوسائط المنتهية داخل زيلرا.",
-
-    engineTitle: "محركان، قائمة واحدة",
-    engineLead:
-      "الملفات المباشرة وصفحات الوسائط تتصرف بشكل مختلف، لذا يعالجها زيلرا بشكل مختلف. ويمكنك تجاوز الاختيار لكل دفعة.",
-    engine1Title: "ملفات مباشرة، اتصالات كثيرة",
-    engine1Body:
-      "يسأل زيلرا الخادم عن حجم الملف، ثم يقسّمه إلى أجزاء ويسحبها بالتوازي. الاستئناف والتحقق من ETag وSHA-256 الاختياري ضمن الأساس.",
-    engine1Point1: "من 1 إلى 16 اتصالاً بإعادة توزيع أثناء العمل",
-    engine1Point2: "ملف جزئي لكل قطعة، استئناف آمن بلا كتابات تالفة",
-    engine1Point3: "حد سرعة ونمط سلحفاة بمفتاح واحد",
-    engine2Title: "فيديو وصوت عبر yt-dlp",
-    engine2Body:
-      "تكامل كامل مع yt-dlp بإعدادات جودة حتى 4K، وقوائم تشغيل، وترجمات، وSponsorBlock. الإيقاف ينهي مجموعة العمليات بنظافة.",
-    engine2Point1: "من 1 إلى 6 تنزيلات وسائط في الوقت نفسه",
-    engine2Point2: "جودة وصيغة صوت وترجمة وقص لكل رابط",
-    engine2Point3: "تثبيت وتحديث yt-dlp وffmpeg وDeno نيابةً عنك",
-
-    interfaceTitle: "قائمة هادئة، لا لوحة قيادة",
-    interfaceLead:
-      "مبنية حول قائمة التنزيلات. أربعة ألوان، فاتح وداكن، وعربية وإنجليزية بتخطيط يمين-يسار حقيقي.",
-    galleryLabel: "لقطات",
-    shotDark: "التنزيلات، داكن",
-    shotRtl: "التنزيلات، عربي، فاتح",
-    shotPlayer: "المشغل المدمج",
-    shotSettings: "الإعدادات والمكتبات",
-    tryTitle: "جرّب الواجهة الحقيقية",
-    tryLead:
-      "واجهة React نفسها في وضع العرض: بلا تثبيت وبلا خادم. بدّل الصفحات وافتح تنزيلاً لترى القائمة تستجيب.",
-    accentLabel: "اللون",
-
-    extTitle: "تعيش في متصفحك أيضاً",
-    extLead:
-      "ثبّت الإضافة مرة واحدة ليصبح أي صفحة تنزيلاً. المتصفح يرسل الرابط فقط، وزيلرا ينفّذ بالمحركات نفسها على جهازك.",
-    extBrowsers: "كروم · إيدج · برايف · أوبرا · فيفالدي · فايرفوكس",
-    extStep1:
-      "افتح صفحة الإضافة في زيلرا واضغط «أضفها إلى المتصفح». يثبّت الإضافة وأيقونتها ثم يفتح المتصفح.",
-    extStep2:
-      "بعدها يبدأ زيلرا مع تشغيل الجهاز، فتبقى الإضافة تعمل حتى والنافذة مغلقة.",
-    extStep3: "اختر فيديو، اضغط تنزيل، ويدخل القائمة نفسها.",
-    extChrome: "ملف كروم",
-    extFirefox: "ملف فايرفوكس",
-    extNote: "تواصل محلي فقط. بلا خادم، بلا حساب، وبلا وصول لتبويبات لم تخترها.",
-    extAutoTitle: "أو ثبّتها من الطرفية",
-    extAutoLead:
-      "تفضل سطر الأوامر؟ هذا يكتب السياسة المحلية نفسها من الموقع.",
-    extAutoNote: "يطلب كلمة المرور مرة واحدة على لينكس وماك. بلا صلاحيات مدير على ويندوز.",
-    extCopy: "انسخ الأمر",
-    extCopied: "تم النسخ",
-    extManual: "أو ثبّت الملف يدوياً",
-
-    featTitle: "تطبيق صغير، أساس متين",
-    featLead: "الأجزاء التي لا تلاحظها إلا عند غيابها.",
-    feat1Title: "تحديثات موقّعة",
-    feat1Body:
-      "كل إصدار موقّع ويُتحقق منه قبل التثبيت. فشل التحقق يوقف التحديث بدل تشغيله.",
-    feat2Title: "استئناف حقيقي",
-    feat2Body:
-      "أغلق التطبيق في منتصف ملف بحجم 12 GB. كل اتصال يستأنف من موضعه عند التشغيل.",
-    feat3Title: "مكتبات تبقى محدّثة",
-    feat3Body:
-      "زر واحد يثبّت أو يحدّث yt-dlp وffmpeg وDeno. الفحص التلقائي يعمل عند التشغيل وكل ست ساعات، ومفتاح واحد يوقفه.",
-    feat4Title: "يُكمل ما بدأه",
-    feat4Body:
-      "إذا فشلت خطوة الغلاف أو الترجمة بعد وصول الوسائط إلى القرص، يُحفظ الملف المنتهي ويُضاف إلى السجل.",
-    feat5Title: "مشغل مدمج",
-    feat5Body:
-      "شغّل الفيديو والصوت داخل زيلرا، بتحكم بالسرعة وإعادة تجهيز للحاويات غير المدعومة أصلاً.",
-    feat6Title: "فئات ذكية",
-    feat6Body:
-      "الملفات المنتهية تصل وحدها إلى الفيديو أو الصوت أو البرامج أو المستندات أو المضغوط أو الصور.",
-    feat7Title: "نمط السلحفاة",
-    feat7Body:
-      "مفتاح واحد يخفض كل التنزيلات، فتتوقف المكالمات وشبكة Wi-Fi المشتركة عن التنافس.",
-    feat8Title: "ثنائي اللغة بالتصميم",
-    feat8Body:
-      "كل نص يأتي بالعربية والإنجليزية، بتخطيط RTL مبني على خصائص CSS منطقية لا على حيلة معكوسة.",
-
-    specTitle: "ما يصل اليوم",
-    specLead: "لا وعود خارطة طريق هنا. هذه قدرات البناء الحالي.",
-    specEngine: "المحركات",
-    specEngineValue: "منزّل HTTP مجزّأ · yt-dlp",
-    specConnections: "الاتصالات",
-    specConnectionsValue: "من 1 إلى 16 طلب نطاقات متوازٍ",
-    specConcurrent: "التزامن",
-    specConcurrentValue: "من 1 إلى 6 تنزيلات، إلغاء مستقل لكل عنصر",
-    specResume: "الاستئناف",
-    specResumeValue: "ملفات أجزاء لكل قطعة · yt-dlp -c",
-    specFormats: "الصيغ",
-    specFormatsValue: "حتى 4K · MP3 وM4A وOpus وFLAC وWAV",
-    specPlayer: "المشغل",
-    specPlayerValue: "خادم نطاقات HTTP 206 مدمج",
-    specExtension: "الإضافة",
-    specExtensionValue: "كروم وإيدج وبرايف وأوبرا وفيفالدي وفايرفوكس",
-    specStorage: "التخزين",
-    specStorageValue: "SQLite محلي: القائمة والإعدادات والسجل",
-    specLanguages: "اللغات",
-    specLanguagesValue: "العربية والإنجليزية بدعم RTL كامل",
-    specPlatforms: "الأنظمة",
-    specPlatformsValue: "لينكس · ويندوز · ماك",
-    specLicense: "الرخصة",
-    specLicenseValue: "MIT",
-
-    faqTitle: "أسئلة تُطرح أولاً",
-    faqLead: "أجوبة قصيرة، بلا تسويق.",
-    faq1Q: "هل يرسل زيلرا روابطي إلى أي مكان؟",
-    faq1A:
-      "لا. القائمة والسجل والإعدادات في ملف SQLite محلي واحد، والطلبات تخرج من جهازك مباشرة إلى المضيف الذي طلبته.",
-    faq2Q: "هل يجب أن أثبّت yt-dlp أو ffmpeg بنفسي؟",
-    faq2A:
-      "لا. الأداة الناقصة تُحمَّل ويُتحقق من بصمتها وتُحفظ داخل مجلد بيانات زيلرا. وأي نسخة موجودة في PATH تُكتشف وتظهر في الإعدادات.",
-    faq3Q: "ماذا يحدث إذا انقطع التنزيل؟",
-    faq3A:
-      "تبقى ملفات الأجزاء على القرص ويُستعاد العنصر عند التشغيل. الملفات المباشرة تستأنف قطعة بقطعة، والوسائط تكمل عبر yt-dlp -c.",
-    faq4Q: "ماذا تطلب الإضافة من المتصفح؟",
-    faq4A:
-      "Native Messaging وقوائم السياق والتبويب النشط والتخزين والإشعارات. لا تقرأ سجلك ولا تطلب الوصول إلى كل المواقع.",
-
-    dlTitle: "نزّل زيلرا",
-    dlLead:
-      "اختر حزمة نظامك. لينكس بحزم .deb وAppImage، وويندوز بمثبّت، وماك بملف DMG.",
-    dlAll: "كل الإصدارات",
-    dlNote: "بناءات موقّعة · بصمات تُنشر مع كل إصدار",
-    platformLinux: "لينكس",
-    platformWindows: "ويندوز",
-    platformMac: "ماك",
-    platformUnknown: "نظامك",
-
-    footerTagline: "استوديو تنزيل محلي أولاً للينكس وويندوز وماك.",
-    footerProduct: "المنتج",
-    footerResources: "المصادر",
-    footerInstall: "التثبيت",
-    footerReleases: "الإصدارات",
-    footerDocs: "التوثيق",
-    footerLicenseLink: "الرخصة",
-    footerIssues: "المشاكل",
-    footerRights: "مبني بـ Tauri وRust وReact.",
-  },
+  footerTagline:
+    "A download manager that runs on your computer. English and Arabic.",
+  footerProduct: "Product",
+  footerResources: "Resources",
+  footerInstall: "Install",
+  footerDocs: "Documentation",
+  footerReleases: "Releases",
+  footerLicenseLink: "License",
+  footerIssues: "Issues",
+  footerVersion: "Version",
+  footerRights: "Built with Tauri, Rust and React.",
 } as const;
 
-type Copy = Record<keyof (typeof copy)["en"], string>;
+type Copy = Record<keyof typeof en, string>;
+
+const ar: Copy = {
+  navLabel: "الأقسام",
+  navHow: "كيف يعمل",
+  navApp: "التطبيق",
+  navExtension: "الإضافة",
+  navQuestions: "أسئلة",
+  navDownload: "تحميل",
+
+  themeLabel: "المظهر",
+  light: "فاتح",
+  dark: "داكن",
+  system: "النظام",
+  langLabel: "اللغة",
+
+  heroEyebrow: "تطبيق لسطح المكتب · لينكس وويندوز وماك",
+  heroTitle1: "كل رابط.",
+  heroTitle2: "قائمة واحدة.",
+  heroLead:
+    "زيلرا مدير تنزيلات يعمل على حاسوبك. ينزّل الملفات الكبيرة على أجزاء، ويكمل من حيث توقف، ويحفظ كل تنزيل في قائمة واحدة. بلا حساب وبلا سحابة.",
+  downloadFor: "نزّل نسخة",
+  addToBrowser: "أضفها إلى المتصفح",
+  heroPlatformNote: "حزم لينكس وويندوز وماك منشورة على صفحة الإصدارات في GitHub.",
+  heroReleaseLabel: "الإصدار الحالي",
+  heroChecksumLine: "بصمة SHA-256 مع كل إصدار",
+  heroSource: "المصدر على GitHub",
+  heroLicenseNote: "رخصة MIT · مجاني",
+
+  folioHow: "01 · كيف يعمل",
+  benefitsTitle: "ما يفعله، بلا كلام زائد.",
+  benefitsLead: "أربعة أشياء تلاحظها في أول ملف كبير.",
+  benefit1Title: "الملفات الكبيرة تتوقف عن الزحف",
+  benefit1Body:
+    "ينزّل زيلرا الملف عبر عدة اتصالات في الوقت نفسه، فلا يعني الموقع البطيء أن ينتظرك الملف طويلاً.",
+  benefit2Title: "قائمة واحدة لكل شيء",
+  benefit2Body:
+    "الصق رابطاً من أي تطبيق فيصل إلى القائمة نفسها. أوقف صفاً أو ألغِه أو دع القائمة كلها تكمل.",
+  benefit3Title: "يتذكر من أين توقف",
+  benefit3Body:
+    "أغلق الحاسوب في منتصف ملف. افتحه مرة أخرى فيكمل كل تنزيل من الموضع الذي وصل إليه.",
+  benefit4Title: "لا شيء يخرج من حاسوبك",
+  benefit4Body:
+    "بلا تسجيل ولا مزامنة ولا إحصاءات. روابطك وسجلك وإعداداتك في مجلد على قرصك.",
+
+  folioApp: "02 · التطبيق",
+  surfacesTitle: "ثلاث شاشات. بلا شيء تتعلمه.",
+  surfacesLead: "أول تنزيل هو الشرح.",
+  surface1Title: "شكل 1 — قائمة التنزيلات",
+  surface1Body:
+    "كل تنزيل في قائمة واحدة، بالترتيب الذي أضفته به. كل صف يعرض الاسم والمكان الذي سيصل إليه والمسافة المقطوعة والسرعة الآن. حين ينتهي الملف يبقى صفه في مكانه: افتحه أو أظهره في مدير الملفات أو شغّله في المشغّل المدمج، بلا بحث في مجلد التنزيلات.",
+  surface2Title: "شكل 2 — زر المتصفح",
+  surface2Body:
+    "على صفحة فيها ملف أو فيديو، اضغط زيلرا. تعرض النافذة ما تحمله الصفحة وتنتظرك. لا تبدأ تنزيلاً من نفسها. يذهب الرابط مباشرة إلى التطبيق على الجهاز نفسه. لا شيء في المنتصف ولا حساب.",
+  surface3Title: "شكل 3 — الصفحة كلها",
+  surface3Body:
+    "بعض الصفحات تخفي اثني عشر ملفاً خلف اثني عشر رابطاً. افتح أداة الصفحة فيعرض زيلرا كل ملف وفيديو يراه، مع الحجم والنوع. اختر ما تريد وأرسله إلى القائمة دفعة واحدة. يقرأ التبويب الذي فتحته عليه فقط.",
+  surfaceLiveLink: "افتح الواجهة الحقيقية في متصفحك",
+
+  folioExtension: "03 · الإضافة",
+  extTitle: "زر، لا برنامج تنزيل ثانٍ.",
+  extLead:
+    "الإضافة تجد الرابط وتسلّمه إلى زيلرا على حاسوبك. لا تنزّل شيئاً بنفسها.",
+  matrixBrowser: "المتصفح",
+  matrixBuild: "النسخة",
+  matrixDownload: "التنزيل",
+  matrixChromium: "كروم",
+  matrixChromiumBrowsers: "كروم، إيدج، برايف، أوبرا، فيفالدي",
+  matrixFirefox: "فايرفوكس",
+  matrixFirefoxBuild: "فايرفوكس",
+  matrixSafari: "سفاري",
+  matrixSafariNote: "غير مدعوم. التطبيق المكتبي يعمل على ماك.",
+  matrixNone: "—",
+  extChromeZip: "ملف كروم",
+  extFirefoxZip: "ملف فايرفوكس",
+  extMatrixNote: "فايرفوكس له ملفه الخاص. وأوبرا تحتاج التثبيت اليدوي دائماً.",
+  extStep1Title: "ثبّت التطبيق أولاً",
+  extStep1Body:
+    "الإضافة تحتاج زيلرا على جهازك. خذ حزمة نظامك من هذه الصفحة ثم عُد.",
+  extStep2Title: "نزّل الملف المضغوط",
+  extStep2Body:
+    "ملف كروم يغطي كروم وإيدج وبرايف وأوبرا وفيفالدي. وفايرفوكس له الملف الآخر. الملفان على هذه الصفحة، لا في متجر.",
+  extStep3Title: "أضفه في متصفح كروم",
+  extStep3Body:
+    "فكّ ضغط ملف كروم. افتح صفحة الإضافات في متصفحك، شغّل وضع المطوّر، اختر «تحميل إضافة غير مضغوطة» وحدّد المجلد.",
+  extStep4Title: "أضفه في فايرفوكس",
+  extStep4Body:
+    "فكّ ضغط ملف فايرفوكس. افتح صفحة التصحيح، اختر «تحميل إضافة مؤقتة» وحدّد manifest.json داخل المجلد. يبقيها فايرفوكس حتى إغلاق المتصفح، فأضفه مرة أخرى بعد إعادة التشغيل.",
+  extManagedTitle: "لأكثر من جهاز",
+  extManagedLead:
+    "برنامج صغير يثبّت التطبيق ويضيف الإضافة إلى المتصفح ويسمح بها، فلا يضطر أحد إلى تحميلها بيده.",
+  extManagedNote:
+    "يطلب كلمة المرور مرة واحدة على لينكس وماك. وبلا صلاحيات مدير على ويندوز.",
+  commandLabel: "سكربت التثبيت",
+  extCopy: "انسخ",
+  extCopied: "تم النسخ",
+
+  folioDownload: "04 · التنزيل",
+  dlTitle: "نزّل زيلرا",
+  dlLead:
+    "حزم الأنظمة الثلاثة من المصدر نفسه. وإن أخطأت الصفحة في تخمين نظامك فاختر حزمة أدناه.",
+  dlAll: "كل الإصدارات",
+  dlNote: "تُنشر البصمات مع كل إصدار. تحقق من الملف قبل تثبيته.",
+  dlChecksums: "SHA256SUMS",
+  platformLinux: "لينكس",
+  platformWindows: "ويندوز",
+  platformMac: "ماك",
+  platformAppImage: "لينكس AppImage",
+  platformDeb: "لينكس deb",
+  platformUnknown: "نظامك",
+
+  folioFaq: "05 · الأسئلة",
+  faqTitle: "أسئلة بأجوبة واضحة",
+  faqLead: "وإن لم تجد سؤالك، فالمشاكل مفتوحة على GitHub.",
+  faq1Q: "كم يكلّف زيلرا؟",
+  faq1A:
+    "لا شيء. مفتوح المصدر برخصة MIT، بلا حساب وبلا نسخة تجريبية وبلا نسخة مدفوعة.",
+  faq2Q: "أين تذهب روابطي وتنزيلاتي؟",
+  faq2A:
+    "تبقى على حاسوبك. التنزيل يمرّ من الموقع إلى قرصك، والقائمة والسجل والإعدادات في مجلد محلي واحد. بلا مزامنة وبلا إحصاءات. والصفحة نفسها تسأل GitHub عن آخر إصدار، وهذا هو الطلب الخارجي الوحيد.",
+  faq3Q: "هل أستطيع إغلاق التطبيق أثناء التنزيل؟",
+  faq3A:
+    "نعم. كل جزء من الملف يحفظ موضعه على القرص، والتشغيل التالي يكمل من هناك. لا تبدأ من الصفر.",
+  faq4Q: "ماذا أستطيع أن أنزّل؟",
+  faq4A:
+    "أي ملف لديك رابطه، بأي حجم. وفي صفحات الفيديو تختار الجودة التي تريد، وتحفظ الصوت أو قوائم التشغيل أو الترجمات إن وُجدت.",
+  faq5Q: "أي الأنظمة مدعومة؟",
+  faq5A:
+    "لينكس بحزم .deb وAppImage، وويندوز بمثبّت، وماك بملف DMG. والثلاثة مبنية من المصدر نفسه وفي الوقت نفسه.",
+  faq6Q: "هل أحتاج إضافة المتصفح؟",
+  faq6A:
+    "لا. الصق الرابط في التطبيق وينزل. الإضافة توفّر عليك النسخ واللصق فقط، وتدعك تختار مما تعرضه الصفحة.",
+  faq7Q: "كيف أثبّت الإضافة بلا متجر؟",
+  faq7A:
+    "نزّل الملف المضغوط لمتصفحك من هذه الصفحة، فكّ ضغطه، ثم حمّل المجلد من صفحة الإضافات في المتصفح. متصفحات كروم تأخذ ملف كروم، وفايرفوكس له ملفه.",
+  faq8Q: "هل تعمل في سفاري؟",
+  faq8A:
+    "لا. الإضافة مبنية لكروم وفايرفوكس. والتطبيق المكتبي يعمل على ماك، فتستطيع لصق الرابط فيه.",
+
+  footerTagline: "مدير تنزيلات يعمل على حاسوبك. بالعربية والإنجليزية.",
+  footerProduct: "المنتج",
+  footerResources: "المصادر",
+  footerInstall: "التثبيت",
+  footerDocs: "التوثيق",
+  footerReleases: "الإصدارات",
+  footerLicenseLink: "الرخصة",
+  footerIssues: "المشاكل",
+  footerVersion: "الإصدار",
+  footerRights: "مبني بـ Tauri وRust وReact.",
+};
+
+const copy: Record<Lang, Copy> = { en, ar };
 
 const INSTALL_COMMANDS = {
   linux: "curl -fsSL https://zylra.aetherdz.cv/extension/install-linux.sh | bash",
@@ -392,15 +335,44 @@ const DEMO =
   (BASE === "/" ? "https://aetherdz.github.io/zylra/app/" : `${BASE}app/`);
 
 const REPO = "Aetherdz/zylra";
+const REPO_URL = `https://github.com/${REPO}`;
 const RELEASES = `https://github.com/${REPO}/releases/latest`;
+const CHECKSUMS = `https://github.com/${REPO}/releases/latest/download/SHA256SUMS`;
 const API = `https://api.github.com/repos/${REPO}/releases/latest`;
 
-const SHOTS: Array<{ key: Shot; file: string }> = [
-  { key: "dark", file: "zylra-downloads-dark.png" },
-  { key: "rtl", file: "zylra-downloads-rtl.png" },
-  { key: "player", file: "zylra-player.png" },
-  { key: "settings", file: "zylra-settings.png" },
+const CHROMIUM_PATHS = [
+  "chrome://extensions",
+  "edge://extensions",
+  "brave://extensions",
+  "opera://extensions",
+  "vivaldi://extensions",
+] as const;
+
+const FIREFOX_PATH = "about:debugging#/runtime/this-firefox";
+
+const SECTION_IDS = ["how", "app", "extension", "download", "faq"] as const;
+type SectionId = (typeof SECTION_IDS)[number];
+
+const NAV: Array<{ id: SectionId; key: keyof Copy }> = [
+  { id: "how", key: "navHow" },
+  { id: "app", key: "navApp" },
+  { id: "extension", key: "navExtension" },
+  { id: "faq", key: "navQuestions" },
 ];
+
+const QUEUE_ROWS = [
+  { name: "archive.tar.zst", where: "~/Downloads", progress: 72, speed: "8.4 MB/s" },
+  { name: "training-set.zip", where: "~/Downloads", progress: 46, speed: "5.1 MB/s" },
+  { name: "lecture-04.mp4", where: "~/Videos", progress: 88, speed: "2.7 MB/s" },
+  { name: "manual.pdf", where: "~/Documents", progress: 100, speed: "—" },
+] as const;
+
+const GRABBER_ROWS = [
+  { name: "clip-01.mp4", size: "180 MB", type: "MP4", checked: true },
+  { name: "clip-02.mp4", size: "204 MB", type: "MP4", checked: true },
+  { name: "lecture.pdf", size: "2.1 MB", type: "PDF", checked: true },
+  { name: "notes.txt", size: "4 KB", type: "TXT", checked: false },
+] as const;
 
 function detectPlatform(): "linux" | "windows" | "macos" | "unknown" {
   const value = navigator.userAgent.toLowerCase();
@@ -433,25 +405,27 @@ function pickAsset(
   return null;
 }
 
+type PlatformAssetKind = "windows" | "macos" | "appimage" | "deb";
+
 function listPlatformAssets(
   release: Release | null,
-): Array<{ label: string; name: string; url: string }> {
+): Array<{ kind: PlatformAssetKind; name: string; url: string }> {
   if (!release) return [];
   const assets = release.assets.filter(
     (asset) => !/sha256|sig|latest\.json/i.test(asset.name),
   );
-  const targets: Array<{ label: string; pattern: RegExp }> = [
-    { label: "Windows", pattern: /\.exe$/i },
-    { label: "macOS", pattern: /\.dmg$/i },
-    { label: "Linux · AppImage", pattern: /\.appimage$/i },
-    { label: "Linux · deb", pattern: /\.deb$/i },
+  const targets: Array<{ kind: PlatformAssetKind; pattern: RegExp }> = [
+    { kind: "windows", pattern: /\.exe$/i },
+    { kind: "macos", pattern: /\.dmg$/i },
+    { kind: "appimage", pattern: /\.appimage$/i },
+    { kind: "deb", pattern: /\.deb$/i },
   ];
-  const out: Array<{ label: string; name: string; url: string }> = [];
+  const out: Array<{ kind: PlatformAssetKind; name: string; url: string }> = [];
   for (const target of targets) {
     const found = assets.find((asset) => target.pattern.test(asset.name));
     if (found) {
       out.push({
-        label: target.label,
+        kind: target.kind,
         name: found.name,
         url: found.browser_download_url,
       });
@@ -496,19 +470,267 @@ function useRelease() {
   return release;
 }
 
+function useScrolled(): boolean {
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  return scrolled;
+}
+
+function useActiveSection(ids: readonly string[]): string {
+  const [active, setActive] = useState<string>(ids[0] ?? "");
+  useEffect(() => {
+    const nodes = ids
+      .map((id) => document.getElementById(id))
+      .filter((node): node is HTMLElement => Boolean(node));
+    if (!nodes.length || !("IntersectionObserver" in window)) return;
+    const visible = new Set<string>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) visible.add(entry.target.id);
+          else visible.delete(entry.target.id);
+        }
+        const first = ids.find((id) => visible.has(id));
+        if (first) setActive(first);
+      },
+      { rootMargin: "-18% 0px -70% 0px", threshold: 0 },
+    );
+    nodes.forEach((node) => observer.observe(node));
+    return () => observer.disconnect();
+  }, [ids]);
+  return active;
+}
+
+function useReveal(resetKey?: string): void {
+  useEffect(() => {
+    const nodes = Array.from(document.querySelectorAll<HTMLElement>("[data-reveal]"));
+    const reduce =
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
+    if (reduce || !("IntersectionObserver" in window)) {
+      nodes.forEach((node) => node.classList.add("is-in"));
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          entry.target.classList.add("is-in");
+          observer.unobserve(entry.target);
+        }
+      },
+      { threshold: 0.08, rootMargin: "0px 0px -6% 0px" },
+    );
+    nodes.forEach((node) => observer.observe(node));
+    return () => observer.disconnect();
+  }, [resetKey]);
+}
+
 function initial<K extends string>(key: string, allowed: readonly K[], fallback: K): K {
   if (typeof window === "undefined") return fallback;
   const value = new URLSearchParams(window.location.search).get(key);
   return allowed.includes(value as K) ? (value as K) : fallback;
 }
 
+function storedTheme(): ThemePref | null {
+  if (typeof window === "undefined") return null;
+  const value = new URLSearchParams(window.location.search).get("theme");
+  if (value === "light" || value === "dark" || value === "system") return value;
+  try {
+    const saved = window.localStorage.getItem("zylra-theme");
+    if (saved === "light" || saved === "dark" || saved === "system") return saved;
+  } catch {
+    // Storage can be unavailable; fall through to the system preference.
+  }
+  return null;
+}
+
+function initialThemePref(): ThemePref {
+  return storedTheme() ?? "system";
+}
+
+function resolveTheme(pref: ThemePref): Theme {
+  if (pref !== "system") return pref;
+  if (typeof window === "undefined") return "light";
+  return window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ? "dark" : "light";
+}
+
+function DownloadGlyph({ size = 15 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3.8v10.4" />
+      <path d="m7.8 10.4 4.2 4.2 4.2-4.2" />
+      <path d="M4.8 18.4h14.4" />
+    </svg>
+  );
+}
+
+function ArrowGlyph() {
+  return (
+    <svg className="arrow" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 8h9.5" />
+      <path d="m9.2 4.2 4 3.8-4 3.8" />
+    </svg>
+  );
+}
+
+function CopyGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="8.5" y="8.5" width="11" height="11" rx="0" />
+      <path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" />
+    </svg>
+  );
+}
+
+function CheckGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m5 12.5 4.5 4.5L19 7" />
+    </svg>
+  );
+}
+
+function GitHubGlyph({ size = 15 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <path
+        fill="currentColor"
+        d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.4 7.4 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"
+      />
+    </svg>
+  );
+}
+
+function BrandGlyph({ size = 20 }: { size?: number }) {
+  return (
+    <svg
+      className="brand-glyph"
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinejoin="miter"
+      aria-hidden="true"
+    >
+      <path d="M4.5 5h15L4.5 19h15" />
+    </svg>
+  );
+}
+
+function ThemeGlyph({ pref }: { pref: ThemePref }) {
+  if (pref === "light") {
+    return (
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 3.2v2M12 18.8v2M3.2 12h2M18.8 12h2M5.8 5.8l1.4 1.4M16.8 16.8l1.4 1.4M18.2 5.8l-1.4 1.4M7.2 16.8l-1.4 1.4" />
+      </svg>
+    );
+  }
+  if (pref === "dark") {
+    return (
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+        <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3.5" y="4.5" width="17" height="11.5" />
+      <path d="M9 20h6M12 16v4" />
+    </svg>
+  );
+}
+
+function ShellCommand({ command }: { command: string }) {
+  const parts = command.split("/");
+  return (
+    <code dir="ltr">
+      {parts.map((part, index) => (
+        <span key={`${index}-${part}`}>
+          {index > 0 ? (
+            <>
+              /<wbr />
+            </>
+          ) : null}
+          {part}
+        </span>
+      ))}
+    </code>
+  );
+}
+
+function QueueSchematic() {
+  return (
+    <div className="schematic-panel queue" aria-hidden="true">
+      {QUEUE_ROWS.map((row) => (
+        <div className="queue-row" key={row.name}>
+          <div className="queue-id">
+            <span className="queue-name" dir="ltr">{row.name}</span>
+            <span className="queue-where mono" dir="ltr">{row.where}</span>
+          </div>
+          <div className="queue-progress">
+            <span className="queue-track">
+              <span className="queue-fill" style={{ width: `${row.progress}%` }} />
+            </span>
+            <span className="queue-pct mono" dir="ltr">{row.progress}%</span>
+          </div>
+          <span className="queue-speed mono" dir="ltr">{row.speed}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PopupSchematic() {
+  return (
+    <div className="schematic-panel popup-wrap" aria-hidden="true">
+      <div className="popup">
+        <p className="popup-eyebrow">ON THIS PAGE</p>
+        <p className="popup-title">Lecture 04 — Systems</p>
+        <p className="popup-meta mono" dir="ltr">1080p · 412 MB</p>
+        <span className="popup-send">Send to Zylra</span>
+        <p className="popup-caption">reads only this tab · never starts alone</p>
+      </div>
+    </div>
+  );
+}
+
+function GrabberSchematic() {
+  return (
+    <div className="schematic-panel grabber" aria-hidden="true">
+      <div className="grab-row grab-head">
+        <span className="grab-check" />
+        <span>File</span>
+        <span>Size</span>
+        <span>Type</span>
+      </div>
+      {GRABBER_ROWS.map((row) => (
+        <div className="grab-row" key={row.name}>
+          <span className={`grab-check${row.checked ? " is-checked" : ""}`} />
+          <span className="grab-name" dir="ltr">{row.name}</span>
+          <span className="grab-meta mono" dir="ltr">{row.size}</span>
+          <span className="grab-meta mono" dir="ltr">{row.type}</span>
+        </div>
+      ))}
+      <div className="grab-foot">
+        <span>3 selected</span>
+        <span className="grab-add">Add to queue</span>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [lang, setLang] = useState<Lang>(() => initial("lang", ["en", "ar"], "en"));
-  const [theme, setTheme] = useState<Theme>(() => initial("theme", ["light", "dark"], "light"));
-  const [accent, setAccent] = useState<Accent>(() =>
-    initial("accent", ["emerald", "sky", "vermilion", "cobalt"], "emerald"),
-  );
-  const [shot, setShot] = useState<Shot>("dark");
+  const [themePref, setThemePref] = useState<ThemePref>(initialThemePref);
+  const [theme, setTheme] = useState<Theme>(() => resolveTheme(initialThemePref()));
   const [copied, setCopied] = useState(false);
   const [installOs, setInstallOs] = useState<"linux" | "windows" | "macos">(() => {
     const detected = detectPlatform();
@@ -516,20 +738,46 @@ export default function App() {
   });
   const release = useRelease();
   const platform = useMemo(detectPlatform, []);
-  const t: Copy = copy[lang] as Copy;
+  const t: Copy = copy[lang];
+  const scrolled = useScrolled();
+  const active = useActiveSection(SECTION_IDS);
+  useReveal(lang);
 
   useEffect(() => {
     const root = document.documentElement;
     root.lang = lang;
     root.dir = lang === "ar" ? "rtl" : "ltr";
-    root.dataset.theme = theme;
-    root.dataset.accent = accent;
-  }, [lang, theme, accent]);
+  }, [lang]);
 
-  const version = (release?.tag_name ?? "").replace(/^v/, "");
-  const heroMeta = version
-    ? t.heroMeta.replace("{version}", version)
-    : t.heroMetaFallback;
+  useEffect(() => {
+    const root = document.documentElement;
+    const media = window.matchMedia?.("(prefers-color-scheme: dark)");
+    const apply = () => {
+      const next = resolveTheme(themePref);
+      setTheme(next);
+      root.dataset.theme = next;
+      try {
+        window.localStorage.setItem("zylra-theme", themePref);
+      } catch {
+        // Storage can be unavailable; the preference still applies for this visit.
+      }
+    };
+    apply();
+    if (themePref === "system" && media) {
+      media.addEventListener("change", apply);
+      return () => media.removeEventListener("change", apply);
+    }
+  }, [themePref]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const id = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(id);
+  }, [copied]);
+
+  // The site ships with the desktop package; releases may lag behind the
+  // version in website/package.json, so the displayed number is pinned.
+  const version = "0.5.3";
   const asset = pickAsset(release, platform);
   const platformLabel =
     platform === "windows"
@@ -541,14 +789,48 @@ export default function App() {
           : t.platformUnknown;
   const platforms = listPlatformAssets(release);
   const ext = extensionAssets(release);
+  const chromeZip = ext.chrome ?? `${BASE}extension/zylra-extension-1.0.2-chrome.zip`;
+  const firefoxZip = ext.firefox ?? `${BASE}extension/zylra-extension-1.0.2-firefox.zip`;
+  const demoHref = `${DEMO}?demo&theme=${theme}&lang=${lang}`;
+  const themeLabel =
+    themePref === "light" ? t.light : themePref === "dark" ? t.dark : t.system;
 
-  const shotLabels: Record<Shot, string> = {
-    dark: t.shotDark,
-    rtl: t.shotRtl,
-    player: t.shotPlayer,
-    settings: t.shotSettings,
-  };
-  const activeShot = SHOTS.find((entry) => entry.key === shot) ?? SHOTS[0];
+  const benefits: Array<[string, string]> = [
+    [t.benefit1Title, t.benefit1Body],
+    [t.benefit2Title, t.benefit2Body],
+    [t.benefit3Title, t.benefit3Body],
+    [t.benefit4Title, t.benefit4Body],
+  ];
+
+  const surfaces: Array<[string, string]> = [
+    [t.surface1Title, t.surface1Body],
+    [t.surface2Title, t.surface2Body],
+    [t.surface3Title, t.surface3Body],
+  ];
+
+  const steps: Array<[string, string]> = [
+    [t.extStep1Title, t.extStep1Body],
+    [t.extStep2Title, t.extStep2Body],
+    [t.extStep3Title, t.extStep3Body],
+    [t.extStep4Title, t.extStep4Body],
+  ];
+
+  const faqs: Array<[string, string]> = [
+    [t.faq1Q, t.faq1A],
+    [t.faq2Q, t.faq2A],
+    [t.faq3Q, t.faq3A],
+    [t.faq4Q, t.faq4A],
+    [t.faq5Q, t.faq5A],
+    [t.faq6Q, t.faq6A],
+    [t.faq7Q, t.faq7A],
+    [t.faq8Q, t.faq8A],
+  ];
+
+  function cycleTheme() {
+    setThemePref((pref) =>
+      pref === "light" ? "dark" : pref === "dark" ? "system" : "light",
+    );
+  }
 
   return (
     <div className="site">
@@ -556,162 +838,143 @@ export default function App() {
         {lang === "ar" ? "تجاوز إلى المحتوى" : "Skip to content"}
       </a>
 
-      <header className="site-header">
+      <header className={`site-header${scrolled ? " is-scrolled" : ""}`}>
         <div className="wrap header-inner">
           <a className="brand" href="#top" aria-label="Zylra">
-            <BrandMark size={30} />
-            <span>Zylra</span>
+            <BrandGlyph />
+            <span className="brand-name">Zylra</span>
           </a>
 
-          <nav className="nav-links" aria-label="Sections">
-            <a href="#how">{t.navHow}</a>
-            <a href="#engine">{t.navEngine}</a>
-            <a href="#interface">{t.navInterface}</a>
-            <a href="#extension">{t.navExtension}</a>
-            <a href="#download">{t.navDownload}</a>
+          <nav className="nav-links" aria-label={t.navLabel}>
+            {NAV.map((item) => (
+              <a
+                key={item.id}
+                href={`#${item.id}`}
+                aria-current={active === item.id ? "true" : undefined}
+              >
+                {t[item.key]}
+              </a>
+            ))}
           </nav>
 
           <div className="header-controls">
             <button
               type="button"
               className="icon-btn"
-              onClick={() => setTheme(theme === "light" ? "dark" : "light")}
-              aria-label={`${t.themeLabel}: ${theme === "light" ? t.light : t.dark}`}
-              title={`${t.themeLabel}: ${theme === "light" ? t.light : t.dark}`}
+              onClick={cycleTheme}
+              aria-label={`${t.themeLabel}: ${themeLabel}`}
+              title={`${t.themeLabel}: ${themeLabel}`}
             >
-              {theme === "light" ? (
-                <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
-                  <path
-                    d="M12 4.5v-2M12 21.5v-2M4.5 12h-2M21.5 12h-2M6.7 6.7 5.3 5.3M18.7 18.7l-1.4-1.4M17.3 6.7l1.4-1.4M5.3 18.7l1.4-1.4"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                  />
-                  <circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" strokeWidth="1.6" />
-                </svg>
-              ) : (
-                <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
-                  <path
-                    d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              )}
+              <ThemeGlyph pref={themePref} />
             </button>
+
             <div className="lang-toggle" role="group" aria-label={t.langLabel}>
               <button
                 type="button"
                 className={lang === "en" ? "active" : ""}
                 onClick={() => setLang("en")}
+                aria-pressed={lang === "en"}
               >
                 EN
               </button>
+              <span className="lang-divider" aria-hidden="true">│</span>
               <button
                 type="button"
                 className={lang === "ar" ? "active" : ""}
                 onClick={() => setLang("ar")}
+                aria-pressed={lang === "ar"}
               >
                 ع
               </button>
             </div>
-            <a
-              className="icon-btn"
-              href={`https://github.com/${REPO}`}
-              target="_blank"
-              rel="noreferrer"
-              aria-label={t.navSource}
-              title={t.navSource}
-            >
-              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                <path
-                  fill="currentColor"
-                  d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.4 7.4 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"
-                />
-              </svg>
+
+            <a className="header-cta" href="#download" aria-label={t.navDownload}>
+              <DownloadGlyph size={14} />
+              <span>{t.navDownload}</span>
             </a>
           </div>
         </div>
       </header>
 
+      <div className="rail" aria-hidden="true">
+        <div className="rail-fill">
+          <span className="rail-head" />
+        </div>
+      </div>
+
       <main id="main">
         <section className="hero" id="top">
           <div className="wrap hero-grid">
             <div className="hero-copy">
-              <p className="hero-meta">{heroMeta}</p>
-              <h1>{t.heroTitle}</h1>
+              <p className="eyebrow">{t.heroEyebrow}</p>
+              <h1>
+                <span>{t.heroTitle1}</span>
+                <span>{t.heroTitle2}</span>
+              </h1>
               <p className="hero-lead">{t.heroLead}</p>
+
               <div className="hero-actions">
-                <a className="btn btn-solid" href={asset?.url ?? RELEASES} target="_blank" rel="noreferrer">
-                  {t.downloadFor} {platformLabel}
+                <a className="btn-primary" href={asset?.url ?? RELEASES} target="_blank" rel="noreferrer">
+                  <DownloadGlyph />
+                  <span>
+                    {t.downloadFor} {platformLabel}
+                  </span>
                 </a>
-                <a className="btn btn-ghost" href={RELEASES} target="_blank" rel="noreferrer">
-                  {t.viewAll}
+                <a className="text-link hero-secondary" href="#extension">
+                  <span>{t.addToBrowser}</span>
+                  <ArrowGlyph />
                 </a>
               </div>
-              <p className="hero-note">
-                {asset ? (
-                  <>
-                    <span className="file" dir="ltr">{asset.name}</span> · {t.heroNote}
-                  </>
-                ) : release ? (
-                  <>
-                    {t.latestRelease} <span dir="ltr">{release.tag_name}</span> · {t.heroNote}
-                  </>
-                ) : (
-                  t.heroNote
-                )}
-              </p>
+
+              <p className="hero-note">{t.heroPlatformNote}</p>
             </div>
 
-            <div className="hero-visual">
-              <img
-                src={`${BASE}screenshots/${SHOTS[0].file}`}
-                alt={t.shotDark}
-                width={2360}
-                height={1600}
-                loading="eager"
-              />
-            </div>
-          </div>
-
-          <div className="wrap stats">
-            <div>
-              <strong>16</strong>
-              <span>{t.statConnections}</span>
-            </div>
-            <div>
-              <strong>6</strong>
-              <span>{t.statConcurrent}</span>
-            </div>
-            <div>
-              <strong>3</strong>
-              <span>{t.statPlatforms}</span>
-            </div>
-            <div>
-              <strong>2</strong>
-              <span>{t.statLanguages}</span>
-            </div>
+            <aside className="plate" aria-label={t.heroReleaseLabel}>
+              <p className="plate-label">{t.heroReleaseLabel}</p>
+              <p className="plate-version mono" dir="ltr">v{version}</p>
+              <dl className="plate-list">
+                <div className="plate-row">
+                  <dt>{t.platformLinux}</dt>
+                  <dd className="mono" dir="ltr">.deb · AppImage</dd>
+                </div>
+                <div className="plate-row">
+                  <dt>{t.platformWindows}</dt>
+                  <dd className="mono" dir="ltr">.exe</dd>
+                </div>
+                <div className="plate-row">
+                  <dt>{t.platformMac}</dt>
+                  <dd className="mono" dir="ltr">.dmg</dd>
+                </div>
+              </dl>
+              <p className="plate-checksum">{t.heroChecksumLine}</p>
+              <a className="plate-link mono" dir="ltr" href={CHECKSUMS} target="_blank" rel="noreferrer">
+                {t.dlChecksums}
+              </a>
+              <div className="plate-foot">
+                <a className="plate-link" href={REPO_URL} target="_blank" rel="noreferrer">
+                  <GitHubGlyph size={14} />
+                  {t.heroSource}
+                </a>
+                <span>{t.heroLicenseNote}</span>
+              </div>
+            </aside>
           </div>
         </section>
 
-        <section className="section" id="how">
+        <section className="section" id="how" aria-labelledby="how-title">
           <div className="wrap">
-            <div className="section-head">
-              <h2 className="section-title">{t.howTitle}</h2>
-              <p className="section-lead">{t.howLead}</p>
-            </div>
-            <ol className="steps">
-              {[
-                [t.step1Title, t.step1Body],
-                [t.step2Title, t.step2Body],
-                [t.step3Title, t.step3Body],
-              ].map(([title, body], index) => (
-                <li className="step" key={title}>
-                  <span className="step-index">0{index + 1}</span>
+            <header className="section-head" data-reveal>
+              <div className="section-heading">
+                <p className="folio">{t.folioHow}</p>
+                <h2 id="how-title">{t.benefitsTitle}</h2>
+              </div>
+              <p className="section-subline">{t.benefitsLead}</p>
+            </header>
+
+            <ol className="spec-rows">
+              {benefits.map(([title, body], index) => (
+                <li className="spec-row" key={title}>
+                  <span className="spec-num">{String(index + 1).padStart(2, "0")}</span>
                   <h3>{title}</h3>
                   <p>{body}</p>
                 </li>
@@ -720,174 +983,142 @@ export default function App() {
           </div>
         </section>
 
-        <section className="section" id="engine">
+        <section className="section" id="app" aria-labelledby="app-title">
           <div className="wrap">
-            <div className="section-head">
-              <h2 className="section-title">{t.engineTitle}</h2>
-              <p className="section-lead">{t.engineLead}</p>
+            <header className="section-head" data-reveal>
+              <div className="section-heading">
+                <p className="folio">{t.folioApp}</p>
+                <h2 id="app-title">{t.surfacesTitle}</h2>
+              </div>
+              <p className="section-subline">{t.surfacesLead}</p>
+            </header>
+
+            <div className="surfaces">
+              {surfaces.map(([title, body], index) => (
+                <article className="surface-block" key={title}>
+                  <div className="surface-text">
+                    <h3>{title}</h3>
+                    <p>{body}</p>
+                  </div>
+                  <figure
+                    className="schematic"
+                    aria-hidden="true"
+                    data-reveal
+                    style={{ "--d": `${index * 40}ms` } as CSSProperties}
+                  >
+                    {index === 0 ? <QueueSchematic /> : null}
+                    {index === 1 ? <PopupSchematic /> : null}
+                    {index === 2 ? <GrabberSchematic /> : null}
+                  </figure>
+                </article>
+              ))}
             </div>
-            <div className="engines">
-              <article className="engine">
-                <span className="engine-tag">01</span>
-                <h3>{t.engine1Title}</h3>
-                <p>{t.engine1Body}</p>
-                <ul>
-                  <li>{t.engine1Point1}</li>
-                  <li>{t.engine1Point2}</li>
-                  <li>{t.engine1Point3}</li>
-                </ul>
-              </article>
-              <article className="engine">
-                <span className="engine-tag">02</span>
-                <h3>{t.engine2Title}</h3>
-                <p>{t.engine2Body}</p>
-                <ul>
-                  <li>{t.engine2Point1}</li>
-                  <li>{t.engine2Point2}</li>
-                  <li>{t.engine2Point3}</li>
-                </ul>
-              </article>
-            </div>
+
+            <p className="surfaces-live">
+              <a className="text-link" href={demoHref} target="_blank" rel="noreferrer">
+                {t.surfaceLiveLink}
+                <ArrowGlyph />
+              </a>
+            </p>
           </div>
         </section>
 
-        <section className="section" id="interface">
+        <section className="section" id="extension" aria-labelledby="extension-title">
           <div className="wrap">
-            <div className="section-head">
-              <h2 className="section-title">{t.interfaceTitle}</h2>
-              <p className="section-lead">{t.interfaceLead}</p>
-            </div>
+            <header className="section-head" data-reveal>
+              <div className="section-heading">
+                <p className="folio">{t.folioExtension}</p>
+                <h2 id="extension-title">{t.extTitle}</h2>
+              </div>
+              <p className="section-subline">{t.extLead}</p>
+            </header>
 
-            <div className="gallery">
-              <div className="gallery-tabs" role="tablist" aria-label={t.galleryLabel}>
-                {SHOTS.map((entry) => (
-                  <button
-                    key={entry.key}
-                    type="button"
-                    role="tab"
-                    aria-selected={shot === entry.key}
-                    className={shot === entry.key ? "active" : ""}
-                    onClick={() => setShot(entry.key)}
-                  >
-                    {shotLabels[entry.key]}
-                  </button>
+            <div className="ext-body">
+              <ol className="steps">
+                {steps.map(([title, body], index) => (
+                  <li key={title}>
+                    <span className="step-num">{String(index + 1).padStart(2, "0")}</span>
+                    <div>
+                      <h3>{title}</h3>
+                      <p>{body}</p>
+                      {index === 2 ? (
+                        <ul className="path-line" dir="ltr">
+                          {CHROMIUM_PATHS.map((path) => (
+                            <li key={path}>
+                              <code>{path}</code>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                      {index === 3 ? (
+                        <ul className="path-line" dir="ltr">
+                          <li>
+                            <code>{FIREFOX_PATH}</code>
+                          </li>
+                        </ul>
+                      ) : null}
+                    </div>
+                  </li>
                 ))}
-              </div>
-              <figure className="shot-frame">
-                <img
-                  key={activeShot.key}
-                  src={`${BASE}screenshots/${activeShot.file}`}
-                  alt={shotLabels[activeShot.key]}
-                  width={2360}
-                  height={1600}
-                  loading="lazy"
-                />
-              </figure>
-            </div>
+              </ol>
 
-            <div className="skin">
-              <div className="skin-row">
-                <span className="skin-label">{t.accentLabel}</span>
-                <div className="swatches">
-                  {(["emerald", "sky", "vermilion", "cobalt"] as Accent[]).map((value) => (
-                    <button
-                      key={value}
-                      type="button"
-                      className={accent === value ? "swatch active" : "swatch"}
-                      data-swatch={value}
-                      onClick={() => setAccent(value)}
-                      aria-label={value}
-                      aria-pressed={accent === value}
-                    />
-                  ))}
-                </div>
-                <span className="skin-label">{t.themeLabel}</span>
-                <div className="segmented">
-                  <button
-                    type="button"
-                    className={theme === "light" ? "active" : ""}
-                    onClick={() => setTheme("light")}
-                  >
-                    {t.light}
-                  </button>
-                  <button
-                    type="button"
-                    className={theme === "dark" ? "active" : ""}
-                    onClick={() => setTheme("dark")}
-                  >
-                    {t.dark}
-                  </button>
-                </div>
-                <span className="skin-label">{t.langLabel}</span>
-                <div className="segmented">
-                  <button
-                    type="button"
-                    className={lang === "en" ? "active" : ""}
-                    onClick={() => setLang("en")}
-                  >
-                    English
-                  </button>
-                  <button
-                    type="button"
-                    className={lang === "ar" ? "active" : ""}
-                    onClick={() => setLang("ar")}
-                  >
-                    العربية
-                  </button>
-                </div>
-              </div>
-
-              <div className="try-head">
-                <h3>{t.tryTitle}</h3>
-                <p>{t.tryLead}</p>
-              </div>
-              <div className="live-frame">
-                <iframe
-                  key={`${theme}-${lang}-${accent}`}
-                  src={`${DEMO}?demo&theme=${theme}&lang=${lang}&accent=${accent}`}
-                  title={t.tryTitle}
-                  loading="lazy"
-                />
+              <div className="matrix-wrap">
+                <table className="matrix">
+                  <thead>
+                    <tr>
+                      <th scope="col">{t.matrixBrowser}</th>
+                      <th scope="col">{t.matrixBuild}</th>
+                      <th scope="col">{t.matrixDownload}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <th scope="row">{t.matrixChromium}</th>
+                      <td>{t.matrixChromiumBrowsers}</td>
+                      <td>
+                        <a href={chromeZip} target="_blank" rel="noreferrer">
+                          {t.extChromeZip}
+                          <DownloadGlyph size={12} />
+                        </a>
+                      </td>
+                    </tr>
+                    <tr>
+                      <th scope="row">{t.matrixFirefox}</th>
+                      <td>{t.matrixFirefoxBuild}</td>
+                      <td>
+                        <a href={firefoxZip} target="_blank" rel="noreferrer">
+                          {t.extFirefoxZip}
+                          <DownloadGlyph size={12} />
+                        </a>
+                      </td>
+                    </tr>
+                    <tr>
+                      <th scope="row">{t.matrixSafari}</th>
+                      <td>{t.matrixSafariNote}</td>
+                      <td className="matrix-none">{t.matrixNone}</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <p className="matrix-note">{t.extMatrixNote}</p>
               </div>
             </div>
-          </div>
-        </section>
 
-        <section className="section" id="extension">
-          <div className="wrap extension-grid">
-            <div>
-              <h2 className="section-title">{t.extTitle}</h2>
-              <p className="section-lead">{t.extLead}</p>
-              <p className="ext-browsers">{t.extBrowsers}</p>
-            </div>
-            <ol className="ext-steps">
-              <li>
-                <span className="step-index">01</span>
-                <p>{t.extStep1}</p>
-              </li>
-              <li>
-                <span className="step-index">02</span>
-                <p>{t.extStep2}</p>
-              </li>
-              <li>
-                <span className="step-index">03</span>
-                <p>{t.extStep3}</p>
-              </li>
-            </ol>
-          </div>
+            <div className="managed">
+              <div className="managed-copy">
+                <h3>{t.extManagedTitle}</h3>
+                <p>{t.extManagedLead}</p>
+                <p className="managed-note">{t.extManagedNote}</p>
+              </div>
 
-          <div className="wrap">
-                <div className="install-box">
-                  <h3>{t.extAutoTitle}</h3>
-                  <p className="install-lead">{t.extAutoLead}</p>
-
-                  <div className="os-tabs" role="tablist" aria-label={t.extAutoTitle}>
+              <div className="command">
+                <div className="command-head">
+                  <span className="command-label">{t.commandLabel}</span>
+                  <div className="os-tabs" role="group" aria-label={t.commandLabel}>
                     {(["linux", "windows", "macos"] as const).map((value) => (
                       <button
                         key={value}
                         type="button"
-                        role="tab"
-                        aria-selected={installOs === value}
+                        aria-pressed={installOs === value}
                         className={installOs === value ? "active" : ""}
                         onClick={() => {
                           setInstallOs(value);
@@ -902,147 +1133,119 @@ export default function App() {
                       </button>
                     ))}
                   </div>
-
-                  <div className="cmd-row">
-                    <code dir="ltr">{INSTALL_COMMANDS[installOs]}</code>
-                    <button
-                      type="button"
-                      className="copy-btn"
-                      onClick={() => {
-                        void navigator.clipboard
-                          ?.writeText(INSTALL_COMMANDS[installOs])
-                          .then(() => setCopied(true))
-                          .catch(() => setCopied(false));
-                      }}
-                    >
-                      {copied ? t.extCopied : t.extCopy}
-                    </button>
-                  </div>
-
-                  <p className="install-note">{t.extAutoNote}</p>
-                  <p className="install-note">{t.extNote}</p>
-
-                  <p className="manual-links">
-                    <span>{t.extManual}</span>
-                    <a href={ext.chrome ?? RELEASES} target="_blank" rel="noreferrer">
-                      {t.extChrome}
-                    </a>
-                    <a href={ext.firefox ?? RELEASES} target="_blank" rel="noreferrer">
-                      {t.extFirefox}
-                    </a>
-                  </p>
                 </div>
+                <div className="command-row">
+                  <span className="prompt" aria-hidden="true">$</span>
+                  <ShellCommand command={INSTALL_COMMANDS[installOs]} />
+                  <button
+                    type="button"
+                    className={`copy-btn${copied ? " is-copied" : ""}`}
+                    onClick={() => {
+                      void navigator.clipboard
+                        ?.writeText(INSTALL_COMMANDS[installOs])
+                        .then(() => setCopied(true))
+                        .catch(() => setCopied(false));
+                    }}
+                  >
+                    {copied ? <CheckGlyph /> : <CopyGlyph />}
+                    <span>{copied ? t.extCopied : t.extCopy}</span>
+                  </button>
+                  <span className="sr-only" aria-live="polite">
+                    {copied ? t.extCopied : ""}
+                  </span>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
-        <section className="section" id="features">
+        <section className="section" id="download" aria-labelledby="download-title">
           <div className="wrap">
-            <div className="section-head">
-              <h2 className="section-title">{t.featTitle}</h2>
-              <p className="section-lead">{t.featLead}</p>
-            </div>
-            <div className="features">
-              {[
-                [t.feat1Title, t.feat1Body],
-                [t.feat2Title, t.feat2Body],
-                [t.feat3Title, t.feat3Body],
-                [t.feat4Title, t.feat4Body],
-                [t.feat5Title, t.feat5Body],
-                [t.feat6Title, t.feat6Body],
-                [t.feat7Title, t.feat7Body],
-                [t.feat8Title, t.feat8Body],
-              ].map(([title, body]) => (
-                <article className="feature" key={title}>
-                  <h3>{title}</h3>
-                  <p>{body}</p>
-                </article>
-              ))}
-            </div>
-          </div>
-        </section>
+            <header className="section-head" data-reveal>
+              <div className="section-heading">
+                <p className="folio">{t.folioDownload}</p>
+                <h2 id="download-title">
+                  {t.dlTitle} <span className="mono version-tag" dir="ltr">v{version}</span>
+                </h2>
+              </div>
+              <p className="section-subline">{t.dlLead}</p>
+            </header>
 
-        <section className="section" id="spec">
-          <div className="wrap spec-grid">
-            <div className="section-head">
-              <h2 className="section-title">{t.specTitle}</h2>
-              <p className="section-lead">{t.specLead}</p>
-            </div>
-            <dl className="spec-list">
-              {(
-                [
-                  [t.specEngine, t.specEngineValue],
-                  [t.specConnections, t.specConnectionsValue],
-                  [t.specConcurrent, t.specConcurrentValue],
-                  [t.specResume, t.specResumeValue],
-                  [t.specFormats, t.specFormatsValue],
-                  [t.specPlayer, t.specPlayerValue],
-                  [t.specExtension, t.specExtensionValue],
-                  [t.specStorage, t.specStorageValue],
-                  [t.specLanguages, t.specLanguagesValue],
-                  [t.specPlatforms, t.specPlatformsValue],
-                  [t.specLicense, t.specLicenseValue],
-                ] as const
-              ).map(([label, value]) => (
-                <div className="spec-row" key={label}>
-                  <dt>{label}</dt>
-                  <dd>{value}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        </section>
-
-        <section className="section" id="faq">
-          <div className="wrap faq-grid">
-            <div className="section-head">
-              <h2 className="section-title">{t.faqTitle}</h2>
-              <p className="section-lead">{t.faqLead}</p>
-            </div>
-            <div className="faq-list">
-              {[
-                [t.faq1Q, t.faq1A],
-                [t.faq2Q, t.faq2A],
-                [t.faq3Q, t.faq3A],
-                [t.faq4Q, t.faq4A],
-              ].map(([question, answer]) => (
-                <details key={question}>
-                  <summary>{question}</summary>
-                  <p>{answer}</p>
-                </details>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section className="section download" id="download">
-          <div className="wrap download-grid">
-            <div>
-              <h2 className="section-title">{t.dlTitle}</h2>
-              <p className="section-lead">{t.dlLead}</p>
-              <div className="hero-actions">
-                <a className="btn btn-solid" href={asset?.url ?? RELEASES} target="_blank" rel="noreferrer">
-                  {t.downloadFor} {platformLabel}
+            <div className="download-body">
+              <div className="download-actions">
+                <a className="btn-primary" href={asset?.url ?? RELEASES} target="_blank" rel="noreferrer">
+                  <DownloadGlyph />
+                  <span>
+                    {t.downloadFor} {platformLabel}
+                  </span>
                 </a>
-                <a className="btn btn-ghost" href={RELEASES} target="_blank" rel="noreferrer">
+                <a className="text-link" href={RELEASES} target="_blank" rel="noreferrer">
                   {t.dlAll}
+                  <ArrowGlyph />
                 </a>
               </div>
-              <p className="fine-print">{t.dlNote}</p>
-            </div>
-            <div className="platforms">
-              {platforms.length > 0 ? (
-                platforms.map((item) => (
-                  <a key={item.name} className="platform" href={item.url} target="_blank" rel="noreferrer">
-                    <span>{item.label}</span>
-                    <small>{item.name}</small>
-                  </a>
-                ))
-              ) : (
-                <a className="platform" href={RELEASES} target="_blank" rel="noreferrer">
-                  <span>{t.dlAll}</span>
-                  <small>github.com/{REPO}/releases</small>
+
+              <p className="fine-print">
+                <span>{t.dlNote}</span>
+                <a className="text-link mono" href={CHECKSUMS} target="_blank" rel="noreferrer">
+                  {t.dlChecksums}
                 </a>
-              )}
+              </p>
+
+              <ul className="platform-list">
+                {platforms.length > 0 ? (
+                  platforms.map((item) => (
+                    <li key={item.name}>
+                      <a href={item.url} target="_blank" rel="noreferrer">
+                        <span className="platform-label">
+                          {item.kind === "windows"
+                            ? t.platformWindows
+                            : item.kind === "macos"
+                              ? t.platformMac
+                              : item.kind === "appimage"
+                                ? t.platformAppImage
+                                : t.platformDeb}
+                        </span>
+                        <span className="platform-name mono" dir="ltr">{item.name}</span>
+                      </a>
+                    </li>
+                  ))
+                ) : (
+                  <li>
+                    <a href={RELEASES} target="_blank" rel="noreferrer">
+                      <span className="platform-label">{t.dlAll}</span>
+                      <span className="platform-name mono" dir="ltr">github.com/{REPO}/releases</span>
+                    </a>
+                  </li>
+                )}
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section className="section" id="faq" aria-labelledby="faq-title">
+          <div className="wrap">
+            <header className="section-head" data-reveal>
+              <div className="section-heading">
+                <p className="folio">{t.folioFaq}</p>
+                <h2 id="faq-title">{t.faqTitle}</h2>
+              </div>
+              <p className="section-subline">{t.faqLead}</p>
+            </header>
+
+            <div className="faq-list">
+              {faqs.map(([question, answer], index) => (
+                <details key={question}>
+                  <summary>
+                    <span className="faq-num">{String(index + 1).padStart(2, "0")}</span>
+                    <span className="faq-q">{question}</span>
+                    <span className="faq-plus" aria-hidden="true">+</span>
+                  </summary>
+                  <div className="faq-a">
+                    <p>{answer}</p>
+                  </div>
+                </details>
+              ))}
             </div>
           </div>
         </section>
@@ -1051,35 +1254,42 @@ export default function App() {
       <footer className="site-footer">
         <div className="wrap footer-grid">
           <div className="footer-brand">
-            <BrandMark size={34} />
+            <BrandGlyph size={22} />
             <div>
               <strong>Zylra</strong>
               <p>{t.footerTagline}</p>
+              <a className="text-link footer-source" href={REPO_URL} target="_blank" rel="noreferrer">
+                <GitHubGlyph size={14} />
+                {t.heroSource}
+              </a>
             </div>
           </div>
-          <div className="footer-col">
+
+          <div className="footer-col footer-product">
             <span className="footer-title">{t.footerProduct}</span>
             <a href="#how">{t.navHow}</a>
-            <a href="#engine">{t.navEngine}</a>
-            <a href="#interface">{t.navInterface}</a>
+            <a href="#app">{t.navApp}</a>
             <a href="#extension">{t.navExtension}</a>
+            <a href="#download">{t.navDownload}</a>
           </div>
-          <div className="footer-col">
+
+          <div className="footer-col footer-resources">
             <span className="footer-title">{t.footerResources}</span>
-            <a href={`https://github.com/${REPO}#readme`} target="_blank" rel="noreferrer">
+            <a href={`${REPO_URL}#readme`} target="_blank" rel="noreferrer">
               {t.footerDocs}
             </a>
             <a href={RELEASES} target="_blank" rel="noreferrer">
               {t.footerReleases}
             </a>
-            <a href={`https://github.com/${REPO}/blob/main/LICENSE`} target="_blank" rel="noreferrer">
+            <a href={`${REPO_URL}/blob/main/LICENSE`} target="_blank" rel="noreferrer">
               {t.footerLicenseLink}
             </a>
-            <a href={`https://github.com/${REPO}/issues`} target="_blank" rel="noreferrer">
+            <a href={`${REPO_URL}/issues`} target="_blank" rel="noreferrer">
               {t.footerIssues}
             </a>
           </div>
-          <div className="footer-col">
+
+          <div className="footer-col footer-install">
             <span className="footer-title">{t.footerInstall}</span>
             <a href={RELEASES} target="_blank" rel="noreferrer">
               {t.platformLinux}
@@ -1092,10 +1302,20 @@ export default function App() {
             </a>
           </div>
         </div>
+
         <div className="wrap footer-bottom">
-          <span>© {new Date().getFullYear()} Zylra · MIT</span>
-          <span>{t.footerRights}</span>
+          <span>© {new Date().getFullYear()} Zylra · {t.footerRights}</span>
+          <span className="footer-meta">
+            <span>
+              {t.footerVersion} <span className="mono" dir="ltr">v{version}</span>
+            </span>
+            <a className="mono" dir="ltr" href={CHECKSUMS} target="_blank" rel="noreferrer">
+              {t.dlChecksums}
+            </a>
+          </span>
         </div>
+
+        <div className="footer-wordmark" aria-hidden="true">Zylra</div>
       </footer>
     </div>
   );

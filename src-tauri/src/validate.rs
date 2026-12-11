@@ -91,11 +91,12 @@ pub fn validate_theme(raw: &str) -> Result<String, String> {
 
 pub fn validate_accent(raw: &str) -> Result<String, String> {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "" | "emerald" => Ok("emerald".to_string()),
+        "" | "brass" => Ok("brass".to_string()),
+        "emerald" => Ok("emerald".to_string()),
         "sky" => Ok("sky".to_string()),
         "vermilion" => Ok("vermilion".to_string()),
         "cobalt" => Ok("cobalt".to_string()),
-        _ => Err("accent must be emerald, sky, vermilion or cobalt".to_string()),
+        _ => Err("accent must be brass, emerald, sky, vermilion or cobalt".to_string()),
     }
 }
 

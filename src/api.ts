@@ -48,8 +48,8 @@ export const api = {
     call<InstallReport>("install_extension_host", { path: path ?? null }),
   installBrowserExtension: () =>
     call<BrowserSetupReport>("install_browser_extension"),
-  launchBrowser: (label: string) =>
-    call<void>("launch_browser", { label }),
+  launchBrowser: (launcher: string) =>
+    call<void>("launch_browser", { launcher }),
   listQueue: () => call<DownloadItem[]>("list_queue"),
   getTelemetry: () => call<Telemetry>("get_telemetry"),
   getSegments: (id: number) => call<SegmentRecord[]>("get_segments", { id }),

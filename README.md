@@ -309,23 +309,34 @@ The extension architecture, protocol and install paths are documented in
 
 ## Verification status
 
-Snapshot for `0.5.2`. This release makes extension downloads start in about a
-second by reusing the probe yt-dlp already ran, serves bridge requests
-concurrently so a slow probe never delays a download click, opens only the
-default browser when adding the extension, and defaults new downloads to the
-operating system's Downloads folder. It ships extension `1.0.2`; run the checks
-below against the current checkout before publishing.
+Snapshot for `0.5.3`. This release makes "Add to browser" verifiable: it asks
+each detected browser which managed-policy directory it actually reads (so
+Chrome for Testing, snap and custom builds stop silently ignoring the policy),
+writes the policy there, then confirms the install by finding the extension
+version in that browser's profile. A browser that is already open picks the
+policy up in about a second, so no restart is required on Linux or Windows. It
+ships extension `1.0.2`; run the checks below against the current checkout
+before publishing.
+
+Downloads also start sooner: a link is probed with one bounded range request
+(6 s cap) instead of a HEAD plus a second request, the answer is remembered for
+ten minutes, and the probe key ignores tracking parameters and `youtu.be`
+shortcuts, so the preview and the transfer share one result. A host that never
+answers no longer blocks the start: the transfer begins on a single stream and
+reports its own size. The interface uses the Brass accent by default, with
+emerald, sky, vermilion and cobalt still selectable.
 
 | Check | Result |
 | --- | :---: |
 | `cargo fmt --check` | ✅ |
 | `cargo clippy --all-targets -- -D warnings` | ✅ |
-| `cargo test` (94 tests) | ✅ |
+| `cargo test` (102 tests, 1 ignored) | ✅ |
+| Policy install end to end (`ext_policy` ignored test, real Chrome) | ✅ |
 | `npm run typecheck && npm run build` | ✅ |
 | `cargo test ext_install` (host discovery + manifests) | ✅ |
 | Extension build (`wxt build`, Chromium + Firefox) | ✅ |
 | `npm run build:site` (`docs/` + live demo) | ✅ |
-| Linux `.deb` bundle | ✅ |
+| Linux `.deb` bundle | CI |
 | Live `yt-dlp` extractor runs against external sites | — |
 | Windows and macOS runtime behavior | CI only |
 | Full manual GUI pass on every desktop | — |

@@ -61,6 +61,7 @@ function readProfiles(raw: string): SiteProfile[] {
 }
 
 const ACCENTS: { value: Accent; key: string }[] = [
+  { value: "brass", key: "accentBrass" },
   { value: "emerald", key: "accentEmerald" },
   { value: "sky", key: "accentSky" },
   { value: "vermilion", key: "accentVermilion" },

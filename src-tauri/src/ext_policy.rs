@@ -46,6 +46,18 @@ pub struct BrowserInstall {
     pub status: InstallState,
     pub detail: String,
     pub launcher: Option<String>,
+    /// Extension version found on disk in this browser's profile after the
+    /// policy was written. `None` means the browser has not loaded it yet.
+    pub version: Option<String>,
+}
+
+/// One browser that already holds the extension, as seen from its profile.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserExtension {
+    pub label: String,
+    pub version: String,
+    pub running: bool,
 }
 
 #[derive(Debug, Clone, Default, serde::Serialize)]
@@ -85,16 +97,6 @@ fn config_base() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| home_dir().join(".config"))
-}
-
-#[cfg(any(target_os = "linux", target_os = "windows"))]
-fn on_path(program: &str) -> bool {
-    let Some(path) = std::env::var_os("PATH") else {
-        return false;
-    };
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(program))
-        .any(|candidate| candidate.is_file())
 }
 
 /// Command names of the processes currently running, truncated by the kernel
@@ -175,12 +177,29 @@ fn spawn(binary: &str) -> Result<(), String> {
         .map_err(|error| format!("cannot start {binary}: {error}"))
 }
 
-/// Starts a browser by label. Labels come from `install`, never from the
-/// renderer, but only the known ones are accepted anyway.
-pub fn launch(label: &str) -> Result<(), String> {
-    let binary = launcher_for(label)
-        .ok_or_else(|| format!("no browser named {label} was detected on this computer"))?;
+/// Starts a browser by label or by the binary path reported by `install`.
+/// Paths are checked against the detected browsers first, so the renderer
+/// cannot turn this into a generic process launcher.
+pub fn launch(launcher: &str) -> Result<(), String> {
+    let is_path = launcher.contains(std::path::MAIN_SEPARATOR);
+    if is_path {
+        let path = PathBuf::from(launcher);
+        if !path.exists() {
+            return Err(format!("{} is no longer installed", path.display()));
+        }
+        if !known_launcher(&path) {
+            return Err("that program was not reported by the browser scan".to_string());
+        }
+        return spawn(launcher);
+    }
+    let binary = launcher_for(launcher)
+        .ok_or_else(|| format!("no browser named {launcher} was detected on this computer"))?;
     spawn(binary)
+}
+
+/// True when `path` is one of the browsers this build knows how to open.
+fn known_launcher(path: &Path) -> bool {
+    known_launchers().iter().any(|candidate| candidate == path)
 }
 
 /// The browser this desktop opens links with. Rotating through every browser
@@ -274,11 +293,18 @@ fn label_for_desktop_id(text: &str) -> Option<&'static str> {
     }
 }
 
+/// Which browser the install should watch for the extension appearing.
+enum Opened {
+    Launched(String),
+    AlreadyRunning(String),
+    None,
+}
+
 /// Starts the browser that was just configured: the desktop default when it is
-/// one of them, otherwise the only/first path policy was written to. A browser
-/// that is already open is left alone — the policy is picked up on its next
-/// start and the page says so.
-fn open_preferred(report: &mut PolicyReport) {
+/// one of them, otherwise the only/first policy that was written. A browser
+/// that is already open is left alone; Chromium watches its policy directory
+/// and installs the extension while it runs, so no restart is needed.
+fn open_preferred(report: &mut PolicyReport) -> Opened {
     let installed: Vec<&BrowserInstall> = report
         .browsers
         .iter()
@@ -290,130 +316,277 @@ fn open_preferred(report: &mut PolicyReport) {
         .and_then(|label| installed.iter().copied().find(|entry| entry.label == label))
         .or_else(|| installed.first().copied())
     else {
-        return;
+        return Opened::None;
     };
     let Some(launcher) = chosen.launcher.as_deref() else {
-        return;
+        return Opened::None;
     };
-    if is_running(&running_commands(), launcher) {
-        report.warnings.push(format!(
-            "{} is already open. Restart it once to pick up the extension.",
-            chosen.label
-        ));
-        return;
+    let label = chosen.label.clone();
+    if is_running(&running_commands(), program_name(launcher)) {
+        return Opened::AlreadyRunning(label);
     }
     match spawn(launcher) {
-        Ok(()) => report.launched = Some(chosen.label.clone()),
-        Err(error) => report.warnings.push(error),
+        Ok(()) => {
+            report.launched = Some(label.clone());
+            Opened::Launched(label)
+        }
+        Err(error) => {
+            report.warnings.push(error);
+            Opened::None
+        }
     }
+}
+
+/// Command name of a launcher that may be a bare name or an absolute path.
+fn program_name(launcher: &str) -> &str {
+    Path::new(launcher)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(launcher)
 }
 
 // ---------------------------------------------------------------------------
 // Linux
 // ---------------------------------------------------------------------------
 
+/// A Chromium browser found on this machine.
 #[cfg(target_os = "linux")]
+#[derive(Clone)]
 struct Candidate {
     label: &'static str,
     launcher: &'static str,
-    policy_dirs: Vec<PathBuf>,
+    binary: PathBuf,
+    /// Directories this browser is known to read policies from. Replaced by the
+    /// browser's own answer when `probe_policy_dir` succeeds.
+    fallback_dirs: Vec<PathBuf>,
+    /// Profile folders under `XDG_CONFIG_HOME` that hold `Extensions/<id>`.
+    profile_names: Vec<&'static str>,
+    /// Profiles outside the config home (snap).
+    extra_roots: Vec<PathBuf>,
 }
 
 #[cfg(target_os = "linux")]
-fn chrome_installed(base: &Path) -> Option<Candidate> {
-    let variants = [
-        "google-chrome",
-        "google-chrome-beta",
-        "google-chrome-unstable",
-    ];
-    let present = variants.iter().any(|dir| base.join(dir).is_dir())
-        || variants.iter().any(|bin| on_path(bin))
-        || on_path("google-chrome-stable");
-    present.then_some(Candidate {
+impl Candidate {
+    fn roots(&self, base: &Path) -> Vec<PathBuf> {
+        let mut roots: Vec<PathBuf> = self
+            .profile_names
+            .iter()
+            .map(|name| base.join(name))
+            .filter(|path| path.is_dir())
+            .collect();
+        roots.extend(
+            self.extra_roots
+                .iter()
+                .filter(|path| path.is_dir())
+                .cloned(),
+        );
+        roots
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn which(name: &str) -> Option<PathBuf> {
+    let direct = PathBuf::from(name);
+    if name.contains('/') {
+        return direct.is_file().then_some(direct);
+    }
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(name))
+        .find(|candidate| candidate.is_file())
+}
+
+#[cfg(target_os = "linux")]
+fn first_binary(names: &[&str], extra: &[&str]) -> Option<PathBuf> {
+    names
+        .iter()
+        .find_map(|name| which(name))
+        .or_else(|| extra.iter().map(PathBuf::from).find(|path| path.is_file()))
+}
+
+#[cfg(target_os = "linux")]
+fn chrome_candidate(_base: &Path) -> Option<Candidate> {
+    let binary = first_binary(
+        &[
+            "google-chrome",
+            "google-chrome-stable",
+            "google-chrome-beta",
+            "google-chrome-unstable",
+        ],
+        &[
+            "/opt/google/chrome/google-chrome",
+            "/opt/google/chrome-beta/google-chrome-beta",
+            "/opt/google/chrome-unstable/google-chrome-unstable",
+        ],
+    )?;
+    let lower = binary.to_string_lossy().to_lowercase();
+    // Chrome for Testing keeps its policies somewhere else entirely.
+    if lower.contains("for_testing")
+        || lower.contains("for-testing")
+        || lower.contains("chrome-linux")
+    {
+        return Some(Candidate {
+            label: "Google Chrome for Testing",
+            launcher: "chrome",
+            binary,
+            fallback_dirs: vec![PathBuf::from(
+                "/etc/opt/chrome_for_testing/policies/managed",
+            )],
+            profile_names: vec!["google-chrome-for-testing"],
+            extra_roots: Vec::new(),
+        });
+    }
+    Some(Candidate {
         label: "Google Chrome",
         launcher: "google-chrome",
-        policy_dirs: vec![PathBuf::from("/etc/opt/chrome/policies/managed")],
+        binary,
+        fallback_dirs: vec![PathBuf::from("/etc/opt/chrome/policies/managed")],
+        profile_names: vec![
+            "google-chrome",
+            "google-chrome-beta",
+            "google-chrome-unstable",
+        ],
+        extra_roots: Vec::new(),
     })
 }
 
 #[cfg(target_os = "linux")]
-fn chromium_installed(home: &Path, base: &Path) -> Option<Candidate> {
-    let snap = home.join("snap/chromium/current");
-    let mut dirs = Vec::new();
-    if base.join("chromium").is_dir() || on_path("chromium") || on_path("chromium-browser") {
-        dirs.push(PathBuf::from("/etc/chromium/policies/managed"));
-        if Path::new("/etc/chromium-browser").exists() {
-            dirs.push(PathBuf::from("/etc/chromium-browser/policies/managed"));
+fn chromium_candidate(home: &Path, _base: &Path) -> Option<Candidate> {
+    let binary = first_binary(
+        &["chromium", "chromium-browser"],
+        &[
+            "/usr/lib/chromium/chromium",
+            "/usr/lib/chromium-browser/chromium-browser",
+        ],
+    )?;
+    let mut fallback_dirs = vec![PathBuf::from("/etc/chromium/policies/managed")];
+    if Path::new("/etc/chromium-browser").exists() {
+        fallback_dirs.push(PathBuf::from("/etc/chromium-browser/policies/managed"));
+    }
+    let mut extra_roots = Vec::new();
+    if home.join("snap/chromium/current").exists() {
+        fallback_dirs.push(PathBuf::from("/var/snap/chromium/current/policies/managed"));
+        let snap_profile = home.join("snap/chromium/common/chromium");
+        if snap_profile.is_dir() {
+            extra_roots.push(snap_profile);
         }
     }
-    if snap.exists() {
-        let dir = PathBuf::from("/var/snap/chromium/current/policies/managed");
-        if !dirs.contains(&dir) {
-            dirs.push(dir);
-        }
-    }
-    (!dirs.is_empty()).then_some(Candidate {
+    Some(Candidate {
         label: "Chromium",
         launcher: "chromium",
-        policy_dirs: dirs,
+        binary,
+        fallback_dirs,
+        profile_names: vec!["chromium"],
+        extra_roots,
     })
 }
 
 #[cfg(target_os = "linux")]
-fn edge_installed(base: &Path) -> Option<Candidate> {
-    let variants = [
-        "microsoft-edge",
-        "microsoft-edge-beta",
-        "microsoft-edge-dev",
-    ];
-    let present = variants.iter().any(|dir| base.join(dir).is_dir())
-        || variants.iter().any(|bin| on_path(bin));
-    present.then_some(Candidate {
+fn edge_candidate(_base: &Path) -> Option<Candidate> {
+    let binary = first_binary(
+        &[
+            "microsoft-edge",
+            "microsoft-edge-stable",
+            "microsoft-edge-beta",
+            "microsoft-edge-dev",
+        ],
+        &[
+            "/opt/microsoft/msedge/microsoft-edge",
+            "/opt/microsoft/msedge-beta/microsoft-edge-beta",
+        ],
+    )?;
+    Some(Candidate {
         label: "Microsoft Edge",
         launcher: "microsoft-edge",
-        policy_dirs: vec![PathBuf::from("/etc/opt/edge/policies/managed")],
+        binary,
+        fallback_dirs: vec![PathBuf::from("/etc/opt/edge/policies/managed")],
+        profile_names: vec![
+            "microsoft-edge",
+            "microsoft-edge-beta",
+            "microsoft-edge-dev",
+        ],
+        extra_roots: Vec::new(),
     })
 }
 
 #[cfg(target_os = "linux")]
-fn brave_installed(home: &Path, base: &Path) -> Option<Candidate> {
-    let variants = [
-        "BraveSoftware/Brave-Browser",
-        "BraveSoftware/Brave-Browser-Beta",
-        "BraveSoftware/Brave-Browser-Nightly",
-    ];
-    let snap = home.join("snap/brave/current");
-    let mut dirs = Vec::new();
-    if variants.iter().any(|dir| base.join(dir).is_dir())
-        || on_path("brave-browser")
-        || on_path("brave")
-    {
-        dirs.push(PathBuf::from("/etc/brave/policies/managed"));
+fn brave_candidate(home: &Path, _base: &Path) -> Option<Candidate> {
+    let binary = first_binary(
+        &["brave-browser", "brave"],
+        &["/opt/brave.com/brave/brave", "/usr/bin/brave-browser"],
+    )?;
+    let mut fallback_dirs = vec![PathBuf::from("/etc/brave/policies/managed")];
+    let mut extra_roots = Vec::new();
+    if home.join("snap/brave/current").exists() {
+        fallback_dirs.push(PathBuf::from("/var/snap/brave/current/policies/managed"));
+        let snap_profile = home.join("snap/brave/common/Brave-Browser");
+        if snap_profile.is_dir() {
+            extra_roots.push(snap_profile);
+        }
     }
-    if snap.exists() {
-        dirs.push(PathBuf::from("/var/snap/brave/current/policies/managed"));
-    }
-    (!dirs.is_empty()).then_some(Candidate {
+    Some(Candidate {
         label: "Brave",
         launcher: "brave-browser",
-        policy_dirs: dirs,
+        binary,
+        fallback_dirs,
+        profile_names: vec![
+            "BraveSoftware/Brave-Browser",
+            "BraveSoftware/Brave-Browser-Beta",
+        ],
+        extra_roots,
     })
 }
 
 #[cfg(target_os = "linux")]
-fn vivaldi_installed(base: &Path) -> Option<Candidate> {
-    let present = base.join("vivaldi").is_dir() || on_path("vivaldi-stable");
-    present.then_some(Candidate {
+fn vivaldi_candidate(_base: &Path) -> Option<Candidate> {
+    let binary = first_binary(
+        &["vivaldi-stable", "vivaldi"],
+        &["/opt/vivaldi/vivaldi", "/usr/bin/vivaldi-stable"],
+    )?;
+    Some(Candidate {
         label: "Vivaldi",
         launcher: "vivaldi-stable",
-        policy_dirs: vec![PathBuf::from("/etc/opt/vivaldi/policies/managed")],
+        binary,
+        fallback_dirs: vec![PathBuf::from("/etc/opt/vivaldi/policies/managed")],
+        profile_names: vec!["vivaldi"],
+        extra_roots: Vec::new(),
     })
+}
+
+#[cfg(target_os = "linux")]
+fn candidates(home: &Path, base: &Path) -> Vec<Candidate> {
+    let mut found: Vec<Candidate> = [
+        chrome_candidate(base),
+        chromium_candidate(home, base),
+        edge_candidate(base),
+        brave_candidate(home, base),
+        vivaldi_candidate(base),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let mut seen = std::collections::HashSet::new();
+    found.retain(|candidate| {
+        std::fs::canonicalize(&candidate.binary)
+            .map(|path| seen.insert(path))
+            .unwrap_or(true)
+    });
+    found
+}
+
+#[cfg(target_os = "linux")]
+fn known_launchers() -> Vec<PathBuf> {
+    candidates(&home_dir(), &config_base())
+        .into_iter()
+        .map(|candidate| candidate.binary)
+        .collect()
 }
 
 #[cfg(target_os = "linux")]
 fn launcher_for(label: &str) -> Option<&'static str> {
     match label {
         "Google Chrome" => Some("google-chrome"),
+        "Google Chrome for Testing" => Some("chrome"),
         "Chromium" => Some("chromium"),
         "Microsoft Edge" => Some("microsoft-edge"),
         "Brave" => Some("brave-browser"),
@@ -422,18 +595,240 @@ fn launcher_for(label: &str) -> Option<&'static str> {
     }
 }
 
+/// Reads the managed-policy directory out of a browser's own verbose log. The
+/// path differs per product (Chrome for Testing, Chromium, snap builds,
+/// Flatpak), and guessing it wrong is why a policy write can look successful
+/// while the browser ignores it.
+#[cfg(any(target_os = "linux", test))]
+fn parse_policy_dir(text: &str) -> Option<PathBuf> {
+    for line in text.lines() {
+        let rest = if let Some(index) = line.find("no policy file was found at: ") {
+            &line[index..]
+        } else if let Some(index) = line.find("Found mandatory policy file: ") {
+            &line[index..]
+        } else {
+            continue;
+        };
+        let Some((_, value)) = rest.split_once(':') else {
+            continue;
+        };
+        let value = value.trim();
+        if !value.starts_with('/') {
+            continue;
+        }
+        let mut path = PathBuf::from(value);
+        if path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
+        {
+            let Some(parent) = path.parent() else {
+                continue;
+            };
+            path = parent.to_path_buf();
+        }
+        if path.to_string_lossy().ends_with("/policies/managed") {
+            return Some(path);
+        }
+    }
+    None
+}
+
+/// Asks one browser binary where it reads managed policies from. Runs headless
+/// with a throwaway profile, exits on its own, and cleans up after itself.
 #[cfg(target_os = "linux")]
-fn candidates(home: &Path, base: &Path) -> Vec<Candidate> {
-    [
-        chrome_installed(base),
-        chromium_installed(home, base),
-        edge_installed(base),
-        brave_installed(home, base),
-        vivaldi_installed(base),
-    ]
-    .into_iter()
-    .flatten()
-    .collect()
+fn probe_policy_dir(binary: &Path, scratch: &Path, stem: &str) -> Option<PathBuf> {
+    let dir = scratch.join(stem);
+    let log_path = scratch.join(format!("{stem}.log"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_file(&log_path);
+    std::fs::create_dir_all(&dir).ok()?;
+    let log = std::fs::File::create(&log_path).ok()?;
+    let mut child = Command::new(binary)
+        .args([
+            "--headless=new",
+            "--disable-gpu",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--enable-logging=stderr",
+            "--v=1",
+            "--dump-dom",
+        ])
+        .arg(format!("--user-data-dir={}", dir.display()))
+        .arg("about:blank")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(log))
+        .spawn()
+        .ok()?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break;
+            }
+        }
+    }
+    let text = std::fs::read_to_string(&log_path).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_file(&log_path);
+    parse_policy_dir(&text)
+}
+
+/// One policy directory per detected browser, probed in small parallel groups.
+#[cfg(target_os = "linux")]
+fn discover_dirs(browsers: &[Candidate], app_data_dir: &Path) -> Vec<Vec<PathBuf>> {
+    let scratch = app_data_dir.join("policy-probe");
+    let _ = std::fs::create_dir_all(&scratch);
+    let mut probed: Vec<Option<PathBuf>> = vec![None; browsers.len()];
+    for (chunk_index, chunk) in browsers.chunks(2).enumerate() {
+        let base_index = chunk_index * 2;
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = chunk
+                .iter()
+                .enumerate()
+                .map(|(offset, candidate)| {
+                    let binary = candidate.binary.clone();
+                    let scratch = scratch.clone();
+                    let stem = format!("{}-{}", base_index + offset, candidate.launcher);
+                    scope.spawn(move || {
+                        (
+                            base_index + offset,
+                            probe_policy_dir(&binary, &scratch, &stem),
+                        )
+                    })
+                })
+                .collect();
+            for handle in handles {
+                if let Ok((index, dir)) = handle.join() {
+                    probed[index] = dir;
+                }
+            }
+        });
+    }
+    let _ = std::fs::remove_dir_all(&scratch);
+    browsers
+        .iter()
+        .zip(probed)
+        .map(|(candidate, dir)| match dir {
+            Some(dir) => vec![dir],
+            None => candidate.fallback_dirs.clone(),
+        })
+        .collect()
+}
+
+/// Highest extension version installed under any of `roots`.
+fn installed_in(roots: &[PathBuf], id: &str) -> Option<String> {
+    let mut best: Option<String> = None;
+    for root in roots {
+        let Ok(profiles) = std::fs::read_dir(root) else {
+            continue;
+        };
+        for profile in profiles.flatten() {
+            let folder = profile.path().join("Extensions").join(id);
+            let Ok(versions) = std::fs::read_dir(&folder) else {
+                continue;
+            };
+            for version in versions.flatten() {
+                if !version.path().is_dir() {
+                    continue;
+                }
+                let name = version.file_name().to_string_lossy().to_string();
+                if !name.starts_with(|character: char| character.is_ascii_digit()) {
+                    continue;
+                }
+                let replace = match &best {
+                    None => true,
+                    Some(current) => version_newer(&name, current),
+                };
+                if replace {
+                    best = Some(name);
+                }
+            }
+        }
+    }
+    best
+}
+
+/// Polls each browser's profile until the extension shows up, or the budget
+/// runs out. The filesystem is the only place that proves the browser obeyed
+/// the policy.
+fn wait_for_extension(
+    targets: &[(String, Vec<PathBuf>)],
+    budget: std::time::Duration,
+) -> std::collections::HashMap<String, String> {
+    let mut found: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let deadline = std::time::Instant::now() + budget;
+    while targets.iter().any(|(label, _)| !found.contains_key(label)) {
+        for (label, roots) in targets {
+            if found.contains_key(label) {
+                continue;
+            }
+            if let Some(version) = installed_in(roots, CHROME_EXTENSION_ID) {
+                found.insert(label.clone(), version);
+            }
+        }
+        if std::time::Instant::now() >= deadline {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    found
+}
+
+/// How Chrome recorded an extension in its profile: 4 is unpacked, 8 is
+/// command line, 9 is policy. An old unpacked copy with our pinned id shadows
+/// the policy build, which looks exactly like "nothing happened".
+fn extension_location(roots: &[PathBuf], id: &str) -> Option<i64> {
+    for root in roots {
+        let Ok(profiles) = std::fs::read_dir(root) else {
+            continue;
+        };
+        for profile in profiles.flatten() {
+            for file in ["Preferences", "Secure Preferences"] {
+                let path = profile.path().join(file);
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+                    continue;
+                };
+                let location = value
+                    .pointer("/extensions/settings")
+                    .and_then(|settings| settings.get(id))
+                    .and_then(|entry| entry.get("location"))
+                    .and_then(serde_json::Value::as_i64);
+                if location.is_some() {
+                    return location;
+                }
+            }
+        }
+    }
+    None
+}
+
+fn version_newer(candidate: &str, current: &str) -> bool {
+    let parse = |value: &str| -> Vec<u64> {
+        value
+            .split('.')
+            .map(|part| part.parse::<u64>().unwrap_or(0))
+            .collect()
+    };
+    let left = parse(candidate);
+    let right = parse(current);
+    for index in 0..left.len().max(right.len()) {
+        let left = left.get(index).copied().unwrap_or(0);
+        let right = right.get(index).copied().unwrap_or(0);
+        if left != right {
+            return left > right;
+        }
+    }
+    false
 }
 
 /// Writes a file directly when the directory is writable by this user.
@@ -499,10 +894,10 @@ fn write_elevated(
 fn install(app_data_dir: &Path, body: &str) -> Result<PolicyReport, String> {
     let home = home_dir();
     let base = config_base();
-    let candidates = candidates(&home, &base);
+    let browsers = candidates(&home, &base);
     let mut report = PolicyReport::default();
 
-    if candidates.is_empty() {
+    if browsers.is_empty() {
         report.warnings.push(
             "No Chromium browser was found. Install Chrome, Chromium, Edge, Brave or Vivaldi, then run this again."
                 .to_string(),
@@ -510,42 +905,41 @@ fn install(app_data_dir: &Path, body: &str) -> Result<PolicyReport, String> {
         return Ok(report);
     }
 
-    let mut pending: Vec<(&str, &Path)> = Vec::new();
-    let mut written: Vec<(String, PathBuf, String)> = Vec::new();
-
-    for candidate in &candidates {
-        for dir in &candidate.policy_dirs {
-            match write_direct(dir, body) {
-                Ok(file) => written.push((
-                    candidate.label.to_string(),
-                    file,
-                    candidate.launcher.to_string(),
-                )),
-                Err(_) => pending.push((candidate.label, dir.as_path())),
+    let dirs = discover_dirs(&browsers, app_data_dir);
+    let mut written: Vec<(&Candidate, PathBuf)> = Vec::new();
+    let mut pending: Vec<(&Candidate, PathBuf)> = Vec::new();
+    for (candidate, targets) in browsers.iter().zip(dirs) {
+        for dir in targets {
+            match write_direct(&dir, body) {
+                Ok(_) => written.push((candidate, dir)),
+                Err(_) => pending.push((candidate, dir)),
             }
         }
     }
 
     if !pending.is_empty() {
-        match write_elevated(app_data_dir, &pending, body) {
+        let targets: Vec<(&str, &Path)> = pending
+            .iter()
+            .map(|(candidate, dir)| (candidate.label, dir.as_path()))
+            .collect();
+        match write_elevated(app_data_dir, &targets, body) {
             Ok(()) => {
                 report.elevated = true;
-                for (label, dir) in &pending {
-                    written.push((
-                        (*label).to_string(),
-                        dir.join(POLICY_FILE),
-                        launcher_for(label).unwrap_or("").to_string(),
-                    ));
-                }
+                written.extend(
+                    pending
+                        .iter()
+                        .map(|(candidate, dir)| (*candidate, dir.clone())),
+                );
             }
             Err(error) => {
-                for (label, dir) in &pending {
+                for (candidate, dir) in &pending {
                     report.browsers.push(BrowserInstall {
-                        label: (*label).to_string(),
+                        label: candidate.label.to_string(),
                         policy_path: dir.display().to_string(),
                         status: InstallState::Failed,
                         detail: error.clone(),
-                        launcher: launcher_for(label).map(str::to_string),
+                        launcher: Some(candidate.binary.display().to_string()),
+                        version: None,
                     });
                 }
             }
@@ -553,16 +947,18 @@ fn install(app_data_dir: &Path, body: &str) -> Result<PolicyReport, String> {
     }
 
     let mut seen = std::collections::HashSet::new();
-    for (label, path, launcher) in written {
+    for (candidate, dir) in &written {
+        let path = dir.display().to_string();
         if !seen.insert(path.clone()) {
             continue;
         }
         report.browsers.push(BrowserInstall {
-            label,
-            policy_path: path.display().to_string(),
+            label: candidate.label.to_string(),
+            policy_path: path,
             status: InstallState::Installed,
             detail: String::new(),
-            launcher: (!launcher.is_empty()).then_some(launcher),
+            launcher: Some(candidate.binary.display().to_string()),
+            version: None,
         });
     }
 
@@ -571,10 +967,82 @@ fn install(app_data_dir: &Path, body: &str) -> Result<PolicyReport, String> {
         .iter()
         .any(|entry| entry.status == InstallState::Installed)
     {
-        open_preferred(&mut report);
+        let opened = open_preferred(&mut report);
+        let watch_label = match &opened {
+            Opened::Launched(label) | Opened::AlreadyRunning(label) => Some(label.clone()),
+            Opened::None => None,
+        };
+
+        let mut watch: Vec<&Candidate> = Vec::new();
+        for (candidate, _) in &written {
+            let selected = watch_label
+                .as_deref()
+                .map(|label| label == candidate.label)
+                .unwrap_or(false);
+            if selected || watch_label.is_none() {
+                watch.push(candidate);
+            }
+        }
+        watch.retain(|candidate| {
+            !candidate.profile_names.is_empty() || !candidate.extra_roots.is_empty()
+        });
+
+        // The browser profile is the only honest proof: the policy file alone
+        // says we wrote something, not that the browser read it.
+        let targets: Vec<(String, Vec<PathBuf>)> = watch
+            .iter()
+            .map(|candidate| (candidate.label.to_string(), candidate.roots(&base)))
+            .collect();
+        let applied = wait_for_extension(&targets, std::time::Duration::from_secs(8));
+
+        for entry in report.browsers.iter_mut() {
+            if let Some(version) = applied.get(entry.label.as_str()) {
+                entry.version = Some(version.clone());
+            }
+        }
+
+        if !watch.is_empty() && !report.browsers.iter().any(|entry| entry.version.is_some()) {
+            let unpacked = watch.iter().find(|candidate| {
+                extension_location(&candidate.roots(&base), CHROME_EXTENSION_ID) == Some(4)
+            });
+            if let Some(candidate) = unpacked {
+                report.warnings.push(format!(
+                    "An unpacked copy of the extension is loaded in {}. Remove it from chrome://extensions, then add it again so the signed build can take over.",
+                    candidate.label
+                ));
+            } else {
+                match &opened {
+                    Opened::AlreadyRunning(label) => report.warnings.push(format!(
+                        "{label} is open but has not loaded the extension yet. Check chrome://extensions, then restart {label} once."
+                    )),
+                    Opened::Launched(label) => report.warnings.push(format!(
+                        "{label} started but did not load the extension. Open chrome://extensions to see the reason, then add it again."
+                    )),
+                    Opened::None => {}
+                }
+            }
+        }
     }
 
     Ok(report)
+}
+
+#[cfg(target_os = "linux")]
+fn platform_installed_versions() -> Vec<BrowserExtension> {
+    let base = config_base();
+    let commands = running_commands();
+    candidates(&home_dir(), &base)
+        .into_iter()
+        .filter_map(|candidate| {
+            installed_in(&candidate.roots(&base), CHROME_EXTENSION_ID).map(|version| {
+                BrowserExtension {
+                    label: candidate.label.to_string(),
+                    version,
+                    running: is_running(&commands, candidate.launcher),
+                }
+            })
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -582,48 +1050,73 @@ fn install(app_data_dir: &Path, body: &str) -> Result<PolicyReport, String> {
 // ---------------------------------------------------------------------------
 
 #[cfg(target_os = "windows")]
+const WINDOWS_BROWSERS: [(&str, &str, &str); 5] = [
+    (
+        "Google Chrome",
+        r"Software\Policies\Google\Chrome\ExtensionSettings",
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    ),
+    (
+        "Microsoft Edge",
+        r"Software\Policies\Microsoft\Edge\ExtensionSettings",
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    ),
+    (
+        "Brave",
+        r"Software\Policies\BraveSoftware\Brave\ExtensionSettings",
+        r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+    ),
+    (
+        "Vivaldi",
+        r"Software\Policies\Vivaldi\ExtensionSettings",
+        r"C:\Program Files\Vivaldi\Application\vivaldi.exe",
+    ),
+    (
+        "Chromium",
+        r"Software\Policies\Chromium\ExtensionSettings",
+        "",
+    ),
+];
+
+#[cfg(target_os = "windows")]
 fn launcher_for(label: &str) -> Option<&'static str> {
-    match label {
-        "Google Chrome" => Some(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
-        "Microsoft Edge" => Some(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
-        "Brave" => Some(r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe"),
-        "Vivaldi" => Some(r"C:\Program Files\Vivaldi\Application\vivaldi.exe"),
-        _ => None,
-    }
+    WINDOWS_BROWSERS
+        .iter()
+        .find(|(name, _, exe)| *name == label && !exe.is_empty())
+        .map(|(_, _, exe)| *exe)
+}
+
+#[cfg(target_os = "windows")]
+fn known_launchers() -> Vec<PathBuf> {
+    WINDOWS_BROWSERS
+        .iter()
+        .filter(|(_, _, exe)| !exe.is_empty())
+        .map(|(_, _, exe)| PathBuf::from(exe))
+        .collect()
+}
+
+/// Profile folder holding `Extensions\<id>` for this browser.
+#[cfg(target_os = "windows")]
+fn profile_roots_for(label: &str) -> Vec<PathBuf> {
+    let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) else {
+        return Vec::new();
+    };
+    let relative = match label {
+        "Google Chrome" => r"Google\Chrome\User Data",
+        "Microsoft Edge" => r"Microsoft\Edge\User Data",
+        "Brave" => r"BraveSoftware\Brave-Browser\User Data",
+        "Vivaldi" => r"Vivaldi\User Data",
+        "Chromium" => r"Chromium\User Data",
+        _ => return Vec::new(),
+    };
+    let root = local.join(relative);
+    root.is_dir().then_some(root).into_iter().collect()
 }
 
 #[cfg(target_os = "windows")]
 fn install(_app_data_dir: &Path, _body: &str) -> Result<PolicyReport, String> {
-    let bases: [(&str, &str, &str); 5] = [
-        (
-            "Google Chrome",
-            r"Software\Policies\Google\Chrome\ExtensionSettings",
-            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-        ),
-        (
-            "Microsoft Edge",
-            r"Software\Policies\Microsoft\Edge\ExtensionSettings",
-            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-        ),
-        (
-            "Brave",
-            r"Software\Policies\BraveSoftware\Brave\ExtensionSettings",
-            r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
-        ),
-        (
-            "Vivaldi",
-            r"Software\Policies\Vivaldi\ExtensionSettings",
-            r"C:\Program Files\Vivaldi\Application\vivaldi.exe",
-        ),
-        (
-            "Chromium",
-            r"Software\Policies\Chromium\ExtensionSettings",
-            "",
-        ),
-    ];
-
     let mut report = PolicyReport::default();
-    for (label, key, exe) in bases {
+    for (label, key, exe) in WINDOWS_BROWSERS {
         let installed = (!exe.is_empty() && Path::new(exe).is_file())
             || std::env::var_os("LOCALAPPDATA")
                 .map(|base| PathBuf::from(base).join(label).is_dir())
@@ -667,6 +1160,7 @@ fn install(_app_data_dir: &Path, _body: &str) -> Result<PolicyReport, String> {
                 "the registry key could not be written".to_string()
             },
             launcher: (!exe.is_empty()).then(|| exe.to_string()),
+            version: None,
         });
     }
 
@@ -674,15 +1168,68 @@ fn install(_app_data_dir: &Path, _body: &str) -> Result<PolicyReport, String> {
         report
             .warnings
             .push("No Chromium browser was found in the usual install folders.".to_string());
-    } else if report
+        return Ok(report);
+    }
+
+    if report
         .browsers
         .iter()
         .any(|entry| entry.status == InstallState::Installed)
     {
-        open_preferred(&mut report);
+        let opened = open_preferred(&mut report);
+        let watch: Vec<(String, Vec<PathBuf>)> = match &opened {
+            Opened::Launched(label) | Opened::AlreadyRunning(label) => {
+                vec![(label.clone(), profile_roots_for(label))]
+            }
+            Opened::None => report
+                .browsers
+                .iter()
+                .filter(|entry| entry.status == InstallState::Installed)
+                .map(|entry| (entry.label.clone(), profile_roots_for(&entry.label)))
+                .collect(),
+        };
+        let watch: Vec<(String, Vec<PathBuf>)> = watch
+            .into_iter()
+            .filter(|(_, roots)| !roots.is_empty())
+            .collect();
+        let applied = wait_for_extension(&watch, std::time::Duration::from_secs(8));
+        for entry in report.browsers.iter_mut() {
+            if let Some(version) = applied.get(&entry.label) {
+                entry.version = Some(version.clone());
+            }
+        }
+        if !watch.is_empty() && !report.browsers.iter().any(|entry| entry.version.is_some()) {
+            report.warnings.push(match &opened {
+                Opened::AlreadyRunning(label) => format!(
+                    "{label} is open but has not loaded the extension yet. Check chrome://extensions, then restart {label} once."
+                ),
+                Opened::Launched(label) => format!(
+                    "{label} started but did not load the extension. Open chrome://extensions to see the reason, then add it again."
+                ),
+                Opened::None => "The policy was written. Open the browser once to finish the install.".to_string(),
+            });
+        }
     }
 
     Ok(report)
+}
+
+#[cfg(target_os = "windows")]
+fn platform_installed_versions() -> Vec<BrowserExtension> {
+    let commands = running_commands();
+    WINDOWS_BROWSERS
+        .iter()
+        .filter(|(_, _, exe)| !exe.is_empty())
+        .filter_map(|(label, _, exe)| {
+            installed_in(&profile_roots_for(label), CHROME_EXTENSION_ID).map(|version| {
+                BrowserExtension {
+                    label: (*label).to_string(),
+                    version,
+                    running: is_running(&commands, program_name(exe)),
+                }
+            })
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -789,6 +1336,7 @@ fn install(app_data_dir: &Path, _body: &str) -> Result<PolicyReport, String> {
             status: InstallState::Pending,
             detail: "Approve the profile in System Settings, then reopen the browser.".to_string(),
             launcher: launcher_for(label).map(str::to_string),
+            version: installed_in(&profile_roots_for(label), CHROME_EXTENSION_ID),
         });
     }
 
@@ -839,6 +1387,56 @@ fn install(app_data_dir: &Path, _body: &str) -> Result<PolicyReport, String> {
     Ok(report)
 }
 
+#[cfg(target_os = "macos")]
+fn known_launchers() -> Vec<PathBuf> {
+    [
+        "/Applications/Google Chrome.app",
+        "/Applications/Microsoft Edge.app",
+        "/Applications/Brave Browser.app",
+        "/Applications/Vivaldi.app",
+    ]
+    .iter()
+    .map(PathBuf::from)
+    .collect()
+}
+
+/// Profile folder holding `Extensions/<id>` for this browser.
+#[cfg(target_os = "macos")]
+fn profile_roots_for(label: &str) -> Vec<PathBuf> {
+    let support = home_dir().join("Library/Application Support");
+    let relative = match label {
+        "Google Chrome" => "Google/Chrome",
+        "Microsoft Edge" => "Microsoft Edge",
+        "Brave" => "BraveSoftware/Brave-Browser",
+        "Vivaldi" => "Vivaldi",
+        _ => return Vec::new(),
+    };
+    let root = support.join(relative);
+    root.is_dir().then_some(root).into_iter().collect()
+}
+
+#[cfg(target_os = "macos")]
+fn platform_installed_versions() -> Vec<BrowserExtension> {
+    let commands = running_commands();
+    ["Google Chrome", "Microsoft Edge", "Brave", "Vivaldi"]
+        .iter()
+        .filter_map(|label| {
+            installed_in(&profile_roots_for(label), CHROME_EXTENSION_ID).map(|version| {
+                BrowserExtension {
+                    label: (*label).to_string(),
+                    version,
+                    running: is_running(&commands, label),
+                }
+            })
+        })
+        .collect()
+}
+
+/// Browsers that already hold the extension, read from their own profiles.
+pub fn installed_versions() -> Vec<BrowserExtension> {
+    platform_installed_versions()
+}
+
 /// Entry point used by the command.
 pub fn install_policy(app_data_dir: &Path) -> Result<PolicyReport, String> {
     install(app_data_dir, &policy_json())
@@ -867,5 +1465,126 @@ mod tests {
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(text.contains(CHROME_EXTENSION_ID));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn policy_dir_comes_from_the_browser_log() {
+        let missing = "[1:1:0101/000000.000000:VERBOSE1:components/policy/core/common/config_dir_policy_loader.cc:120] Skipping mandatory platform policies because no policy file was found at: /etc/opt/chrome_for_testing/policies/managed";
+        assert_eq!(
+            parse_policy_dir(missing),
+            Some(PathBuf::from(
+                "/etc/opt/chrome_for_testing/policies/managed"
+            ))
+        );
+
+        let found = "[1:1:0101/000000.000000:VERBOSE1:components/policy/core/common/config_dir_policy_loader.cc:115] Found mandatory policy file: /etc/opt/chrome/policies/managed/zylra-extension.json";
+        assert_eq!(
+            parse_policy_dir(found),
+            Some(PathBuf::from("/etc/opt/chrome/policies/managed"))
+        );
+
+        assert_eq!(parse_policy_dir("nothing useful here"), None);
+    }
+
+    #[test]
+    fn highest_installed_version_wins() {
+        let root = std::env::temp_dir().join(format!("zylra-profile-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let extensions = root
+            .join("Default")
+            .join("Extensions")
+            .join(CHROME_EXTENSION_ID);
+        std::fs::create_dir_all(extensions.join("1.0.2")).unwrap();
+        std::fs::create_dir_all(extensions.join("1.0.10")).unwrap();
+        std::fs::create_dir_all(extensions.join("Temp")).unwrap();
+        assert_eq!(
+            installed_in(std::slice::from_ref(&root), CHROME_EXTENSION_ID),
+            Some("1.0.10".to_string())
+        );
+        assert!(version_newer("1.0.10", "1.0.2"));
+        assert!(!version_newer("1.0.2", "1.0.10"));
+        assert_eq!(installed_in(&[], CHROME_EXTENSION_ID), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn unpacked_copy_is_visible_in_preferences() {
+        let root = std::env::temp_dir().join(format!("zylra-prefs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let profile = root.join("Default");
+        std::fs::create_dir_all(&profile).unwrap();
+        std::fs::write(
+            profile.join("Preferences"),
+            format!(
+                r#"{{"extensions":{{"settings":{{"{CHROME_EXTENSION_ID}":{{"location":4}}}}}}}}"#
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            extension_location(std::slice::from_ref(&root), CHROME_EXTENSION_ID),
+            Some(4)
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn launcher_paths_are_named_for_running_checks() {
+        assert_eq!(
+            program_name("/opt/google/chrome/google-chrome"),
+            "google-chrome"
+        );
+        assert_eq!(program_name("google-chrome"), "google-chrome");
+    }
+
+    /// Real end-to-end check, opt-in because it starts a browser. The policy
+    /// file must already be in the directory the binary reads (the test prints
+    /// it when it is missing).
+    ///
+    /// ZYLRA_TEST_CHROME=/path/to/chrome cargo test --lib -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn browser_installs_the_extension_from_the_policy() {
+        let Ok(chrome) = std::env::var("ZYLRA_TEST_CHROME") else {
+            return;
+        };
+        let binary = PathBuf::from(chrome);
+        let scratch = std::env::temp_dir().join(format!("zylra-e2e-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        std::fs::create_dir_all(&scratch).unwrap();
+
+        let dir =
+            probe_policy_dir(&binary, &scratch, "e2e").expect("the browser prints its policy dir");
+        let policy_file = dir.join(POLICY_FILE);
+        assert!(
+            policy_file.is_file(),
+            "put the managed policy at {} first",
+            policy_file.display()
+        );
+
+        let profile = scratch.join("profile");
+        let mut child = Command::new(&binary)
+            .args([
+                "--headless=new",
+                "--disable-gpu",
+                "--no-first-run",
+                "--no-default-browser-check",
+            ])
+            .arg(format!("--user-data-dir={}", profile.display()))
+            .arg("about:blank")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("browser start");
+
+        let found = wait_for_extension(
+            &[("Test".to_string(), vec![profile])],
+            std::time::Duration::from_secs(30),
+        );
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_dir_all(&scratch);
+        let version = found.get("Test").expect("extension installed from policy");
+        assert!(!version.is_empty());
     }
 }

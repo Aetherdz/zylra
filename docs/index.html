@@ -3,30 +3,49 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Zylra — A calmer way to download</title>
+    <title>Zylra — a fast, private download manager</title>
     <meta
       name="description"
-      content="Zylra is a local-first download manager for Linux, Windows and macOS. Fast multi-connection downloads, built-in media support, a browser extension and a calm interface in English and Arabic."
+      content="Zylra is a desktop download manager for Linux, Windows and macOS, with a browser extension for Chrome, Edge, Brave, Opera, Vivaldi and Firefox. Download any link, fast, private, no account."
     />
-    <meta name="theme-color" content="#fbf9f6" />
-    <meta property="og:title" content="Zylra — A calmer way to download" />
+    <meta name="theme-color" content="#F1F0E9" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0E1210" />
+    <meta name="color-scheme" content="light dark" />
+    <meta property="og:site_name" content="Zylra" />
+    <meta property="og:title" content="Zylra — a fast, private download manager" />
     <meta
       property="og:description"
-      content="A quiet, local-first download manager for big files and media pages. Free and open source for Linux, Windows and macOS."
+      content="One quiet queue for every link. Desktop app for Linux, Windows and macOS, extension for Chromium and Firefox. English and Arabic. Free and open source."
     />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="https://zylra.aetherdz.cv/readme/social.png" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Zylra — a fast, private download manager" />
+    <meta
+      name="twitter:description"
+      content="Download any link, fast, private, no account. Desktop app and browser extension, in English and Arabic."
+    />
     <meta name="twitter:image" content="https://zylra.aetherdz.cv/readme/social.png" />
     <link rel="icon" type="image/svg+xml" href="./zylra-logo.svg" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
-      rel="stylesheet"
-    />
-    <script type="module" crossorigin src="/zylra/assets/index-BInaFwQ1.js"></script>
-    <link rel="stylesheet" crossorigin href="/zylra/assets/index-D5eQnakQ.css">
+    <script>
+      (() => {
+        const params = new URLSearchParams(location.search);
+        const theme = params.get("theme");
+        document.documentElement.dataset.theme =
+          theme === "dark" || theme === "light"
+            ? theme
+            : matchMedia("(prefers-color-scheme: dark)").matches
+              ? "dark"
+              : "light";
+        const lang = params.get("lang");
+        if (lang === "ar" || lang === "en") {
+          document.documentElement.lang = lang;
+          document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+        }
+      })();
+    </script>
+    <script type="module" crossorigin src="/zylra/assets/index-B4q1LLvf.js"></script>
+    <link rel="stylesheet" crossorigin href="/zylra/assets/index-DwDXbd5q.css">
   </head>
   <body>
     <div id="root"></div>

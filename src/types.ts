@@ -2,7 +2,7 @@ export type Language = "en" | "ar";
 
 export type Theme = "dark" | "light" | "system";
 
-export type Accent = "emerald" | "sky" | "vermilion" | "cobalt";
+export type Accent = "brass" | "emerald" | "sky" | "vermilion" | "cobalt";
 
 export type Engine = "auto" | "idm" | "ytdlp";
 
@@ -264,9 +264,16 @@ export interface AppUpdateInstallResult {
   message: string;
 }
 
+export interface BrowserExtension {
+  label: string;
+  version: string;
+  running: boolean;
+}
+
 export interface ExtensionStatus {
   connected: boolean;
   clients: number;
+  installed: BrowserExtension[];
   socket: string;
   appDataDir: string;
   extensionId: string;
@@ -291,6 +298,7 @@ export interface BrowserInstall {
   status: BrowserInstallState;
   detail: string;
   launcher: string | null;
+  version: string | null;
 }
 
 export interface PolicyReport {

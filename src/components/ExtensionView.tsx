@@ -79,8 +79,17 @@ export function ExtensionView({
       const written = result.policy.browsers.filter(
         (entry) => entry.status === "installed",
       );
-      if (written.length > 0) {
-        notify("success", t("extensionBrowserDoneHint"));
+      const verified = result.policy.browsers.find((entry) => entry.version);
+      if (verified?.version) {
+        notify(
+          "success",
+          t("extensionBrowserReady", {
+            browser: verified.label,
+            version: verified.version,
+          }),
+        );
+      } else if (written.length > 0) {
+        notify("info", t("extensionBrowserNotYet"));
       } else if (result.policy.browsers.length === 0) {
         notify("error", t("extensionBrowserNone"));
       }
@@ -97,9 +106,9 @@ export function ExtensionView({
   const source = status?.hostSource ?? "";
   const busy = installing || checking || adding;
   const launch = useCallback(
-    async (label: string) => {
+    async (launcher: string, label: string) => {
       try {
-        await api.launchBrowser(label);
+        await api.launchBrowser(launcher);
         notify("success", t("extensionBrowserLaunched", { browser: label }));
       } catch (error) {
         notify("error", String(error));
@@ -108,6 +117,10 @@ export function ExtensionView({
     [notify, t],
   );
   const clients = status?.clients ?? 0;
+  const installedList = status?.installed ?? [];
+  const installedDetail = installedList
+    .map((entry) => `${entry.label} ${entry.version}`)
+    .join(" · ");
 
   return (
     <div className="view extension-view">
@@ -123,6 +136,11 @@ export function ExtensionView({
                   : t("extensionHeroConnected")
                 : t("extensionHeroOffline")}
             </p>
+            {installedDetail && (
+              <p className="muted small" dir="auto">
+                {t("extensionInstalledIn", { detail: installedDetail })}
+              </p>
+            )}
           </div>
         </div>
         <div className="extension-hero-actions">
@@ -272,29 +290,38 @@ export function ExtensionView({
                       <div className="browser-result-side">
                         <span
                           className={
-                            entry.status === "installed"
+                            entry.version
                               ? "ok-text small"
-                              : entry.status === "pending"
+                              : entry.status === "installed"
                                 ? "small"
-                                : "warn-text small"
+                                : entry.status === "pending"
+                                  ? "small"
+                                  : "warn-text small"
                           }
                         >
-                          {entry.status === "installed"
-                            ? t("extensionBrowserInstalled")
-                            : entry.status === "pending"
-                              ? t("extensionBrowserPending")
-                              : t("extensionBrowserFailed")}
+                          {entry.version
+                            ? t("extensionBrowserVerified", {
+                                version: entry.version,
+                              })
+                            : entry.status === "installed"
+                              ? t("extensionBrowserWaiting")
+                              : entry.status === "pending"
+                                ? t("extensionBrowserPending")
+                                : t("extensionBrowserFailed")}
                         </span>
                         {entry.launcher && (
                           <button
                             type="button"
                             className="btn ghost small"
-                            onClick={() => void launch(entry.label)}
+                            onClick={() => void launch(entry.launcher!, entry.label)}
                           >
                             {t("extensionBrowserOpen", { browser: entry.label })}
                           </button>
                         )}
                       </div>
+                      <code className="mono small" dir="ltr">
+                        {entry.policyPath}
+                      </code>
                       {entry.detail && (
                         <p className="field-hint" dir="auto">
                           {entry.detail}

@@ -168,6 +168,28 @@ function queueItems(): DownloadItem[] {
       speedBps: 0,
       category: "Compressed",
     },
+    {
+      ...base,
+      id: 6,
+      url: "https://www.youtube.com/watch?v=preparing",
+      title: "A live session from the archive",
+      extractor: "youtube",
+      videoId: "preparing",
+      status: "downloading",
+      progress: 0,
+      speed: "",
+      eta: "",
+      filePath: "",
+      preset: "best",
+      createdAt: now() - 10,
+      updatedAt: now(),
+      engine: "ytdlp",
+      totalBytes: 0,
+      downloadedBytes: 0,
+      connections: 0,
+      speedBps: 0,
+      category: "Videos",
+    },
   ];
 }
 
@@ -247,7 +269,7 @@ export function demoSnapshot(options?: {
       proxy: "",
       rateLimit: "",
       theme: options?.theme ?? "dark",
-      accent: options?.accent ?? "emerald",
+      accent: options?.accent ?? "brass",
       maxConcurrentDownloads: 3,
       idmConnections: 12,
       smartCategories: true,
@@ -341,6 +363,6 @@ export function demoSnapshot(options?: {
     ],
     language: options?.language ?? "en",
     theme: options?.theme ?? "dark",
-    accent: options?.accent ?? "emerald",
+    accent: options?.accent ?? "brass",
   };
 }

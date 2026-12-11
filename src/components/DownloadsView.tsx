@@ -23,6 +23,9 @@ import { Icon } from "../App";
 
 type Filter = "all" | "active" | "done";
 
+/** Sidebar status chips collapse back to "all" when pressed twice. */
+export type QueueFilter = "all" | "queued" | "active" | "done";
+
 type Notify = (kind: "info" | "error" | "success", text: string) => void;
 
 const PRESETS: { value: Preset; key: string }[] = [
@@ -132,9 +135,42 @@ function categoryClass(category: string): string {
   }
 }
 
+function categoryLabel(t: TFunction, category: string): string {
+  switch (category.toLowerCase()) {
+    case "videos":
+      return t("categoryVideos");
+    case "audio":
+      return t("categoryAudio");
+    case "documents":
+      return t("categoryDocuments");
+    case "programs":
+      return t("categoryPrograms");
+    case "compressed":
+      return t("categoryCompressed");
+    case "images":
+      return t("categoryImages");
+    default:
+      return t("categoryFile");
+  }
+}
+
 function thumbLabel(item: DownloadItem): string {
-  if (item.engine === "idm") return (item.category || "FILE").slice(0, 4);
-  return item.category === "Audio" ? "AUD" : "VID";
+  switch (item.category.toLowerCase()) {
+    case "videos":
+      return "VID";
+    case "audio":
+      return "AUD";
+    case "images":
+      return "IMG";
+    case "documents":
+      return "DOC";
+    case "programs":
+      return "APP";
+    case "compressed":
+      return "ZIP";
+    default:
+      return "FILE";
+  }
 }
 
 function Sparkline({ values }: { values: number[] }) {
@@ -159,25 +195,6 @@ function Sparkline({ values }: { values: number[] }) {
     <svg className="sparkline" viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden="true">
       <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
     </svg>
-  );
-}
-
-function SegmentBar({ progress }: { progress?: DownloadTelemetry }) {
-  if (!progress || !progress.segments.length) {
-    return <div className="segment-bar idle" />;
-  }
-  return (
-    <div className="segment-bar" aria-hidden="true">
-      {progress.segments.map((segment) => {
-        const length = segment.end > segment.start ? segment.end - segment.start + 1 : 1;
-        const ratio = Math.min(1, segment.downloaded / length);
-        return (
-          <span key={segment.index} className={segment.active ? "segment active" : "segment"}>
-            <span style={{ width: `${ratio * 100}%` }} />
-          </span>
-        );
-      })}
-    </div>
   );
 }
 
@@ -257,6 +274,12 @@ export function DownloadsView({
   const [archivePassword, setArchivePassword] = useState("");
   const [archiveSplit, setArchiveSplit] = useState(settings.archiveSplitSize);
   const [scheduleAt, setScheduleAt] = useState("");
+  // Rows added optimistically: they appear the moment the backend accepts the
+  // link, then hand over to the real item as soon as it reaches the queue.
+  const [pending, setPending] = useState<{ id: number; url: string }[]>([]);
+  const [menuFor, setMenuFor] = useState<number | null>(null);
+  const [menuUp, setMenuUp] = useState(false);
+  const pendingTimers = useRef<number[]>([]);
   const fileInput = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -412,6 +435,23 @@ export function DownloadsView({
     setBusy(true);
     try {
       const summary = await api.addDownloads(list, buildOptions());
+      const addedRows = summary.results
+        .filter((result) => result.status === "added" && result.id !== null)
+        .map((result) => ({ id: result.id as number, url: result.url }));
+      if (addedRows.length) {
+        setPending((current) => {
+          const fresh = new Set(addedRows.map((row) => row.id));
+          return [...current.filter((row) => !fresh.has(row.id)), ...addedRows];
+        });
+        const ids = addedRows.map((row) => row.id);
+        const timer = window.setTimeout(() => {
+          pendingTimers.current = pendingTimers.current.filter(
+            (entry) => entry !== timer,
+          );
+          setPending((current) => current.filter((row) => !ids.includes(row.id)));
+        }, 20000);
+        pendingTimers.current.push(timer);
+      }
       const parts = [
         t("addSummaryAdded", { count: summary.added }),
         t("addSummaryDuplicates", { count: summary.duplicates }),
@@ -512,6 +552,31 @@ export function DownloadsView({
     setArchiveLevel("store");
   }, [smartStore, archiveLevelTouched]);
 
+  // Optimistic rows hand over to their real queue item as soon as it lands.
+  useEffect(() => {
+    if (!pending.length) return;
+    const known = new Set(items.map((item) => item.id));
+    const remaining = pending.filter((row) => !known.has(row.id));
+    if (remaining.length !== pending.length) setPending(remaining);
+  }, [items, pending]);
+
+  useEffect(
+    () => () => {
+      pendingTimers.current.forEach((timer) => window.clearTimeout(timer));
+      pendingTimers.current = [];
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (menuFor === null) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuFor(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuFor]);
+
 
 
   useEffect(() => {
@@ -578,6 +643,13 @@ export function DownloadsView({
     return true;
   });
 
+  // Pending rows never belong to the "done" tab, and they vanish the instant
+  // the real item shows up.
+  const pendingRows =
+    filter === "done"
+      ? []
+      : pending.filter((row) => !items.some((item) => item.id === row.id));
+
   const copy = useCallback(
     async (value: string) => {
       try {
@@ -602,11 +674,14 @@ export function DownloadsView({
     <div className="view downloads-view">
       <section className="composer card">
         <div className="composer-head">
-          <div className="composer-title">
-            <h2>{t("sectionAdd")}</h2>
-            <span className={linkCount ? "link-count ready" : "link-count"}>
-              {linkCount ? t("linksReady", { count: linkCount }) : t("linksEmpty")}
-            </span>
+          <div className="composer-heading">
+            <div className="composer-title">
+              <h2>{t("sectionAdd")}</h2>
+              <span className={linkCount ? "link-count ready" : "link-count"}>
+                {linkCount ? t("linksReady", { count: linkCount }) : t("linksEmpty")}
+              </span>
+            </div>
+            <p className="composer-hint">{t("composerLead")}</p>
           </div>
           <div className="composer-tools">
             <button
@@ -678,14 +753,38 @@ export function DownloadsView({
           </div>
 
           <div className="composer-side">
+            <div className="hero-actions">
+              <button
+                type="button"
+                className="btn primary hero-download"
+                onClick={() => void add()}
+                disabled={busy || !urls.trim()}
+              >
+                <Icon name="plus" size={17} />
+                {busy ? t("adding") : t("addButton")}
+              </button>
+              <button
+                type="button"
+                className="btn subtle small"
+                onClick={() => void inspect()}
+                disabled={!firstUrl || previewing}
+                title={t("inspectHint")}
+              >
+                <Icon name="link" size={14} />
+                {previewing ? t("probing") : t("probeButton")}
+              </button>
+            </div>
+
             <div className="preview">
               {preview ? (
                 <>
                   <div className="preview-head">
-                    <span className={`engine-badge ${preview.engine === "idm" ? "idm" : "ytdlp"}`}>
-                      {preview.engine === "idm" ? t("engineIdm") : t("engineYtdlp")}
+                    <span
+                      className="preview-file"
+                      title={preview.fileName || preview.url}
+                    >
+                      {preview.fileName || hostOf(preview.url)}
                     </span>
-                    <span className="muted small">{preview.extractor || preview.contentType || preview.fileName}</span>
                   </div>
                   <strong className="preview-title">
                     {preview.title || preview.fileName || firstUrl}
@@ -693,19 +792,13 @@ export function DownloadsView({
                   <dl className="preview-grid">
                     <div>
                       <dt>{t("previewSize")}</dt>
-                      <dd>{preview.sizeBytes ? formatBytes(preview.sizeBytes) : "—"}</dd>
+                      <dd dir="ltr">
+                        {preview.sizeBytes ? formatBytes(preview.sizeBytes) : "—"}
+                      </dd>
                     </div>
                     <div>
                       <dt>{t("previewDuration")}</dt>
-                      <dd>{preview.duration || "—"}</dd>
-                    </div>
-                    <div>
-                      <dt>{t("previewRanges")}</dt>
-                      <dd>{preview.acceptsRanges ? t("yes") : t("previewNoRanges")}</dd>
-                    </div>
-                    <div>
-                      <dt>{t("previewHttps")}</dt>
-                      <dd>{preview.requiresHttps ? t("yes") : t("no")}</dd>
+                      <dd dir="ltr">{preview.duration || "—"}</dd>
                     </div>
                   </dl>
                 </>
@@ -718,33 +811,10 @@ export function DownloadsView({
                 </div>
               )}
             </div>
-            <div className="composer-actions">
-              <button type="button" className="btn ghost" onClick={() => void inspect()} disabled={!firstUrl || previewing}>
-                <Icon name="link" size={15} />
-                {previewing ? t("probing") : t("probeButton")}
-              </button>
-              <button type="button" className="btn primary grow" onClick={() => void add()} disabled={busy || !urls.trim()}>
-                <Icon name="plus" size={15} />
-                {busy ? t("adding") : t("addButton")}
-              </button>
-            </div>
           </div>
         </div>
 
         <div className="options-row">
-          <div className="segmented" role="group" aria-label={t("engineLabel")}>
-            {(["auto", "idm", "ytdlp"] as Engine[]).map((value) => (
-              <button
-                key={value}
-                type="button"
-                className={engine === value ? "active" : ""}
-                onClick={() => setEngine(value)}
-              >
-                {value === "auto" ? t("engineAuto") : value === "idm" ? t("engineIdm") : t("engineYtdlp")}
-              </button>
-            ))}
-          </div>
-
           <Picker
             value={preset}
             options={PRESETS.map((item) => ({
@@ -804,78 +874,108 @@ export function DownloadsView({
             </>
           )}
 
-          <label className="mini-field">
-            <span>{t("connectionsLabel")}</span>
-            <input
-              type="range"
-              min={1}
-              max={16}
-              value={connections}
-              onChange={(event) => setConnections(Number(event.target.value))}
-            />
-            <b>{connections}</b>
-          </label>
-
-          <label className="checkbox">
-            <input type="checkbox" checked={allowPlaylist} onChange={(event) => setAllowPlaylist(event.target.checked)} />
-            <span>{t("playlistLabel")}</span>
-          </label>
-
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={downloadSubtitles}
-              onChange={(event) => setDownloadSubtitles(event.target.checked)}
-            />
-            <span>{t("subtitlesLabel")}</span>
-          </label>
-
-          {downloadSubtitles && (
-            <input
-              className="text-input small-input"
-              value={subtitleLangs}
-              onChange={(event) => setSubtitleLangs(event.target.value)}
-              placeholder="en,ar"
-              aria-label={t("subtitleLangsLabel")}
-              title={t("subtitleLangsHint")}
-            />
-          )}
-
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={archiveEnabled}
-              onChange={(event) => setArchiveEnabled(event.target.checked)}
-            />
-            <span>{t("archiveLabel")}</span>
-          </label>
-
-          {archiveEnabled && (
-            <label className="mini-field schedule-field">
-              <span>{t("scheduleLabel")}</span>
-              <input
-                type="datetime-local"
-                className="text-input small-input"
-                value={scheduleAt}
-                onChange={(event) => setScheduleAt(event.target.value)}
-                title={t("scheduleHint")}
-              />
-              {scheduleAt && (
-                <button
-                  type="button"
-                  className="link-button"
-                  onClick={() => setScheduleAt("")}
-                >
-                  {t("scheduleClear")}
-                </button>
-              )}
-            </label>
-          )}
-
-          <button type="button" className="link-button" onClick={() => setAdvanced((value) => !value)}>
-            {advanced ? "−" : "+"} {t("advancedOptions")}
+          <button
+            type="button"
+            className="advanced-toggle"
+            onClick={() => setAdvanced((value) => !value)}
+            aria-expanded={advanced}
+            aria-controls="composer-advanced"
+          >
+            <span>{t("advancedOptions")}</span>
+            <small>{t("advancedSummaryHint")}</small>
           </button>
         </div>
+
+        {advanced && (
+          <>
+            <div className="advanced-controls" id="composer-advanced">
+              <div className="advanced-field">
+                <span className="field-label">{t("engineLabel")}</span>
+                <div className="segmented" role="group" aria-label={t("engineLabel")}>
+                  {(["auto", "idm", "ytdlp"] as Engine[]).map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      className={engine === value ? "active" : ""}
+                      onClick={() => setEngine(value)}
+                    >
+                      {value === "auto" ? t("engineAuto") : value === "idm" ? t("engineIdm") : t("engineYtdlp")}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <label className="advanced-field">
+                <span className="field-label">
+                  {t("connectionsLabel")} <b className="range-value">{connections}</b>
+                </span>
+                <input
+                  type="range"
+                  min={1}
+                  max={16}
+                  value={connections}
+                  onChange={(event) => setConnections(Number(event.target.value))}
+                />
+              </label>
+
+              <label className="checkbox">
+                <input type="checkbox" checked={allowPlaylist} onChange={(event) => setAllowPlaylist(event.target.checked)} />
+                <span>{t("playlistLabel")}</span>
+              </label>
+
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={downloadSubtitles}
+                  onChange={(event) => setDownloadSubtitles(event.target.checked)}
+                />
+                <span>{t("subtitlesLabel")}</span>
+              </label>
+
+              {downloadSubtitles && (
+                <label className="advanced-field">
+                  <span className="field-label">{t("subtitleLangsLabel")}</span>
+                  <input
+                    className="text-input small-input"
+                    value={subtitleLangs}
+                    onChange={(event) => setSubtitleLangs(event.target.value)}
+                    placeholder="en,ar"
+                    title={t("subtitleLangsHint")}
+                  />
+                </label>
+              )}
+
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={archiveEnabled}
+                  onChange={(event) => setArchiveEnabled(event.target.checked)}
+                />
+                <span>{t("archiveLabel")}</span>
+              </label>
+
+              {archiveEnabled && (
+                <label className="advanced-field schedule-field">
+                  <span className="field-label">{t("scheduleLabel")}</span>
+                  <input
+                    type="datetime-local"
+                    className="text-input small-input"
+                    value={scheduleAt}
+                    onChange={(event) => setScheduleAt(event.target.value)}
+                    title={t("scheduleHint")}
+                  />
+                  {scheduleAt && (
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={() => setScheduleAt("")}
+                    >
+                      {t("scheduleClear")}
+                    </button>
+                  )}
+                </label>
+              )}
+            </div>
 
         {archiveEnabled && (
           <div className="archive-panel">
@@ -998,30 +1098,41 @@ export function DownloadsView({
           </div>
         )}
 
-        {advanced && (
-          <div className="advanced-grid">
-            <label className="field">
-              <span className="field-label">{t("templateLabel")}</span>
-              <input className="text-input" value={template} onChange={(event) => setTemplate(event.target.value)} />
-              <span className="field-hint">{t("templateHint")}</span>
-            </label>
-            <label className="field">
-              <span className="field-label">{t("proxyLabel")}</span>
-              <input className="text-input" value={proxy} onChange={(event) => setProxy(event.target.value)} placeholder="socks5://127.0.0.1:1080" />
-            </label>
-            <label className="field">
-              <span className="field-label">{t("rateLimitLabel")}</span>
-              <input className="text-input" value={rateLimit} onChange={(event) => setRateLimit(event.target.value)} placeholder="2M" />
-            </label>
-            <div className="field">
-              <span className="field-label">{t("trimLabel")}</span>
-              <div className="trim-row">
-                <input className="text-input" value={trimStart} onChange={(event) => setTrimStart(event.target.value)} placeholder="00:00:10" aria-label={t("trimStartLabel")} />
-                <input className="text-input" value={trimEnd} onChange={(event) => setTrimEnd(event.target.value)} placeholder="00:01:00" aria-label={t("trimEndLabel")} />
+            <div className="advanced-grid">
+              <label className="field">
+                <span className="field-label">{t("templateLabel")}</span>
+                <input
+                  className="text-input"
+                  dir="ltr"
+                  value={template}
+                  onChange={(event) => setTemplate(event.target.value)}
+                />
+                <span className="field-hint">{t("templateHint")}</span>
+              </label>
+              <label className="field">
+                <span className="field-label">{t("proxyLabel")}</span>
+                <input
+                  className="text-input"
+                  dir="ltr"
+                  value={proxy}
+                  onChange={(event) => setProxy(event.target.value)}
+                  placeholder="socks5://127.0.0.1:1080"
+                />
+              </label>
+              <label className="field">
+                <span className="field-label">{t("rateLimitLabel")}</span>
+                <input className="text-input" value={rateLimit} onChange={(event) => setRateLimit(event.target.value)} placeholder="2M" />
+              </label>
+              <div className="field">
+                <span className="field-label">{t("trimLabel")}</span>
+                <div className="trim-row">
+                  <input className="text-input" value={trimStart} onChange={(event) => setTrimStart(event.target.value)} placeholder="00:00:10" aria-label={t("trimStartLabel")} />
+                  <input className="text-input" value={trimEnd} onChange={(event) => setTrimEnd(event.target.value)} placeholder="00:01:00" aria-label={t("trimEndLabel")} />
+                </div>
+                <span className="field-hint">{t("trimHint")}</span>
               </div>
-              <span className="field-hint">{t("trimHint")}</span>
             </div>
-          </div>
+          </>
         )}
       </section>
 
@@ -1035,7 +1146,7 @@ export function DownloadsView({
             ))}
           </div>
           <div className="queue-summary">
-            <span>{formatSpeed(queueTotals.totalSpeedBps)}</span>
+            <span dir="ltr">{formatSpeed(queueTotals.totalSpeedBps)}</span>
             <button type="button" className="btn subtle small" onClick={() => void act(api.pauseAll)}>
               {t("pauseAll")}
             </button>
@@ -1048,13 +1159,43 @@ export function DownloadsView({
           </div>
         </header>
 
-        {filtered.length === 0 ? (
+        {filtered.length === 0 && pendingRows.length === 0 ? (
           <div className="empty card">
             <Icon name="download" size={26} />
             <p>{filter === "done" ? t("queueDoneEmpty") : filter === "active" ? t("queueActiveEmpty") : t("queueEmpty")}</p>
           </div>
         ) : (
           <ul className="queue-list">
+            {pendingRows.map((row) => (
+              <li key={`pending-${row.id}`} className="download-card card queued preparing">
+                <div className="download-thumb">
+                  <span className="thumb-fallback cat-other">
+                    <Icon name="link" size={20} />
+                  </span>
+                </div>
+                <div className="download-body">
+                  <div className="download-top">
+                    <div className="download-titles">
+                      <strong className="mono" dir="ltr" title={row.url}>
+                        {row.url}
+                      </strong>
+                      <span className="muted small">{hostOf(row.url)}</span>
+                    </div>
+                    <div className="download-meta">
+                      <span className="row-category">{t("categoryFile")}</span>
+                      <StatusPill t={t} status="queued" />
+                    </div>
+                  </div>
+                  <div className="progress-row">
+                    <div className="preparing-bar" aria-hidden="true" />
+                    <span className="progress-value" aria-hidden="true" />
+                  </div>
+                  <div className="download-stats">
+                    <span>{t("statusPreparingLink")}</span>
+                  </div>
+                </div>
+              </li>
+            ))}
             {filtered.map((item) => {
               const live = progress[item.id];
               const downloaded = live?.downloadedBytes ?? item.downloadedBytes;
@@ -1075,8 +1216,15 @@ export function DownloadsView({
               const archivePercent = job
                 ? Math.max(0, Math.min(100, job.progress))
                 : 0;
+              // No bytes yet: the link is still being resolved. Show a quiet
+              // shimmer instead of a 0% bar, on the exact same track height.
+              const preparing =
+                item.status === "downloading" && (total ?? 0) === 0 && downloaded === 0;
               return (
-                <li key={item.id} className={`download-card card ${item.status}`}>
+                <li
+                  key={item.id}
+                  className={`download-card card ${item.status}${preparing ? " preparing" : ""}`}
+                >
                   <div className="download-thumb">
                     {item.thumbnailUrl ? (
                       <img src={item.thumbnailUrl} alt="" loading="lazy" />
@@ -1094,13 +1242,12 @@ export function DownloadsView({
                           {item.title || item.url}
                         </strong>
                         <span className="muted small" title={item.url}>
-                          {item.extractor || hostOf(item.url)}
-                          {item.category ? ` · ${item.category}` : ""}
+                          {hostOf(item.url)}
                         </span>
                       </div>
                       <div className="download-meta">
-                        <span className={`engine-badge ${item.engine === "idm" ? "idm" : "ytdlp"}`}>
-                          {item.engine === "idm" ? t("engineIdm") : t("engineYtdlp")}
+                        <span className="row-category">
+                          {categoryLabel(t, item.category)}
                         </span>
                         <StatusPill t={t} status={item.status} />
                         {archiveLabel && (
@@ -1121,22 +1268,45 @@ export function DownloadsView({
                     )}
 
                     <div className="progress-row">
-                      <div className="progress-track">
-                        <span style={{ width: `${Math.max(0, Math.min(100, percent))}%` }} />
-                      </div>
-                      <span className="progress-value">{percent.toFixed(0)}%</span>
+                      {preparing ? (
+                        <>
+                          <div className="preparing-bar" aria-hidden="true" />
+                          <span className="progress-value" aria-hidden="true" />
+                        </>
+                      ) : (
+                        <>
+                          <div className="progress-track">
+                            <span style={{ width: `${Math.max(0, Math.min(100, percent))}%` }} />
+                          </div>
+                          <span className="progress-value">{percent.toFixed(0)}%</span>
+                        </>
+                      )}
                     </div>
 
-                    {item.engine === "idm" ? <SegmentBar progress={live} /> : null}
-
                     <div className="download-stats">
-                      <span>{formatBytes(downloaded)} / {total ? formatBytes(total) : t("unknown")}</span>
-                      {isActive && <span className="speed">{formatSpeed(speed)}</span>}
-                      {isActive && <span>{item.eta ? `${t("etaLabel")} ${item.eta}` : ""}</span>}
-                      {item.engine === "idm" && (live?.connectionsActive ?? item.connections) > 0 && (
-                        <span>{live?.connectionsActive ?? item.connections} {t("segmentsLabel")}</span>
+                      {preparing ? (
+                        <span>{t("statusPreparingLink")}</span>
+                      ) : (
+                        <>
+                          <span dir="ltr">
+                            {formatBytes(downloaded)} /{" "}
+                            {total ? formatBytes(total) : t("unknown")}
+                          </span>
+                          {isActive && (
+                            <span className="speed" dir="ltr">
+                              {formatSpeed(speed)}
+                            </span>
+                          )}
+                          {isActive && item.eta && (
+                            <span>{t("etaLabel")} {item.eta}</span>
+                          )}
+                        </>
                       )}
-                      {item.status === "error" && <span className="error-text" title={item.error}>{item.error}</span>}
+                      {item.status === "error" && (
+                        <span className="error-text" dir="ltr" title={item.error}>
+                          {item.error}
+                        </span>
+                      )}
                       {item.status === "completed" &&
                         job &&
                         job.state === "done" &&
@@ -1156,100 +1326,195 @@ export function DownloadsView({
                         </span>
                       )}
                       <span className="spacer" />
-                      <Sparkline values={sparklines[item.id] ?? []} />
+                      {!preparing && <Sparkline values={sparklines[item.id] ?? []} />}
                     </div>
 
                     <div className="download-actions">
-                      {canPause && (
-                        <button type="button" className="btn ghost small" onClick={() => void act(() => api.pauseDownload(item.id))}>
-                          <Icon name="pause" size={13} />
-                          {t("pause")}
-                        </button>
-                      )}
-                      {item.status === "paused" && (
+                      {item.status === "paused" ? (
                         <button type="button" className="btn ghost small" onClick={() => void act(() => api.resumeDownload(item.id))}>
                           {t("resume")}
                         </button>
-                      )}
-                      {(item.status === "error" || item.status === "canceled") && (
-                        <button type="button" className="btn ghost small" onClick={() => void act(() => api.retryDownload(item.id))}>
-                          {t("retry")}
-                        </button>
-                      )}
-                      {item.archiveState === "done" && item.archivePath && (
-                        <>
-                          <button
-                            type="button"
-                            className="btn primary small"
-                            onClick={() => void act(() => api.openPath(item.archivePath))}
-                          >
-                            <Icon name="archive" size={13} />
-                            {t("archiveOpen")}
+                      ) : (
+                        canPause && (
+                          <button type="button" className="btn ghost small" onClick={() => void act(() => api.pauseDownload(item.id))}>
+                            <Icon name="pause" size={13} />
+                            {t("pause")}
                           </button>
-                          <button
-                            type="button"
-                            className="btn ghost small"
-                            onClick={() => void act(() => api.revealPath(item.archivePath))}
-                          >
-                            {t("archiveReveal")}
-                          </button>
-                        </>
+                        )
                       )}
-                      {archiveRunning && job && (
-                        <button
-                          type="button"
-                          className="btn ghost small danger-text"
-                          onClick={() => void act(() => api.cancelArchiveJob(job.id))}
-                        >
-                          {t("archiveCancel")}
-                        </button>
-                      )}
-                      {item.status === "completed" && item.filePath && (
-                        <>
-                          {PLAYABLE_RE.test(item.filePath) && (
-                            <button type="button" className="btn primary small" onClick={() => onPlay(item.id)}>
-                              <Icon name="play" size={13} />
-                              {t("playInApp")}
-                            </button>
-                          )}
-                          <button type="button" className="btn ghost small" onClick={() => void act(() => api.openDownloadedFile(item.id))}>
-                            {t("openFile")}
-                          </button>
-                          <button type="button" className="btn ghost small" onClick={() => void act(() => api.revealInFolder(item.id))}>
-                            {t("revealFolder")}
-                          </button>
-                        </>
-                      )}
-                      {item.archiveState === "" &&
-                        item.batchId !== "" &&
-                        items.some(
-                          (entry) =>
-                            (item.groupId
-                              ? entry.groupId === item.groupId
-                              : entry.batchId === item.batchId) &&
-                            entry.status === "completed",
-                        ) &&
-                        job === undefined && (
-                          <button
-                            type="button"
-                            className="btn ghost small"
-                            title={t("archivePackNowHint")}
-                            onClick={() =>
-                              void act(async () => {
-                                await api.packNow(item.id);
-                                notify("info", t("archiveStateQueued"));
-                              })
-                            }
-                          >
-                            {t("archivePackNow")}
+                      {item.status === "completed" &&
+                        item.filePath &&
+                        PLAYABLE_RE.test(item.filePath) && (
+                          <button type="button" className="btn primary small" onClick={() => onPlay(item.id)}>
+                            <Icon name="play" size={13} />
+                            {t("playInApp")}
                           </button>
                         )}
-                      <button type="button" className="btn ghost small" onClick={() => void copy(item.url)}>
-                        {t("copyUrl")}
-                      </button>
-                      <button type="button" className="btn subtle small danger-text" onClick={() => setPendingRemove(item)}>
-                        {t("remove")}
-                      </button>
+
+                      <div className="more-menu">
+                        <button
+                          type="button"
+                          className="btn subtle small icon more-menu-trigger"
+                          aria-label={t("moreActions")}
+                          aria-haspopup="menu"
+                          aria-expanded={menuFor === item.id}
+                          title={t("moreActions")}
+                          onClick={(event) => {
+                            if (menuFor === item.id) {
+                              setMenuFor(null);
+                              return;
+                            }
+                            const rect = event.currentTarget.getBoundingClientRect();
+                            setMenuUp(window.innerHeight - rect.bottom < 300);
+                            setMenuFor(item.id);
+                          }}
+                        >
+                          <Icon name="more" size={15} />
+                        </button>
+                        {menuFor === item.id && (
+                          <>
+                            <button
+                              type="button"
+                              className="more-menu-scrim"
+                              tabIndex={-1}
+                              aria-hidden="true"
+                              onClick={() => setMenuFor(null)}
+                            />
+                            <div
+                              className={menuUp ? "more-menu-panel up" : "more-menu-panel"}
+                              role="menu"
+                              aria-label={t("moreActions")}
+                            >
+                              {(item.status === "error" || item.status === "canceled") && (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="more-menu-item"
+                                  onClick={() => {
+                                    setMenuFor(null);
+                                    void act(() => api.retryDownload(item.id));
+                                  }}
+                                >
+                                  {t("retry")}
+                                </button>
+                              )}
+                              {item.status === "completed" && item.filePath && (
+                                <>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="more-menu-item"
+                                    onClick={() => {
+                                      setMenuFor(null);
+                                      void act(() => api.openDownloadedFile(item.id));
+                                    }}
+                                  >
+                                    {t("openFile")}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="more-menu-item"
+                                    onClick={() => {
+                                      setMenuFor(null);
+                                      void act(() => api.revealInFolder(item.id));
+                                    }}
+                                  >
+                                    {t("revealFolder")}
+                                  </button>
+                                </>
+                              )}
+                              {item.archiveState === "done" && item.archivePath && (
+                                <>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="more-menu-item"
+                                    onClick={() => {
+                                      setMenuFor(null);
+                                      void act(() => api.openPath(item.archivePath));
+                                    }}
+                                  >
+                                    {t("archiveOpen")}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="more-menu-item"
+                                    onClick={() => {
+                                      setMenuFor(null);
+                                      void act(() => api.revealPath(item.archivePath));
+                                    }}
+                                  >
+                                    {t("archiveReveal")}
+                                  </button>
+                                </>
+                              )}
+                              {archiveRunning && job && (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="more-menu-item danger"
+                                  onClick={() => {
+                                    setMenuFor(null);
+                                    void act(() => api.cancelArchiveJob(job.id));
+                                  }}
+                                >
+                                  {t("archiveCancel")}
+                                </button>
+                              )}
+                              {item.archiveState === "" &&
+                                item.batchId !== "" &&
+                                items.some(
+                                  (entry) =>
+                                    (item.groupId
+                                      ? entry.groupId === item.groupId
+                                      : entry.batchId === item.batchId) &&
+                                    entry.status === "completed",
+                                ) &&
+                                job === undefined && (
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="more-menu-item"
+                                    title={t("archivePackNowHint")}
+                                    onClick={() => {
+                                      setMenuFor(null);
+                                      void act(async () => {
+                                        await api.packNow(item.id);
+                                        notify("info", t("archiveStateQueued"));
+                                      });
+                                    }}
+                                  >
+                                    {t("archivePackNow")}
+                                  </button>
+                                )}
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="more-menu-item"
+                                onClick={() => {
+                                  setMenuFor(null);
+                                  void copy(item.url);
+                                }}
+                              >
+                                {t("copyUrl")}
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="more-menu-item danger"
+                                onClick={() => {
+                                  setMenuFor(null);
+                                  setPendingRemove(item);
+                                }}
+                              >
+                                {t("remove")}
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </li>

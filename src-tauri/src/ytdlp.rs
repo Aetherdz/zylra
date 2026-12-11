@@ -531,9 +531,10 @@ pub fn parse_probe_json_formats(
 /// `--load-info-json`, which skips the extractor round-trip (seconds on sites
 /// that run a JavaScript challenge).
 pub fn probe_cache_path(app_data_dir: &Path, url: &str) -> PathBuf {
-    app_data_dir
-        .join("probe-cache")
-        .join(format!("{}.json", crate::util::sha256_hex(url.as_bytes())))
+    app_data_dir.join("probe-cache").join(format!(
+        "{}.json",
+        crate::util::sha256_hex(crate::util::probe_key(url).as_bytes())
+    ))
 }
 
 pub fn fresh_probe_cache(app_data_dir: &Path, url: &str) -> Option<PathBuf> {

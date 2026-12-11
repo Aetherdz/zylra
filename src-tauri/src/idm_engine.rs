@@ -97,7 +97,7 @@ pub fn build_client() -> Result<Client, String> {
 /// Supported schemes are `http`, `https`, `socks5` and `socks5h`.
 pub fn build_client_with_proxy(proxy: Option<&str>) -> Result<Client, String> {
     let mut builder = Client::builder()
-        .connect_timeout(Duration::from_secs(30))
+        .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(60 * 30))
         .user_agent(concat!("Zylra/", env!("CARGO_PKG_VERSION")))
         // Segment workers hammer the same host, so keep their sockets warm and
@@ -190,77 +190,104 @@ fn safe_filename(raw: &str) -> String {
     crate::validate::sanitize_template(&base).unwrap_or_else(|_| "download.bin".to_string())
 }
 
+/// A probe is metadata, never the download itself: one round trip, hard cap.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(6);
+/// Two clicks seconds apart must not pay for the same HEAD twice.
+const PROBE_CACHE_TTL: Duration = Duration::from_secs(10 * 60);
+const PROBE_CACHE_LIMIT: usize = 200;
+
+fn probe_cache(
+) -> &'static std::sync::Mutex<std::collections::HashMap<String, (Instant, ProbeResult)>> {
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, (Instant, ProbeResult)>>,
+    > = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+/// Remembers what the preview already learned so the transfer can start with
+/// the first byte instead of repeating the request.
+pub fn remember_probe(probe: &ProbeResult) {
+    let Ok(mut cache) = probe_cache().lock() else {
+        return;
+    };
+    if cache.len() >= PROBE_CACHE_LIMIT {
+        cache.retain(|_, (at, _)| at.elapsed() < PROBE_CACHE_TTL);
+        if cache.len() >= PROBE_CACHE_LIMIT {
+            cache.clear();
+        }
+    }
+    cache.insert(probe.url.clone(), (Instant::now(), probe.clone()));
+}
+
+pub fn cached_probe(url: &str) -> Option<ProbeResult> {
+    let mut cache = probe_cache().lock().ok()?;
+    let (at, probe) = cache.get(url)?;
+    if at.elapsed() >= PROBE_CACHE_TTL {
+        cache.remove(url);
+        return None;
+    }
+    Some(probe.clone())
+}
+
+/// What we know about a URL that never answered a probe: enough to start a
+/// single-stream transfer and let the response report its own length.
+pub fn minimal_probe(url: &str) -> ProbeResult {
+    ProbeResult {
+        url: url.to_string(),
+        final_url: url.to_string(),
+        content_length: None,
+        accepts_ranges: false,
+        etag: String::new(),
+        last_modified: String::new(),
+        content_type: String::new(),
+        file_name: safe_filename(&filename_from_url(url)),
+        requires_https: url.starts_with("https://"),
+    }
+}
+
+/// One GET with a one-byte range: the server answers with the same headers a
+/// HEAD would send, and a host that mishandles HEAD still works.
 pub async fn probe_direct_url(client: &Client, url: &str) -> Result<ProbeResult, String> {
     let parsed = url::Url::parse(url).map_err(|_| "download URL is not valid".to_string())?;
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err("download URL must use HTTP or HTTPS".to_string());
     }
 
-    let mut content_length: Option<u64> = None;
-    let mut accepts_ranges = false;
-    let mut etag = String::new();
-    let mut last_modified = String::new();
-    let mut content_type = String::new();
-    let mut disposition = String::new();
-    let mut final_url = url.to_string();
-    let mut requires_https = parsed.scheme() == "https";
+    let response = client
+        .get(url)
+        .header(RANGE, "bytes=0-0")
+        .timeout(PROBE_TIMEOUT)
+        .send()
+        .await
+        .map_err(|error| format!("URL probe failed: {error}"))?;
 
-    if let Ok(response) = client.head(url).send().await {
-        if response.status().is_success() {
-            final_url = response.url().to_string();
-            requires_https = response.url().scheme() == "https" || parsed.scheme() == "https";
-            content_length = header_value(&response, CONTENT_LENGTH)
-                .parse::<u64>()
-                .ok()
-                .filter(|value| *value > 0);
-            accepts_ranges = header_value(&response, ACCEPT_RANGES)
-                .to_ascii_lowercase()
-                .contains("bytes");
-            etag = header_value(&response, ETAG);
-            last_modified = header_value(&response, LAST_MODIFIED);
-            content_type = header_value(&response, CONTENT_TYPE);
-            disposition = header_value(&response, CONTENT_DISPOSITION);
-        }
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("URL probe failed with HTTP status {status}"));
     }
 
-    if content_length.is_none() || !accepts_ranges {
-        let response = client
-            .get(url)
-            .header(RANGE, "bytes=0-0")
-            .send()
-            .await
-            .map_err(|error| format!("URL probe failed: {error}"))?;
-        let status = response.status();
-        if !status.is_success() {
-            return Err(format!("URL probe failed with HTTP status {status}"));
-        }
-        final_url = response.url().to_string();
-        requires_https = response.url().scheme() == "https" || parsed.scheme() == "https";
-        if content_type.is_empty() {
-            content_type = header_value(&response, CONTENT_TYPE);
-        }
-        if etag.is_empty() {
-            etag = header_value(&response, ETAG);
-        }
-        if last_modified.is_empty() {
-            last_modified = header_value(&response, LAST_MODIFIED);
-        }
-        if disposition.is_empty() {
-            disposition = header_value(&response, CONTENT_DISPOSITION);
-        }
-        if status == StatusCode::PARTIAL_CONTENT {
-            accepts_ranges = true;
-            content_length =
-                parse_total_from_content_range(&header_value(&response, CONTENT_RANGE));
-        } else {
-            content_length = header_value(&response, CONTENT_LENGTH)
-                .parse::<u64>()
-                .ok()
-                .filter(|value| *value > 0);
-            accepts_ranges = header_value(&response, ACCEPT_RANGES)
-                .to_ascii_lowercase()
-                .contains("bytes");
-        }
+    let final_url = response.url().to_string();
+    let requires_https = response.url().scheme() == "https" || parsed.scheme() == "https";
+    let content_type = header_value(&response, CONTENT_TYPE);
+    let etag = header_value(&response, ETAG);
+    let last_modified = header_value(&response, LAST_MODIFIED);
+    let disposition = header_value(&response, CONTENT_DISPOSITION);
+    let ranged = status == StatusCode::PARTIAL_CONTENT;
+    let mut accepts_ranges = ranged
+        || header_value(&response, ACCEPT_RANGES)
+            .to_ascii_lowercase()
+            .contains("bytes");
+    let content_length = if ranged {
+        parse_total_from_content_range(&header_value(&response, CONTENT_RANGE))
+    } else {
+        header_value(&response, CONTENT_LENGTH)
+            .parse::<u64>()
+            .ok()
+            .filter(|value| *value > 0)
+    };
+    if content_length.is_none() {
+        // A chunked reply has no length; segments cannot be planned without it.
+        accepts_ranges = false;
     }
 
     let file_name = filename_from_disposition(&disposition)
@@ -286,6 +313,22 @@ pub async fn probe_direct_url(client: &Client, url: &str) -> Result<ProbeResult,
         file_name: safe_filename(&file_name),
         requires_https,
     })
+}
+
+/// Probe for a transfer that is about to start: cached answer first, and never
+/// a hard failure for a slow host. A real HTTP error still surfaces from the
+/// download itself, with the same message the user needs.
+pub async fn probe_or_start(client: &Client, url: &str) -> ProbeResult {
+    if let Some(probe) = cached_probe(url) {
+        return probe;
+    }
+    match probe_direct_url(client, url).await {
+        Ok(probe) => {
+            remember_probe(&probe);
+            probe
+        }
+        Err(_) => minimal_probe(url),
+    }
 }
 
 /// Splits a total size into `connections * 2` chunks so idle workers can pull
@@ -1516,5 +1559,79 @@ mod tests {
             "expected idle workers to steal from slow segment 0"
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+    #[tokio::test]
+    async fn probe_costs_one_request_and_learns_the_size() {
+        use std::sync::atomic::AtomicUsize;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counter = hits.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let mut buffer = [0_u8; 2048];
+                let _ = stream.read(&mut buffer);
+                counter.fetch_add(1, Ordering::SeqCst);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-0/10485760\r\n\
+                      Content-Length: 1\r\nAccept-Ranges: bytes\r\nETag: \"v1\"\r\n\
+                      Content-Disposition: attachment; filename=\"probe.bin\"\r\n\r\nX",
+                );
+            }
+        });
+
+        let client = build_client().unwrap();
+        let started = Instant::now();
+        let probe = probe_direct_url(&client, &format!("http://{addr}/file.bin"))
+            .await
+            .unwrap();
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            1,
+            "probe must be one round trip"
+        );
+        assert_eq!(probe.content_length, Some(10 * 1024 * 1024));
+        assert!(probe.accepts_ranges);
+        // ETag keeps its HTTP quoting; the download only compares it verbatim.
+        assert_eq!(probe.etag, "\"v1\"");
+        assert_eq!(probe.file_name, "probe.bin");
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[tokio::test]
+    async fn stalled_host_starts_anyway_instead_of_hanging() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { break };
+                // Accept, send nothing: the worst case a real host can produce.
+                std::thread::sleep(Duration::from_secs(30));
+                drop(stream);
+            }
+        });
+
+        let client = build_client().unwrap();
+        let url = format!("http://{addr}/stalled.bin?case=stalled");
+        let started = Instant::now();
+        let probe = probe_or_start(&client, &url).await;
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < PROBE_TIMEOUT + Duration::from_secs(2),
+            "probe waited {elapsed:?} before starting"
+        );
+        assert!(probe.content_length.is_none());
+        assert!(!probe.accepts_ranges);
+    }
+
+    #[tokio::test]
+    async fn remembered_probe_skips_the_network() {
+        let probe = minimal_probe("https://example.com/never-requested.zip");
+        remember_probe(&probe);
+        let cached = cached_probe(&probe.url).expect("cached probe");
+        assert_eq!(cached.url, probe.url);
+        assert_eq!(cached.file_name, "never-requested.zip");
     }
 }

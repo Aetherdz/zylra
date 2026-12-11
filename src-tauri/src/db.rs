@@ -143,7 +143,7 @@ const QUEUE_COLUMNS_V2: &[(&str, &str)] = &[
 
 const SETTINGS_COLUMNS_V2: &[(&str, &str)] = &[
     ("theme", "TEXT NOT NULL DEFAULT 'dark'"),
-    ("accent", "TEXT NOT NULL DEFAULT 'emerald'"),
+    ("accent", "TEXT NOT NULL DEFAULT 'brass'"),
     ("max_concurrent_downloads", "INTEGER NOT NULL DEFAULT 3"),
     ("idm_connections", "INTEGER NOT NULL DEFAULT 8"),
     ("smart_categories", "INTEGER NOT NULL DEFAULT 1"),
@@ -1752,7 +1752,7 @@ mod tests {
         db.init("/tmp/zylra-downloads").unwrap();
         let mut settings = db.get_settings().unwrap();
         assert_eq!(settings.download_dir, "/tmp/zylra-downloads");
-        assert_eq!(settings.accent, "emerald");
+        assert_eq!(settings.accent, "brass");
         settings.language = "ar".to_string();
         settings.concurrent_fragments = 8;
         settings.accent = "sky".to_string();
