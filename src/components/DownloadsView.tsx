@@ -677,9 +677,11 @@ export function DownloadsView({
           <div className="composer-heading">
             <div className="composer-title">
               <h2>{t("sectionAdd")}</h2>
-              <span className={linkCount ? "link-count ready" : "link-count"}>
-                {linkCount ? t("linksReady", { count: linkCount }) : t("linksEmpty")}
-              </span>
+              {linkCount > 0 && (
+                <span className="link-count ready">
+                  {t("linksReady", { count: linkCount })}
+                </span>
+              )}
             </div>
             <p className="composer-hint">{t("composerLead")}</p>
           </div>

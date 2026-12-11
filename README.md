@@ -63,8 +63,10 @@ No Electron shell. No Python sidecar. No account, telemetry or cloud round-trip.
 - **Tools take care of themselves** — one button installs or updates `yt-dlp`,
   `ffmpeg` and `deno`, a switch turns the automatic refresh off, and the app
   checks at launch and every six hours while it runs.
-- **New website** — the marketing site was rebuilt around a warm, light-first
-  layout without the grid, glow and terminal decoration.
+- **New website** — the marketing site is a cool-neutral product page: one
+  indigo signal, a floating navigation bar, a dark release plate with a live
+  queue inside it, and a plain comparison against the browser downloader. All
+  type is self-hosted, and English and Arabic share one voice.
 
 The 0.4.0 archive work remains:
 

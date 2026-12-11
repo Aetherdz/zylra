@@ -272,7 +272,13 @@ export function ExtensionView({
             )}
           </header>
 
-          {!setup && <p className="field-hint">{t("extensionBrowserHint")}</p>}
+          {!setup && (
+            <>
+              <p className="field-hint">{t("extensionBrowserHint")}</p>
+              <p className="field-hint">{t("extensionBrowserFirefox")}</p>
+              <p className="field-hint">{t("extensionBrowserOpera")}</p>
+            </>
+          )}
 
           {setup && (
             <>

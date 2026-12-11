@@ -1670,7 +1670,7 @@ code {
 
 .command-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   padding: 11px 12px;
   border: 1px solid var(--dark-line);
@@ -2152,17 +2152,17 @@ html[dir="rtl"] .faq-a {
 }
 
 .footer-wordmark {
-  padding-bottom: 0;
+  padding-bottom: 6px;
   color: var(--ink);
   font-family: var(--font-display);
   font-size: clamp(72px, 17vw, 220px);
   font-weight: 700;
   letter-spacing: -0.06em;
-  line-height: 0.78;
+  line-height: 1.16;
+  padding-bottom: 0.1em;
   text-align: center;
   opacity: 0.05;
   user-select: none;
-  overflow: hidden;
 }
 
 /* Reveal ------------------------------------------------------------------ */
@@ -2351,12 +2351,31 @@ html[dir="rtl"] .grab-meta {
     font-size: 17px;
   }
 
-  .compare-wrap {
-    overflow-x: auto;
+  .compare {
+    font-size: 12px;
   }
 
-  .compare {
-    min-width: 520px;
+  .compare thead th {
+    padding: 10px;
+    font-size: 9.5px;
+    letter-spacing: 0.06em;
+    white-space: normal;
+  }
+
+  .compare tbody th,
+  .compare tbody td {
+    padding: 11px 10px;
+  }
+
+  .compare tbody th {
+    font-size: 12.5px;
+  }
+
+  .cmp-mark {
+    width: 14px;
+    height: 14px;
+    margin-inline-end: 5px;
+    font-size: 8px;
   }
 
   .wrap {
@@ -2454,7 +2473,65 @@ html[dir="rtl"] .grab-meta {
   }
 
   .command-row {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px 10px;
+  }
+
+  .command-row .copy-btn {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+
+  .prompt {
+    padding-top: 2px;
+  }
+
+  .matrix-wrap {
+    padding: 14px;
+  }
+
+  .matrix thead {
+    display: none;
+  }
+
+  .matrix,
+  .matrix tbody {
+    display: block;
+  }
+
+  .matrix tbody tr {
+    display: grid;
+    gap: 4px;
+    padding-block: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .matrix tbody tr:last-child {
+    padding-bottom: 2px;
+    border-bottom: 0;
+  }
+
+  .matrix tbody th,
+  .matrix tbody td,
+  .matrix tbody td:last-child {
+    padding: 0;
+    border: 0;
+    text-align: start;
+    white-space: normal;
+  }
+
+  .matrix tbody td:last-child {
+    margin-top: 6px;
+  }
+
+  .matrix tbody td.matrix-none {
+    display: none;
+  }
+
+  .matrix tbody td .btn-small {
+    justify-content: center;
+    width: 100%;
   }
 }
 
