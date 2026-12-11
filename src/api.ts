@@ -10,6 +10,8 @@ import type {
   DownloadItem,
   DownloadOptions,
   DownloadTelemetry,
+  ExtensionStatus,
+  InstallReport,
   HistoryItem,
   MediaStreamInfo,
   RuntimeInfo,
@@ -40,6 +42,9 @@ export const api = {
   saveSettings: (settings: Settings) =>
     call<Settings>("save_settings", { settings }),
   runtimeInfo: () => call<RuntimeInfo>("runtime_info"),
+  extensionStatus: () => call<ExtensionStatus>("extension_status"),
+  installExtensionHost: (path?: string) =>
+    call<InstallReport>("install_extension_host", { path: path ?? null }),
   listQueue: () => call<DownloadItem[]>("list_queue"),
   getTelemetry: () => call<Telemetry>("get_telemetry"),
   getSegments: (id: number) => call<SegmentRecord[]>("get_segments", { id }),

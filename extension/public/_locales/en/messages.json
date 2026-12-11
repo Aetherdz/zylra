@@ -1,0 +1,8 @@
+{
+  "appName": { "message": "Zylra" },
+  "appDesc": {
+    "message": "Send the page or video you are viewing to the Zylra desktop downloader."
+  },
+  "actionTitle": { "message": "Send this page to Zylra" },
+  "commandAnalyze": { "message": "Send the current page to Zylra" }
+}

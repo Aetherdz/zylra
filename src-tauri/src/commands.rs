@@ -469,7 +469,7 @@ fn archive_json_for(options: &NormalizedOptions) -> String {
     }
 }
 
-fn add_urls(
+pub(crate) fn add_urls(
     app: &AppHandle,
     state: &AppState,
     urls: Vec<String>,
@@ -928,12 +928,21 @@ fn cleanup_partial_files(dest: &Path) {
 
 #[tauri::command]
 pub fn remove_download(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    remove_download_internal(&app, &state, id)
+}
+
+/// Shared by the Tauri command and the browser-extension bridge.
+pub(crate) fn remove_download_internal(
+    app: &AppHandle,
+    state: &AppState,
+    id: i64,
+) -> Result<(), String> {
     let id = validate::validate_id(id)?;
     if state.db.queue_has_archive_job(id)? {
         return Err("this download is currently part of an archive job".to_string());
     }
-    cancel_idm(&state, id);
-    kill_child(&state, id);
+    cancel_idm(state, id);
+    kill_child(state, id);
     if let Ok(Some(row)) = state.db.get_queue_row(id) {
         if !row.file_path.trim().is_empty() {
             cleanup_partial_files(Path::new(&row.file_path));
@@ -941,7 +950,7 @@ pub fn remove_download(app: AppHandle, state: State<'_, AppState>, id: i64) -> R
         crate::player::clear_cached_item(&state.app_data_dir, id);
     }
     state.db.delete_queue(id)?;
-    emit_queue(&app);
+    emit_queue(app);
     Ok(())
 }
 
@@ -1107,6 +1116,14 @@ pub fn open_downloaded_file(
 
 #[tauri::command]
 pub fn reveal_in_folder(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    reveal_in_folder_internal(&app, &state, id)
+}
+
+pub(crate) fn reveal_in_folder_internal(
+    app: &AppHandle,
+    state: &AppState,
+    id: i64,
+) -> Result<(), String> {
     let id = validate::validate_id(id)?;
     let row = state
         .db
@@ -1130,6 +1147,10 @@ pub async fn probe_url_preview(
     state: State<'_, AppState>,
     url: String,
 ) -> Result<UrlPreview, String> {
+    probe_preview(state.inner(), url).await
+}
+
+pub(crate) async fn probe_preview(state: &AppState, url: String) -> Result<UrlPreview, String> {
     let parsed = validate::validate_url(&url)?;
     let url = parsed.to_string();
     let engine = router::resolve_engine("auto", &url);
@@ -1641,6 +1662,70 @@ async fn run_idm(
     }
 }
 
+/// yt-dlp can exit unhappily after the media itself is complete: thumbnail,
+/// subtitle and metadata post-processing all run once the bytes are on disk.
+/// Keep the finished file instead of discarding a full download because its
+/// cover image could not be fetched.
+fn looks_final_media(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if name.ends_with(".part") || name.ends_with(".ytdl") || name.contains(".temp.") {
+        return false;
+    }
+    let mut parts = name.rsplitn(2, '.');
+    let extension = parts.next().unwrap_or("");
+    let stem = parts.next().unwrap_or("");
+    // Before merging, yt-dlp keeps stream-only files such as
+    // "Title [id].f137.mp4"; those are not the finished download.
+    let last_chunk = stem.rsplit('.').next().unwrap_or("");
+    if last_chunk.len() > 1
+        && last_chunk.starts_with('f')
+        && last_chunk[1..].chars().all(|ch| ch.is_ascii_digit())
+    {
+        return false;
+    }
+    matches!(
+        extension,
+        "mp4"
+            | "m4v"
+            | "mkv"
+            | "webm"
+            | "mov"
+            | "avi"
+            | "flv"
+            | "ts"
+            | "mp3"
+            | "m4a"
+            | "aac"
+            | "ogg"
+            | "opus"
+            | "flac"
+            | "wav"
+    )
+}
+
+fn salvage_completed_file(row: &crate::models::QueueRow, saw_final: bool) -> Option<PathBuf> {
+    if !saw_final {
+        let finished = row.total_bytes > 0 && row.downloaded_bytes >= row.total_bytes;
+        if !finished {
+            return None;
+        }
+    }
+    let recorded = row.file_path.trim();
+    if recorded.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(recorded);
+    let metadata = std::fs::metadata(&path).ok()?;
+    if !metadata.is_file() || metadata.len() == 0 || !looks_final_media(&path) {
+        return None;
+    }
+    Some(path)
+}
+
 fn run_ytdlp(app: &AppHandle, state: &AppState, id: i64) -> Result<(), String> {
     let mut row = state
         .db
@@ -1706,6 +1791,8 @@ fn run_ytdlp(app: &AppHandle, state: &AppState, id: i64) -> Result<(), String> {
 
     let db = state.db.clone();
     let app_for_stdout = app.clone();
+    let saw_final = Arc::new(AtomicBool::new(false));
+    let saw_final_writer = saw_final.clone();
     let stdout_thread = thread::spawn(move || {
         let reader = BufReader::new(stdout);
         let mut last_emit = Instant::now() - Duration::from_secs(1);
@@ -1715,6 +1802,7 @@ fn run_ytdlp(app: &AppHandle, state: &AppState, id: i64) -> Result<(), String> {
                 continue;
             }
             if let Some(path) = ytdlp::parse_file_line(&line) {
+                saw_final_writer.store(true, Ordering::Relaxed);
                 let _ = db.set_file_path(id, &path);
                 continue;
             }
@@ -1796,6 +1884,14 @@ fn run_ytdlp(app: &AppHandle, state: &AppState, id: i64) -> Result<(), String> {
         history_row.file_path = file_path;
         let _ = state.db.insert_history(id, &history_row);
         notify_complete(app, state, &history_row.title);
+    } else if let Some(path) = salvage_completed_file(&current, saw_final.load(Ordering::Relaxed)) {
+        // The media finished; only a post-processing step failed.
+        let path_text = path.to_string_lossy().into_owned();
+        state.db.mark_completed(id, &path_text)?;
+        let mut history_row = current;
+        history_row.file_path = path_text;
+        let _ = state.db.insert_history(id, &history_row);
+        notify_complete(app, state, &history_row.title);
     } else {
         let code = exit_status
             .code()
@@ -1874,5 +1970,66 @@ pub fn prime_rate(state: &AppState) {
         state
             .rate
             .store(effective_rate(&settings), Ordering::Relaxed);
+    }
+}
+
+/// Snapshot for the in-app "Browser integration" card.
+#[tauri::command]
+pub fn extension_status(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let clients = crate::ext_bridge::client_count();
+    let host_source = crate::ext_install::find_host_source(&state.app_data_dir)
+        .map(|path| path.to_string_lossy().to_string());
+    Ok(serde_json::json!({
+        "connected": clients > 0,
+        "clients": clients,
+        "socket": crate::ext_bridge::socket_description(&state.app_data_dir),
+        "appDataDir": state.app_data_dir.to_string_lossy(),
+        "extensionId": crate::ext_install::CHROME_EXTENSION_ID,
+        "geckoId": crate::ext_install::GECKO_ID,
+        "hostInstalled": crate::ext_bridge::host_binary_present(&state.app_data_dir),
+        "hostSource": host_source,
+    }))
+}
+
+/// Registers the bundled native host for every browser on this computer.
+/// `path` overrides auto-detection for unusual layouts.
+#[tauri::command]
+pub async fn install_extension_host(
+    state: State<'_, AppState>,
+    path: Option<String>,
+) -> Result<crate::ext_install::InstallReport, String> {
+    let app_data_dir = state.app_data_dir.clone();
+    let override_path = path
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
+    // Copying the binary and writing registry keys blocks; keep the window
+    // responsive while it runs.
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::ext_install::install(&app_data_dir, override_path.as_deref())
+    })
+    .await
+    .map_err(|error| format!("install task failed: {error}"))?
+}
+
+#[cfg(test)]
+mod salvage_tests {
+    use super::looks_final_media;
+    use std::path::Path;
+
+    #[test]
+    fn finished_media_is_accepted() {
+        assert!(looks_final_media(Path::new("/tmp/Song [abc].mp4")));
+        assert!(looks_final_media(Path::new("/tmp/Talk [abc].mkv")));
+        assert!(looks_final_media(Path::new("/tmp/Album [abc].flac")));
+    }
+
+    #[test]
+    fn temporary_and_stream_files_are_rejected() {
+        assert!(!looks_final_media(Path::new("/tmp/Song [abc].mp4.part")));
+        assert!(!looks_final_media(Path::new("/tmp/Song [abc].f137.mp4")));
+        assert!(!looks_final_media(Path::new("/tmp/Song [abc].f251.webm")));
+        assert!(!looks_final_media(Path::new("/tmp/Song [abc].ytdl")));
     }
 }

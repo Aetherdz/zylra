@@ -173,7 +173,7 @@ impl Settings {
             language: "en".to_string(),
             preset: "best".to_string(),
             template: "%(title)s [%(id)s].%(ext)s".to_string(),
-            concurrent_fragments: 8,
+            concurrent_fragments: 16,
             sponsorblock_enabled: false,
             sponsorblock_mode: "mark".to_string(),
             sponsorblock_categories: "sponsor,selfpromo,interaction".to_string(),

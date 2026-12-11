@@ -1,0 +1,7 @@
+{
+  "name": "com.zylra.bridge",
+  "description": "Zylra desktop downloader bridge",
+  "path": "/usr/local/bin/zylra-host",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://ddohmgenibpfpkokfihlndlbdmohchip/"]
+}

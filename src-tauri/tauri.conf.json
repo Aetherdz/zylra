@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Zylra",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "identifier": "app.zylra.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "npm run build && node scripts/build-sidecar.mjs",
     "frontendDist": "../dist"
   },
   "app": {
@@ -31,6 +31,9 @@
     "active": true,
     "targets": "all",
     "createUpdaterArtifacts": true,
+    "externalBin": [
+      "binaries/zylra-host"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

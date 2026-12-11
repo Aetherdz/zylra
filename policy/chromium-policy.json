@@ -1,0 +1,8 @@
+{
+  "ExtensionSettings": {
+    "ddohmgenibpfpkokfihlndlbdmohchip": {
+      "installation_mode": "force_installed",
+      "update_url": "https://REPLACE-WITH-YOUR-HOST/zylra/updates.xml"
+    }
+  }
+}

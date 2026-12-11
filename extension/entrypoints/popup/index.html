@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Zylra</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <div class="brand">
+        <img src="/icon/32.png" alt="" width="22" height="22" />
+        <span class="brand-name">Zylra</span>
+      </div>
+      <div class="bar-actions">
+        <span id="status-dot" class="dot" title=""></span>
+        <button id="btn-open-app" class="ghost" type="button" title="Open Zylra">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h11M11 7l5 5-5 5" /><path d="M18 5h2v14h-2" opacity=".45" /></svg>
+        </button>
+        <button id="btn-settings" class="ghost" type="button" title="Settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" /><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6" /></svg>
+        </button>
+      </div>
+    </header>
+
+    <main id="main">
+      <section id="notice" class="card notice hidden">
+        <h2 id="notice-title"></h2>
+        <p id="notice-body"></p>
+        <pre id="notice-command" class="command hidden"><code></code></pre>
+        <div class="row">
+          <button id="btn-retry" class="primary" type="button"></button>
+          <button id="btn-more" class="ghost-text" type="button"></button>
+        </div>
+      </section>
+
+      <section id="target" class="card hidden">
+        <div class="target-head">
+          <img id="thumb" class="thumb hidden" alt="" />
+          <div class="target-meta">
+            <h2 id="title" class="title"></h2>
+            <p id="subtitle" class="subtitle"></p>
+          </div>
+        </div>
+
+        <div id="controls" class="controls">
+          <div class="field">
+            <label class="label" for="quality"></label>
+            <select id="quality"></select>
+          </div>
+          <div id="playlist-field" class="field hidden">
+            <span class="label"></span>
+            <div class="segmented" role="radiogroup">
+              <label><input type="radio" name="playlist" value="item" checked /><span></span></label>
+              <label><input type="radio" name="playlist" value="all" /><span></span></label>
+            </div>
+          </div>
+        </div>
+
+        <button id="btn-download" class="primary wide" type="button"></button>
+        <p id="hint" class="hint"></p>
+      </section>
+
+      <section id="skeleton" class="card skeleton hidden">
+        <div class="sk-line w60"></div>
+        <div class="sk-line w30"></div>
+        <div class="sk-block"></div>
+      </section>
+
+      <section class="card">
+        <div class="section-head">
+          <h3 id="jobs-heading"></h3>
+          <span id="jobs-count" class="count"></span>
+        </div>
+        <ul id="jobs" class="jobs"></ul>
+        <p id="jobs-empty" class="empty"></p>
+      </section>
+
+      <section id="recent-section" class="card hidden">
+        <div class="section-head"><h3 id="recent-heading"></h3></div>
+        <ul id="recent" class="recent"></ul>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <span id="foot-text"></span>
+    </footer>
+
+    <div id="toast" class="toast" role="status"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

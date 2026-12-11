@@ -1,0 +1,5 @@
+# Never commit signing keys. `zylra.pem` is the private key for the pinned
+# extension ID in `extension-id.json`; keep a backup somewhere safe if you ever
+# want to pack a signed .crx.
+*.pem
+*.crx

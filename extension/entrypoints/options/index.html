@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Zylra</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="head">
+        <img src="/icon/64.png" alt="" width="40" height="40" />
+        <div>
+          <h1 id="page-title">Zylra</h1>
+          <p id="page-lead" class="lead"></p>
+        </div>
+      </header>
+
+      <main>
+        <section class="panel">
+          <h2 id="defaults-title"></h2>
+          <div class="field">
+            <label for="default-preset" id="label-preset"></label>
+            <select id="default-preset"></select>
+          </div>
+          <div class="field">
+            <label for="default-playlist" id="label-playlist"></label>
+            <select id="default-playlist">
+              <option value="item"></option>
+              <option value="all"></option>
+            </select>
+          </div>
+          <label class="check">
+            <input id="notify" type="checkbox" />
+            <span id="label-notify"></span>
+          </label>
+          <div class="field">
+            <label for="language" id="label-language"></label>
+            <select id="language">
+              <option value="auto"></option>
+              <option value="en">English</option>
+              <option value="ar">العربية</option>
+            </select>
+          </div>
+          <div class="actions">
+            <button id="save" class="primary" type="button"></button>
+            <span id="saved" class="saved"></span>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2 id="diag-title"></h2>
+          <dl class="diag">
+            <dt id="diag-host-label"></dt><dd id="diag-host">—</dd>
+            <dt id="diag-app-label"></dt><dd id="diag-app">—</dd>
+            <dt id="diag-protocol-label"></dt><dd id="diag-protocol">—</dd>
+            <dt id="diag-error-label"></dt><dd id="diag-error">—</dd>
+          </dl>
+          <div class="actions">
+            <button id="open-app" class="ghost" type="button"></button>
+            <button id="refresh" class="ghost" type="button"></button>
+          </div>
+          <p id="install-help" class="help"></p>
+          <pre class="command"><code id="install-command">./native-host/install.sh</code></pre>
+        </section>
+      </main>
+
+      <footer id="foot" class="foot"></footer>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

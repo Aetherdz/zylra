@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, isTauri } from "../api";
+import { api, isTauri, listenToolsUpdated } from "../api";
+import { ExtensionTeaser } from "./ExtensionTeaser";
 import { Picker } from "./Picker";
 import type { TFunction } from "../i18n";
 import type {
@@ -14,7 +15,6 @@ import type {
   Settings,
   SiteProfile,
   Theme,
-  UpdateCheck,
 } from "../types";
 
 type Notify = (kind: "info" | "error" | "success", text: string) => void;
@@ -71,12 +71,14 @@ export function SettingsView({
   t,
   settings,
   runtimeVersion,
+  onOpenExtension,
   onSaved,
   notify,
 }: {
   t: TFunction;
   settings: Settings;
   runtimeVersion: string | null;
+  onOpenExtension: () => void;
   onSaved: (next: Settings) => void;
   notify: Notify;
 }) {
@@ -84,12 +86,7 @@ export function SettingsView({
   const [saving, setSaving] = useState(false);
   const [binaries, setBinaries] = useState<BinariesReport | null>(null);
   const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
-  const [checkingTools, setCheckingTools] = useState(false);
-  const [installingTools, setInstallingTools] = useState(false);
-  const [updatingAllTools, setUpdatingAllTools] = useState(false);
-  const [checkingYtdlp, setCheckingYtdlp] = useState(false);
-  const [updatingYtdlp, setUpdatingYtdlp] = useState(false);
-  const [ytdlpUpdate, setYtdlpUpdate] = useState<UpdateCheck | null>(null);
+  const [updatingTools, setUpdatingTools] = useState(false);
   const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null);
   const [checkingApp, setCheckingApp] = useState(false);
   const [installingApp, setInstallingApp] = useState(false);
@@ -108,6 +105,18 @@ export function SettingsView({
       .detectBinaries()
       .then(setBinaries)
       .catch(() => undefined);
+    // Background installs and auto-updates change the toolchain under us;
+    // refresh the rows quietly instead of toasting on every pass.
+    let stop: (() => void) | undefined;
+    void listenToolsUpdated(() => {
+      void api
+        .detectBinaries()
+        .then(setBinaries)
+        .catch(() => undefined);
+    }).then((unlisten) => {
+      stop = unlisten;
+    });
+    return () => stop?.();
   }, []);
 
   const patch = useCallback((changes: Partial<Settings>) => {
@@ -212,45 +221,33 @@ export function SettingsView({
     }
   }, [notify, patch]);
 
-  const detect = useCallback(async () => {
+  // One action for the whole toolchain: install whatever is missing and fetch
+  // newer builds of everything managed. yt-dlp, ffmpeg and Deno move together,
+  // so the card never asks the user to pick a tool first.
+  const installToolUpdates = useCallback(async () => {
     if (!isTauri) return;
-    setCheckingTools(true);
+    setUpdatingTools(true);
     try {
+      const report = await api.updateAllTools();
+      const changed = report.results
+        .filter((item) => item.status === "installed" || item.status === "updated")
+        .map((item) => item.name);
+      const failed = report.results.find((item) => item.status === "error");
+      if (failed) notify("error", `${failed.name}: ${failed.message}`);
+      else
+        notify(
+          "success",
+          changed.length
+            ? t("toolsUpdatedToast", { tools: changed.join(", ") })
+            : t("toolsNoUpdates"),
+        );
       setBinaries(await api.detectBinaries());
     } catch (error) {
       notify("error", String(error));
     } finally {
-      setCheckingTools(false);
-    }
-  }, [notify]);
-
-  const checkYtdlp = useCallback(async () => {
-    if (!isTauri) return;
-    setCheckingYtdlp(true);
-    try {
-      const result = await api.checkYtDlpUpdate();
-      setYtdlpUpdate(result);
-      notify("info", result.updateAvailable ? t("updateAvailable") : t("upToDate"));
-    } catch (error) {
-      notify("error", String(error));
-    } finally {
-      setCheckingYtdlp(false);
+      setUpdatingTools(false);
     }
   }, [notify, t]);
-
-  const updateYtdlp = useCallback(async () => {
-    if (!isTauri) return;
-    setUpdatingYtdlp(true);
-    try {
-      const result = await api.updateYtDlp();
-      notify("success", result.message || t("updateSucceeded", { path: result.backupPath }));
-      await detect();
-    } catch (error) {
-      notify("error", `${t("updateFailed")}: ${String(error)}`);
-    } finally {
-      setUpdatingYtdlp(false);
-    }
-  }, [detect, notify, t]);
 
   const checkApp = useCallback(async () => {
     if (!isTauri) return;
@@ -283,6 +280,8 @@ export function SettingsView({
       setInstallingApp(false);
     }
   }, [notify, t]);
+
+  const toolsReady = Boolean(binaries?.ytDlp.found && binaries?.ffmpeg.found);
 
   return (
     <div className="view settings-view">
@@ -658,22 +657,14 @@ export function SettingsView({
             <span>{t("autoCheckUpdates")}</span>
             <input type="checkbox" checked={draft.autoCheckAppUpdates} onChange={(event) => patch({ autoCheckAppUpdates: event.target.checked })} />
           </label>
-          <label className="switch-row">
-            <span>{t("autoInstallTools")}</span>
-            <input type="checkbox" checked={draft.autoInstallTools} onChange={(event) => patch({ autoInstallTools: event.target.checked })} />
-          </label>
-          <label className="switch-row">
-            <span>{t("autoUpdateTools")}</span>
-            <input type="checkbox" checked={draft.autoUpdateTools} onChange={(event) => patch({ autoUpdateTools: event.target.checked })} />
-          </label>
         </section>
 
         <section className="card settings-card">
           <header>
             <h2>{t("ytdlpTitle")}</h2>
-            <button type="button" className="btn ghost small" onClick={() => void detect()} disabled={checkingTools}>
-              {checkingTools ? t("detecting") : t("detectBinaries")}
-            </button>
+            <span className={`muted small${toolsReady ? " ok-text" : ""}`}>
+              {toolsReady ? t("toolsReady") : t("toolsMissingShort")}
+            </span>
           </header>
           <div className="tool-list">
             {binaries ? (
@@ -693,70 +684,38 @@ export function SettingsView({
             )}
           </div>
           <div className="update-box">
-            <div className="update-meta">
-              <span className="muted small">{t("currentVersion")}</span>
-              <strong>{ytdlpUpdate?.currentVersion || binaries?.ytDlp.version || t("managedVersionUnknown")}</strong>
-              {ytdlpUpdate && (
-                <span className="muted small">
-                  {t("latestVersion")}: {ytdlpUpdate.latestVersion}
-                </span>
-              )}
-            </div>
+            <label className="switch-row">
+              <span>{t("autoUpdateTools")}</span>
+              <input
+                type="checkbox"
+                checked={draft.autoUpdateTools}
+                onChange={(event) => {
+                  const enabled = event.target.checked;
+                  // One switch owns the whole background story: installs and
+                  // updates stay together so the app never downloads tools
+                  // behind the back of someone who turned this off.
+                  saveImmediate({ autoUpdateTools: enabled, autoInstallTools: enabled });
+                  // Catch up right away instead of waiting for the next launch.
+                  if (enabled) void installToolUpdates();
+                }}
+              />
+            </label>
+            <span className="field-hint">{t("autoUpdateToolsHint")}</span>
             <div className="update-actions">
-              <button type="button" className="btn ghost small" onClick={() => void checkYtdlp()} disabled={checkingYtdlp}>
-                {checkingYtdlp ? t("checkingUpdates") : t("checkUpdates")}
-              </button>
-              <button type="button" className="btn primary small" onClick={() => void updateYtdlp()} disabled={updatingYtdlp}>
-                {updatingYtdlp ? t("updatingUpdate") : t("updateYtDlp")}
-              </button>
               <button
                 type="button"
-                className="btn ghost small"
-                disabled={installingTools || updatingAllTools}
-                onClick={() => {
-                  if (!isTauri) return;
-                  setInstallingTools(true);
-                  void api
-                    .ensureMissingTools()
-                    .then((report) => {
-                      const changed = report.results.filter((item) => item.status === "installed" || item.status === "updated").map((item) => item.name);
-                      const failed = report.results.find((item) => item.status === "error");
-                      if (failed) notify("error", `${failed.name}: ${failed.message}`);
-                      else notify("success", changed.length ? t("toolsUpdatedToast", { tools: changed.join(", ") }) : t("toolsReady"));
-                      return api.detectBinaries().then(setBinaries);
-                    })
-                    .catch((error) => notify("error", String(error)))
-                    .finally(() => setInstallingTools(false));
-                }}
+                className="btn primary small"
+                onClick={() => void installToolUpdates()}
+                disabled={updatingTools}
               >
-                {installingTools ? t("installingTools") : t("installMissingTools")}
-              </button>
-              <button
-                type="button"
-                className="btn ghost small"
-                disabled={installingTools || updatingAllTools}
-                onClick={() => {
-                  if (!isTauri) return;
-                  setUpdatingAllTools(true);
-                  void api
-                    .updateAllTools()
-                    .then((report) => {
-                      const changed = report.results.filter((item) => item.status === "installed" || item.status === "updated").map((item) => item.name);
-                      const failed = report.results.find((item) => item.status === "error");
-                      if (failed) notify("error", `${failed.name}: ${failed.message}`);
-                      else notify("success", changed.length ? t("toolsUpdatedToast", { tools: changed.join(", ") }) : t("toolsNoUpdates"));
-                      return api.detectBinaries().then(setBinaries);
-                    })
-                    .catch((error) => notify("error", String(error)))
-                    .finally(() => setUpdatingAllTools(false));
-                }}
-              >
-                {updatingAllTools ? t("updatingAllTools") : t("updateAllTools")}
+                {updatingTools ? t("updatingAllTools") : t("toolsUpdateButton")}
               </button>
             </div>
           </div>
           <p className="field-hint">{t("managedOnlyNote")}</p>
         </section>
+
+        <ExtensionTeaser t={t} onOpen={onOpenExtension} />
 
         <section className="card settings-card">
           <header>

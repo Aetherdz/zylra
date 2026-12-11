@@ -240,7 +240,7 @@ export function demoSnapshot(options?: {
       language: options?.language ?? "en",
       preset: "best",
       template: "%(title)s [%(id)s].%(ext)s",
-      concurrentFragments: 8,
+      concurrentFragments: 16,
       sponsorblockEnabled: false,
       sponsorblockMode: "mark",
       sponsorblockCategories: "sponsor,selfpromo,interaction",

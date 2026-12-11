@@ -263,6 +263,25 @@ export interface AppUpdateInstallResult {
   message: string;
 }
 
+export interface ExtensionStatus {
+  connected: boolean;
+  clients: number;
+  socket: string;
+  appDataDir: string;
+  extensionId: string;
+  geckoId: string;
+  hostInstalled: boolean;
+  hostSource: string | null;
+}
+
+export interface InstallReport {
+  sourcePath: string;
+  installedPath: string;
+  hostVersion: string;
+  targets: string[];
+  warnings: string[];
+}
+
 export interface RuntimeInfo {
   appDataDir: string;
   managedYtDlpPath: string;

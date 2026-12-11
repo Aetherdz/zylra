@@ -45,16 +45,33 @@ No Electron shell. No Python sidecar. No account, telemetry or cloud round-trip.
 | **Local-first** | Queue, history and settings live in one SQLite file on your disk. |
 | **Bilingual** | Complete English and Arabic dictionaries with a real RTL layout. |
 
-## What's new in 0.3.0
+## What's new in 0.5.0
 
-- **New brand set** — the original mark rebuilt on clean vector geometry, with a
-  matching wordmark, 16–1024 px icons, an `.ico`, a social card and README art.
-- **Redesigned interface** — a rebuilt button system, a paste action in the link
-  composer, category-coloured download cards and engine-coloured badges.
-- **Rebuilt website** — a full colour system across every section, a spec sheet,
-  FAQ, structured footer and a live in-browser demo of the real interface.
-- **Redesigned README** — banner, badges, screenshot gallery, architecture and
-  verification tables.
+- **Browser extension** — a Manifest V3 extension for Chrome, Edge, Brave,
+  Opera, Vivaldi and Firefox, with English and Arabic UI. It never downloads
+  anything itself: it detects the page or video, lets you pick a quality, and
+  hands the job to the app over a local native-messaging bridge.
+- **No setup in the browser** — one button in Zylra finds the host binary,
+  installs it, and writes the manifests for every browser it can see, on
+  Linux, macOS and Windows.
+- **Finish-line tolerant** — when `yt-dlp` fails on a cover image, subtitle or
+  metadata step after the media is already on disk, the finished file is kept,
+  marked complete and added to history instead of being thrown away.
+- **Faster downloads** — larger read buffers, longer retry budgets, 16
+  parallel fragments by default and a warm connection pool for the segmented
+  engine.
+- **Tools take care of themselves** — one button installs or updates `yt-dlp`,
+  `ffmpeg` and `deno`, a switch turns the automatic refresh off, and the app
+  checks at launch and every six hours while it runs.
+- **New website** — the marketing site was rebuilt around a warm, light-first
+  layout without the grid, glow and terminal decoration.
+
+The 0.4.0 archive work remains:
+
+- **Archive packaging** — finished downloads can be packed into zip, 7z or tar
+  with verification before publication.
+- **Batch profiles** — per-site defaults and reusable presets.
+- **Scheduling** — start and stop windows for the queue.
 
 The 0.2.0 engine work remains the foundation:
 
@@ -67,7 +84,12 @@ The 0.2.0 engine work remains the foundation:
 - **Signed updater** — `tauri-plugin-updater` with a GitHub Releases fallback,
   checksum verification and a launch-time update modal.
 - **Self-provisioning tools** — missing `yt-dlp`, `ffmpeg` and `deno` binaries are
-  downloaded, SHA-256 verified and kept current inside Zylra's data folder.
+  downloaded, SHA-256 verified and kept current inside Zylra's data folder. One
+  button installs and updates all three; the background refresh runs at launch
+  and every six hours, and a single switch turns it off.
+- **Finish-line tolerant** — when yt-dlp fails on a thumbnail or subtitle step
+  after the media is on disk, the finished file is kept and added to history
+  instead of being thrown away.
 - **Format picker** — 4K/1440p/1080p/720p/480p/360p, inspected stream IDs, or
   audio as MP3, M4A, Opus, FLAC or WAV.
 - **Built-in media player** — finished downloads stream through an authenticated
@@ -101,10 +123,11 @@ flowchart LR
 | **Safe filenames** | Template placeholders, illegal-character removal, traversal protection. |
 | **Turtle Mode** | One switch caps every active transfer for calls and shared Wi-Fi. |
 | **Smart categories** | Finished files land in Videos, Audio, Programs, Documents, Archives or Images. |
+| **Browser extension** | Send the page or video you are watching from Chrome, Edge, Brave, Opera, Vivaldi or Firefox; Zylra downloads it with the same engine. |
 
 ## Interface
 
-Every screenshot is captured from the `v0.3.0` interface. The site also embeds
+Every screenshot is captured from the current interface. The site also embeds
 the real React UI in demo mode at
 [aetherdz.github.io/zylra](https://aetherdz.github.io/zylra/#interface) — no
 installer and no backend.
@@ -217,7 +240,14 @@ GitHub Actions. `.updater-key*` is ignored by git.
 | `src-tauri/src/player.rs` | Token-gated loopback HTTP range server and remux hand-off. |
 | `src-tauri/src/db.rs` | SQLite schema, versioned migrations, queue and history queries. |
 | `src-tauri/src/validate.rs` | Every user input validated in Rust before use. |
+| `src-tauri/src/ext_bridge.rs` | Local IPC for the browser extension: Unix socket / named pipe, token auth, queue events. |
+| `src-tauri/src/ext_install.rs` | One-click registration of the native messaging host for every installed browser. |
+| `extension/` | MV3 extension (WXT + TypeScript), English and Arabic UI. |
+| `native-host/` | `zylra-host`, the native messaging bridge; headless installers. |
 | `src/components/*` | React 19 views for downloads, history, settings and the player. |
+
+The extension architecture, protocol and install paths are documented in
+[`extension/README.md`](extension/README.md).
 
 ## Security model
 
@@ -230,6 +260,9 @@ GitHub Actions. `.updater-key*` is ignored by git.
   categories, ids and download folder — are validated in Rust.
 - Archive passwords are used only for the current add request; queue metadata
   deliberately stores no password and cannot restore one after restart.
+- The browser extension never talks HTTP. It reaches the app through a per-user
+  socket or named pipe, authenticated by a `0600` token; it requests no cookies,
+  no tab access and no `<all_urls>` permission.
 - Archive paths are rendered as a single sanitized filename inside the chosen
   download folder. Existing archive names are never overwritten.
 - Split archives are verified by joining their temporary parts before
@@ -243,16 +276,19 @@ GitHub Actions. `.updater-key*` is ignored by git.
 
 ## Verification status
 
-Snapshot for `0.4.0`. This release adds archive packaging, batch/site profiles,
-scheduling and keyboard shortcuts; run the checks below against the current
-checkout before publishing.
+Snapshot for `0.5.0`. This release adds the browser extension and its native
+bridge, finish-line salvage for media downloads, a faster transfer path and the
+rebuilt website; run the checks below against the current checkout before
+publishing.
 
 | Check | Result |
 | --- | :---: |
 | `cargo fmt --check` | ✅ |
 | `cargo clippy --all-targets -- -D warnings` | ✅ |
-| `cargo test` | run before release |
-| `npm run typecheck && npm run build` | run before release |
+| `cargo test` (87 tests) | ✅ |
+| `npm run typecheck && npm run build` | ✅ |
+| `cargo test ext_install` (host discovery + manifests) | ✅ |
+| Extension build (`wxt build`, Chromium + Firefox) | ✅ |
 | `npm run build:site` (`docs/` + live demo) | ✅ |
 | Linux `.deb` bundle | ✅ |
 | Live `yt-dlp` extractor runs against external sites | — |
@@ -267,7 +303,8 @@ checkout before publishing.
 - [x] Built-in range-server media player
 - [x] English and Arabic with RTL layout
 - [ ] Automatic clipboard watcher
-- [ ] Browser extension and batch converter
+- [x] Browser extension with a native bridge
+- [ ] Batch converter
 - [x] Global keyboard accelerators
 
 ## Licensing

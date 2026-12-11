@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!-- Chrome/Edge self-hosted update manifest. Change the version and codebase
+     URL on each release; the appid is the pinned extension id and must never
+     change. Serve it over HTTPS with a stable URL. -->
+<gupdate xmlns='http://www.google.com/update2/response' protocol='2.0'>
+  <app appid='ddohmgenibpfpkokfihlndlbdmohchip'>
+    <updatecheck
+      codebase='https://REPLACE-WITH-YOUR-HOST/zylra/zylra-extension-1.0.0.crx'
+      version='1.0.0' />
+  </app>
+</gupdate>

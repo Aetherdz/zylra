@@ -11,6 +11,7 @@ import {
 import { BrandMark } from "./components/BrandMark";
 import { Modal } from "./components/Dialog";
 import { DownloadsView } from "./components/DownloadsView";
+import { ExtensionView } from "./components/ExtensionView";
 import { HistoryView } from "./components/HistoryView";
 import { MediaPlayerModal } from "./components/MediaPlayerModal";
 import { SettingsView } from "./components/SettingsView";
@@ -33,14 +34,14 @@ import type {
   Telemetry,
 } from "./types";
 
-type Tab = "downloads" | "history" | "settings";
+type Tab = "downloads" | "history" | "extension" | "settings";
 
 const DEFAULT_SETTINGS: Settings = {
   downloadDir: "",
   language: "en",
   preset: "best",
   template: "%(title)s [%(id)s].%(ext)s",
-  concurrentFragments: 8,
+  concurrentFragments: 16,
   sponsorblockEnabled: false,
   sponsorblockMode: "mark",
   sponsorblockCategories: "sponsor,selfpromo,interaction",
@@ -105,6 +106,14 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
           <path d="M12 3v12" />
           <path d="m7 11 5 5 5-5" />
           <path d="M5 19h14" />
+        </svg>
+      );
+    case "extension":
+      return (
+        <svg {...common}>
+          <path d="M9 3v4M15 3v4" />
+          <path d="M6 7h12v4a6 6 0 0 1-12 0V7Z" />
+          <path d="M12 17v4" />
         </svg>
       );
     case "history":
@@ -564,11 +573,29 @@ export default function App() {
     [notify],
   );
 
+  const activeCount =
+    queue.filter((item) => item.status === "downloading").length;
+
   const navItems: { key: Tab; label: string; icon: string }[] = [
     { key: "downloads", label: t("navDownloads"), icon: "download" },
     { key: "history", label: t("navHistory"), icon: "history" },
+    { key: "extension", label: t("navExtension"), icon: "extension" },
     { key: "settings", label: t("navSettings"), icon: "settings" },
   ];
+
+  const tabMeta: Record<Tab, { title: string; subtitle: string }> = {
+    downloads: {
+      title: t("navDownloads"),
+      subtitle: t("queueSummary", {
+        queued: queue.filter((item) => item.status === "queued").length,
+        active: activeCount,
+        done: queue.filter((item) => item.status === "completed").length,
+      }),
+    },
+    history: { title: t("navHistory"), subtitle: t("historyTitle") },
+    extension: { title: t("extensionTitle"), subtitle: t("extensionSubtitle") },
+    settings: { title: t("navSettings"), subtitle: t("settingsSubtitle") },
+  };
 
   // Global shortcuts. Typing in a field always wins, so the composer never
   // loses keystrokes to a hotkey.
@@ -590,14 +617,16 @@ export default function App() {
 
       if (mod && !event.shiftKey) {
         if (isTyping(event.target)) return;
-        if (event.key === "1" || event.key === "2" || event.key === "3") {
+        if (["1", "2", "3", "4"].includes(event.key)) {
           event.preventDefault();
           setTab(
             event.key === "1"
               ? "downloads"
               : event.key === "2"
                 ? "history"
-                : "settings",
+                : event.key === "3"
+                  ? "extension"
+                  : "settings",
           );
           setNavOpen(false);
           return;
@@ -632,9 +661,6 @@ export default function App() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [refreshAll]);
-
-  const activeCount =
-    queue.filter((item) => item.status === "downloading").length;
 
   return (
     <div className="app-shell">
@@ -765,18 +791,8 @@ export default function App() {
             </svg>
           </button>
           <div>
-            <h1>{t(tab === "downloads" ? "navDownloads" : tab === "history" ? "navHistory" : "navSettings")}</h1>
-            <p className="muted small">
-              {tab === "downloads"
-                ? t("queueSummary", {
-                    queued: queue.filter((item) => item.status === "queued").length,
-                    active: activeCount,
-                    done: queue.filter((item) => item.status === "completed").length,
-                  })
-                : tab === "history"
-                  ? t("historyTitle")
-                  : t("settingsSubtitle")}
-            </p>
+            <h1>{tabMeta[tab].title}</h1>
+            <p className="muted small">{tabMeta[tab].subtitle}</p>
           </div>
           <div className="topbar-actions">
             <div className="mini-telemetry">
@@ -833,11 +849,14 @@ export default function App() {
             onPlay={(id) => void openPlayer("history", id)}
             notify={notify}
           />
+        ) : tab === "extension" ? (
+          <ExtensionView t={t} notify={notify} />
         ) : (
           <SettingsView
             t={t}
             settings={settings}
             runtimeVersion={null}
+            onOpenExtension={() => setTab("extension")}
             onSaved={(next) => {
               setSettings(next);
               setLanguage(next.language);
@@ -859,7 +878,7 @@ export default function App() {
           <p className="muted small">{t("shortcutsHint")}</p>
           <ul className="shortcut-list">
             {[
-              { keys: ["Ctrl", "1 / 2 / 3"], label: t("shortcutNavigate") },
+              { keys: ["Ctrl", "1 / 2 / 3 / 4"], label: t("shortcutNavigate") },
               { keys: ["Ctrl", "N"], label: t("shortcutFocus") },
               { keys: ["Ctrl", "R"], label: t("shortcutRefresh") },
               { keys: ["?"], label: t("shortcutHelp") },

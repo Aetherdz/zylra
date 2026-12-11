@@ -776,9 +776,15 @@ pub fn build_download_args_with_tools(
         "--trim-filenames".to_string(),
         "180".to_string(),
         "--retries".to_string(),
-        "5".to_string(),
+        "10".to_string(),
         "--fragment-retries".to_string(),
-        "5".to_string(),
+        "10".to_string(),
+        // yt-dlp reads in 1 KiB blocks by default, which caps throughput on
+        // high-latency links. 1 MiB costs nothing and keeps the pipe full.
+        "--buffer-size".to_string(),
+        "1M".to_string(),
+        "--socket-timeout".to_string(),
+        "15".to_string(),
         // Abort and retry a format that the host is throttling instead of
         // crawling along at a few KB/s.
         "--throttled-rate".to_string(),

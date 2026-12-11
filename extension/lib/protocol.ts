@@ -1,0 +1,93 @@
+/** Wire protocol shared with the Zylra native host (`native-host/`). */
+
+export const PROTOCOL_VERSION = 1;
+export const HOST_NAME = 'com.zylra.bridge';
+
+export interface Envelope<T = unknown> {
+  v: 1;
+  /** Present on requests and responses, absent on events. */
+  id?: string;
+  type: string;
+  payload?: T;
+}
+
+export interface ProbeFormat {
+  formatId: string;
+  label: string;
+  kind: 'video' | 'audio' | 'combined';
+  height?: number | null;
+  ext: string;
+  vcodec: string;
+  acodec: string;
+  tbrKbps?: number | null;
+  filesizeBytes?: number | null;
+  language?: string;
+}
+
+export interface ProbeResult {
+  url: string;
+  engine: 'ytdlp' | 'idm';
+  title: string;
+  extractor: string;
+  thumbnail: string;
+  duration: string;
+  formats: ProbeFormat[];
+}
+
+export type JobState =
+  | 'queued'
+  | 'downloading'
+  | 'paused'
+  | 'completed'
+  | 'error'
+  | 'expanding';
+
+export interface Job {
+  jobId: number;
+  url: string;
+  title: string;
+  state: JobState | string;
+  percent: number;
+  speed: string;
+  eta: string;
+  filename: string;
+  preset: string;
+  downloadedBytes: number;
+  totalBytes: number;
+  speedBps: number;
+  error: string;
+  createdAt: number;
+}
+
+export interface EnqueueRequest {
+  url: string;
+  pageUrl?: string;
+  preset: string;
+  formatId?: string;
+  audioFormatId?: string;
+  playlist?: 'item' | 'all';
+  title?: string;
+}
+
+export interface HelloAck {
+  appVersion: string;
+  protocol: { min: number; max: number };
+  appRunning: boolean;
+  hostVersion: string;
+}
+
+export interface ListJobsResult {
+  jobs: Job[];
+}
+
+export interface JobDoneEvent {
+  jobId: number;
+  path: string;
+  title: string;
+}
+
+export interface JobErrorEvent {
+  jobId: number;
+  message: string;
+  title: string;
+}

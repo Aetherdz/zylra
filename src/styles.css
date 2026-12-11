@@ -2224,3 +2224,199 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   align-items: center;
   gap: 12px;
 }
+
+/* Browser integration card */
+.extension-rows {
+  display: grid;
+  grid-template-columns: minmax(92px, max-content) minmax(0, 1fr);
+  align-items: center;
+  column-gap: 14px;
+  row-gap: 6px;
+}
+.extension-rows code.mono {
+  color: var(--text-soft);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  /* Paths stay readable inside an RTL card. */
+  direction: ltr;
+  text-align: left;
+  unicode-bidi: isolate;
+}
+.extension-rows strong {
+  font-weight: 600;
+  color: var(--text);
+}
+.ok-text {
+  color: var(--success);
+  font-weight: 600;
+}
+.warn-text {
+  color: var(--warning);
+}
+.extension-manual {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.extension-warnings {
+  margin: 0;
+  padding-inline-start: 18px;
+  display: grid;
+  gap: 2px;
+}
+
+/* Browser extension page */
+.extension-body {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.extension-setup {
+  grid-column: 1 / -1;
+}
+.extension-setup-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.extension-setup-main,
+.extension-setup-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.extension-setup-side {
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.extension-setup-side .field-hint {
+  margin: 0;
+}
+.extension-setup-side .btn.subtle {
+  align-self: flex-start;
+}
+@media (max-width: 1180px) {
+  .extension-body {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 900px) {
+  .extension-body,
+  .extension-setup-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.extension-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 18px 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+.extension-hero.online {
+  border-color: color-mix(in srgb, var(--success) 32%, var(--border));
+}
+.extension-hero-state {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.extension-hero-state h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.extension-hero-state p {
+  margin: 3px 0 0;
+  max-width: 62ch;
+}
+.extension-hero-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--muted-2);
+  flex: none;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--muted-2) 16%, transparent);
+}
+.status-dot.online {
+  background: var(--success);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--success) 18%, transparent);
+}
+.extension-capabilities {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.extension-capabilities li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 13px;
+  color: var(--text-soft);
+}
+.extension-capabilities svg {
+  color: var(--success);
+  flex: none;
+  margin-top: 2px;
+}
+.extension-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip {
+  font-size: 11px;
+  line-height: 1;
+  padding: 5px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.extension-settings-list {
+  margin: 0;
+  padding-inline-start: 16px;
+  display: grid;
+  gap: 6px;
+  color: var(--text-soft);
+}
+.extension-teaser {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 16px 18px;
+}
+.extension-teaser-state {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.extension-teaser-state h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.extension-teaser-state p {
+  margin: 2px 0 0;
+}

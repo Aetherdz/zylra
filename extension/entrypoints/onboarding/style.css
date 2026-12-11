@@ -1,0 +1,42 @@
+.steps {
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.steps p {
+  margin: 4px 0 0;
+}
+
+.num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--accent-2);
+  font-weight: 650;
+  flex: 0 0 auto;
+}
+
+.status {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  color: var(--ok);
+}
+
+.status.bad {
+  color: var(--danger);
+}

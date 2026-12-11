@@ -4,6 +4,8 @@ mod bridge;
 mod commands;
 mod db;
 pub mod downloader;
+mod ext_bridge;
+mod ext_install;
 mod idm_engine;
 mod models;
 mod player;
@@ -96,6 +98,29 @@ fn focus_main_window(app: &tauri::AppHandle) {
     }
 }
 
+/// Installs anything missing (launch only) and refreshes every managed tool.
+/// Both steps do network and disk work, so this runs off the UI thread.
+fn refresh_toolchain(app: &tauri::AppHandle, state: &AppState, install_missing: bool) {
+    let Ok(settings) = state.db.get_settings() else {
+        return;
+    };
+    let dir = state.app_data_dir.clone();
+
+    if install_missing && settings.auto_install_tools {
+        let report = update::ensure_missing_tools(&dir);
+        if report.any_updated {
+            let _ = app.emit("tools-updated", &report);
+        }
+    }
+
+    if settings.auto_update_tools {
+        let report = update::update_managed_only(&dir);
+        if report.any_updated {
+            let _ = app.emit("tools-updated", &report);
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -121,39 +146,22 @@ pub fn run() {
 
             let bridge_token = state.bridge_token.clone();
             bridge::start(app.handle().clone(), state.clone(), bridge_token);
+            ext_bridge::remember_app_path(&app_data_dir);
+            ext_bridge::start(app.handle().clone(), state.clone());
             commands::start_scheduler(app.handle().clone(), state.clone());
             archive::start_scheduler(app.handle().clone(), state.clone());
 
             let startup_app = app.handle().clone();
             let startup_state = state.clone();
-            tauri::async_runtime::spawn(async move {
-                let Ok(settings) = startup_state.db.get_settings() else {
-                    return;
-                };
-                let dir = startup_state.app_data_dir.clone();
-                if settings.auto_install_tools {
-                    let install_dir = dir.clone();
-                    if let Ok(report) = tauri::async_runtime::spawn_blocking(move || {
-                        update::ensure_missing_tools(&install_dir)
-                    })
-                    .await
-                    {
-                        if report.any_updated {
-                            let _ = startup_app.emit("tools-updated", &report);
-                        }
-                    }
-                }
-                if settings.auto_update_tools {
-                    let update_dir = dir;
-                    if let Ok(report) = tauri::async_runtime::spawn_blocking(move || {
-                        update::update_managed_only(&update_dir)
-                    })
-                    .await
-                    {
-                        if report.any_updated {
-                            let _ = startup_app.emit("tools-updated", &report);
-                        }
-                    }
+            std::thread::spawn(move || {
+                refresh_toolchain(&startup_app, &startup_state, true);
+
+                // Keep the toolchain fresh while the app stays open. The launch
+                // pass just ran, so wait one interval before the first refresh.
+                const INTERVAL: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
+                loop {
+                    std::thread::sleep(INTERVAL);
+                    refresh_toolchain(&startup_app, &startup_state, false);
                 }
             });
 
@@ -246,6 +254,8 @@ pub fn run() {
             commands::open_downloaded_file,
             commands::reveal_in_folder,
             commands::probe_url_preview,
+            commands::extension_status,
+            commands::install_extension_host,
             commands::check_ytdlp_update,
             commands::update_ytdlp,
             commands::ensure_missing_tools,

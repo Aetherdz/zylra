@@ -114,6 +114,11 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
+      # The job also runs through beforeBuildCommand, but building it here keeps
+      # the sidecar path resolved before any bundling starts.
+      - name: Build native messaging host
+        run: node scripts/build-sidecar.mjs
+
       - name: Build and publish signed bundles
         uses: tauri-apps/tauri-action@v0
         env:

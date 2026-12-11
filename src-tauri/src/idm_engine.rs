@@ -100,6 +100,11 @@ pub fn build_client_with_proxy(proxy: Option<&str>) -> Result<Client, String> {
         .connect_timeout(Duration::from_secs(30))
         .timeout(Duration::from_secs(60 * 30))
         .user_agent(concat!("Zylra/", env!("CARGO_PKG_VERSION")))
+        // Segment workers hammer the same host, so keep their sockets warm and
+        // stop Nagle from holding small range reads back.
+        .pool_max_idle_per_host(32)
+        .pool_idle_timeout(Duration::from_secs(90))
+        .tcp_nodelay(true)
         .redirect(reqwest::redirect::Policy::limited(10));
     if let Some(raw) = proxy.map(str::trim).filter(|value| !value.is_empty()) {
         let parsed = reqwest::Proxy::all(raw)

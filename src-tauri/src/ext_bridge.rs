@@ -1,0 +1,683 @@
+//! Local IPC bridge for the Zylra browser extension.
+//!
+//! The browser never talks to this module directly. It spawns the tiny
+//! `zylra-host` native-messaging process, which opens exactly one local socket
+//! to this server and forwards framed JSON envelopes. The server owns the real
+//! work: probing, queueing, cancelling and revealing downloads, all through the
+//! same code paths the desktop UI uses.
+//!
+//! Security model:
+//!   * The socket lives inside the per-user app-data directory with mode 0600
+//!     (Unix) or a per-user named pipe (Windows), so another local account
+//!     cannot reach it.
+//!   * The first frame must be `hello` carrying the 32-byte token stored in
+//!     `<app-data>/extension_token` (0600). The token is compared in constant
+//!     time and is never sent to the webview.
+//!   * Frames are `u32` little-endian length + UTF-8 JSON, capped at 4 MiB.
+//!     The host mirrors the same framing, so neither side can be tricked into
+//!     an unbounded allocation.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+use tauri::{AppHandle, Manager};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::{broadcast, mpsc};
+
+use crate::commands;
+use crate::models::{DownloadItem, DownloadOptions};
+use crate::validate;
+use crate::AppState;
+
+/// Largest frame either side will accept. Probe payloads with hundreds of
+/// formats stay far below this.
+const MAX_FRAME: usize = 4 * 1024 * 1024;
+/// How often the pump re-reads the queue while an extension is connected.
+const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(700);
+
+static CLIENTS: AtomicU32 = AtomicU32::new(0);
+
+/// Number of browser connections currently attached.
+pub fn client_count() -> u32 {
+    CLIENTS.load(Ordering::Relaxed)
+}
+
+struct ClientGuard;
+
+impl ClientGuard {
+    fn new() -> Self {
+        CLIENTS.fetch_add(1, Ordering::Relaxed);
+        Self
+    }
+}
+
+impl Drop for ClientGuard {
+    fn drop(&mut self) {
+        CLIENTS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+pub fn socket_description(app_data_dir: &Path) -> String {
+    #[cfg(unix)]
+    {
+        socket_path(app_data_dir).to_string_lossy().into_owned()
+    }
+    #[cfg(windows)]
+    {
+        pipe_name(app_data_dir)
+    }
+}
+
+/// The installer always places the host binary next to the app data, which is
+/// the cheapest cross-platform proof that browser integration was installed.
+pub fn host_binary_present(app_data_dir: &Path) -> bool {
+    #[cfg(windows)]
+    let name = "zylra-host.exe";
+    #[cfg(not(windows))]
+    let name = "zylra-host";
+    app_data_dir.join("bin").join(name).is_file()
+}
+
+pub const TOKEN_FILE: &str = "extension_token";
+pub const APP_PATH_FILE: &str = "extension_app_path";
+#[cfg(unix)]
+pub const SOCKET_FILE: &str = "zylra-ipc.sock";
+#[cfg(windows)]
+pub const PIPE_PREFIX: &str = "zylra-ipc";
+
+#[cfg(windows)]
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// Stable per-user pipe name. Must match `native-host/src/main.rs` exactly.
+#[cfg(windows)]
+pub fn pipe_name(app_data_dir: &Path) -> String {
+    let key = app_data_dir.to_string_lossy().to_lowercase();
+    format!(r"\\.\pipe\{}-{:016x}", PIPE_PREFIX, fnv1a(key.as_bytes()))
+}
+
+#[cfg(unix)]
+pub fn socket_path(app_data_dir: &Path) -> PathBuf {
+    app_data_dir.join(SOCKET_FILE)
+}
+
+fn random_token() -> Result<String, String> {
+    let mut bytes = [0u8; 32];
+    getrandom::getrandom(&mut bytes).map_err(|error| format!("cannot create token: {error}"))?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+fn ensure_token(app_data_dir: &Path) -> Result<String, String> {
+    let path = app_data_dir.join(TOKEN_FILE);
+    if let Ok(existing) = std::fs::read_to_string(&path) {
+        let trimmed = existing.trim().to_string();
+        if trimmed.len() == 64 && trimmed.chars().all(|ch| ch.is_ascii_hexdigit()) {
+            return Ok(trimmed);
+        }
+    }
+    let token = random_token()?;
+    write_private(&path, token.as_bytes())?;
+    Ok(token)
+}
+
+/// Writes a file only the current user can read. Windows inherits the ACL of
+/// `%APPDATA%`, which is already user-scoped.
+pub fn write_private(path: &Path, contents: &[u8]) -> Result<(), String> {
+    std::fs::write(path, contents)
+        .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
+/// Remembers where the desktop binary lives so the native host can relaunch it
+/// after the user closes the app.
+pub fn remember_app_path(app_data_dir: &Path) {
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = write_private(
+            &app_data_dir.join(APP_PATH_FILE),
+            exe.to_string_lossy().as_bytes(),
+        );
+    }
+}
+
+fn token_matches(expected: &str, received: &str) -> bool {
+    let a = expected.as_bytes();
+    let b = received.as_bytes();
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (left, right) in a.iter().zip(b.iter()) {
+        diff |= left ^ right;
+    }
+    diff == 0
+}
+
+fn job_json(item: &DownloadItem) -> Value {
+    let title = if item.title.trim().is_empty() {
+        if item.extractor.trim().is_empty() {
+            item.url.clone()
+        } else {
+            format!("{} · {}", item.extractor, item.url)
+        }
+    } else {
+        item.title.clone()
+    };
+    json!({
+        "jobId": item.id,
+        "url": item.url,
+        "title": title,
+        "state": item.status,
+        "percent": item.progress,
+        "speed": item.speed,
+        "eta": item.eta,
+        "filename": item.file_path,
+        "preset": item.preset,
+        "downloadedBytes": item.downloaded_bytes,
+        "totalBytes": item.total_bytes,
+        "speedBps": item.speed_bps,
+        "error": item.error,
+        "createdAt": item.created_at,
+    })
+}
+
+fn error_frame(id: Option<&str>, code: &str, message: &str) -> Value {
+    let mut envelope = json!({
+        "v": 1,
+        "type": "error",
+        "payload": { "code": code, "message": message },
+    });
+    if let Some(id) = id {
+        envelope["id"] = Value::String(id.to_string());
+    }
+    envelope
+}
+
+fn response_frame(id: Option<&str>, kind: &str, payload: Value) -> Value {
+    let mut envelope = json!({ "v": 1, "type": kind, "payload": payload });
+    if let Some(id) = id {
+        envelope["id"] = Value::String(id.to_string());
+    }
+    envelope
+}
+
+fn encode_frame(value: &Value) -> Option<Vec<u8>> {
+    let body = serde_json::to_vec(value).ok()?;
+    if body.len() > MAX_FRAME {
+        return None;
+    }
+    let mut frame = Vec::with_capacity(body.len() + 4);
+    frame.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    frame.extend_from_slice(&body);
+    Some(frame)
+}
+
+async fn read_frame<R>(reader: &mut R) -> Option<Value>
+where
+    R: tokio::io::AsyncRead + Unpin,
+{
+    let mut length = [0u8; 4];
+    reader.read_exact(&mut length).await.ok()?;
+    let length = u32::from_le_bytes(length) as usize;
+    if length == 0 || length > MAX_FRAME {
+        return None;
+    }
+    let mut body = vec![0u8; length];
+    reader.read_exact(&mut body).await.ok()?;
+    serde_json::from_slice(&body).ok()
+}
+
+fn settings_options(state: &AppState, request: &Value) -> Result<DownloadOptions, String> {
+    let settings = state.db.get_settings()?;
+    let preset = request
+        .get("preset")
+        .and_then(Value::as_str)
+        .unwrap_or("best");
+    let preset = validate::validate_preset(preset)?;
+    let playlist_all = request
+        .get("playlist")
+        .and_then(Value::as_str)
+        .map(|value| value.eq_ignore_ascii_case("all"))
+        .unwrap_or(false);
+    Ok(DownloadOptions {
+        download_dir: settings.download_dir,
+        preset,
+        template: settings.template,
+        concurrent_fragments: settings.concurrent_fragments,
+        sponsorblock_enabled: settings.sponsorblock_enabled,
+        sponsorblock_mode: settings.sponsorblock_mode,
+        sponsorblock_categories: settings.sponsorblock_categories,
+        trim_start: String::new(),
+        trim_end: String::new(),
+        proxy: String::new(),
+        rate_limit: String::new(),
+        engine: "auto".to_string(),
+        allow_playlist: playlist_all,
+        download_subtitles: false,
+        subtitle_langs: String::new(),
+        connections: settings.idm_connections,
+        video_format_id: request
+            .get("formatId")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        audio_format_id: request
+            .get("audioFormatId")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        archive: Default::default(),
+        scheduled_at: 0,
+    })
+}
+
+fn probe_json(preview: crate::models::UrlPreview) -> Value {
+    let formats: Vec<Value> = preview
+        .formats
+        .iter()
+        .map(|format| {
+            json!({
+                "formatId": format.format_id,
+                "label": format.label,
+                "kind": format.kind,
+                "height": format.height,
+                "ext": format.ext,
+                "vcodec": format.vcodec,
+                "acodec": format.acodec,
+                "tbrKbps": format.tbr_kbps,
+                "filesizeBytes": format.filesize_bytes,
+                "language": format.language,
+            })
+        })
+        .collect();
+    json!({
+        "url": preview.url,
+        "engine": if preview.engine == "idm" { "idm" } else { "ytdlp" },
+        "title": preview.title,
+        "extractor": preview.extractor,
+        "thumbnail": preview.thumbnail_url,
+        "duration": preview.duration,
+        "isPlaylist": false,
+        "entryCount": 0,
+        "formats": formats,
+        "kind": preview.kind,
+        "fileName": preview.file_name,
+        "sizeBytes": preview.size_bytes,
+    })
+}
+
+async fn dispatch(app: AppHandle, state: AppState, envelope: Value) -> Value {
+    let id = envelope.get("id").and_then(Value::as_str);
+    let kind = envelope.get("type").and_then(Value::as_str).unwrap_or("");
+    let payload = envelope.get("payload").cloned().unwrap_or(Value::Null);
+    let fail = |code: &str, message: String| error_frame(id, code, &message);
+
+    match kind {
+        "hello" => response_frame(
+            id,
+            "hello",
+            json!({
+                "appVersion": app.package_info().version.to_string(),
+                "protocol": { "min": 1, "max": 1 },
+                "appRunning": true,
+                "hostVersion": "",
+            }),
+        ),
+        "probe" => {
+            let Some(url) = payload.get("url").and_then(Value::as_str) else {
+                return fail("BAD_REQUEST", "probe needs a url".to_string());
+            };
+            let url = url.to_string();
+            match commands::probe_preview(&state, url).await {
+                Ok(preview) => response_frame(id, "probe", probe_json(preview)),
+                Err(message) => fail("PROBE_FAILED", message),
+            }
+        }
+        "enqueue" => {
+            let Some(url) = payload.get("url").and_then(Value::as_str) else {
+                return fail("BAD_REQUEST", "enqueue needs a url".to_string());
+            };
+            let url = url.trim().to_string();
+            if let Err(message) = validate::validate_url(&url) {
+                return fail("BAD_URL", message);
+            }
+            let title = payload
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let options = match settings_options(&state, &payload) {
+                Ok(options) => options,
+                Err(message) => return fail("BAD_OPTIONS", message),
+            };
+            let bridge_app = app.clone();
+            let bridge_state = state.clone();
+            let summary = tauri::async_runtime::spawn_blocking(move || {
+                commands::add_urls(&bridge_app, &bridge_state, vec![url], options)
+            })
+            .await;
+            let summary = match summary {
+                Ok(Ok(summary)) => summary,
+                Ok(Err(message)) => return fail("ENQUEUE_FAILED", message),
+                Err(error) => return fail("ENQUEUE_FAILED", format!("add task failed: {error}")),
+            };
+            let Some(result) = summary.results.into_iter().next() else {
+                return fail("ENQUEUE_FAILED", "no result for url".to_string());
+            };
+            match result.status.as_str() {
+                "added" => {
+                    let job_id = result.id.unwrap_or(0);
+                    if job_id > 0 && !title.is_empty() {
+                        let _ = state.db.update_metadata(job_id, "", "", &title);
+                    }
+                    response_frame(
+                        id,
+                        "enqueue",
+                        json!({ "jobId": job_id, "duplicate": false }),
+                    )
+                }
+                "duplicate" => {
+                    response_frame(id, "enqueue", json!({ "jobId": 0, "duplicate": true }))
+                }
+                _ => fail("BAD_URL", result.message),
+            }
+        }
+        "cancel" => {
+            let job_id = payload.get("jobId").and_then(Value::as_i64).unwrap_or(0);
+            match commands::remove_download_internal(&app, &state, job_id) {
+                Ok(()) => response_frame(id, "ok", json!({})),
+                Err(message) => fail("CANCEL_FAILED", message),
+            }
+        }
+        "listJobs" => match state.db.list_queue() {
+            Ok(items) => {
+                let jobs: Vec<Value> = items.iter().map(job_json).collect();
+                response_frame(id, "listJobs", json!({ "jobs": jobs }))
+            }
+            Err(message) => fail("QUEUE_FAILED", message),
+        },
+        "revealFile" => {
+            let job_id = payload.get("jobId").and_then(Value::as_i64).unwrap_or(0);
+            match commands::reveal_in_folder_internal(&app, &state, job_id) {
+                Ok(()) => response_frame(id, "ok", json!({})),
+                Err(message) => fail("REVEAL_FAILED", message),
+            }
+        }
+        "openApp" => {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+            response_frame(id, "ok", json!({}))
+        }
+        other => fail("UNKNOWN_METHOD", format!("unknown method: {other}")),
+    }
+}
+
+/// Watches the queue while at least one extension client is attached and turns
+/// status transitions into `jobUpdate` / `jobDone` / `jobError` events.
+fn start_pump(state: AppState, events: broadcast::Sender<Vec<u8>>) {
+    tauri::async_runtime::spawn(async move {
+        let mut snapshot: HashMap<i64, (String, String)> = HashMap::new();
+        let mut primed = false;
+        loop {
+            tokio::time::sleep(POLL_INTERVAL).await;
+            if events.receiver_count() == 0 {
+                snapshot.clear();
+                primed = false;
+                continue;
+            }
+            let Ok(items) = state.db.list_queue() else {
+                continue;
+            };
+            let mut seen = HashMap::with_capacity(items.len());
+            for item in &items {
+                let job = job_json(item);
+                let body = job.to_string();
+                let previous = snapshot.get(&item.id);
+                // Absorb the existing queue on the first pass so attaching a
+                // client does not replay every historical row.
+                if !primed {
+                    seen.insert(item.id, (body, item.status.clone()));
+                    continue;
+                }
+                let changed =
+                    previous.map(|(text, status)| text != &body || status != &item.status);
+                if changed.unwrap_or(true) {
+                    if let Some(frame) = encode_frame(&json!({
+                        "v": 1,
+                        "type": "jobUpdate",
+                        "payload": job,
+                    })) {
+                        let _ = events.send(frame);
+                    }
+                    if item.status == "completed"
+                        && previous
+                            .map(|(_, status)| status != "completed")
+                            .unwrap_or(false)
+                    {
+                        if let Some(frame) = encode_frame(&json!({
+                            "v": 1,
+                            "type": "jobDone",
+                            "payload": {
+                                "jobId": item.id,
+                                "path": item.file_path,
+                                "title": job["title"],
+                            },
+                        })) {
+                            let _ = events.send(frame);
+                        }
+                    }
+                    if item.status == "error"
+                        && previous
+                            .map(|(_, status)| status != "error")
+                            .unwrap_or(false)
+                    {
+                        if let Some(frame) = encode_frame(&json!({
+                            "v": 1,
+                            "type": "jobError",
+                            "payload": {
+                                "jobId": item.id,
+                                "message": item.error,
+                                "title": job["title"],
+                            },
+                        })) {
+                            let _ = events.send(frame);
+                        }
+                    }
+                }
+                seen.insert(item.id, (body, item.status.clone()));
+            }
+            primed = true;
+            snapshot = seen;
+        }
+    });
+}
+
+async fn serve_connection<S>(
+    app: AppHandle,
+    state: AppState,
+    token: Arc<String>,
+    stream: S,
+    events: broadcast::Sender<Vec<u8>>,
+) where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + 'static,
+{
+    let (mut read_half, mut write_half) = tokio::io::split(stream);
+    let Some(first) = read_frame(&mut read_half).await else {
+        return;
+    };
+    let kind = first.get("type").and_then(Value::as_str).unwrap_or("");
+    let supplied = first
+        .pointer("/payload/token")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if kind != "hello" || !token_matches(&token, supplied) {
+        let frame = encode_frame(&error_frame(
+            first.get("id").and_then(Value::as_str),
+            "UNAUTHORIZED",
+            "the extension token was rejected",
+        ));
+        if let Some(frame) = frame {
+            let _ = write_half.write_all(&frame).await;
+        }
+        return;
+    }
+
+    let _client = ClientGuard::new();
+    let (tx_out, mut rx_out) = mpsc::channel::<Vec<u8>>(64);
+    let mut rx_events = events.subscribe();
+
+    let writer = tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                biased;
+                event = rx_events.recv() => match event {
+                    Ok(frame) => {
+                        if write_half.write_all(&frame).await.is_err() {
+                            break;
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => break,
+                },
+                response = rx_out.recv() => match response {
+                    Some(frame) => {
+                        if write_half.write_all(&frame).await.is_err() {
+                            break;
+                        }
+                    }
+                    None => break,
+                },
+            }
+        }
+        let _ = write_half.shutdown().await;
+    });
+
+    // Answer the handshake exactly once, then serve requests in order.
+    if let Some(frame) = encode_frame(&dispatch(app.clone(), state.clone(), first).await) {
+        if tx_out.send(frame).await.is_err() {
+            return;
+        }
+    }
+
+    while let Some(envelope) = read_frame(&mut read_half).await {
+        let response = dispatch(app.clone(), state.clone(), envelope).await;
+        match encode_frame(&response) {
+            Some(frame) => {
+                if tx_out.send(frame).await.is_err() {
+                    break;
+                }
+            }
+            None => break,
+        }
+    }
+    drop(tx_out);
+    let _ = writer.await;
+}
+
+/// Starts the extension IPC server. Returns silently when another Zylra
+/// instance already owns the socket (the first instance keeps serving).
+pub fn start(app: AppHandle, state: AppState) {
+    let token = match ensure_token(&state.app_data_dir) {
+        Ok(token) => Arc::new(token),
+        Err(error) => {
+            eprintln!("extension bridge disabled: {error}");
+            return;
+        }
+    };
+    let (events, _) = broadcast::channel::<Vec<u8>>(256);
+    start_pump(state.clone(), events.clone());
+
+    #[cfg(unix)]
+    {
+        let path = socket_path(&state.app_data_dir);
+        tauri::async_runtime::spawn(async move {
+            if tokio::net::UnixStream::connect(&path).await.is_ok() {
+                eprintln!(
+                    "extension bridge: another instance already listens on {}",
+                    path.display()
+                );
+                return;
+            }
+            let _ = std::fs::remove_file(&path);
+            let listener = match tokio::net::UnixListener::bind(&path) {
+                Ok(listener) => listener,
+                Err(error) => {
+                    eprintln!("extension bridge disabled: cannot bind socket: {error}");
+                    return;
+                }
+            };
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+            }
+            loop {
+                match listener.accept().await {
+                    Ok((stream, _)) => {
+                        let app = app.clone();
+                        let state = state.clone();
+                        let token = token.clone();
+                        let events = events.clone();
+                        tokio::spawn(serve_connection(app, state, token, stream, events));
+                    }
+                    Err(error) => {
+                        eprintln!("extension bridge accept failed: {error}");
+                        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                    }
+                }
+            }
+        });
+    }
+
+    #[cfg(windows)]
+    {
+        use tokio::net::windows::named_pipe::ServerOptions;
+        let name = pipe_name(&state.app_data_dir);
+        tauri::async_runtime::spawn(async move {
+            let mut server = match ServerOptions::new().create(&name) {
+                Ok(server) => server,
+                Err(error) => {
+                    eprintln!("extension bridge disabled: cannot create pipe: {error}");
+                    return;
+                }
+            };
+            loop {
+                if let Err(error) = server.connect().await {
+                    eprintln!("extension bridge pipe connect failed: {error}");
+                    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                    continue;
+                }
+                let connected = server;
+                match ServerOptions::new().create(&name) {
+                    Ok(next) => server = next,
+                    Err(error) => {
+                        eprintln!("extension bridge cannot create next pipe instance: {error}");
+                        return;
+                    }
+                }
+                let app = app.clone();
+                let state = state.clone();
+                let token = token.clone();
+                let events = events.clone();
+                tokio::spawn(serve_connection(app, state, token, connected, events));
+            }
+        });
+    }
+}
