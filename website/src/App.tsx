@@ -37,7 +37,11 @@ const en = {
   downloadFor: "Download for",
   addToBrowser: "Add to browser",
   heroPlatformNote: "Installers and checksums are published on GitHub Releases.",
+  heroStat1: "connections per file",
+  heroStat2: "accounts required",
+  heroStat3: "local database",
   heroReleaseLabel: "Current release",
+  heroReleaseState: "Stable",
   heroChecksumLine: "SHA-256 with every release",
   heroSource: "Source on GitHub",
   heroLicenseNote: "MIT · free to use",
@@ -126,7 +130,14 @@ const en = {
   platformDeb: "Linux deb",
   platformUnknown: "your system",
 
-  folioFaq: "05 · Questions",
+  folioCompare: "05 · Compared",
+  compareTitle: "Built in, or built for the job.",
+  compareLead:
+    "A browser saves a link. Zylra is built around the file after the click.",
+  compareFeature: "What you get",
+  compareBrowser: "Browser downloader",
+  compareZylra: "Zylra",
+  folioFaq: "06 · Questions",
   faqTitle: "Questions, answered plainly.",
   faqLead: "If yours is missing, the issues are open on GitHub.",
   faq1Q: "What does Zylra cost?",
@@ -191,7 +202,11 @@ const ar: Copy = {
   downloadFor: "نزّل نسخة",
   addToBrowser: "أضفها إلى المتصفح",
   heroPlatformNote: "حزم لينكس وويندوز وماك منشورة على صفحة الإصدارات في GitHub.",
+  heroStat1: "اتصالًا لكل ملف",
+  heroStat2: "حساب مطلوب",
+  heroStat3: "قاعدة بيانات محلية",
   heroReleaseLabel: "الإصدار الحالي",
+  heroReleaseState: "مستقر",
   heroChecksumLine: "بصمة SHA-256 مع كل إصدار",
   heroSource: "المصدر على GitHub",
   heroLicenseNote: "رخصة MIT · مجاني",
@@ -278,7 +293,13 @@ const ar: Copy = {
   platformDeb: "لينكس deb",
   platformUnknown: "نظامك",
 
-  folioFaq: "05 · الأسئلة",
+  folioCompare: "05 · مقارنة",
+  compareTitle: "مدمج في المتصفح، أم مبني للمهمة.",
+  compareLead: "المتصفح يحفظ رابطًا. زيلرا مبني حول الملف بعد النقر.",
+  compareFeature: "ما تحصل عليه",
+  compareBrowser: "تنزيل المتصفح",
+  compareZylra: "زيلرا",
+  folioFaq: "06 · الأسئلة",
   faqTitle: "أسئلة بأجوبة واضحة",
   faqLead: "وإن لم تجد سؤالك، فالمشاكل مفتوحة على GitHub.",
   faq1Q: "كم يكلّف زيلرا؟",
@@ -352,6 +373,25 @@ const FIREFOX_PATH = "about:debugging#/runtime/this-firefox";
 
 const SECTION_IDS = ["how", "app", "extension", "download", "faq"] as const;
 type SectionId = (typeof SECTION_IDS)[number];
+
+const COMPARE: Record<Lang, Array<[string, string, string]>> = {
+  en: [
+    ["Resume after a restart", "Sometimes", "From the last byte"],
+    ["Connections per file", "One", "Up to sixteen"],
+    ["One queue for everything", "No", "Yes"],
+    ["Grabs video on a page", "Link only", "Finds the media"],
+    ["Account or sign-in", "No", "No"],
+    ["Source code", "Closed", "MIT"],
+  ],
+  ar: [
+    ["الاستكمال بعد إعادة التشغيل", "أحيانًا", "من آخر بايت"],
+    ["الاتصالات لكل ملف", "اتصال واحد", "حتى ستة عشر"],
+    ["قائمة واحدة لكل شيء", "لا", "نعم"],
+    ["التقاط فيديو من صفحة", "الرابط فقط", "يجد الوسائط"],
+    ["حساب أو تسجيل دخول", "لا", "لا"],
+    ["الشيفرة المصدرية", "مغلقة", "MIT"],
+  ],
+};
 
 const NAV: Array<{ id: SectionId; key: keyof Copy }> = [
   { id: "how", key: "navHow" },
@@ -915,23 +955,77 @@ export default function App() {
 
               <div className="hero-actions">
                 <a className="btn-primary" href={asset?.url ?? RELEASES} target="_blank" rel="noreferrer">
-                  <DownloadGlyph />
-                  <span>
+                  <span className="btn-icon">
+                    <DownloadGlyph />
+                  </span>
+                  <span className="btn-label">
                     {t.downloadFor} {platformLabel}
                   </span>
+                  <span className="btn-meta mono" dir="ltr">
+                    v{version}
+                  </span>
+                  <span className="btn-arrow">
+                    <ArrowGlyph />
+                  </span>
                 </a>
-                <a className="text-link hero-secondary" href="#extension">
+                <a className="btn-secondary" href="#extension">
+                  <span className="btn-disc">
+                    <ArrowGlyph />
+                  </span>
                   <span>{t.addToBrowser}</span>
-                  <ArrowGlyph />
                 </a>
               </div>
 
               <p className="hero-note">{t.heroPlatformNote}</p>
+
+              <dl className="hero-stats">
+                <div>
+                  <dt className="mono" dir="ltr">16</dt>
+                  <dd>{t.heroStat1}</dd>
+                </div>
+                <div>
+                  <dt className="mono" dir="ltr">0</dt>
+                  <dd>{t.heroStat2}</dd>
+                </div>
+                <div>
+                  <dt className="mono" dir="ltr">1</dt>
+                  <dd>{t.heroStat3}</dd>
+                </div>
+              </dl>
             </div>
 
             <aside className="plate" aria-label={t.heroReleaseLabel}>
-              <p className="plate-label">{t.heroReleaseLabel}</p>
+              <div className="plate-head">
+                <p className="plate-label">{t.heroReleaseLabel}</p>
+                <span className="plate-state">{t.heroReleaseState}</span>
+              </div>
               <p className="plate-version mono" dir="ltr">v{version}</p>
+
+              <div className="plate-queue" aria-hidden="true">
+                <div className="pq">
+                  <div className="pq-top">
+                    <span className="pq-name" dir="ltr">archive.tar.zst</span>
+                    <span className="pq-pct" dir="ltr">72%</span>
+                  </div>
+                  <div className="pq-track"><i style={{ width: "72%" }} /></div>
+                  <div className="pq-meta">
+                    <span dir="ltr">8.4 MB/s</span>
+                    <span dir="ltr">2.1 GB</span>
+                  </div>
+                </div>
+                <div className="pq">
+                  <div className="pq-top">
+                    <span className="pq-name" dir="ltr">training-set.zip</span>
+                    <span className="pq-pct" dir="ltr">46%</span>
+                  </div>
+                  <div className="pq-track"><i style={{ width: "46%" }} /></div>
+                  <div className="pq-meta">
+                    <span dir="ltr">5.1 MB/s</span>
+                    <span dir="ltr">890 MB</span>
+                  </div>
+                </div>
+              </div>
+
               <dl className="plate-list">
                 <div className="plate-row">
                   <dt>{t.platformLinux}</dt>
@@ -1076,7 +1170,7 @@ export default function App() {
                       <th scope="row">{t.matrixChromium}</th>
                       <td>{t.matrixChromiumBrowsers}</td>
                       <td>
-                        <a href={chromeZip} target="_blank" rel="noreferrer">
+                        <a className="btn-small" href={chromeZip} target="_blank" rel="noreferrer">
                           {t.extChromeZip}
                           <DownloadGlyph size={12} />
                         </a>
@@ -1086,7 +1180,7 @@ export default function App() {
                       <th scope="row">{t.matrixFirefox}</th>
                       <td>{t.matrixFirefoxBuild}</td>
                       <td>
-                        <a href={firefoxZip} target="_blank" rel="noreferrer">
+                        <a className="btn-small" href={firefoxZip} target="_blank" rel="noreferrer">
                           {t.extFirefoxZip}
                           <DownloadGlyph size={12} />
                         </a>
@@ -1174,9 +1268,14 @@ export default function App() {
             <div className="download-body">
               <div className="download-actions">
                 <a className="btn-primary" href={asset?.url ?? RELEASES} target="_blank" rel="noreferrer">
-                  <DownloadGlyph />
-                  <span>
+                  <span className="btn-icon">
+                    <DownloadGlyph />
+                  </span>
+                  <span className="btn-label">
                     {t.downloadFor} {platformLabel}
+                  </span>
+                  <span className="btn-arrow">
+                    <ArrowGlyph />
                   </span>
                 </a>
                 <a className="text-link" href={RELEASES} target="_blank" rel="noreferrer">
@@ -1219,6 +1318,42 @@ export default function App() {
                   </li>
                 )}
               </ul>
+            </div>
+          </div>
+        </section>
+
+        <section className="section" id="compare" aria-labelledby="compare-title">
+          <div className="wrap">
+            <header className="section-head" data-reveal>
+              <div className="section-heading">
+                <p className="folio">{t.folioCompare}</p>
+                <h2 id="compare-title">{t.compareTitle}</h2>
+              </div>
+              <p className="section-subline">{t.compareLead}</p>
+            </header>
+
+            <div className="compare-wrap" data-reveal>
+              <table className="compare">
+                <thead>
+                  <tr>
+                    <th scope="col">{t.compareFeature}</th>
+                    <th scope="col">{t.compareBrowser}</th>
+                    <th scope="col" className="is-zylra">{t.compareZylra}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {COMPARE[lang].map(([feature, browser, zylra]) => (
+                    <tr key={feature}>
+                      <th scope="row">{feature}</th>
+                      <td>{browser}</td>
+                      <td className="is-zylra">
+                        <span className="cmp-mark" aria-hidden="true">✓</span>
+                        {zylra}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
         </section>
