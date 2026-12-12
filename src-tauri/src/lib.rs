@@ -213,6 +213,10 @@ pub fn run() {
             let startup_app = app.handle().clone();
             let startup_state = state.clone();
             std::thread::spawn(move || {
+                // An updated app ships an updated bridge; refresh the copy the
+                // browsers launch so the fix takes effect without reinstalling
+                // the extension. Best effort and off the UI thread.
+                crate::ext_install::sync_host(&startup_state.app_data_dir);
                 refresh_toolchain(&startup_app, &startup_state, true);
 
                 // Keep the toolchain fresh while the app stays open. The launch

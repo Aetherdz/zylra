@@ -53,8 +53,9 @@ fn candidate_sources(app_data_dir: &Path) -> Vec<PathBuf> {
     if let Some(explicit) = std::env::var_os("ZYLRA_HOST_PATH") {
         push_unique(&mut list, PathBuf::from(explicit));
     }
-    push_unique(&mut list, app_data_dir.join("bin").join(host_file_name()));
-
+    // The copy shipped with the running app comes before the one already
+    // installed: after an update the bundle is the newer binary, and the old
+    // app-data copy must not win the lookup.
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             push_unique(&mut list, dir.join(host_file_name()));
@@ -79,6 +80,8 @@ fn candidate_sources(app_data_dir: &Path) -> Vec<PathBuf> {
             }
         }
     }
+
+    push_unique(&mut list, app_data_dir.join("bin").join(host_file_name()));
 
     if let Some(path) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&path) {
@@ -111,6 +114,107 @@ fn host_command(path: &Path) -> std::process::Command {
         command.creation_flags(0x0800_0000);
     }
     command
+}
+
+/// Copies the bundled host over the installed one. On Windows the previous
+/// host may still be running (Chrome keeps the native port open), and Windows
+/// locks an executable against overwrite; it does allow a rename, so move the
+/// old image aside and retry. Anything left behind is cleaned up next launch.
+fn replace_host(source: &Path, installed: &Path) -> Result<(), String> {
+    if let Some(dir) = installed.parent() {
+        clean_stale_hosts(dir);
+    }
+    match std::fs::copy(source, installed) {
+        Ok(_) => Ok(()),
+        Err(error) => {
+            #[cfg(windows)]
+            {
+                let stale = installed.with_file_name(format!(
+                    "{}.old-{}",
+                    host_file_name(),
+                    std::process::id()
+                ));
+                if std::fs::rename(installed, &stale).is_ok() {
+                    match std::fs::copy(source, installed) {
+                        Ok(_) => {
+                            let _ = std::fs::remove_file(&stale);
+                            return Ok(());
+                        }
+                        Err(second) => {
+                            let _ = std::fs::rename(&stale, installed);
+                            return Err(format!(
+                                "cannot copy {} to {}: {second}",
+                                source.display(),
+                                installed.display()
+                            ));
+                        }
+                    }
+                }
+            }
+            Err(format!(
+                "cannot copy {} to {}: {error}",
+                source.display(),
+                installed.display()
+            ))
+        }
+    }
+}
+
+/// Removes images left aside by earlier upgrades; a running one refuses to be
+/// deleted and is simply retried on the next start.
+fn clean_stale_hosts(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let prefix = format!("{}.old-", host_file_name());
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with(&prefix) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// True when `candidate` is a newer dotted version than `current`.
+fn version_is_newer(candidate: &str, current: &str) -> bool {
+    let parse = |value: &str| -> Vec<u64> {
+        value
+            .split('.')
+            .map(|part| part.parse::<u64>().unwrap_or(0))
+            .collect()
+    };
+    let left = parse(candidate);
+    let right = parse(current);
+    for index in 0..left.len().max(right.len()) {
+        let left = left.get(index).copied().unwrap_or(0);
+        let right = right.get(index).copied().unwrap_or(0);
+        if left != right {
+            return left > right;
+        }
+    }
+    false
+}
+
+/// Brings the installed host up to the version the app now ships. Runs in the
+/// background at launch, so an app update fixes the bridge (including the
+/// Windows console fix in host 1.0.1) without asking the person to reinstall
+/// the extension. Best effort: a locked image is retried on the next start.
+pub fn sync_host(app_data_dir: &Path) {
+    let Some(source) = find_host_source(app_data_dir) else {
+        return;
+    };
+    let Some(next) = probe_version(&source) else {
+        return;
+    };
+    let installed = app_data_dir.join("bin").join(host_file_name());
+    let current = installed
+        .is_file()
+        .then(|| probe_version(&installed))
+        .flatten();
+    if matches!(current.as_deref(), Some(current) if !version_is_newer(&next, current)) {
+        return;
+    }
+    let _ = install(app_data_dir, None);
 }
 
 /// Confirms the file answers `--version` like the Zylra host. This is a sanity
@@ -449,13 +553,7 @@ pub fn install(app_data_dir: &Path, override_path: Option<&Path>) -> Result<Inst
     let same_file = std::fs::canonicalize(&source).ok() == std::fs::canonicalize(&installed).ok()
         && installed.is_file();
     if !same_file {
-        std::fs::copy(&source, &installed).map_err(|error| {
-            format!(
-                "cannot copy {} to {}: {error}",
-                source.display(),
-                installed.display()
-            )
-        })?;
+        replace_host(&source, &installed)?;
     }
     #[cfg(unix)]
     {
@@ -537,7 +635,7 @@ mod tests {
             manifest["allowed_origins"][0],
             format!("chrome-extension://{CHROME_EXTENSION_ID}/")
         );
-        assert_eq!(report.host_version, "1.0.0");
+        assert_eq!(report.host_version, "1.0.1");
 
         let _ = std::fs::remove_dir_all(&root);
     }

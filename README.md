@@ -63,6 +63,8 @@ No Electron shell. No Python sidecar. No account, telemetry or cloud round-trip.
 - **Tools take care of themselves** — one button installs or updates `yt-dlp`,
   `ffmpeg` and `deno`, a switch turns the automatic refresh off, and the app
   checks at launch and every six hours while it runs.
+- **No console flashes on Windows** — the browser bridge runs without a
+  console window, and the app starts its helpers hidden.
 - **New website** — the marketing site is a cool-neutral product page: one
   indigo signal, a floating navigation bar, a dark release plate with a live
   queue inside it, and a plain comparison against the browser downloader. All
@@ -311,7 +313,17 @@ The extension architecture, protocol and install paths are documented in
 
 ## Verification status
 
-Snapshot for `0.5.3`. This release makes "Add to browser" verifiable: it asks
+Snapshot for `0.5.4`. This release removes the console window that Windows
+showed while the extension was in use. The native-messaging host now builds as a
+GUI-subsystem binary (no console can ever appear), the app hides every helper it
+starts (`tasklist`, `reg`), and the app refreshes the registered host at launch
+when it ships a newer one, so an app update fixes the bridge without
+reinstalling the extension. It replaces a host that Windows may still hold open
+by renaming the old image aside and copying the new one in. This release ships
+extension `1.0.2` and host `1.0.1`; run the checks below against the current
+checkout before publishing.
+
+The 0.5.3 work made "Add to browser" verifiable: it asks
 each detected browser which managed-policy directory it actually reads (so
 Chrome for Testing, snap and custom builds stop silently ignoring the policy),
 writes the policy there, then confirms the install by finding the extension
@@ -337,6 +349,7 @@ emerald, sky, vermilion and cobalt still selectable.
 | `npm run typecheck && npm run build` | ✅ |
 | `cargo test ext_install` (host discovery + manifests) | ✅ |
 | Extension build (`wxt build`, Chromium + Firefox) | ✅ |
+| Windows native host cross-check (`cargo check --target x86_64-pc-windows-msvc`) | ✅ |
 | `npm run build:site` (`docs/` + live demo) | ✅ |
 | Linux `.deb` bundle | CI |
 | Live `yt-dlp` extractor runs against external sites | — |

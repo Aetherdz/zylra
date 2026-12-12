@@ -817,7 +817,7 @@ export default function App() {
 
   // The site ships with the desktop package; releases may lag behind the
   // version in website/package.json, so the displayed number is pinned.
-  const version = "0.5.3";
+  const version = "0.5.4";
   const asset = pickAsset(release, platform);
   const platformLabel =
     platform === "windows"

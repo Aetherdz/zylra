@@ -138,27 +138,30 @@ pub fn apply(enabled: bool) -> Result<(), String> {
 pub fn apply(enabled: bool) -> Result<(), String> {
     use std::process::Command;
 
+    use std::os::windows::process::CommandExt;
+
     const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-    let output = if enabled {
-        Command::new("reg")
-            .args([
-                "add",
-                KEY,
-                "/v",
-                "Zylra",
-                "/t",
-                "REG_SZ",
-                "/d",
-                &command_line(),
-                "/f",
-            ])
-            .output()
+    // CREATE_NO_WINDOW: a GUI app must never flash a console for reg.exe.
+    let mut command = Command::new("reg");
+    if enabled {
+        command.args([
+            "add",
+            KEY,
+            "/v",
+            "Zylra",
+            "/t",
+            "REG_SZ",
+            "/d",
+            &command_line(),
+            "/f",
+        ]);
     } else {
-        Command::new("reg")
-            .args(["delete", KEY, "/v", "Zylra", "/f"])
-            .output()
+        command.args(["delete", KEY, "/v", "Zylra", "/f"]);
     }
-    .map_err(|error| format!("cannot run reg.exe: {error}"))?;
+    let output = command
+        .creation_flags(0x0800_0000)
+        .output()
+        .map_err(|error| format!("cannot run reg.exe: {error}"))?;
     if output.status.success() {
         return Ok(());
     }

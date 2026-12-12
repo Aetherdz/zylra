@@ -99,6 +99,16 @@ fn config_base() -> PathBuf {
         .unwrap_or_else(|| home_dir().join(".config"))
 }
 
+/// Runs a helper without giving Windows a console window to flash. The app is
+/// a GUI process, so every `Command` it starts must opt out explicitly.
+#[cfg(target_os = "windows")]
+fn hidden(program: &str) -> Command {
+    use std::os::windows::process::CommandExt;
+    let mut command = Command::new(program);
+    command.creation_flags(0x0800_0000);
+    command
+}
+
 /// Command names of the processes currently running, truncated by the kernel
 /// to 15 bytes but enough to tell a browser from anything else.
 fn running_commands() -> Vec<String> {
@@ -120,7 +130,15 @@ fn running_commands() -> Vec<String> {
     }
     #[cfg(target_os = "windows")]
     {
-        if let Ok(output) = Command::new("tasklist").arg("/FO").arg("CSV").output() {
+        // Polled by the extension page, so a console here would flash every
+        // few seconds while it is open.
+        if let Ok(output) = hidden("tasklist")
+            .arg("/FO")
+            .arg("CSV")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+        {
             for line in String::from_utf8_lossy(&output.stdout).lines() {
                 if let Some(first) = line.split(',').next() {
                     names.push(first.trim_matches('"').to_lowercase());
