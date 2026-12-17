@@ -1,0 +1,13 @@
+{
+  "hung": {
+    "runs": 2,
+    "p50_ms": 3061.6,
+    "p95_ms": 3064.3,
+    "min_ms": 3061.6,
+    "max_ms": 3064.3,
+    "codes": [
+      "APP_TIMEOUT",
+      "APP_TIMEOUT"
+    ]
+  }
+}

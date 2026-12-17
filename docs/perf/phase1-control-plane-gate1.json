@@ -1,0 +1,60 @@
+{
+  "gate1_hello_starting_0ms": [
+    {
+      "delay_ms": 0,
+      "saw_closed": false,
+      "connected_ms": 503.6,
+      "attempts": 2
+    }
+  ],
+  "gate1_hello_starting_300ms": [
+    {
+      "delay_ms": 300,
+      "saw_closed": false,
+      "connected_ms": 503.5,
+      "attempts": 2
+    }
+  ],
+  "gate1_hello_starting_900ms": [
+    {
+      "delay_ms": 900,
+      "saw_closed": false,
+      "connected_ms": 1004.2,
+      "attempts": 3
+    }
+  ],
+  "gate1_closed_hello": {
+    "runs": 1,
+    "p50_ms": 1.8,
+    "p95_ms": 1.8,
+    "min_ms": 1.8,
+    "max_ms": 1.8,
+    "closed_flags": [
+      true
+    ]
+  },
+  "gate1_hello_during_launch": {
+    "hello_ms": 1.8,
+    "hello_type": "hello",
+    "hello_payload": {
+      "appRunning": false,
+      "appStarting": true,
+      "appVersion": "",
+      "hostVersion": "1.0.3",
+      "protocol": {
+        "max": 1,
+        "min": 1
+      }
+    },
+    "job_type": "enqueue",
+    "job_ms": 860.1
+  },
+  "gate1_hung_once": {
+    "first_type": "error",
+    "first_code": "APP_TIMEOUT",
+    "first_ms": 3011.0,
+    "second_type": "hello",
+    "second_appRunning": true,
+    "second_ms": 1.1
+  }
+}

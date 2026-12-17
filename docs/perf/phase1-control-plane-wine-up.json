@@ -1,0 +1,25 @@
+{
+  "hello_up": {
+    "runs": 20,
+    "p50_ms": 58.5,
+    "p95_ms": 67.2,
+    "min_ms": 55.9,
+    "max_ms": 334.8,
+    "sample": {
+      "id": "req-1",
+      "payload": {
+        "appRunning": true,
+        "appStarting": false,
+        "appVersion": "0.5.4",
+        "hostVersion": "1.0.3",
+        "protocol": {
+          "max": 1,
+          "min": 1
+        },
+        "seenToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "type": "hello",
+      "v": 1
+    }
+  }
+}

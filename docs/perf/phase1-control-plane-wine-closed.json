@@ -1,0 +1,45 @@
+{
+  "hello_closed": {
+    "runs": 5,
+    "p50_ms": 54.0,
+    "p95_ms": 57.2,
+    "min_ms": 52.6,
+    "max_ms": 57.2,
+    "codes": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "states": [
+      {
+        "appRunning": false,
+        "appStarting": false
+      },
+      {
+        "appRunning": false,
+        "appStarting": false
+      },
+      {
+        "appRunning": false,
+        "appStarting": false
+      },
+      {
+        "appRunning": false,
+        "appStarting": false
+      },
+      {
+        "appRunning": false,
+        "appStarting": false
+      }
+    ],
+    "hostVersions": [
+      "1.0.3",
+      "1.0.3",
+      "1.0.3",
+      "1.0.3",
+      "1.0.3"
+    ]
+  }
+}

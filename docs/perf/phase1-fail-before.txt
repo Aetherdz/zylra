@@ -1,0 +1,47 @@
+Phase 1 fail-before evidence (baseline commit 9334c87)
+
+D9 — app->host frame length 0xFFFFFFFF against the baseline host (host 1.0.1)
+under a 256 MiB RLIMIT_AS, fake Unix socket sends the 4-byte length and stalls:
+  OLD: rc=-6 (SIGABRT), stderr "memory allocation of 4294967295 bytes failed"
+  NEW (1.0.3): rc=0, no allocation, connection dropped before allocating.
+
+D2 / D6 / D7 / Imp 5 — probes run against the compiled baseline extension/lib/native.ts
+(9334c87) with the same assertions as extension/tests/native.test.cjs:
+OLD/PRE-FIX: D6 forbidden: forbidden is not recognised as its own state — threw HostMissingError (HostMissingError: Access to the specified native messaging host is forbidden.)
+OLD/PRE-FIX: D6 bridge present but not answering: port kept, bridge wording — message was: Zylra desktop app did not answer (Error when communicating with the native messaging host.)
+OLD/PRE-FIX: D7 appClosed envelope clears hello before emit — helloInfo still cached after appClosed
++ actual - expected
+
++ {
++   appRunning: true,
++   appVersion: '0.5.4',
++   hostVersion: '1.0.3',
++   protocol: {
++     max: 1,
++     min: 1
++   }
++ }
+- null
+
+OLD/PRE-FIX: D2 ready() re-sends hello on the live port while starting — ready() did not re-send hello (posted 1)
+
+1 !== 2
+
+OLD/PRE-FIX: Imp 5 drop() racing open() cannot clobber the new port — old open() disconnected the new port
+
+true !== false
+
+
+D8 — baseline native-host/src/main.rs spawn_app_reader cleared
+       `*shared.writer.lock() = None` unconditionally on EOF (no generation
+       guard); new unit test stale_reader_eof_keeps_new_writer_and_emits_nothing
+       fails on that logic and passes with the generation counter.
+D10 — baseline harness run produced NO_FRAME_25S on a hung stub app (no host
+       deadline); Phase 1 emits APP_TIMEOUT at ~3.0 s and serves the next frame.
+Imp 2 — baseline Shared::to_browser ignored write_browser_frame's result; an
+        oversized (>1 MiB) app reply vanished (extension saw its 45 s timeout).
+        New unit test oversized_app_reply_yields_too_large_with_request_id
+        fails on that logic and passes with the TOO_LARGE error frame.
+Imp 4 — baseline main() handled frames serially on one thread (a hello during
+        a slow launch waited for the launch); Phase 1 gate1_hello_during_launch
+        answers hello inline in 1.8-2.9 ms while enqueue completes at ~0.9 s.
