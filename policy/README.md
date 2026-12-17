@@ -70,10 +70,13 @@ Copy `firefox-policies.json` to `distribution/policies.json` next to the
 `firefox` binary (Windows/Linux) or
 `/Applications/Firefox.app/Contents/Resources/distribution/policies.json`.
 
-Firefox release builds only install **signed** XPIs. `install_url` therefore
-needs either an add-on signed by Mozilla or a Firefox Developer Edition/ESR
-image with `xpiforceresigned` disabled — otherwise use the temporary add-on
-path for individual users.
+Firefox release builds only install **signed** XPIs. There is no signed XPI
+yet, so `firefox-policies.json` uses `installation_mode: "allowed"` and no
+`install_url`; it does not force-install an unsigned add-on. Use the temporary
+add-on path on `about:debugging` for individual users (see
+`docs/extension/windows-install.md`). A forced policy install would need an AMO
+listing or Mozilla-signed XPI — or a Firefox Developer Edition/ESR image with
+`xpiforceresigned` disabled.
 
 ## System-wide native host (optional)
 
