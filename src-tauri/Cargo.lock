@@ -6148,6 +6148,7 @@ dependencies = [
 name = "zylra"
 version = "0.5.5"
 dependencies = [
+ "base64 0.22.1",
  "flate2",
  "fs2",
  "futures-util",

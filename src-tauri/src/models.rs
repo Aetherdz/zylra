@@ -442,6 +442,7 @@ pub struct HistoryItem {
     pub video_id: String,
     pub file_path: String,
     pub completed_at: i64,
+    pub thumbnail_url: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

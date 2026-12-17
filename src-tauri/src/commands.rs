@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
@@ -30,6 +31,42 @@ const MAX_URLS_PER_BATCH: usize = 200;
 
 fn emit_queue(app: &AppHandle) {
     let _ = app.emit("queue-changed", ());
+}
+
+fn emit_history(app: &AppHandle) {
+    let _ = app.emit("history-changed", ());
+}
+
+/// After a video finishes, grab one frame from the file in the background when
+/// no thumbnail came with the metadata. The JPEG is stored as a data URL on
+/// the queue row and its history entry, then the UI is told to refresh.
+fn schedule_thumbnail_enrichment(app: &AppHandle, state: &AppState, id: i64, file_path: &str) {
+    let path = PathBuf::from(file_path);
+    if !ytdlp::is_video_path(&path) || !path.is_file() {
+        return;
+    }
+    let Ok(Some(row)) = state.db.get_queue_row(id) else {
+        return;
+    };
+    if !row.thumbnail_url.trim().is_empty() {
+        return;
+    }
+    let app_data_dir = state.app_data_dir.clone();
+    let db = state.db.clone();
+    let app = app.clone();
+    let _ = thread::Builder::new()
+        .name(format!("zylra-thumb-{id}"))
+        .spawn(move || {
+            let Some(bytes) = ytdlp::extract_video_thumbnail(&app_data_dir, &path, id) else {
+                return;
+            };
+            let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+            let data_url = format!("data:image/jpeg;base64,{encoded}");
+            if db.set_completed_thumbnail(id, &data_url).is_ok() {
+                emit_queue(&app);
+                emit_history(&app);
+            }
+        });
 }
 
 fn rate_limit_bps(raw: &str) -> u64 {
@@ -1639,6 +1676,8 @@ async fn run_idm(
             state.db.mark_completed(id, &path)?;
             if let Ok(Some(history_row)) = state.db.get_queue_row(id) {
                 let _ = state.db.insert_history(id, &history_row);
+                emit_history(app);
+                schedule_thumbnail_enrichment(app, state, id, &path);
                 notify_complete(app, state, &history_row.title);
             }
             let _ = app.emit(
@@ -1826,7 +1865,13 @@ fn run_ytdlp_with_cache(
         let mut last_emit = Instant::now() - Duration::from_secs(1);
         for line in reader.lines().map_while(Result::ok) {
             if let Some(metadata) = ytdlp::parse_metadata_line(&line) {
-                let _ = db.update_metadata(id, &metadata.extractor, &metadata.id, &metadata.title);
+                let _ = db.update_metadata_extended(
+                    id,
+                    &metadata.extractor,
+                    &metadata.id,
+                    &metadata.title,
+                    &metadata.thumbnail,
+                );
                 continue;
             }
             if let Some(path) = ytdlp::parse_file_line(&line) {
@@ -1911,6 +1956,8 @@ fn run_ytdlp_with_cache(
         let mut history_row = current;
         history_row.file_path = file_path;
         let _ = state.db.insert_history(id, &history_row);
+        emit_history(app);
+        schedule_thumbnail_enrichment(app, state, id, &history_row.file_path);
         notify_complete(app, state, &history_row.title);
     } else if let Some(path) = salvage_completed_file(&current, saw_final.load(Ordering::Relaxed)) {
         // The media finished; only a post-processing step failed.
@@ -1919,6 +1966,8 @@ fn run_ytdlp_with_cache(
         let mut history_row = current;
         history_row.file_path = path_text;
         let _ = state.db.insert_history(id, &history_row);
+        emit_history(app);
+        schedule_thumbnail_enrichment(app, state, id, &history_row.file_path);
         notify_complete(app, state, &history_row.title);
     } else if let Some(cache) = cache.as_ref() {
         // The cached info can expire or reference a moved format. Drop it and
@@ -2029,6 +2078,7 @@ pub fn extension_status(
         "geckoId": crate::ext_install::GECKO_ID,
         "hostInstalled": crate::ext_bridge::host_binary_present(&state.app_data_dir),
         "hostSource": host_source,
+        "latestExtensionVersion": crate::ext_policy::latest_version(),
     }))
 }
 

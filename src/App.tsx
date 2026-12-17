@@ -5,6 +5,7 @@ import {
   listenDownloadProgress,
   listenArchiveChanged,
   listenArchiveProgress,
+  listenHistoryChanged,
   listenQueueChanged,
   listenToolsUpdated,
 } from "./api";
@@ -497,6 +498,7 @@ export default function App() {
   useEffect(() => {
     if (!isTauri) return;
     let unlistenQueue: (() => void) | undefined;
+    let unlistenHistory: (() => void) | undefined;
     let unlistenProgress: (() => void) | undefined;
     let unlistenTools: (() => void) | undefined;
     let unlistenArchive: (() => void) | undefined;
@@ -510,6 +512,12 @@ export default function App() {
     }).then((fn) => {
       if (disposed) fn();
       else unlistenQueue = fn;
+    });
+    void listenHistoryChanged(() => {
+      void refreshHistory();
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlistenHistory = fn;
     });
     void listenDownloadProgress((payload) => {
       setProgress((current) => ({ ...current, [payload.id]: payload }));
@@ -554,12 +562,13 @@ export default function App() {
     return () => {
       disposed = true;
       unlistenQueue?.();
+      unlistenHistory?.();
       unlistenProgress?.();
       unlistenTools?.();
       unlistenArchive?.();
       unlistenArchiveProgress?.();
     };
-  }, [refreshQueue, refreshTelemetry, refreshArchives, language, notify]);
+  }, [refreshQueue, refreshHistory, refreshTelemetry, refreshArchives, language, notify]);
 
   // Fallback poll keeps totals and speeds fresh even if an event is missed.
   useEffect(() => {

@@ -105,6 +105,7 @@ const SCHEMA_V1: &str = "CREATE TABLE IF NOT EXISTS settings (
         extractor TEXT NOT NULL DEFAULT '',
         video_id TEXT NOT NULL DEFAULT '',
         file_path TEXT NOT NULL DEFAULT '',
+        thumbnail_url TEXT NOT NULL DEFAULT '',
         completed_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS history_completed_idx
@@ -350,6 +351,12 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         )
         .map_err(|error| format!("cannot apply palette migration: {error}"))?;
         conn.pragma_update(None, "user_version", 7_i64)
+            .map_err(|error| format!("cannot record database schema version: {error}"))?;
+    }
+
+    if current < 8 {
+        ensure_column(conn, "history", "thumbnail_url", "TEXT NOT NULL DEFAULT ''")?;
+        conn.pragma_update(None, "user_version", 8_i64)
             .map_err(|error| format!("cannot record database schema version: {error}"))?;
     }
 
@@ -1436,8 +1443,8 @@ impl Db {
         let conn = self.lock()?;
         conn.execute(
             "INSERT INTO history
-             (queue_id, url, title, extractor, video_id, file_path, completed_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+             (queue_id, url, title, extractor, video_id, file_path, thumbnail_url, completed_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 queue_id,
                 row.url,
@@ -1445,6 +1452,7 @@ impl Db {
                 row.extractor,
                 row.video_id,
                 row.file_path,
+                row.thumbnail_url,
                 now_secs(),
             ],
         )
@@ -1452,11 +1460,36 @@ impl Db {
         Ok(())
     }
 
+    /// Saves a preview produced after completion (a frame grabbed from the
+    /// finished file) on both the queue row and its history entry.
+    pub fn set_completed_thumbnail(
+        &self,
+        queue_id: i64,
+        thumbnail_url: &str,
+    ) -> Result<(), String> {
+        let thumbnail_url = thumbnail_url.trim();
+        if thumbnail_url.is_empty() {
+            return Ok(());
+        }
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE queue SET thumbnail_url = ?2 WHERE id = ?1",
+            params![queue_id, thumbnail_url],
+        )
+        .map_err(|error| format!("cannot save queue thumbnail: {error}"))?;
+        conn.execute(
+            "UPDATE history SET thumbnail_url = ?2 WHERE queue_id = ?1",
+            params![queue_id, thumbnail_url],
+        )
+        .map_err(|error| format!("cannot save history thumbnail: {error}"))?;
+        Ok(())
+    }
+
     pub fn list_history(&self) -> Result<Vec<HistoryItem>, String> {
         let conn = self.lock()?;
         let mut statement = conn
             .prepare(
-                "SELECT id, url, title, extractor, video_id, file_path, completed_at
+                "SELECT id, url, title, extractor, video_id, file_path, completed_at, thumbnail_url
                  FROM history ORDER BY completed_at DESC, id DESC",
             )
             .map_err(|error| format!("cannot prepare history query: {error}"))?;
@@ -1475,7 +1508,7 @@ impl Db {
         let conn = self.lock()?;
         let mut statement = conn
             .prepare(
-                "SELECT id, url, title, extractor, video_id, file_path, completed_at
+                "SELECT id, url, title, extractor, video_id, file_path, completed_at, thumbnail_url
                  FROM history
                  WHERE instr(lower(title), lower(?1)) > 0
                     OR instr(lower(url), lower(?1)) > 0
@@ -1495,7 +1528,7 @@ impl Db {
     pub fn get_history(&self, id: i64) -> Result<Option<HistoryItem>, String> {
         let conn = self.lock()?;
         conn.query_row(
-            "SELECT id, url, title, extractor, video_id, file_path, completed_at
+            "SELECT id, url, title, extractor, video_id, file_path, completed_at, thumbnail_url
              FROM history WHERE id = ?1",
             params![id],
             map_history,
@@ -1565,6 +1598,7 @@ fn map_history(row: &Row<'_>) -> rusqlite::Result<HistoryItem> {
         video_id: row.get(4)?,
         file_path: row.get(5)?,
         completed_at: row.get(6)?,
+        thumbnail_url: row.get(7)?,
     })
 }
 
@@ -1801,7 +1835,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_reaches_v7_and_adds_columns() {
+    fn migration_reaches_v8_and_adds_columns() {
         let db = Db::in_memory().unwrap();
         db.init("/tmp/zylra-downloads").unwrap();
         let version: i64 = db
@@ -1810,8 +1844,9 @@ mod tests {
             .unwrap()
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
         let guard = db.conn.lock().unwrap();
+        assert!(column_exists(&guard, "history", "thumbnail_url").unwrap());
         assert!(column_exists(&guard, "queue", "engine").unwrap());
         assert!(column_exists(&guard, "queue", "video_format_id").unwrap());
         assert!(column_exists(&guard, "queue", "audio_format_id").unwrap());
@@ -1854,7 +1889,7 @@ mod tests {
             let version: i64 = guard
                 .pragma_query_value(None, "user_version", |row| row.get(0))
                 .unwrap();
-            assert_eq!(version, 7);
+            assert_eq!(version, 8);
             guard
                 .execute("UPDATE settings SET theme = 'dark' WHERE id = 1", [])
                 .unwrap();
@@ -1974,7 +2009,7 @@ mod tests {
         item2.video_id.clear();
         let id1 = db.insert_queue(&item1).unwrap();
         let id2 = db.insert_queue(&item2).unwrap();
-        db.update_metadata_extended(id1, "youtube", "dup-id", "First Title", "")
+        db.update_metadata_extended(id1, "youtube", "dup-id", "First Title", "https://img/1.jpg")
             .unwrap();
         // Updating id2 with the same (extractor, video_id) must keep its title instead of failing.
         db.update_metadata_extended(id2, "youtube", "dup-id", "Second Title", "")
@@ -1986,7 +2021,19 @@ mod tests {
             .unwrap();
         let list = db.list_history().unwrap();
         assert_eq!(list.len(), 1);
+        assert_eq!(list[0].thumbnail_url, "https://img/1.jpg");
         let hist_id = list[0].id;
+        // A frame captured after completion replaces both copies.
+        db.set_completed_thumbnail(id1, "data:image/jpeg;base64,AAAA")
+            .unwrap();
+        assert_eq!(
+            db.get_queue_row(id1).unwrap().unwrap().thumbnail_url,
+            "data:image/jpeg;base64,AAAA"
+        );
+        assert_eq!(
+            db.get_history(hist_id).unwrap().unwrap().thumbnail_url,
+            "data:image/jpeg;base64,AAAA"
+        );
         assert!(db.get_history(hist_id).unwrap().is_some());
         assert!(db.delete_history(hist_id).unwrap());
         assert!(db.get_history(hist_id).unwrap().is_none());

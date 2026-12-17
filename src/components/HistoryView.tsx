@@ -9,6 +9,12 @@ type Notify = (kind: "info" | "error" | "success", text: string) => void;
 
 const PLAYABLE_RE = /\.(mp4|m4v|webm|mov|mkv|avi|flv|ts|mp3|m4a|aac|ogg|opus|flac|wav)$/i;
 
+function historyMark(item: HistoryItem): string {
+  const name = item.filePath || item.title || item.url;
+  const match = /\.([a-z0-9]{2,5})(?:$|[?#])/i.exec(name.trim());
+  return match ? match[1].slice(0, 4).toUpperCase() : "FILE";
+}
+
 export function HistoryView({
   t,
   language,
@@ -113,6 +119,15 @@ export function HistoryView({
         <ul className="history-list">
           {filtered.map((item) => (
             <li key={item.id} className="history-card card">
+              <div className="history-thumb">
+                {item.thumbnailUrl ? (
+                  <img src={item.thumbnailUrl} alt="" loading="lazy" />
+                ) : (
+                  <span className="history-thumb-fallback" aria-hidden="true">
+                    {historyMark(item)}
+                  </span>
+                )}
+              </div>
               <div className="history-main">
                 <strong>{item.title || item.url}</strong>
                 <span className="muted small">

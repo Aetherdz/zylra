@@ -137,6 +137,70 @@ pub fn resolve_ffmpeg(app_data_dir: &Path) -> Option<PathBuf> {
     resolve_tool(app_data_dir, "ffmpeg")
 }
 
+/// Containers ffmpeg can grab a still frame from for a post-download preview.
+pub fn is_video_path(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|ext| ext.to_str())
+            .map(|ext| ext.to_ascii_lowercase())
+            .as_deref(),
+        Some("mp4" | "m4v" | "webm" | "mov" | "mkv" | "avi" | "flv" | "ts" | "ogv" | "3gp")
+    )
+}
+
+/// Best-effort preview for a finished download: one scaled JPEG frame
+/// extracted with ffmpeg. Returns the bytes, or `None` when ffmpeg is missing
+/// or the file does not decode. The temp frame never remains on disk.
+pub fn extract_video_thumbnail(
+    app_data_dir: &Path,
+    file_path: &Path,
+    queue_id: i64,
+) -> Option<Vec<u8>> {
+    if !is_video_path(file_path) || !file_path.is_file() {
+        return None;
+    }
+    let ffmpeg = resolve_ffmpeg(app_data_dir)?;
+    let scratch = app_data_dir.join("thumbnails");
+    std::fs::create_dir_all(&scratch).ok()?;
+    let output_path = scratch.join(format!("q{queue_id}.jpg"));
+    let mut bytes = None;
+    // A frame one second in avoids the black fade-in most videos start with;
+    // very short clips fall back to the first frame.
+    for seek in ["1", "0"] {
+        let _ = std::fs::remove_file(&output_path);
+        let args: Vec<String> = vec![
+            "-hide_banner".to_string(),
+            "-loglevel".to_string(),
+            "error".to_string(),
+            "-y".to_string(),
+            "-ss".to_string(),
+            seek.to_string(),
+            "-i".to_string(),
+            file_path.to_string_lossy().into_owned(),
+            "-frames:v".to_string(),
+            "1".to_string(),
+            "-vf".to_string(),
+            "scale=320:-2:force_original_aspect_ratio=decrease".to_string(),
+            "-q:v".to_string(),
+            "6".to_string(),
+            output_path.to_string_lossy().into_owned(),
+        ];
+        let ok = run_with_timeout(&ffmpeg, &args, Duration::from_secs(12))
+            .is_some_and(|output| output.status.success());
+        if ok {
+            if let Ok(data) = std::fs::read(&output_path) {
+                // Cap the stored preview (a 320px JPEG is normally ~15 KB).
+                if !data.is_empty() && data.len() <= 512 * 1024 {
+                    bytes = Some(data);
+                    break;
+                }
+            }
+        }
+    }
+    let _ = std::fs::remove_file(&output_path);
+    bytes
+}
+
 pub fn resolve_deno(app_data_dir: &Path) -> Option<PathBuf> {
     resolve_tool(app_data_dir, "deno")
 }
@@ -638,7 +702,24 @@ pub fn probe_url_with_formats(
 
 pub fn parse_metadata_line(line: &str) -> Option<ProbeMetadata> {
     let rest = line.trim().strip_prefix("ZYLRAMETA:")?;
-    let mut parts = rest.splitn(3, '\t');
+    // The download marker appends `%(thumbnail)s` as a fourth field. Old
+    // three-field lines (and titles containing tabs) still parse: the last
+    // field is only the thumbnail when it looks like a URL, and yt-dlp's "NA"
+    // placeholder for a missing thumbnail is dropped.
+    let (head, thumbnail) = if rest.matches('\t').count() >= 3 {
+        match rest.rsplit_once('\t') {
+            Some((head, tail))
+                if tail.trim().starts_with("https://") || tail.trim().starts_with("http://") =>
+            {
+                (head, tail.trim().to_string())
+            }
+            Some((head, _)) if !head.is_empty() => (head, String::new()),
+            _ => (rest, String::new()),
+        }
+    } else {
+        (rest, String::new())
+    };
+    let mut parts = head.splitn(3, '\t');
     let extractor = parts.next().unwrap_or("").trim().to_string();
     let id = parts.next().unwrap_or("").trim().to_string();
     let title = parts.next().unwrap_or("").trim().to_string();
@@ -649,7 +730,7 @@ pub fn parse_metadata_line(line: &str) -> Option<ProbeMetadata> {
         extractor,
         id,
         title,
-        thumbnail: String::new(),
+        thumbnail,
         duration: String::new(),
     })
 }
@@ -877,7 +958,7 @@ pub fn build_download_args_with_tools(
         "--concurrent-fragments".to_string(),
         item.concurrent_fragments.to_string(),
         "--print".to_string(),
-        "before_dl:ZYLRAMETA:%(extractor)s\t%(id)s\t%(title)s".to_string(),
+        "before_dl:ZYLRAMETA:%(extractor)s\t%(id)s\t%(title)s\t%(thumbnail)s".to_string(),
         "--print".to_string(),
         "after_move:ZYLRAFILE:%(filepath)s".to_string(),
         "--no-simulate".to_string(),
@@ -1152,6 +1233,24 @@ mod tests {
         assert_eq!(meta.extractor, "youtube");
         assert_eq!(meta.id, "abc123");
         assert_eq!(meta.title, "My title");
+        assert!(meta.thumbnail.is_empty());
+        let meta = parse_metadata_line(
+            "ZYLRAMETA:youtube\tabc123\tMy title\thttps://i.ytimg.com/vi/abc123/hq.jpg",
+        )
+        .unwrap();
+        assert_eq!(meta.title, "My title");
+        assert_eq!(meta.thumbnail, "https://i.ytimg.com/vi/abc123/hq.jpg");
+        // yt-dlp writes "NA" when a video has no thumbnail.
+        let meta = parse_metadata_line("ZYLRAMETA:youtube\tabc123\tMy title\tNA").unwrap();
+        assert_eq!(meta.title, "My title");
+        assert!(meta.thumbnail.is_empty());
+        // A title with tabs still leaves the URL thumbnail at the end.
+        let meta =
+            parse_metadata_line("ZYLRAMETA:youtube\tabc123\tPart\tone\thttps://img/t.jpg").unwrap();
+        assert_eq!(meta.title, "Part\tone");
+        assert_eq!(meta.thumbnail, "https://img/t.jpg");
+        assert!(is_video_path(Path::new("/tmp/Clip.MP4")));
+        assert!(!is_video_path(Path::new("/tmp/song.mp3")));
         assert_eq!(
             parse_file_line("ZYLRAFILE:/tmp/a.mp4").as_deref(),
             Some("/tmp/a.mp4")

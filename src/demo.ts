@@ -35,6 +35,12 @@ function segments(id: number, ratio: number, active = 4): SegmentTelemetry[] {
 
 const now = () => Math.floor(Date.now() / 1000);
 
+/** Offline poster used by the demo snapshot where a real metadata thumbnail would sit. */
+function previewThumb(from: string, to: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient></defs><rect width="320" height="180" fill="url(#g)"/><circle cx="268" cy="28" r="72" fill="rgba(255,255,255,.09)"/><circle cx="42" cy="162" r="64" fill="rgba(0,0,0,.16)"/><circle cx="160" cy="90" r="31" fill="rgba(0,0,0,.36)"/><path d="M150 71l32 19-32 19z" fill="#fff"/></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
 function queueItems(): DownloadItem[] {
   const base = {
     videoId: "",
@@ -103,6 +109,7 @@ function queueItems(): DownloadItem[] {
       fragmentCount: 520,
       downloadSubtitles: true,
       subtitleLangs: "en,ar",
+      thumbnailUrl: previewThumb("#e0558d", "#2c1836"),
     },
     {
       ...base,
@@ -203,6 +210,7 @@ function historyItems(): HistoryItem[] {
       videoId: "",
       filePath: "/home/user/Downloads/design-system.fig",
       completedAt: now() - 1740,
+      thumbnailUrl: "",
     },
     {
       id: 12,
@@ -212,6 +220,7 @@ function historyItems(): HistoryItem[] {
       videoId: "studio-tour",
       filePath: "/home/user/Downloads/Studio tour.mp4",
       completedAt: now() - 5400,
+      thumbnailUrl: previewThumb("#d64f86", "#211434"),
     },
     {
       id: 13,
@@ -221,6 +230,7 @@ function historyItems(): HistoryItem[] {
       videoId: "",
       filePath: "/home/user/Downloads/ubuntu-23.10-live-server-amd64.iso",
       completedAt: now() - 86_400,
+      thumbnailUrl: "",
     },
   ];
 }

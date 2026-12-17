@@ -1,17 +1,19 @@
-// Checks the light and dark theme tokens in src/styles.css for WCAG contrast.
+// Checks the light and dark theme tokens in src/styles.css (app) and
+// website/src/styles.css (site) for WCAG contrast.
 // Run with: npm run test:contrast
 import { readFileSync } from "node:fs";
 
-const cssPath = new URL("../src/styles.css", import.meta.url);
-const css = readFileSync(cssPath, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const appCss = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+const siteCss = readFileSync(new URL("../website/src/styles.css", import.meta.url), "utf8");
 
 function normalizeSelector(selector) {
   return selector.trim().replace(/\s+/g, " ");
 }
 
 // Collect custom properties in source order for the selectors we care about.
-const rules = [];
-{
+function parseRootRules(source) {
+  const css = source.replace(/\/\*[\s\S]*?\*\//g, "");
+  const parsed = [];
   let depth = 0;
   let start = 0;
   let header = "";
@@ -27,18 +29,21 @@ const rules = [];
         for (const selector of header.split(",")) {
           const name = normalizeSelector(selector);
           if (name.includes(":root")) {
-            rules.push({ selector: name, body });
+            parsed.push({ selector: name, body });
           }
         }
         start = index + 1;
       }
     }
   }
+  return parsed;
 }
 
-function declarationsFor(matcher) {
+const rules = parseRootRules(appCss);
+
+function declarationsFor(ruleList, matcher) {
   const map = {};
-  for (const rule of rules) {
+  for (const rule of ruleList) {
     if (!matcher(rule.selector)) continue;
     for (const match of rule.body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
       map[match[1]] = match[2].trim();
@@ -162,7 +167,7 @@ function contrast(a, b) {
   const [high, low] = l1 >= l2 ? [l1, l2] : [l2, l1];
   return (high + 0.05) / (low + 0.05);
 }
-const base = declarationsFor((selector) => selector === ":root");
+const base = declarationsFor(rules, (selector) => selector === ":root");
 const accents = ["hum", "folio", "tenth", "argot"];
 const failures = [];
 const rows = [];
@@ -173,16 +178,18 @@ for (const theme of ["dark", "light"]) {
     Object.assign(
       vars,
       declarationsFor(
+        rules,
         (selector) => selector === `:root[data-theme="${theme}"]`,
       ),
     );
     Object.assign(
       vars,
-      declarationsFor((selector) => selector === `:root[data-accent="${accent}"]`),
+      declarationsFor(rules, (selector) => selector === `:root[data-accent="${accent}"]`),
     );
     Object.assign(
       vars,
       declarationsFor(
+        rules,
         (selector) =>
           selector === `:root[data-theme="${theme}"][data-accent="${accent}"]`,
       ),
@@ -236,3 +243,86 @@ if (failures.length) {
   process.exit(1);
 }
 console.log("\nContrast check passed for dark and light themes across all accents.");
+
+// Website tokens: neutral ground, ink text, mint primary, red download accent,
+// violet extension accent, plus the dark release plate.
+const siteRules = parseRootRules(siteCss);
+const siteFailures = [];
+const siteRows = [];
+for (const theme of ["dark", "light"]) {
+  for (const accent of accents) {
+    const vars = { ...declarationsFor(siteRules, (selector) => selector === ":root") };
+    Object.assign(
+      vars,
+      declarationsFor(siteRules, (selector) => selector === `:root[data-accent="${accent}"]`),
+    );
+    Object.assign(
+      vars,
+      declarationsFor(siteRules, (selector) => selector === `:root[data-theme="${theme}"]`),
+    );
+    Object.assign(
+      vars,
+      declarationsFor(
+        siteRules,
+        (selector) => selector === `:root[data-theme="${theme}"][data-accent="${accent}"]`,
+      ),
+    );
+
+    const bg = resolve("var(--bg)", vars);
+    const bgSoft = resolve("var(--bg-soft)", vars);
+    const surface = resolve("var(--surface)", vars);
+    const dark = resolve("var(--dark)", vars);
+    const accentColor = resolve("var(--accent)", vars);
+    const accentInk = resolve("var(--accent-ink)", vars);
+    const accent2 = resolve("var(--accent-2)", vars);
+    const accent3 = resolve("var(--accent-3)", vars);
+    const versionBg = resolve("color-mix(in srgb, var(--accent-2) 3%, var(--surface))", vars);
+
+    const pairs = [
+      ["ink/bg", resolve("var(--ink)", vars), bg, 7],
+      ["ink/surface", resolve("var(--ink)", vars), surface, 7],
+      ["ink-2/surface", resolve("var(--ink-2)", vars), surface, 4.5],
+      ["ink-2/bg-soft", resolve("var(--ink-2)", vars), bgSoft, 4.5],
+      ["ink-3/surface", resolve("var(--ink-3)", vars), surface, 4.5],
+      ["ink-3/bg", resolve("var(--ink-3)", vars), bg, 4.5],
+      ["ink-3/bg-soft", resolve("var(--ink-3)", vars), bgSoft, 4.5],
+      ["accent/bg", accentColor, bg, 4.5],
+      ["accent/surface", accentColor, surface, 4.5],
+      ["accent-bright/bg", resolve("var(--accent-bright)", vars), bg, 3],
+      ["accent-ink/accent", accentInk, accentColor, 4.5],
+      ["accent-2/surface", accent2, surface, 4.5],
+      ["accent-2/tag-bg", accent2, versionBg, 4.5],
+      ["accent-3/surface", accent3, surface, 4.5],
+      ["plate ink/dark", resolve("var(--dark-ink)", vars), dark, 7],
+      ["plate ink-2/dark", resolve("var(--dark-ink-2)", vars), dark, 4.5],
+      ["plate ink-3/dark", resolve("var(--dark-ink-3)", vars), dark, 4.5],
+    ];
+    for (const [name, fg, back, minimum] of pairs) {
+      const ratio = contrast(over(fg, back), back);
+      siteRows.push({ theme, accent, name, ratio, minimum });
+      if (ratio < minimum) {
+        siteFailures.push(
+          `${theme}/${accent}: ${name} = ${ratio.toFixed(2)}:1 (needs ${minimum}:1)`,
+        );
+      }
+    }
+  }
+}
+
+const siteWorst = new Map();
+for (const row of siteRows) {
+  const key = `${row.theme}/${row.name}`;
+  if (!siteWorst.has(key) || row.ratio < siteWorst.get(key).ratio) siteWorst.set(key, row);
+}
+console.log("\nWebsite lowest contrast per theme/pair (across all accents):");
+for (const row of siteWorst.values()) {
+  console.log(
+    `  ${row.theme.padEnd(5)} ${row.name.padEnd(22)} ${row.ratio.toFixed(2)}:1 (min ${row.minimum}) [${row.accent}]`,
+  );
+}
+if (siteFailures.length) {
+  console.error(`\nWebsite contrast check failed (${siteFailures.length}):`);
+  for (const failure of siteFailures) console.error(`  - ${failure}`);
+  process.exit(1);
+}
+console.log("\nWebsite contrast check passed for dark and light themes across all accents.");

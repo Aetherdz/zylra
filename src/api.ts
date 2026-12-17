@@ -106,6 +106,13 @@ export async function listenQueueChanged(
   return listen("queue-changed", () => handler());
 }
 
+export async function listenHistoryChanged(
+  handler: () => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return () => undefined;
+  return listen("history-changed", () => handler());
+}
+
 export async function listenDownloadProgress(
   handler: (payload: DownloadTelemetry) => void,
 ): Promise<UnlistenFn> {

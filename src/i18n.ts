@@ -337,6 +337,13 @@ export const en = {
   extensionInstallFrom: 'Install from path',
   extensionAddToBrowser: 'Add to browser',
   extensionAdding: 'Adding…',
+  extensionUpdateBrowser: 'Update extension',
+  extensionOutdated: 'Older copy found: {detail}. The latest is {version}.',
+  extensionUpdateHint:
+    'Updating removes the old copy from the browser, installs {version} and opens the extensions page.',
+  extensionUpdated:
+    'Removed {removed} from {browsers}. Opened the extensions page to install {version}.',
+  extensionBrowserReplaced: 'Removed {removed}; installing {version}.',
   extensionBridgeOnly: 'Install the bridge only',
   extensionBrowserResults: 'Browser install',
   extensionBrowserInstalled: 'Policy written',
@@ -848,6 +855,13 @@ const ar: Record<TranslationKey, string> = {
   extensionInstallFrom: 'تثبيت من المسار',
   extensionAddToBrowser: 'أضفها إلى المتصفح',
   extensionAdding: 'جارٍ الإضافة…',
+  extensionUpdateBrowser: 'حدّث الإضافة',
+  extensionOutdated: 'وُجدت نسخة أقدم: {detail}. الأحدث هو {version}.',
+  extensionUpdateHint:
+    'التحديث يمسح النسخة القديمة من المتصفح، ويثبّت {version}، ويفتح صفحة الإضافات.',
+  extensionUpdated:
+    'مُسحت {removed} من {browsers}. فُتحت صفحة الإضافات لتثبيت {version}.',
+  extensionBrowserReplaced: 'مُسحت {removed}؛ جارٍ تثبيت {version}.',
   extensionBridgeOnly: 'تثبيت الجسر فقط',
   extensionBrowserResults: 'التثبيت في المتصفح',
   extensionBrowserInstalled: 'كُتبت السياسة',

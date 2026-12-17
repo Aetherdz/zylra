@@ -11,6 +11,21 @@ type Notify = (kind: "info" | "error" | "success", text: string) => void;
 
 const BROWSERS = ["Chrome", "Edge", "Brave", "Opera", "Vivaldi", "Firefox"];
 
+/** Numeric version compare; anything unparsable counts as not older. */
+function versionOlder(installed: string, latest: string): boolean {
+  if (!installed || !latest) return false;
+  const parse = (value: string) => value.split(/[.-]/).map((part) => Number.parseInt(part, 10));
+  const left = parse(installed);
+  const right = parse(latest);
+  const length = Math.max(left.length, right.length);
+  for (let index = 0; index < length; index += 1) {
+    const a = Number.isFinite(left[index]) ? left[index] : 0;
+    const b = Number.isFinite(right[index]) ? right[index] : 0;
+    if (a !== b) return a < b;
+  }
+  return false;
+}
+
 /**
  * Dedicated home for the browser extension: connection state, the one-time
  * bridge registration, diagnostics, and a short map of where the extension's own
@@ -84,8 +99,18 @@ export function ExtensionView({
       const written = result.policy.browsers.filter(
         (entry) => entry.status === "installed",
       );
+      const updated = result.policy.updated ?? [];
       const verified = result.policy.browsers.find((entry) => entry.version);
-      if (verified?.version) {
+      if (updated.length > 0) {
+        notify(
+          "success",
+          t("extensionUpdated", {
+            removed: updated.flatMap((entry) => entry.removed).join(", "),
+            browsers: updated.map((entry) => entry.label).join(", "),
+            version: updated[0].to,
+          }),
+        );
+      } else if (verified?.version) {
         notify(
           "success",
           t("extensionBrowserReady", {
@@ -127,6 +152,13 @@ export function ExtensionView({
   const installedDetail = installedList
     .map((entry) => `${entry.label} ${entry.version}`)
     .join(" · ");
+  const latestVersion = status?.latestExtensionVersion ?? "";
+  const outdated = installedList.filter((entry) =>
+    versionOlder(entry.version, latestVersion),
+  );
+  const outdatedDetail = outdated
+    .map((entry) => `${entry.label} ${entry.version}`)
+    .join(" · ");
 
   return (
     <div className="view extension-view">
@@ -147,6 +179,15 @@ export function ExtensionView({
                 {t("extensionInstalledIn", { detail: installedDetail })}
               </p>
             )}
+            {outdated.length > 0 && (
+              <p className="field-hint" dir="auto">
+                {t("extensionOutdated", {
+                  detail: outdatedDetail,
+                  version: latestVersion,
+                })}{" "}
+                {t("extensionUpdateHint", { version: latestVersion })}
+              </p>
+            )}
           </div>
         </div>
         <div className="extension-hero-actions">
@@ -156,7 +197,11 @@ export function ExtensionView({
             onClick={() => void addToBrowser()}
             disabled={adding || installing}
           >
-            {adding ? t("extensionAdding") : t("extensionAddToBrowser")}
+            {adding
+              ? t("extensionAdding")
+              : outdated.length > 0
+                ? t("extensionUpdateBrowser")
+                : t("extensionAddToBrowser")}
           </button>
           <button
             type="button"
@@ -288,6 +333,19 @@ export function ExtensionView({
 
           {setup && (
             <>
+              {setup.policy.updated && setup.policy.updated.length > 0 && (
+                <ul className="extension-warnings">
+                  {setup.policy.updated.map((entry) => (
+                    <li key={entry.label} className="ok-text small" dir="auto">
+                      {entry.label} —{" "}
+                      {t("extensionBrowserReplaced", {
+                        removed: entry.removed.join(", "),
+                        version: entry.to,
+                      })}
+                    </li>
+                  ))}
+                </ul>
+              )}
               {setup.policy.browsers.length === 0 ? (
                 <p className="field-hint warn-text">{t("extensionBrowserNone")}</p>
               ) : (

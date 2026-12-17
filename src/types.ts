@@ -217,6 +217,8 @@ export interface HistoryItem {
   videoId: string;
   filePath: string;
   completedAt: number;
+  /** Remote metadata thumbnail or a data-URL frame captured after download. */
+  thumbnailUrl: string;
 }
 
 export interface ToolInfo {
@@ -283,6 +285,8 @@ export interface ExtensionStatus {
   geckoId: string;
   hostInstalled: boolean;
   hostSource: string | null;
+  /** Version advertised by the published update manifest. */
+  latestExtensionVersion?: string;
 }
 
 export interface InstallReport {
@@ -304,10 +308,20 @@ export interface BrowserInstall {
   version: string | null;
 }
 
+export interface BrowserUpdate {
+  label: string;
+  removed: string[];
+  to: string;
+}
+
 export interface PolicyReport {
   browsers: BrowserInstall[];
   elevated: boolean;
   launched: string | null;
+  /** Stale extension copies deleted before the policy ran. */
+  updated?: BrowserUpdate[];
+  /** Browser whose extensions page was opened to finish the update. */
+  pageOpened?: string | null;
   warnings: string[];
 }
 

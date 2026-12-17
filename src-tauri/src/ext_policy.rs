@@ -61,6 +61,18 @@ pub struct BrowserExtension {
     pub running: bool,
 }
 
+/// One browser whose stale extension copy was removed before the policy was
+/// applied, so it downloads the version currently advertised by updates.xml.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserUpdate {
+    pub label: String,
+    /// Old version folders deleted from this browser's profiles.
+    pub removed: Vec<String>,
+    /// Version the policy will fetch in their place.
+    pub to: String,
+}
+
 #[derive(Debug, Clone, Default, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PolicyReport {
@@ -69,7 +81,36 @@ pub struct PolicyReport {
     pub elevated: bool,
     /// Browser that was started after the policy was written, if any.
     pub launched: Option<String>,
+    /// Stale extension copies that were deleted, one entry per browser.
+    pub updated: Vec<BrowserUpdate>,
+    /// Browser whose extensions page was opened after an update.
+    pub page_opened: Option<String>,
     pub warnings: Vec<String>,
+}
+
+/// Compile-time copy of extension/release.json, the single version file.
+const EXTENSION_RELEASE: &str = include_str!("../../extension/release.json");
+
+/// Extension version currently advertised by the self-hosted update manifest.
+/// The release check keeps `published` in lockstep with updates.xml.
+pub fn latest_version() -> &'static str {
+    static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    VERSION.get_or_init(|| {
+        serde_json::from_str::<Value>(EXTENSION_RELEASE)
+            .ok()
+            .and_then(|value| value.get("published")?.as_str().map(str::to_string))
+            .unwrap_or_default()
+    })
+}
+
+/// Chromium builds each expose their extensions manager on their own scheme.
+fn extensions_page_url(label: &str) -> &'static str {
+    match label {
+        "Microsoft Edge" => "edge://extensions/",
+        "Brave" => "brave://extensions/",
+        "Vivaldi" => "vivaldi://extensions/",
+        _ => "chrome://extensions/",
+    }
 }
 
 /// The policy itself. `toolbar_pin` is the field that pins the icon.
@@ -167,12 +208,15 @@ fn is_running(commands: &[String], browser: &str) -> bool {
     })
 }
 
-fn spawn(binary: &str) -> Result<(), String> {
+fn spawn_with_page(binary: &str, page: Option<&str>) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     if binary.starts_with('/') {
-        return Command::new("open")
-            .arg("-a")
-            .arg(binary)
+        let mut command = Command::new("open");
+        command.arg("-a").arg(binary);
+        if let Some(url) = page {
+            command.arg(url);
+        }
+        return command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -182,6 +226,9 @@ fn spawn(binary: &str) -> Result<(), String> {
     }
 
     let mut command = Command::new(binary);
+    if let Some(url) = page {
+        command.arg(url);
+    }
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -195,6 +242,10 @@ fn spawn(binary: &str) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|error| format!("cannot start {binary}: {error}"))
+}
+
+fn spawn(binary: &str) -> Result<(), String> {
+    spawn_with_page(binary, None)
 }
 
 /// Starts a browser by label or by the binary path reported by `install`.
@@ -322,9 +373,11 @@ enum Opened {
 
 /// Starts the browser that was just configured: the desktop default when it is
 /// one of them, otherwise the only/first policy that was written. A browser
-/// that is already open is left alone; Chromium watches its policy directory
-/// and installs the extension while it runs, so no restart is needed.
-fn open_preferred(report: &mut PolicyReport) -> Opened {
+/// that is already open is left alone unless `open_page` is set (an old
+/// extension copy was removed): then its extensions page is opened in the
+/// running browser so the fresh install is visible. Chromium watches its policy
+/// directory and installs the extension while it runs, so no restart is needed.
+fn open_preferred(report: &mut PolicyReport, open_page: bool) -> Opened {
     let installed: Vec<&BrowserInstall> = report
         .browsers
         .iter()
@@ -342,12 +395,22 @@ fn open_preferred(report: &mut PolicyReport) -> Opened {
         return Opened::None;
     };
     let label = chosen.label.clone();
+    let page = open_page.then(|| extensions_page_url(&label));
     if is_running(&running_commands(), program_name(launcher)) {
+        if let Some(page) = page {
+            match spawn_with_page(launcher, Some(page)) {
+                Ok(()) => report.page_opened = Some(label.clone()),
+                Err(error) => report.warnings.push(error),
+            }
+        }
         return Opened::AlreadyRunning(label);
     }
-    match spawn(launcher) {
+    match spawn_with_page(launcher, page) {
         Ok(()) => {
             report.launched = Some(label.clone());
+            if page.is_some() {
+                report.page_opened = Some(label.clone());
+            }
             Opened::Launched(label)
         }
         Err(error) => {
@@ -775,6 +838,74 @@ fn installed_in(roots: &[PathBuf], id: &str) -> Option<String> {
     best
 }
 
+/// Version folders below `Extensions/<id>` that are older than `latest`.
+/// Non-version folders (Chrome's `Temp`, `_metadata`) are left alone, and an
+/// empty latest version disables the purge entirely.
+fn stale_version_dirs(roots: &[PathBuf], id: &str, latest: &str) -> Vec<(String, PathBuf)> {
+    if latest.trim().is_empty() {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for root in roots {
+        let Ok(profiles) = std::fs::read_dir(root) else {
+            continue;
+        };
+        for profile in profiles.flatten() {
+            let folder = profile.path().join("Extensions").join(id);
+            let Ok(versions) = std::fs::read_dir(&folder) else {
+                continue;
+            };
+            for version in versions.flatten() {
+                if !version.path().is_dir() {
+                    continue;
+                }
+                let name = version.file_name().to_string_lossy().to_string();
+                if !name.starts_with(|character: char| character.is_ascii_digit()) {
+                    continue;
+                }
+                if version_newer(latest, &name) {
+                    found.push((name, version.path()));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Deletes old extension copies so the policy re-fetches the current CRX.
+/// Returns the versions that were actually removed.
+fn remove_stale_versions(roots: &[PathBuf], id: &str, latest: &str) -> Vec<String> {
+    let mut removed: Vec<String> = Vec::new();
+    for (version, path) in stale_version_dirs(roots, id, latest) {
+        if std::fs::remove_dir_all(&path).is_ok() && !removed.contains(&version) {
+            removed.push(version);
+        }
+    }
+    removed.sort();
+    removed
+}
+
+/// Records one browser's removed copies, merging repeated profile roots.
+fn purge_stale_for(updates: &mut Vec<BrowserUpdate>, label: &str, roots: &[PathBuf], latest: &str) {
+    let removed = remove_stale_versions(roots, CHROME_EXTENSION_ID, latest);
+    if removed.is_empty() {
+        return;
+    }
+    if let Some(entry) = updates.iter_mut().find(|entry| entry.label == label) {
+        for version in removed {
+            if !entry.removed.contains(&version) {
+                entry.removed.push(version);
+            }
+        }
+        return;
+    }
+    updates.push(BrowserUpdate {
+        label: label.to_string(),
+        removed,
+        to: latest.to_string(),
+    });
+}
+
 /// Polls each browser's profile until the extension shows up, or the budget
 /// runs out. The filesystem is the only place that proves the browser obeyed
 /// the policy.
@@ -983,12 +1114,23 @@ fn install(app_data_dir: &Path, body: &str) -> Result<PolicyReport, String> {
         });
     }
 
+    let latest = latest_version();
+    for (candidate, _) in &written {
+        purge_stale_for(
+            &mut report.updated,
+            candidate.label,
+            &candidate.roots(&base),
+            latest,
+        );
+    }
+
     if report
         .browsers
         .iter()
         .any(|entry| entry.status == InstallState::Installed)
     {
-        let opened = open_preferred(&mut report);
+        let updated_any = !report.updated.is_empty();
+        let opened = open_preferred(&mut report, updated_any);
         let watch_label = match &opened {
             Opened::Launched(label) | Opened::AlreadyRunning(label) => Some(label.clone()),
             Opened::None => None,
@@ -1193,12 +1335,27 @@ fn install(_app_data_dir: &Path, _body: &str) -> Result<PolicyReport, String> {
         return Ok(report);
     }
 
+    let latest = latest_version();
+    for entry in report
+        .browsers
+        .iter()
+        .filter(|entry| entry.status == InstallState::Installed)
+    {
+        purge_stale_for(
+            &mut report.updated,
+            &entry.label,
+            &profile_roots_for(&entry.label),
+            latest,
+        );
+    }
+
     if report
         .browsers
         .iter()
         .any(|entry| entry.status == InstallState::Installed)
     {
-        let opened = open_preferred(&mut report);
+        let updated_any = !report.updated.is_empty();
+        let opened = open_preferred(&mut report, updated_any);
         let watch: Vec<(String, Vec<PathBuf>)> = match &opened {
             Opened::Launched(label) | Opened::AlreadyRunning(label) => {
                 vec![(label.clone(), profile_roots_for(label))]
@@ -1349,10 +1506,13 @@ fn install(app_data_dir: &Path, _body: &str) -> Result<PolicyReport, String> {
     );
 
     let mut payloads = String::new();
+    let latest = latest_version();
     for (label, domain, app) in browsers {
         if !Path::new(app).exists() {
             continue;
         }
+        let roots = profile_roots_for(label);
+        purge_stale_for(&mut report.updated, label, &roots, latest);
         let _ = write!(payloads, "{}", payload(domain, &settings));
         report.browsers.push(BrowserInstall {
             label: label.to_string(),
@@ -1360,7 +1520,7 @@ fn install(app_data_dir: &Path, _body: &str) -> Result<PolicyReport, String> {
             status: InstallState::Pending,
             detail: "Approve the profile in System Settings, then reopen the browser.".to_string(),
             launcher: launcher_for(label).map(str::to_string),
-            version: installed_in(&profile_roots_for(label), CHROME_EXTENSION_ID),
+            version: installed_in(&roots, CHROME_EXTENSION_ID),
         });
     }
 
@@ -1469,6 +1629,13 @@ fn installed_cache() -> &'static std::sync::Mutex<InstalledCache> {
     CACHE.get_or_init(|| std::sync::Mutex::new(None))
 }
 
+/// Drops the 15 s scan cache after a policy run changed what is on disk.
+fn invalidate_installed_cache() {
+    if let Ok(mut guard) = installed_cache().lock() {
+        *guard = None;
+    }
+}
+
 /// Running state for one browser. A forced refresh (manual "Check again")
 /// reads the process list; a background poll spawns nothing and treats an open
 /// extension bridge connection as the authoritative "running" signal.
@@ -1502,7 +1669,10 @@ pub fn installed_versions(force: bool) -> Vec<BrowserExtension> {
 
 /// Entry point used by the command.
 pub fn install_policy(app_data_dir: &Path) -> Result<PolicyReport, String> {
-    install(app_data_dir, &policy_json())
+    let report = install(app_data_dir, &policy_json());
+    // The profile scan is cached for 15 s; the install just changed it.
+    invalidate_installed_cache();
+    report
 }
 
 #[cfg(test)]
@@ -1547,6 +1717,60 @@ mod tests {
         );
 
         assert_eq!(parse_policy_dir("nothing useful here"), None);
+    }
+
+    #[test]
+    fn latest_version_tracks_the_release_file() {
+        let parsed: serde_json::Value = serde_json::from_str(EXTENSION_RELEASE).unwrap();
+        let published = parsed["published"].as_str().unwrap_or_default();
+        assert!(!published.is_empty());
+        assert_eq!(latest_version(), published);
+    }
+
+    #[test]
+    fn stale_extension_copies_are_removed() {
+        let root = std::env::temp_dir().join(format!("zylra-stale-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let folder = root
+            .join("Default")
+            .join("Extensions")
+            .join(CHROME_EXTENSION_ID);
+        for version in ["1.0.2", "1.0.3", "1.0.10", "1.0.11"] {
+            std::fs::create_dir_all(folder.join(version)).unwrap();
+        }
+        std::fs::create_dir_all(folder.join("Temp")).unwrap();
+
+        let removed =
+            remove_stale_versions(std::slice::from_ref(&root), CHROME_EXTENSION_ID, "1.0.10");
+        assert_eq!(removed, vec!["1.0.2".to_string(), "1.0.3".to_string()]);
+        assert!(!folder.join("1.0.2").exists());
+        assert!(!folder.join("1.0.3").exists());
+        assert!(folder.join("1.0.10").is_dir());
+        // A copy newer than the advertised version is kept.
+        assert!(folder.join("1.0.11").is_dir());
+        assert!(folder.join("Temp").is_dir());
+
+        // Nothing to purge, and an empty latest version never deletes files.
+        assert!(
+            remove_stale_versions(std::slice::from_ref(&root), CHROME_EXTENSION_ID, "1.0.10")
+                .is_empty()
+        );
+        std::fs::create_dir_all(folder.join("0.9.0")).unwrap();
+        assert!(
+            remove_stale_versions(std::slice::from_ref(&root), CHROME_EXTENSION_ID, "").is_empty()
+        );
+        assert!(folder.join("0.9.0").is_dir());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn each_chromium_opens_its_own_extensions_page() {
+        assert_eq!(extensions_page_url("Google Chrome"), "chrome://extensions/");
+        assert_eq!(extensions_page_url("Chromium"), "chrome://extensions/");
+        assert_eq!(extensions_page_url("Microsoft Edge"), "edge://extensions/");
+        assert_eq!(extensions_page_url("Brave"), "brave://extensions/");
+        assert_eq!(extensions_page_url("Vivaldi"), "vivaldi://extensions/");
     }
 
     #[test]
