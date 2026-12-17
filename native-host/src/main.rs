@@ -12,9 +12,12 @@
 //! running, and injects the shared token into the handshake. The app keeps the
 //! token in `<app-data>/extension_token` (mode 0600) and rejects anything else.
 
+use std::collections::{HashMap, HashSet};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -29,17 +32,84 @@ const SOCKET_FILE: &str = "zylra-ipc.sock";
 #[cfg(windows)]
 const PIPE_PREFIX: &str = "zylra-ipc";
 
-/// Chrome accepts at most 64 MiB from the browser and 1 MiB towards it. The
-/// app path never carries anything near either limit.
+/// Chrome documents its own limits as 1 MB host -> browser and 4 GB
+/// browser -> host. `MAX_FROM_BROWSER` below is this host's own cap, not
+/// Chrome's; `MAX_TO_BROWSER` matches Chrome's documented 1 MB reply limit.
 const MAX_FROM_BROWSER: usize = 64 * 1024 * 1024;
 const MAX_TO_BROWSER: usize = 1024 * 1024;
 const MAX_APP_FRAME: usize = 4 * 1024 * 1024;
 
+const PROTOCOL_MIN: u32 = 1;
+const PROTOCOL_MAX: u32 = 1;
+
 const HOST_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// How long a cold app start may take before the host gives up.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
+/// Connect retries run fast right after a launch, then back off (D2).
+const FAST_CONNECT_WINDOW: Duration = Duration::from_secs(2);
+const FAST_POLL_INTERVAL: Duration = Duration::from_millis(25);
+const SLOW_POLL_INTERVAL: Duration = Duration::from_millis(250);
+/// After a launch we triggered, report "starting" for this long (D2).
+const STARTING_WINDOW: Duration = Duration::from_secs(15);
 /// Do not relaunch the app more than once per window if it keeps dying.
 const RELAUNCH_COOLDOWN: Duration = Duration::from_secs(20);
+/// Per-request deadlines (D10), always below the extension's own timeouts
+/// (hello 15 s, probe 25 s, enqueue 30 s, everything else 15 s).
+const HELLO_DEADLINE: Duration = Duration::from_secs(3);
+const PROBE_DEADLINE: Duration = Duration::from_secs(20);
+const ENQUEUE_DEADLINE: Duration = Duration::from_secs(20);
+const SHORT_JOB_DEADLINE: Duration = Duration::from_secs(12);
+/// Bounded FIFO queue between the stdin reader and the single job worker (Imp 4).
+const QUEUE_CAPACITY: usize = 64;
+const APP_CLOSED_FRAME: &str =
+    r#"{"v":1,"type":"appClosed","payload":{"message":"the Zylra app closed the connection"}}"#;
+
+/// Windows error code for a named pipe whose instances are all busy.
+#[cfg(windows)]
+const ERROR_PIPE_BUSY: i32 = 231;
+
+#[cfg(windows)]
+mod win {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+
+    type Handle = *mut core::ffi::c_void;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn WaitNamedPipeW(name: *const u16, timeout_ms: u32) -> i32;
+        fn OpenMutexW(access: u32, inherit: i32, name: *const u16) -> Handle;
+        fn CloseHandle(handle: Handle) -> i32;
+    }
+
+    fn wide(text: &str) -> Vec<u16> {
+        OsStr::new(text).encode_wide().chain(Some(0)).collect()
+    }
+
+    /// Waits up to `timeout_ms` for a busy pipe instance to become free.
+    pub fn wait_named_pipe(name: &str, timeout_ms: u32) {
+        let wide = wide(name);
+        unsafe {
+            WaitNamedPipeW(wide.as_ptr(), timeout_ms);
+        }
+    }
+
+    /// The desktop app holds a per-user mutex named `<identifier>-sim` through
+    /// tauri-plugin-single-instance. If it exists, the app is alive even if its
+    /// IPC pipe is not ready yet (D2).
+    pub fn single_instance_alive() -> bool {
+        let wide = wide("app.zylra.desktop-sim");
+        let handle = unsafe { OpenMutexW(0x0010_0000 /* SYNCHRONIZE */, 0, wide.as_ptr()) };
+        if handle.is_null() {
+            false
+        } else {
+            unsafe {
+                CloseHandle(handle);
+            }
+            true
+        }
+    }
+}
 
 #[cfg(windows)]
 fn fnv1a(bytes: &[u8]) -> u64 {
@@ -113,9 +183,29 @@ fn write_browser_frame<W: Write>(writer: &mut W, body: &[u8]) -> io::Result<()> 
     writer.flush()
 }
 
+/// Reads one app-side frame (`u32` little-endian length + JSON). Rejects a zero
+/// or oversized length before allocating (D9), mirroring `read_browser_frame`.
+fn read_app_frame<R: Read>(reader: &mut R) -> Option<Vec<u8>> {
+    let mut header = [0u8; 4];
+    reader.read_exact(&mut header).ok()?;
+    read_exact_len(reader, u32::from_le_bytes(header) as usize, MAX_APP_FRAME)
+}
+
 // ---------------------------------------------------------------------------
 // Local socket
 // ---------------------------------------------------------------------------
+
+struct ConnectError {
+    /// Windows ERROR_PIPE_BUSY: the pipe exists, so the app is alive.
+    busy: bool,
+}
+
+impl ConnectError {
+    #[cfg(unix)]
+    fn other(_error: io::Error) -> Self {
+        ConnectError { busy: false }
+    }
+}
 
 enum Pipe {
     #[cfg(unix)]
@@ -125,24 +215,31 @@ enum Pipe {
 }
 
 impl Pipe {
-    fn connect(app_data_dir: &Path) -> io::Result<Pipe> {
+    fn connect(app_data_dir: &Path) -> Result<Pipe, ConnectError> {
         #[cfg(unix)]
         {
-            let stream = std::os::unix::net::UnixStream::connect(socket_path(app_data_dir))?;
-            stream.set_read_timeout(None)?;
-            stream.set_write_timeout(Some(Duration::from_secs(20)))?;
+            let stream = std::os::unix::net::UnixStream::connect(socket_path(app_data_dir))
+                .map_err(ConnectError::other)?;
+            stream.set_read_timeout(None).map_err(ConnectError::other)?;
+            stream
+                .set_write_timeout(Some(Duration::from_secs(20)))
+                .map_err(ConnectError::other)?;
             Ok(Pipe::Unix(stream))
         }
         #[cfg(windows)]
         {
             let name = pipe_name(app_data_dir);
-            // ERROR_PIPE_BUSY is normal while the app is creating the next
-            // pipe instance; the caller retries.
-            std::fs::OpenOptions::new()
+            match std::fs::OpenOptions::new()
                 .read(true)
                 .write(true)
-                .open(name)
-                .map(Pipe::Win)
+                .open(&name)
+            {
+                Ok(file) => Ok(Pipe::Win(file)),
+                Err(error) => {
+                    let busy = error.raw_os_error() == Some(ERROR_PIPE_BUSY);
+                    Err(ConnectError { busy })
+                }
+            }
         }
     }
 
@@ -156,24 +253,15 @@ impl Pipe {
     }
 
     fn read_message(&mut self) -> Option<Vec<u8>> {
-        let mut header = [0u8; 4];
         match self {
             #[cfg(unix)]
-            Pipe::Unix(stream) => stream.read_exact(&mut header).ok()?,
+            Pipe::Unix(stream) => read_app_frame(stream),
             #[cfg(windows)]
-            Pipe::Win(file) => file.read_exact(&mut header).ok()?,
-        };
-        let length = u32::from_le_bytes(header) as usize;
-        let mut body = vec![0u8; length];
-        match self {
-            #[cfg(unix)]
-            Pipe::Unix(stream) => stream.read_exact(&mut body).ok()?,
-            #[cfg(windows)]
-            Pipe::Win(file) => file.read_exact(&mut body).ok()?,
-        };
-        Some(body)
+            Pipe::Win(file) => read_app_frame(file),
+        }
     }
 
+    #[cfg(windows)]
     fn write_message(&mut self, body: &[u8]) -> io::Result<()> {
         let header = (body.len() as u32).to_le_bytes();
         match self {
@@ -189,6 +277,40 @@ impl Pipe {
                 file.write_all(body)?;
                 file.flush()
             }
+        }
+    }
+
+    /// Unix write with a per-request deadline: the socket write timeout bounds
+    /// the synchronous write, so no helper thread is needed (D10).
+    #[cfg(unix)]
+    fn write_message_timeout(&mut self, body: &[u8], timeout: Duration) -> io::Result<()> {
+        match self {
+            Pipe::Unix(stream) => {
+                stream.set_write_timeout(Some(timeout))?;
+                let header = (body.len() as u32).to_le_bytes();
+                let result = stream
+                    .write_all(&header)
+                    .and_then(|_| stream.write_all(body))
+                    .and_then(|_| stream.flush());
+                let _ = stream.set_write_timeout(Some(Duration::from_secs(20)));
+                result
+            }
+        }
+    }
+
+    /// Best-effort unblock of a reader on an abandoned connection. On Windows a
+    /// synchronous read cannot be cancelled from here; we only drop our handle
+    /// and let the app's close end the reader later.
+    fn shutdown_best_effort(&self) {
+        #[cfg(unix)]
+        match self {
+            Pipe::Unix(stream) => {
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+            }
+        }
+        #[cfg(windows)]
+        {
+            let _ = self;
         }
     }
 }
@@ -250,7 +372,7 @@ fn app_candidates(app_data_dir: &Path) -> Vec<PathBuf> {
         if let Some(home) = std::env::var_os("HOME") {
             push_candidate(
                 &mut list,
-                Some(PathBuf::from(home).join("Applications/Zylra.app/Contents/MacOS/zylra")),
+                Some(PathBuf::from(home).join("Applications/Zylra.app/Contents/MacOS/Zylra")),
             );
         }
     }
@@ -329,18 +451,61 @@ fn launch_app(app_data_dir: &Path) -> io::Result<()> {
 // Shared connection state
 // ---------------------------------------------------------------------------
 
+struct WriterConn {
+    gen: u64,
+    pipe: Pipe,
+}
+
+struct PendingRequest {
+    deadline: Instant,
+    gen: u64,
+}
+
 struct Shared {
     app_data_dir: PathBuf,
-    writer: Mutex<Option<Pipe>>,
+    writer: Mutex<Option<WriterConn>>,
+    /// Incremented for every adopted or abandoned connection. A reader may only
+    /// clear state that still belongs to its own generation (D8).
+    generation: AtomicU64,
+    /// Serializes connection attempts so two callers cannot adopt two sockets.
+    connect_lock: Mutex<()>,
+    /// Keeps frames whole and ordered while they are written to the app.
+    write_lock: Mutex<()>,
     last_launch: Mutex<Option<Instant>>,
-    browser_out: Mutex<io::Stdout>,
+    /// Set when `maybe_launch` actually spawned the app (D2).
+    launched_at: Mutex<Option<Instant>>,
+    browser_out: Mutex<Box<dyn Write + Send>>,
+    browser_gone: AtomicBool,
+    pending: Mutex<HashMap<String, PendingRequest>>,
+    timed_out: Mutex<HashSet<String>>,
 }
 
 impl Shared {
+    fn new(app_data_dir: PathBuf) -> Self {
+        Shared {
+            app_data_dir,
+            writer: Mutex::new(None),
+            generation: AtomicU64::new(0),
+            connect_lock: Mutex::new(()),
+            write_lock: Mutex::new(()),
+            last_launch: Mutex::new(None),
+            launched_at: Mutex::new(None),
+            browser_out: Mutex::new(Box::new(io::stdout())),
+            browser_gone: AtomicBool::new(false),
+            pending: Mutex::new(HashMap::new()),
+            timed_out: Mutex::new(HashSet::new()),
+        }
+    }
+
     fn to_browser(&self, body: &[u8]) {
-        if let Ok(mut out) = self.browser_out.lock() {
-            let _ = write_browser_frame(&mut *out, body);
-            let _ = out.flush();
+        let result = match self.browser_out.lock() {
+            Ok(mut out) => write_browser_frame(&mut *out, body),
+            Err(_) => Ok(()),
+        };
+        if result.is_err() {
+            // The browser closed our stdout; stop writing instead of pretending
+            // the frame was delivered (Imp 2).
+            self.browser_gone.store(true, Ordering::Relaxed);
         }
     }
 
@@ -369,37 +534,269 @@ impl Shared {
     }
 }
 
-fn maybe_launch(shared: &Shared) {
+fn maybe_launch(shared: &Shared) -> bool {
     let mut last = match shared.last_launch.lock() {
         Ok(last) => last,
-        Err(_) => return,
+        Err(_) => return false,
     };
     if let Some(at) = *last {
         if at.elapsed() < RELAUNCH_COOLDOWN {
-            return;
+            return false;
         }
     }
     *last = Some(Instant::now());
     drop(last);
-    if let Err(error) = launch_app(&shared.app_data_dir) {
-        eprintln!("zylra-host: could not launch the app: {error}");
+    match launch_app(&shared.app_data_dir) {
+        Ok(()) => {
+            if let Ok(mut launched) = shared.launched_at.lock() {
+                *launched = Some(Instant::now());
+            }
+            true
+        }
+        Err(error) => {
+            eprintln!("zylra-host: could not launch the app: {error}");
+            false
+        }
     }
 }
 
-/// Connects to a running app, launching it once when nothing is listening.
-fn connect_with_launch(shared: &Shared) -> Option<Pipe> {
-    if let Ok(pipe) = Pipe::connect(&shared.app_data_dir) {
-        return Some(pipe);
-    }
-    maybe_launch(shared);
-    let deadline = Instant::now() + CONNECT_TIMEOUT;
-    while Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(250));
-        if let Ok(pipe) = Pipe::connect(&shared.app_data_dir) {
-            return Some(pipe);
+/// "Starting" signals (D2): a launch we triggered within the last 15 s, or a
+/// live single-instance mutex on Windows (the app exists even if its pipe is
+/// not ready yet).
+fn app_starting(shared: &Shared) -> bool {
+    if let Ok(launched) = shared.launched_at.lock() {
+        if let Some(at) = *launched {
+            if at.elapsed() < STARTING_WINDOW {
+                return true;
+            }
         }
     }
-    None
+    #[cfg(windows)]
+    if win::single_instance_alive() {
+        return true;
+    }
+    false
+}
+
+fn writer_handle(shared: &Shared, expected_gen: Option<u64>) -> Option<(u64, Pipe)> {
+    let guard = shared.writer.lock().ok()?;
+    let conn = guard.as_ref()?;
+    if let Some(gen) = expected_gen {
+        if conn.gen != gen {
+            return None;
+        }
+    }
+    Some((conn.gen, conn.pipe.try_clone().ok()?))
+}
+
+fn adopt_connection(shared: &Arc<Shared>, pipe: Pipe) -> io::Result<u64> {
+    let reader = pipe.try_clone()?;
+    let gen = shared.generation.fetch_add(1, Ordering::SeqCst) + 1;
+    {
+        let mut guard = shared
+            .writer
+            .lock()
+            .map_err(|_| io::Error::other("writer lock poisoned"))?;
+        *guard = Some(WriterConn { gen, pipe });
+    }
+    spawn_app_reader(reader, shared.clone(), gen);
+    Ok(gen)
+}
+
+/// Drops a stuck writer only if it is still the current generation.
+fn abandon_writer(shared: &Shared, gen: u64) {
+    if shared.generation.load(Ordering::SeqCst) != gen {
+        return;
+    }
+    shared.generation.fetch_add(1, Ordering::SeqCst);
+    let taken = match shared.writer.lock() {
+        Ok(mut guard) => {
+            if guard.as_ref().map(|conn| conn.gen) == Some(gen) {
+                guard.take()
+            } else {
+                None
+            }
+        }
+        Err(_) => None,
+    };
+    if let Some(conn) = taken {
+        conn.pipe.shutdown_best_effort();
+    }
+}
+
+/// One non-blocking connection attempt for `hello`. Returns the writer
+/// generation when the app is reachable, or `Err(starting)` when it is not
+/// (with the starting/closed signal computed from state, never a fixed sleep).
+fn ensure_writer_now(shared: &Arc<Shared>) -> Result<u64, bool> {
+    if let Some((gen, _)) = writer_handle(shared, None) {
+        return Ok(gen);
+    }
+    let Ok(_guard) = shared.connect_lock.try_lock() else {
+        // A job worker is connecting or launching right now; that is a start
+        // signal, never "closed" (D2).
+        return Err(true);
+    };
+    if let Some((gen, _)) = writer_handle(shared, None) {
+        return Ok(gen);
+    }
+    let mut busy = false;
+    match Pipe::connect(&shared.app_data_dir) {
+        Ok(pipe) => {
+            if let Ok(gen) = adopt_connection(shared, pipe) {
+                return Ok(gen);
+            }
+        }
+        Err(error) => {
+            if error.busy {
+                busy = true;
+                #[cfg(windows)]
+                {
+                    win::wait_named_pipe(&pipe_name(&shared.app_data_dir), 250);
+                    if let Ok(pipe) = Pipe::connect(&shared.app_data_dir) {
+                        if let Ok(gen) = adopt_connection(shared, pipe) {
+                            return Ok(gen);
+                        }
+                    }
+                }
+            } else {
+                maybe_launch(shared);
+            }
+        }
+    }
+    Err(busy || app_starting(shared))
+}
+
+/// Connects to a running app, launching it once when nothing is listening.
+/// Polls every 25 ms for the first 2 s, then every 250 ms up to 12 s (D2).
+fn ensure_writer(shared: &Arc<Shared>) -> Option<u64> {
+    let started = Instant::now();
+    let mut attempted_launch = false;
+    loop {
+        if let Some((gen, _)) = writer_handle(shared, None) {
+            return Some(gen);
+        }
+        if let Ok(_guard) = shared.connect_lock.try_lock() {
+            if let Some((gen, _)) = writer_handle(shared, None) {
+                return Some(gen);
+            }
+            match Pipe::connect(&shared.app_data_dir) {
+                Ok(pipe) => {
+                    if let Ok(gen) = adopt_connection(shared, pipe) {
+                        return Some(gen);
+                    }
+                }
+                Err(error) => {
+                    if !attempted_launch {
+                        attempted_launch = true;
+                        if !error.busy {
+                            maybe_launch(shared);
+                        }
+                    }
+                }
+            }
+        }
+        let elapsed = started.elapsed();
+        if elapsed >= CONNECT_TIMEOUT {
+            return None;
+        }
+        let poll = if elapsed < FAST_CONNECT_WINDOW {
+            FAST_POLL_INTERVAL
+        } else {
+            SLOW_POLL_INTERVAL
+        };
+        thread::sleep(poll);
+    }
+}
+
+fn deadline_for(kind: &str) -> Duration {
+    match kind {
+        "probe" => PROBE_DEADLINE,
+        "enqueue" => ENQUEUE_DEADLINE,
+        _ => SHORT_JOB_DEADLINE,
+    }
+}
+
+enum ForwardError {
+    Io,
+    Timeout,
+    Closed,
+}
+
+/// Writes one frame without blocking the caller past the request deadline. The
+/// write runs in a helper thread so a stuck pipe cannot block the FIFO worker
+/// or the inline hello path (D10); synchronous OS writes cannot be cancelled,
+/// so the stuck thread is left to end with the pipe.
+fn forward_to_app(
+    shared: &Shared,
+    body: &[u8],
+    gen: u64,
+    deadline: Instant,
+) -> Result<(), ForwardError> {
+    let _guard = shared.write_lock.lock().map_err(|_| ForwardError::Closed)?;
+    let (_, mut pipe) = writer_handle(shared, Some(gen)).ok_or(ForwardError::Closed)?;
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    let wait = if remaining.is_zero() {
+        Duration::from_millis(1)
+    } else {
+        remaining
+    };
+    #[cfg(unix)]
+    {
+        match pipe.write_message_timeout(body, wait) {
+            Ok(()) => Ok(()),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                Err(ForwardError::Timeout)
+            }
+            Err(_) => Err(ForwardError::Io),
+        }
+    }
+    #[cfg(windows)]
+    {
+        // Windows synchronous pipe writes cannot be cancelled; run the write on
+        // a helper thread and let the deadline bound the wait (D10). The stuck
+        // thread ends when the abandoned pipe is closed and is never claimed to
+        // be cancelled.
+        let (sender, receiver) = mpsc::sync_channel::<io::Result<()>>(1);
+        let owned = body.to_vec();
+        thread::spawn(move || {
+            let result = pipe.write_message(&owned);
+            let _ = sender.send(result);
+        });
+        match receiver.recv_timeout(wait) {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(_)) => Err(ForwardError::Io),
+            Err(_) => Err(ForwardError::Timeout),
+        }
+    }
+}
+
+fn frame_id(body: &[u8]) -> Option<String> {
+    let value: Value = serde_json::from_slice(body).ok()?;
+    value
+        .get("id")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
+fn register_pending(shared: &Shared, id: &str, gen: u64, deadline: Instant) {
+    if let Ok(mut pending) = shared.pending.lock() {
+        pending.insert(id.to_string(), PendingRequest { deadline, gen });
+    }
+}
+
+/// Returns true when this call removed the pending entry (so the caller owns
+/// emitting the error) and false when the watchdog already timed it out.
+fn take_pending(shared: &Shared, id: &str) -> bool {
+    shared
+        .pending
+        .lock()
+        .map(|mut pending| pending.remove(id).is_some())
+        .unwrap_or(false)
 }
 
 /// Stamps the host version onto the `hello` reply so diagnostics can show
@@ -414,43 +811,314 @@ fn stamp_host_version(body: Vec<u8>) -> Vec<u8> {
     match value.get_mut("payload").and_then(Value::as_object_mut) {
         Some(payload) => {
             payload.insert("hostVersion".into(), Value::String(HOST_VERSION.into()));
+            payload
+                .entry("appStarting".to_string())
+                .or_insert(Value::Bool(false));
         }
         None => {
-            value["payload"] = json!({ "hostVersion": HOST_VERSION });
+            value["payload"] = json!({ "hostVersion": HOST_VERSION, "appStarting": false });
         }
     }
     serde_json::to_vec(&value).unwrap_or(body)
 }
 
-fn spawn_app_reader(mut pipe: Pipe, shared: Arc<Shared>) {
+fn deliver_app_frame(shared: &Shared, body: Vec<u8>) {
+    let body = stamp_host_version(body);
+    if body.len() > MAX_TO_BROWSER {
+        let id = frame_id(&body);
+        shared.send_error(
+            id.as_deref(),
+            "TOO_LARGE",
+            "the Zylra app reply is too large for the browser",
+        );
+        return;
+    }
+    shared.to_browser(&body);
+}
+
+fn handle_app_frame(shared: &Shared, body: Vec<u8>) {
+    if let Some(id) = frame_id(&body) {
+        let had_pending = shared
+            .pending
+            .lock()
+            .map(|mut pending| pending.remove(&id).is_some())
+            .unwrap_or(false);
+        if !had_pending {
+            let expired = shared
+                .timed_out
+                .lock()
+                .map(|mut timed_out| timed_out.remove(&id))
+                .unwrap_or(false);
+            if expired {
+                return;
+            }
+        }
+    }
+    deliver_app_frame(shared, body);
+}
+
+fn fail_pending_for_gen(shared: &Shared, gen: u64, code: &str, message: &str) {
+    let ids: Vec<String> = match shared.pending.lock() {
+        Ok(mut pending) => {
+            let ids: Vec<String> = pending
+                .iter()
+                .filter(|(_, request)| request.gen == gen)
+                .map(|(id, _)| id.clone())
+                .collect();
+            for id in &ids {
+                pending.remove(id);
+            }
+            ids
+        }
+        Err(_) => Vec::new(),
+    };
+    for id in ids {
+        if let Ok(mut timed_out) = shared.timed_out.lock() {
+            if timed_out.len() > 256 {
+                timed_out.clear();
+            }
+            timed_out.insert(id.clone());
+        }
+        shared.send_error(Some(&id), code, message);
+    }
+}
+
+/// Reader EOF handling. Only the reader owning the current writer generation
+/// may clear it or emit `appClosed` (D8).
+fn handle_app_eof(shared: &Shared, gen: u64) {
+    let is_current = shared.generation.load(Ordering::SeqCst) == gen
+        && shared
+            .writer
+            .lock()
+            .map(|guard| guard.as_ref().map(|conn| conn.gen) == Some(gen))
+            .unwrap_or(false);
+    fail_pending_for_gen(shared, gen, "APP_UNAVAILABLE", "the Zylra app closed the connection");
+    if !is_current {
+        return;
+    }
+    shared.generation.fetch_add(1, Ordering::SeqCst);
+    if let Ok(mut guard) = shared.writer.lock() {
+        if guard.as_ref().map(|conn| conn.gen) == Some(gen) {
+            *guard = None;
+        }
+    }
+    shared.to_browser(APP_CLOSED_FRAME.as_bytes());
+}
+
+fn spawn_app_reader(mut pipe: Pipe, shared: Arc<Shared>, gen: u64) {
     thread::spawn(move || {
         while let Some(body) = pipe.read_message() {
-            shared.to_browser(&stamp_host_version(body));
+            handle_app_frame(&shared, body);
         }
-        if let Ok(mut writer) = shared.writer.lock() {
-            *writer = None;
-        }
-        shared.to_browser(br#"{"v":1,"type":"disconnected","payload":{"message":"the Zylra app closed the connection"}}"#);
+        handle_app_eof(&shared, gen);
     });
 }
 
-fn ensure_writer(shared: &Arc<Shared>) -> Option<Pipe> {
-    if let Ok(guard) = shared.writer.lock() {
-        if let Some(pipe) = guard.as_ref().and_then(|pipe| pipe.try_clone().ok()) {
-            return Some(pipe);
+/// Fails every pending request whose deadline has passed (D10). Kept as a
+/// function so the timeout path is unit-testable without sleeping.
+fn expire_pending(shared: &Shared, now: Instant) {
+    let expired: Vec<(String, u64)> = match shared.pending.lock() {
+        Ok(mut pending) => {
+            let ids: Vec<String> = pending
+                .iter()
+                .filter(|(_, request)| request.deadline <= now)
+                .map(|(id, _)| id.clone())
+                .collect();
+            let mut out = Vec::new();
+            for id in ids {
+                if let Some(request) = pending.remove(&id) {
+                    out.push((id, request.gen));
+                }
+            }
+            out
+        }
+        Err(_) => Vec::new(),
+    };
+    for (id, gen) in expired {
+        if let Ok(mut timed_out) = shared.timed_out.lock() {
+            if timed_out.len() > 256 {
+                timed_out.clear();
+            }
+            timed_out.insert(id.clone());
+        }
+        shared.send_error(
+            Some(&id),
+            "APP_TIMEOUT",
+            "the Zylra app did not answer in time",
+        );
+        abandon_writer(shared, gen);
+    }
+}
+
+fn spawn_watchdog(shared: Arc<Shared>) {
+    thread::spawn(move || loop {
+        thread::sleep(Duration::from_millis(50));
+        expire_pending(&shared, Instant::now());
+    });
+}
+
+fn send_hello_without_app(shared: &Shared, id: Option<&str>, starting: bool) {
+    let mut envelope = json!({
+        "v": 1,
+        "type": "hello",
+        "payload": {
+            "appVersion": "",
+            "appRunning": false,
+            "appStarting": starting,
+            "hostVersion": HOST_VERSION,
+            "protocol": { "min": PROTOCOL_MIN, "max": PROTOCOL_MAX },
+        },
+    });
+    if let Some(id) = id {
+        envelope["id"] = Value::String(id.to_string());
+    }
+    if let Ok(body) = serde_json::to_vec(&envelope) {
+        shared.to_browser(&body);
+    }
+}
+
+fn inject_hello_fields(outbound: &mut Value, token: &str) -> bool {
+    let slot = outbound
+        .as_object_mut()
+        .and_then(|object| object.get_mut("payload"))
+        .and_then(Value::as_object_mut);
+    match slot {
+        Some(payload) => {
+            payload.insert("token".to_string(), Value::String(token.to_string()));
+            payload.insert(
+                "hostVersion".to_string(),
+                Value::String(HOST_VERSION.to_string()),
+            );
+            true
+        }
+        None => {
+            outbound["payload"] = json!({ "token": token, "hostVersion": HOST_VERSION });
+            true
         }
     }
-    let pipe = connect_with_launch(shared)?;
-    let reader = pipe.try_clone().ok()?;
-    if let Ok(mut writer) = shared.writer.lock() {
-        *writer = Some(pipe);
+}
+
+/// `hello` stays inline on the stdin loop (Imp 4) and never waits for a cold
+/// app start: if the app is reachable the frame is forwarded, otherwise the
+/// host answers the handshake itself with `appRunning:false` and the D2
+/// `appStarting` signal.
+fn handle_hello_inline(shared: &Arc<Shared>, mut outbound: Value, id: Option<String>) {
+    let gen = match ensure_writer_now(shared) {
+        Ok(gen) => gen,
+        Err(starting) => {
+            send_hello_without_app(shared, id.as_deref(), starting);
+            return;
+        }
+    };
+    let Some(token) = shared.token() else {
+        shared.send_error(
+            id.as_deref(),
+            "APP_UNAVAILABLE",
+            "the extension token is missing",
+        );
+        return;
+    };
+    inject_hello_fields(&mut outbound, &token);
+    let body = match serde_json::to_vec(&outbound) {
+        Ok(body) => body,
+        Err(_) => return,
+    };
+    if body.len() > MAX_APP_FRAME {
+        shared.send_error(id.as_deref(), "TOO_LARGE", "message is too large");
+        return;
     }
-    spawn_app_reader(reader, shared.clone());
-    shared
-        .writer
-        .lock()
-        .ok()
-        .and_then(|guard| guard.as_ref().and_then(|pipe| pipe.try_clone().ok()))
+    let deadline = Instant::now() + HELLO_DEADLINE;
+    if let Some(id) = &id {
+        register_pending(shared, id, gen, deadline);
+    }
+    match forward_to_app(shared, &body, gen, deadline) {
+        Ok(()) => {}
+        Err(ForwardError::Io) => {
+            if let Some(id) = &id {
+                take_pending(shared, id);
+            }
+            abandon_writer(shared, gen);
+            shared.send_error(
+                id.as_deref(),
+                "APP_UNAVAILABLE",
+                "the Zylra app stopped responding",
+            );
+        }
+        Err(ForwardError::Timeout) | Err(ForwardError::Closed) => {
+            let owns_error = id
+                .as_deref()
+                .map(|id| take_pending(shared, id))
+                .unwrap_or(true);
+            abandon_writer(shared, gen);
+            if owns_error {
+                shared.send_error(
+                    id.as_deref(),
+                    "APP_TIMEOUT",
+                    "the Zylra app did not answer in time",
+                );
+            }
+        }
+    }
+}
+
+fn handle_job_frame(shared: &Arc<Shared>, raw_body: Vec<u8>) {
+    let envelope: Value = match serde_json::from_slice(&raw_body) {
+        Ok(value) => value,
+        Err(_) => return,
+    };
+    let kind = envelope
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let id = envelope
+        .get("id")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    if raw_body.len() > MAX_APP_FRAME {
+        shared.send_error(id.as_deref(), "TOO_LARGE", "message is too large");
+        return;
+    }
+    let Some(gen) = ensure_writer(shared) else {
+        shared.send_error(
+            id.as_deref(),
+            "APP_UNAVAILABLE",
+            "Zylra is not running and could not be started",
+        );
+        return;
+    };
+    let deadline = Instant::now() + deadline_for(&kind);
+    if let Some(id) = &id {
+        register_pending(shared, id, gen, deadline);
+    }
+    match forward_to_app(shared, &raw_body, gen, deadline) {
+        Ok(()) => {}
+        Err(ForwardError::Io) => {
+            if let Some(id) = &id {
+                take_pending(shared, id);
+            }
+            abandon_writer(shared, gen);
+            shared.send_error(
+                id.as_deref(),
+                "APP_UNAVAILABLE",
+                "the Zylra app stopped responding",
+            );
+        }
+        Err(ForwardError::Timeout) | Err(ForwardError::Closed) => {
+            let owns_error = id
+                .as_deref()
+                .map(|id| take_pending(shared, id))
+                .unwrap_or(true);
+            abandon_writer(shared, gen);
+            if owns_error {
+                shared.send_error(
+                    id.as_deref(),
+                    "APP_TIMEOUT",
+                    "the Zylra app did not answer in time",
+                );
+            }
+        }
+    }
 }
 
 fn main() {
@@ -461,18 +1129,27 @@ fn main() {
         println!("zylra-host {HOST_VERSION}");
         return;
     }
-    let shared = Arc::new(Shared {
-        app_data_dir: app_data_dir(),
-        writer: Mutex::new(None),
-        last_launch: Mutex::new(None),
-        browser_out: Mutex::new(io::stdout()),
-    });
+    let shared = Arc::new(Shared::new(app_data_dir()));
+    spawn_watchdog(shared.clone());
 
-    // Keep the browser's port usable while the app starts: the extension shows
-    // "connecting" until the first real reply arrives.
+    let (queue_tx, queue_rx) = mpsc::sync_channel::<Vec<u8>>(QUEUE_CAPACITY);
+    {
+        let worker_shared = shared.clone();
+        thread::spawn(move || {
+            for body in queue_rx {
+                handle_job_frame(&worker_shared, body);
+            }
+        });
+    }
+
+    // Keep the browser's port usable while the app starts: hello is answered on
+    // this loop, other frames run FIFO on the worker (Imp 4).
     let stdin = io::stdin();
     let mut stdin = stdin.lock();
-    while let Some(body) = read_browser_frame(&mut stdin) {
+    while !shared.browser_gone.load(Ordering::Relaxed) {
+        let Some(body) = read_browser_frame(&mut stdin) else {
+            break;
+        };
         let envelope: Value = match serde_json::from_slice(&body) {
             Ok(value) => value,
             Err(_) => continue,
@@ -486,61 +1163,208 @@ fn main() {
             .get("id")
             .and_then(Value::as_str)
             .map(str::to_string);
-
-        let Some(mut writer) = ensure_writer(&shared) else {
-            shared.send_error(
-                id.as_deref(),
-                "APP_UNAVAILABLE",
-                "Zylra is not running and could not be started",
-            );
-            continue;
-        };
-
-        let mut outbound = envelope;
         if kind == "hello" {
-            let Some(token) = shared.token() else {
-                shared.send_error(
-                    id.as_deref(),
-                    "APP_UNAVAILABLE",
-                    "the extension token is missing",
-                );
-                continue;
-            };
-            let slot = outbound
-                .as_object_mut()
-                .and_then(|object| object.get_mut("payload"))
-                .and_then(Value::as_object_mut);
-            match slot {
-                Some(payload) => {
-                    payload.insert("token".to_string(), Value::String(token));
-                    payload.insert(
-                        "hostVersion".to_string(),
-                        Value::String(HOST_VERSION.to_string()),
-                    );
-                }
-                None => {
-                    outbound["payload"] = json!({
-                        "token": token,
-                        "hostVersion": HOST_VERSION,
-                    });
-                }
-            }
+            handle_hello_inline(&shared, envelope, id);
+        } else if queue_tx.send(body).is_err() {
+            break;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    struct TestWriter(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for TestWriter {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
         }
 
-        let body = match serde_json::to_vec(&outbound) {
-            Ok(body) => body,
-            Err(_) => continue,
-        };
-        if body.len() > MAX_APP_FRAME {
-            shared.send_error(id.as_deref(), "TOO_LARGE", "message is too large");
-            continue;
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
         }
-        if let Err(error) = writer.write_message(&body) {
-            eprintln!("zylra-host: failed to forward a message: {error}");
-            if let Ok(mut guard) = shared.writer.lock() {
-                *guard = None;
+    }
+
+    fn test_shared() -> (Arc<Shared>, Arc<Mutex<Vec<u8>>>) {
+        let buffer = Arc::new(Mutex::new(Vec::new()));
+        let mut shared = Shared::new(PathBuf::from("/tmp/zylra-test"));
+        shared.browser_out = Mutex::new(Box::new(TestWriter(buffer.clone())));
+        (Arc::new(shared), buffer)
+    }
+
+    fn browser_frames(buffer: &Arc<Mutex<Vec<u8>>>) -> Vec<Value> {
+        let data = buffer.lock().unwrap().clone();
+        let mut frames = Vec::new();
+        let mut offset = 0usize;
+        while offset + 4 <= data.len() {
+            let length = u32::from_ne_bytes(data[offset..offset + 4].try_into().unwrap()) as usize;
+            offset += 4;
+            if offset + length > data.len() {
+                break;
             }
-            shared.send_error(id.as_deref(), "APP_UNAVAILABLE", "Zylra stopped responding");
+            frames.push(serde_json::from_slice(&data[offset..offset + length]).unwrap());
+            offset += length;
         }
+        frames
+    }
+
+    #[test]
+    fn app_frame_rejects_zero_and_oversized_lengths() {
+        let zero = Cursor::new([0u8, 0, 0, 0]);
+        let mut zero = zero;
+        assert!(read_app_frame(&mut zero).is_none());
+
+        // 4 GiB length prefix: rejected before allocating.
+        let huge = Cursor::new([0xffu8, 0xff, 0xff, 0xff]);
+        let mut huge = huge;
+        assert!(read_app_frame(&mut huge).is_none());
+
+        let body = b"{\"ok\":true}";
+        let mut valid = Vec::new();
+        valid.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        valid.extend_from_slice(body);
+        assert_eq!(
+            read_app_frame(&mut Cursor::new(valid)).unwrap(),
+            body.to_vec()
+        );
+    }
+
+    #[cfg(unix)]
+    fn dummy_pipe() -> Pipe {
+        let (stream, _other) = std::os::unix::net::UnixStream::pair().unwrap();
+        Pipe::Unix(stream)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stale_reader_eof_keeps_new_writer_and_emits_nothing() {
+        let (shared, buffer) = test_shared();
+        shared.generation.store(2, Ordering::SeqCst);
+        *shared.writer.lock().unwrap() = Some(WriterConn {
+            gen: 2,
+            pipe: dummy_pipe(),
+        });
+        handle_app_eof(&shared, 1);
+        assert!(shared.writer.lock().unwrap().is_some());
+        assert!(browser_frames(&buffer).is_empty());
+
+        handle_app_eof(&shared, 2);
+        assert!(shared.writer.lock().unwrap().is_none());
+        let frames = browser_frames(&buffer);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0]["type"], "appClosed");
+    }
+
+    #[test]
+    fn oversized_app_reply_yields_too_large_with_request_id() {
+        let (shared, buffer) = test_shared();
+        let mut big = br#"{"v":1,"type":"listJobs","id":"req-9","payload":{"blob":""#.to_vec();
+        big.extend(std::iter::repeat_n(b'x', MAX_TO_BROWSER + 1024));
+        big.extend_from_slice(br#""}}"#);
+        deliver_app_frame(&shared, big);
+        let frames = browser_frames(&buffer);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0]["type"], "error");
+        assert_eq!(frames[0]["id"], "req-9");
+        assert_eq!(frames[0]["payload"]["code"], "TOO_LARGE");
+    }
+
+    #[test]
+    fn hello_self_answer_marks_starting_and_does_not_leak_token() {
+        let (shared, buffer) = test_shared();
+        send_hello_without_app(&shared, Some("req-1"), true);
+        let frames = browser_frames(&buffer);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0]["type"], "hello");
+        assert_eq!(frames[0]["id"], "req-1");
+        assert_eq!(frames[0]["payload"]["appRunning"], false);
+        assert_eq!(frames[0]["payload"]["appStarting"], true);
+        assert_eq!(frames[0]["payload"]["hostVersion"], HOST_VERSION);
+        assert!(frames[0]["payload"].get("token").is_none());
+    }
+
+    #[test]
+    fn hello_self_answer_reports_closed_without_start_signal() {
+        let (shared, buffer) = test_shared();
+        send_hello_without_app(&shared, Some("req-closed"), false);
+        let frames = browser_frames(&buffer);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0]["payload"]["appRunning"], false);
+        assert_eq!(frames[0]["payload"]["appStarting"], false);
+    }
+
+    #[test]
+    fn launched_window_marks_starting() {
+        let (shared, buffer) = test_shared();
+        *shared.launched_at.lock().unwrap() = Some(Instant::now());
+        assert!(app_starting(&shared));
+        send_hello_without_app(&shared, Some("req-2"), app_starting(&shared));
+        let frames = browser_frames(&buffer);
+        assert_eq!(frames[0]["payload"]["appStarting"], true);
+        // An old launch no longer counts as starting.
+        *shared.launched_at.lock().unwrap() =
+            Some(Instant::now() - STARTING_WINDOW - Duration::from_secs(1));
+        assert!(!app_starting(&shared));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn expired_request_emits_app_timeout_and_abandons_writer() {
+        let (shared, buffer) = test_shared();
+        shared.generation.store(1, Ordering::SeqCst);
+        *shared.writer.lock().unwrap() = Some(WriterConn {
+            gen: 1,
+            pipe: dummy_pipe(),
+        });
+        register_pending(
+            &shared,
+            "slow-1",
+            1,
+            Instant::now() - Duration::from_millis(1),
+        );
+        expire_pending(&shared, Instant::now());
+        let frames = browser_frames(&buffer);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0]["type"], "error");
+        assert_eq!(frames[0]["id"], "slow-1");
+        assert_eq!(frames[0]["payload"]["code"], "APP_TIMEOUT");
+        assert!(shared.writer.lock().unwrap().is_none());
+        // The late reply for the expired request is dropped.
+        handle_app_frame(
+            &shared,
+            br#"{"v":1,"type":"probe","id":"slow-1","payload":{}}"#.to_vec(),
+        );
+        assert_eq!(browser_frames(&buffer).len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn forward_to_app_times_out_when_app_never_reads() {
+        use std::os::unix::net::UnixStream;
+        let (shared, buffer) = test_shared();
+        let (writer, _app_side) = UnixStream::pair().unwrap();
+        // A 4 MiB frame fills the default socket buffer and blocks while
+        // nobody reads the peer.
+        let gen = 7;
+        shared.generation.store(gen, Ordering::SeqCst);
+        *shared.writer.lock().unwrap() = Some(WriterConn {
+            gen,
+            pipe: Pipe::Unix(writer),
+        });
+        let body = vec![b'x'; MAX_APP_FRAME];
+        let started = Instant::now();
+        let outcome = forward_to_app(
+            &shared,
+            &body,
+            gen,
+            Instant::now() + Duration::from_millis(150),
+        );
+        assert!(matches!(outcome, Err(ForwardError::Timeout)));
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(browser_frames(&buffer).is_empty());
     }
 }
