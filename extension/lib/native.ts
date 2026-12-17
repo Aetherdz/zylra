@@ -13,10 +13,34 @@ import {
   type ProbeResult,
 } from './protocol';
 
+export type HostFailure = 'missing' | 'forbidden' | 'unknown';
+
+/** Hello fallback: the host answers within 3 s, so 15 s is only a safety net. */
+const HELLO_TIMEOUT_MS = 15000;
+/** Probe timeout (host deadline is 20 s). */
+const PROBE_TIMEOUT_MS = 25000;
+
+export const BRIDGE_DID_NOT_ANSWER = 'the bridge did not answer — reinstall the bridge';
+
 export class HostMissingError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'HostMissingError';
+  }
+}
+
+export class HostForbiddenError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'HostForbiddenError';
+  }
+}
+
+/** The bridge exists (Chrome launched it) but did not answer validly (D6). */
+export class AppUnavailableError extends Error {
+  constructor(message: string = BRIDGE_DID_NOT_ANSWER) {
+    super(message);
+    this.name = 'AppUnavailableError';
   }
 }
 
@@ -25,6 +49,37 @@ export class ProtocolTimeoutError extends Error {
     super(`timed out waiting for ${type}`);
     this.name = 'ProtocolTimeoutError';
   }
+}
+
+/**
+ * Chrome's documented native-messaging error strings, mapped to the three
+ * states the UI must tell apart (D6). `missing` means install the bridge;
+ * `forbidden` means the extension id is not in allowed_origins; `unknown`
+ * means the bridge is present but did not answer.
+ */
+export const BRIDGE_HINTS: ReadonlyArray<{ pattern: string; kind: HostFailure }> = [
+  { pattern: 'access to the specified native messaging host is forbidden', kind: 'forbidden' },
+  { pattern: 'access forbidden', kind: 'forbidden' },
+  { pattern: 'specified native messaging host not found', kind: 'missing' },
+  { pattern: 'native messaging host not found', kind: 'missing' },
+  { pattern: 'not found', kind: 'missing' },
+  { pattern: 'not registered', kind: 'missing' },
+  { pattern: 'not installed', kind: 'missing' },
+  { pattern: 'no such native application', kind: 'missing' },
+  { pattern: 'does not exist', kind: 'missing' },
+  { pattern: 'failed to start native messaging host', kind: 'unknown' },
+  { pattern: 'failed to start', kind: 'unknown' },
+  { pattern: 'error when communicating with the native messaging host', kind: 'unknown' },
+  { pattern: 'error when communicating', kind: 'unknown' },
+  { pattern: 'native host has exited', kind: 'unknown' },
+];
+
+export function classifyHostError(message: string): HostFailure {
+  const text = (message || '').toLowerCase();
+  for (const hint of BRIDGE_HINTS) {
+    if (text.includes(hint.pattern)) return hint.kind;
+  }
+  return 'unknown';
 }
 
 type Pending = {
@@ -41,24 +96,17 @@ function randomId(): string {
   return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-function isMissingHost(message: string): boolean {
-  const text = message.toLowerCase();
-  return (
-    text.includes('not found') ||
-    text.includes('not installed') ||
-    text.includes('forbidden') ||
-    text.includes('no such native application') ||
-    text.includes('does not exist')
-  );
-}
-
-class NativeClient {
+export class NativeClient {
   private port: Browser.runtime.Port | null = null;
   private connecting: Promise<void> | null = null;
   private pending = new Map<string, Pending>();
   private listeners = new Set<EventListener>();
   private lastErrorText = '';
   private hello: HelloAck | null = null;
+  private failureKind: HostFailure | null = null;
+  private hostSeen = false;
+  /** Bumped by drop() so a late open() can never clobber newer state (Imp 5). */
+  private generation = 0;
 
   get lastError(): string {
     return this.lastErrorText;
@@ -66,6 +114,27 @@ class NativeClient {
 
   get helloInfo(): HelloAck | null {
     return this.hello;
+  }
+
+  get appRunning(): boolean {
+    return this.hello?.appRunning === true;
+  }
+
+  get appStarting(): boolean {
+    return !this.appRunning && this.hello?.appStarting === true;
+  }
+
+  get hostFailure(): HostFailure | null {
+    return this.failureKind;
+  }
+
+  get hostPresent(): boolean {
+    if (this.failureKind === 'missing') return false;
+    return this.port !== null || this.failureKind !== null;
+  }
+
+  get connected(): boolean {
+    return this.port !== null && this.hello !== null;
   }
 
   onEvent(listener: EventListener): () => void {
@@ -91,11 +160,26 @@ class NativeClient {
     }
   }
 
+  private clearPort(port: Browser.runtime.Port) {
+    if (this.port !== port) return;
+    this.port = null;
+    this.hello = null;
+    this.hostSeen = false;
+    try {
+      port.disconnect();
+    } catch {
+      // Already gone.
+    }
+  }
+
   private attach(port: Browser.runtime.Port) {
     port.onMessage.addListener((message: unknown) => {
+      // A stale port must not resolve requests or emit events for a new one.
+      if (this.port !== port) return;
       if (!message || typeof message !== 'object') return;
       const envelope = message as Envelope;
       if (!envelope.type) return;
+      this.hostSeen = true;
       if (envelope.id) {
         const pending = this.pending.get(envelope.id);
         if (!pending) return;
@@ -103,71 +187,47 @@ class NativeClient {
         clearTimeout(pending.timer);
         if (envelope.type === 'error') {
           const payload = envelope.payload as { code?: string; message?: string } | undefined;
-          pending.reject(new Error(payload?.message || payload?.code || 'host error'));
+          const error = new Error(payload?.message || payload?.code || 'host error') as Error & {
+            code?: string;
+          };
+          error.code = payload?.code;
+          pending.reject(error);
         } else {
           pending.resolve(envelope.payload);
         }
         return;
       }
+      // D7: clear stale appRunning before anyone sees the event.
+      if (envelope.type === 'appClosed' || envelope.type === 'disconnected') {
+        this.hello = null;
+      }
       this.emit(envelope);
     });
 
     port.onDisconnect.addListener(() => {
+      // Port-identity guard: drop() or a newer connection already replaced us.
+      if (this.port !== port) return;
       const message = browser.runtime.lastError?.message || 'native host disconnected';
+      const kind = classifyHostError(message);
       this.lastErrorText = message;
       this.port = null;
       this.connecting = null;
       this.hello = null;
-      const missing = isMissingHost(message);
-      this.failAll(message);
-      this.emit({ v: 1, type: missing ? 'hostMissing' : 'disconnected', payload: { message } });
+      this.hostSeen = false;
+      this.failureKind = kind;
+      this.failAll(kind === 'unknown' ? BRIDGE_DID_NOT_ANSWER : message);
+      const type =
+        kind === 'missing' ? 'hostMissing' : kind === 'forbidden' ? 'hostForbidden' : 'disconnected';
+      this.emit({ v: 1, type, payload: { message } });
     });
   }
 
-  private async open(): Promise<void> {
-    let port: Browser.runtime.Port;
-    try {
-      port = browser.runtime.connectNative(HOST_NAME);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.lastErrorText = message;
-      throw new HostMissingError(message);
-    }
-    this.port = port;
-    this.attach(port);
-
-    try {
-      const ack = (await this.send('hello', {
-        extVersion: browser.runtime.getManifest().version,
-        browser: navigator.userAgent.includes('Firefox') ? 'firefox' : 'chromium',
-        protocol: PROTOCOL_VERSION,
-      }, 60000)) as HelloAck;
-      this.hello = ack;
-      this.lastErrorText = '';
-    } catch (error) {
-      this.port?.disconnect();
-      this.port = null;
-      const message = error instanceof Error ? error.message : String(error);
-      // Chromium reports a missing host as an immediate disconnect, not as a
-      // synchronous throw, so classify the message here as well.
-      if (isMissingHost(message)) throw new HostMissingError(message);
-      throw new Error(`Zylra desktop app did not answer (${message})`);
-    }
-  }
-
-  async ready(): Promise<void> {
-    if (this.port) return;
-    if (!this.connecting) {
-      this.connecting = this.open().finally(() => {
-        this.connecting = null;
-      });
-    }
-    return this.connecting;
-  }
-
-  private send(type: string, payload: unknown, timeoutMs: number): Promise<unknown> {
-    const port = this.port;
-    if (!port) return Promise.reject(new Error('native host is not connected'));
+  private sendOn(
+    port: Browser.runtime.Port,
+    type: string,
+    payload: unknown,
+    timeoutMs: number,
+  ): Promise<unknown> {
     const id = randomId();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -185,16 +245,142 @@ class NativeClient {
     });
   }
 
+  private send(type: string, payload: unknown, timeoutMs: number): Promise<unknown> {
+    const port = this.port;
+    if (!port) return Promise.reject(new Error('native host is not connected'));
+    return this.sendOn(port, type, payload, timeoutMs);
+  }
+
+  private async handshake(port: Browser.runtime.Port, gen: number): Promise<HelloAck> {
+    const ack = (await this.sendOn(
+      port,
+      'hello',
+      {
+        extVersion: browser.runtime.getManifest().version,
+        browser: navigator.userAgent.includes('Firefox') ? 'firefox' : 'chromium',
+        protocol: PROTOCOL_VERSION,
+      },
+      HELLO_TIMEOUT_MS,
+    )) as HelloAck;
+    if (gen !== this.generation || this.port !== port) {
+      throw new AppUnavailableError('connection was replaced');
+    }
+    return ack;
+  }
+
+  /** Throws the classified error and records the host state (never returns). */
+  private recordFailure(message: string): never {
+    const kind = classifyHostError(message);
+    this.lastErrorText = message;
+    this.failureKind = kind;
+    if (kind === 'missing') throw new HostMissingError(message);
+    if (kind === 'forbidden') throw new HostForbiddenError(message);
+    throw new AppUnavailableError(BRIDGE_DID_NOT_ANSWER);
+  }
+
+  private async open(): Promise<void> {
+    const gen = this.generation;
+    let port: Browser.runtime.Port;
+    try {
+      port = browser.runtime.connectNative(HOST_NAME);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (gen !== this.generation) throw new AppUnavailableError('connection was replaced');
+      this.recordFailure(message);
+    }
+    if (gen !== this.generation) {
+      try {
+        port.disconnect();
+      } catch {
+        // Ignore.
+      }
+      throw new AppUnavailableError('connection was replaced');
+    }
+    this.port = port;
+    this.attach(port);
+    try {
+      const ack = await this.handshake(port, gen);
+      if (gen !== this.generation || this.port !== port) return;
+      this.hello = ack;
+      this.lastErrorText = '';
+      this.failureKind = null;
+      this.hostSeen = true;
+    } catch (error) {
+      if (gen !== this.generation || this.port !== port) {
+        if (this.port !== port) {
+          try {
+            port.disconnect();
+          } catch {
+            // Ignore.
+          }
+        }
+        throw error;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      const kind = classifyHostError(message);
+      // missing / forbidden: the host is unusable; unknown: the bridge is
+      // present but did not answer, so keep the live port for the next
+      // handshake instead of spawning another host process (D6).
+      if (kind === 'missing' || kind === 'forbidden') this.clearPort(port);
+      this.recordFailure(message);
+    }
+  }
+
+  /** Re-sends hello on an already open port (D2 retry, D7 reconnect). */
+  private async rehandshake(): Promise<void> {
+    const port = this.port;
+    if (!port) return;
+    const gen = this.generation;
+    try {
+      const ack = await this.handshake(port, gen);
+      if (gen !== this.generation || this.port !== port) return;
+      this.hello = ack;
+      this.lastErrorText = '';
+      this.failureKind = null;
+      this.hostSeen = true;
+    } catch (error) {
+      if (gen !== this.generation || this.port !== port) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      const kind = classifyHostError(message);
+      if (kind === 'missing' || kind === 'forbidden') this.clearPort(port);
+      this.recordFailure(message);
+    }
+  }
+
+  async ready(): Promise<void> {
+    if (this.port && this.hello?.appRunning === true) return;
+    if (this.connecting) return this.connecting;
+    const promise = this.port ? this.rehandshake() : this.open();
+    this.connecting = promise;
+    const clear = () => {
+      if (this.connecting === promise) this.connecting = null;
+    };
+    promise.then(clear, clear);
+    return promise;
+  }
+
   async request<T>(type: string, payload?: unknown, timeoutMs = 45000): Promise<T> {
     await this.ready();
     return (await this.send(type, payload, timeoutMs)) as T;
   }
 
   drop() {
-    this.port?.disconnect();
+    this.generation += 1;
+    const port = this.port;
     this.port = null;
     this.hello = null;
     this.connecting = null;
+    this.lastErrorText = '';
+    this.failureKind = null;
+    this.hostSeen = false;
+    this.failAll('connection dropped');
+    if (port) {
+      try {
+        port.disconnect();
+      } catch {
+        // Already gone.
+      }
+    }
   }
 }
 
@@ -203,7 +389,7 @@ export const native = new NativeClient();
 /// A probe is a convenience: the engine extracts the same metadata again when
 /// it downloads. Cap it so a slow extractor cannot pin the popup for a minute.
 export async function probe(url: string): Promise<ProbeResult> {
-  return native.request<ProbeResult>('probe', { url }, 12000);
+  return native.request<ProbeResult>('probe', { url }, PROBE_TIMEOUT_MS);
 }
 
 export async function enqueue(request: EnqueueRequest): Promise<{ jobId: number; duplicate?: boolean }> {

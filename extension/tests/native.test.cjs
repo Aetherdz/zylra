@@ -1,0 +1,289 @@
+// Unit tests for extension/lib/native.ts (D6, D7, D2 reconnect, Imp 5, D11).
+// Compiled to CommonJS by tests/run.sh; the browser mock is installed before
+// the module (and wxt/browser) is loaded.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const runtime = {
+  id: 'test-extension',
+  lastError: undefined,
+  getManifest: () => ({ version: '1.0.3' }),
+  connectCalls: 0,
+  connectNative: () => {
+    throw new Error('connectNative not stubbed');
+  },
+};
+globalThis.browser = { runtime };
+globalThis.navigator = globalThis.navigator || { userAgent: 'test' };
+
+const nativeLib = require('./.out/lib/native.js');
+const {
+  NativeClient,
+  HostMissingError,
+  HostForbiddenError,
+  AppUnavailableError,
+  BRIDGE_HINTS,
+  classifyHostError,
+  BRIDGE_DID_NOT_ANSWER,
+} = nativeLib;
+
+function makePort({ onPost } = {}) {
+  const messageListeners = [];
+  const disconnectListeners = [];
+  const port = {
+    posted: [],
+    disconnected: false,
+    onMessage: { addListener: (fn) => messageListeners.push(fn) },
+    onDisconnect: { addListener: (fn) => disconnectListeners.push(fn) },
+    postMessage(msg) {
+      port.posted.push(msg);
+      if (onPost) onPost(msg, port);
+    },
+    disconnect() {
+      port.disconnected = true;
+    },
+    emit(msg) {
+      for (const fn of messageListeners) fn(msg);
+    },
+    fireDisconnect() {
+      for (const fn of disconnectListeners) fn();
+    },
+  };
+  return port;
+}
+
+function helloAck(overrides = {}) {
+  return {
+    appVersion: '0.5.4',
+    protocol: { min: 1, max: 1 },
+    appRunning: true,
+    hostVersion: '1.0.3',
+    appStarting: false,
+    ...overrides,
+  };
+}
+
+function respond(port, msg, payload, type = msg.type) {
+  port.emit({ v: 1, type, id: msg.id, payload });
+}
+
+test('D6: BRIDGE_HINTS contains the generic Chrome message', () => {
+  assert.ok(
+    BRIDGE_HINTS.some((hint) => hint.pattern === 'error when communicating with the native messaging host'),
+  );
+});
+
+test('D6: classifyHostError is table-driven', () => {
+  const cases = [
+    ['Specified native messaging host not found.', 'missing'],
+    ['com.zylra.bridge is not registered', 'missing'],
+    ['No such native application com.zylra.bridge', 'missing'],
+    ['Access to the specified native messaging host is forbidden.', 'forbidden'],
+    ['Failed to start native messaging host.', 'unknown'],
+    ['Error when communicating with the native messaging host.', 'unknown'],
+    ['Native host has exited.', 'unknown'],
+  ];
+  for (const [message, expected] of cases) {
+    assert.equal(classifyHostError(message), expected, message);
+  }
+});
+
+test('D6: missing host throws HostMissingError', async () => {
+  runtime.connectCalls = 0;
+  runtime.connectNative = () => {
+    runtime.connectCalls += 1;
+    throw new Error('Specified native messaging host not found.');
+  };
+  const client = new NativeClient();
+  await assert.rejects(() => client.ready(), HostMissingError);
+  assert.equal(client.hostFailure, 'missing');
+  assert.equal(client.hostPresent, false);
+});
+
+test('D6: forbidden host gets its own state', async () => {
+  runtime.connectNative = () => {
+    throw new Error('Access to the specified native messaging host is forbidden.');
+  };
+  const client = new NativeClient();
+  await assert.rejects(() => client.ready(), HostForbiddenError);
+  assert.equal(client.hostFailure, 'forbidden');
+  assert.equal(client.hostPresent, true);
+});
+
+test('D6: bridge present but not answering keeps the live port and own wording', async () => {
+  let connects = 0;
+  let answer = false;
+  const port = makePort({
+    onPost(msg) {
+      if (msg.type !== 'hello') return;
+      if (answer) respond(port, msg, helloAck());
+      else {
+        port.emit({
+          v: 1,
+          type: 'error',
+          id: msg.id,
+          payload: { code: 'UNKNOWN', message: 'Error when communicating with the native messaging host.' },
+        });
+      }
+    },
+  });
+  runtime.connectNative = () => {
+    connects += 1;
+    return port;
+  };
+  const client = new NativeClient();
+  await assert.rejects(() => client.ready(), (error) => {
+    assert.ok(error instanceof AppUnavailableError);
+    assert.equal(error.message, BRIDGE_DID_NOT_ANSWER);
+    return true;
+  });
+  assert.equal(client.hostFailure, 'unknown');
+  assert.equal(client.hostPresent, true);
+  // The port was kept: the next ready() re-sends hello on the same port.
+  answer = true;
+  await client.ready();
+  assert.equal(connects, 1);
+  assert.equal(port.posted.filter((m) => m.type === 'hello').length, 2);
+  assert.equal(client.appRunning, true);
+});
+
+test('D7: appClosed and disconnected envelopes clear hello before emitting and re-handshake next request', async () => {
+  const port = makePort({
+    onPost(msg, p) {
+      if (msg.type === 'hello') respond(p, msg, helloAck());
+      else if (msg.type === 'listJobs') respond(p, msg, { jobs: [] });
+    },
+  });
+  let connects = 0;
+  runtime.connectNative = () => {
+    connects += 1;
+    return port;
+  };
+  const client = new NativeClient();
+  const events = [];
+  client.onEvent((event) => events.push(event));
+  await client.ready();
+  assert.equal(client.appRunning, true);
+
+  port.emit({ v: 1, type: 'appClosed', payload: { message: 'the app closed' } });
+  assert.equal(client.helloInfo, null);
+  assert.equal(client.appRunning, false);
+  assert.equal(events.at(-1).type, 'appClosed');
+
+  await client.request('listJobs');
+  const types = port.posted.map((m) => m.type);
+  assert.ok(types.filter((type) => type === 'hello').length === 2);
+  assert.equal(connects, 1);
+
+  port.emit({ v: 1, type: 'disconnected', payload: { message: 'gone' } });
+  assert.equal(client.helloInfo, null);
+  assert.equal(client.appRunning, false);
+});
+
+test('D2: ready() re-sends hello on the live port while the app is starting', async () => {
+  let hellos = 0;
+  const port = makePort({
+    onPost(msg, p) {
+      if (msg.type !== 'hello') return;
+      hellos += 1;
+      if (hellos === 1) respond(p, msg, helloAck({ appRunning: false, appStarting: true, appVersion: '' }));
+      else respond(p, msg, helloAck({ appRunning: true }));
+    },
+  });
+  let connects = 0;
+  runtime.connectNative = () => {
+    connects += 1;
+    return port;
+  };
+  const client = new NativeClient();
+  await client.ready();
+  assert.equal(client.appRunning, false);
+  assert.equal(client.appStarting, true);
+  assert.equal(client.helloInfo.hostVersion, '1.0.3');
+  await client.ready();
+  assert.equal(client.appRunning, true);
+  assert.equal(client.appStarting, false);
+  assert.equal(connects, 1);
+  assert.equal(port.posted.filter((m) => m.type === 'hello').length, 2);
+});
+
+test('Imp 5: drop() racing open() cannot clobber the new port or hello', async () => {
+  const first = makePort(); // manual: hello never answered until we emit late
+  const second = makePort({
+    onPost(msg, p) {
+      if (msg.type === 'hello') respond(p, msg, helloAck({ appVersion: 'new' }));
+      else if (msg.type === 'listJobs') respond(p, msg, { jobs: [] });
+    },
+  });
+  const ports = [first, second];
+  let connects = 0;
+  runtime.connectNative = () => {
+    connects += 1;
+    return ports[connects - 1];
+  };
+  const client = new NativeClient();
+  const firstReady = client.ready();
+  assert.equal(connects, 1);
+  assert.equal(first.posted[0].type, 'hello');
+  const lateHelloId = first.posted[0].id;
+
+  client.drop();
+  const switched = firstReady.then(
+    () => 'resolved',
+    () => 'rejected',
+  );
+  await client.ready();
+  assert.equal(connects, 2);
+  assert.equal(client.helloInfo.appVersion, 'new');
+  assert.equal(await switched, 'rejected');
+  assert.equal(first.disconnected, true);
+
+  // Late reply on the old port must be ignored.
+  first.emit({
+    v: 1,
+    type: 'hello',
+    id: lateHelloId,
+    payload: helloAck({ appVersion: 'old' }),
+  });
+  assert.equal(client.helloInfo.appVersion, 'new');
+  first.emit({ v: 1, type: 'appClosed', payload: {} });
+  assert.equal(client.appRunning, true);
+  // A new request still posts on the second port.
+  await client.request('listJobs');
+  assert.equal(second.posted.at(-1).type, 'listJobs');
+});
+
+test('D11: disconnect reconnects lazily on the next request, not eagerly', async () => {
+  let connects = 0;
+  const makeConnected = () =>
+    makePort({
+      onPost(msg, p) {
+        if (msg.type === 'hello') respond(p, msg, helloAck());
+        else if (msg.type === 'listJobs') respond(p, msg, { jobs: [] });
+      },
+    });
+  const ports = [makeConnected(), makeConnected()];
+  runtime.connectNative = () => {
+    const port = ports[connects];
+    connects += 1;
+    return port;
+  };
+  const client = new NativeClient();
+  const events = [];
+  client.onEvent((event) => events.push(event));
+  await client.ready();
+  assert.equal(connects, 1);
+
+  runtime.lastError = { message: 'Native host has exited.' };
+  ports[0].fireDisconnect();
+  runtime.lastError = undefined;
+  assert.equal(connects, 1, 'must not reconnect eagerly');
+  assert.equal(events.at(-1).type, 'disconnected');
+  assert.equal(client.hostFailure, 'unknown');
+  assert.equal(client.hostPresent, true);
+
+  const result = await client.request('listJobs');
+  assert.deepEqual(result, { jobs: [] });
+  assert.equal(connects, 2);
+  assert.equal(client.appRunning, true);
+});

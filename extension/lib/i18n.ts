@@ -32,6 +32,17 @@ const en: Dict = {
   online: 'Connected',
   offline: 'Zylra is not running',
   connecting: 'Connecting…',
+  starting: 'Starting…',
+  startingBody: 'Zylra is opening. This takes a few seconds.',
+  checking: 'Checking…',
+  appUnavailableTitle: 'Zylra is not running',
+  appUnavailableBody: 'Open Zylra, then press “Check again”.',
+  bridgeNotAnsweringTitle: 'The bridge did not answer',
+  bridgeNotAnsweringBody:
+    'The bridge did not answer — reinstall the bridge from Zylra (Extension → Add to browser).',
+  hostForbiddenTitle: 'This extension cannot use the bridge',
+  hostForbiddenBody:
+    'The extension id is not in the bridge’s allowed origin list. Reinstall the bridge from Zylra.',
   hostMissingTitle: 'Zylra desktop app not found',
   hostMissingBody:
     'Open the Zylra desktop app, go to Extension, and press “Add to browser”. That installs the bridge, adds this extension and pins its icon. The extension only talks to the app on this computer.',
@@ -113,6 +124,17 @@ const ar: Dict = {
   online: 'متصل',
   offline: 'زيلرا غير مشغّل',
   connecting: 'جارٍ الاتصال…',
+  starting: 'جارٍ التشغيل…',
+  startingBody: 'زيلرا قيد الفتح. يستغرق ذلك بضع ثوانٍ.',
+  checking: 'جارٍ التحقق…',
+  appUnavailableTitle: 'زيلرا غير مشغّل',
+  appUnavailableBody: 'افتح زيلرا ثم اضغط «تحقق مرة أخرى».',
+  bridgeNotAnsweringTitle: 'لم يستجب الجسر',
+  bridgeNotAnsweringBody:
+    'لم يستجب الجسر — أعد تثبيت الجسر من زيلرا (الإضافة ← أضفها إلى المتصفح).',
+  hostForbiddenTitle: 'هذه الإضافة لا تستطيع استخدام الجسر',
+  hostForbiddenBody:
+    'معرّف الإضافة غير موجود في قائمة الأصول المسموح بها للجسر. أعد تثبيت الجسر من زيلرا.',
   hostMissingTitle: 'لم يُعثر على تطبيق زيلرا المكتبي',
   hostMissingBody:
     'افتح تطبيق زيلرا المكتبي ثم الإضافة ← «أضفها إلى المتصفح». يثبّت ذلك الجسر ويضيف الإضافة ويثبّت أيقونتها. الإضافة تتحدث مع التطبيق على هذا الجهاز فقط.',

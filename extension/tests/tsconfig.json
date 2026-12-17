@@ -1,0 +1,17 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "./.out",
+    "rootDir": "..",
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "verbatimModuleSyntax": false,
+    "allowImportingTsExtensions": false,
+    "types": ["node"],
+    "paths": {
+      "wxt/browser": ["../node_modules/wxt/dist/browser.d.mts"]
+    }
+  },
+  "include": ["../lib/native.ts", "../lib/protocol.ts"]
+}

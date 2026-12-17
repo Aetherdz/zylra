@@ -64,6 +64,19 @@ let jobs = new Map<number, Job>();
 let renderQueued = false;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let probing = false;
+let startPollTimer: number | null = null;
+let startPollSince = 0;
+let jobsPollTimer: number | null = null;
+
+type NoticeKind =
+  | 'starting'
+  | 'hostMissing'
+  | 'hostForbidden'
+  | 'bridgeNotAnswering'
+  | 'appUnavailable'
+  | 'probe'
+  | null;
+let noticeKind: NoticeKind = null;
 
 /// A probe result is reusable for the actual download, so reopening the popup
 /// on the same page must not pay for the extraction again.
@@ -124,7 +137,7 @@ function toast(message: string) {
   dom.toast.textContent = message;
   dom.toast.classList.add('show');
   if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => dom.toast.classList.remove('show'), 2200);
+  toastTimer = setTimeout(() => dom.toast.classList.remove('show'), 3200);
 }
 
 function setBusy(busy: boolean) {
@@ -143,7 +156,9 @@ function showNotice(options: {
   retry?: boolean;
   more?: string;
   moreHref?: string;
+  kind?: NoticeKind;
 }) {
+  noticeKind = options.kind ?? null;
   dom.notice.classList.remove('hidden');
   dom.noticeTitle.textContent = options.title;
   dom.noticeBody.textContent = options.body;
@@ -162,7 +177,173 @@ function showNotice(options: {
 }
 
 function hideNotice() {
+  noticeKind = null;
   dom.notice.classList.add('hidden');
+}
+
+function stopStartingPoll() {
+  if (startPollTimer !== null) {
+    clearInterval(startPollTimer);
+    startPollTimer = null;
+  }
+}
+
+function ensureStartingPoll() {
+  if (startPollTimer !== null) return;
+  startPollSince = Date.now();
+  startPollTimer = window.setInterval(() => {
+    if (Date.now() - startPollSince > 15000) {
+      stopStartingPoll();
+      showNotice({
+        title: t('appUnavailableTitle'),
+        body: t('appUnavailableBody'),
+        retry: true,
+        more: t('openOptions'),
+        kind: 'appUnavailable',
+      });
+      return;
+    }
+    // Ask the background to re-send hello on the live port (D2).
+    void refreshStatus();
+  }, 500);
+}
+
+function applyStatus(status: StatusPayload) {
+  if (status.hostMissing) {
+    stopStartingPoll();
+    setOnline(false);
+    showNotice({
+      title: t('hostMissingTitle'),
+      body: t('hostMissingBody'),
+      retry: true,
+      more: t('openOptions'),
+      kind: 'hostMissing',
+    });
+    return;
+  }
+  if (status.hostForbidden) {
+    stopStartingPoll();
+    setOnline(false);
+    showNotice({
+      title: t('hostForbiddenTitle'),
+      body: t('hostForbiddenBody'),
+      retry: true,
+      more: t('openOptions'),
+      kind: 'hostForbidden',
+    });
+    return;
+  }
+  if (status.appRunning) {
+    stopStartingPoll();
+    setOnline(true);
+    if (noticeKind === 'starting' || noticeKind === 'appUnavailable') hideNotice();
+    if (!probeResult && !probing && pageUrl && isHttp(pageUrl)) void analyze(pageUrl);
+    return;
+  }
+  if (status.appStarting) {
+    setOnline(false);
+    showNotice({
+      title: t('starting'),
+      body: t('startingBody'),
+      kind: 'starting',
+    });
+    ensureStartingPoll();
+    return;
+  }
+  stopStartingPoll();
+  setOnline(false);
+  if (status.hostFailure === 'unknown' || /bridge did not answer/i.test(status.lastError)) {
+    showNotice({
+      title: t('bridgeNotAnsweringTitle'),
+      body: t('bridgeNotAnsweringBody'),
+      retry: true,
+      more: t('openOptions'),
+      kind: 'bridgeNotAnswering',
+    });
+  } else if (status.hostPresent || status.connected) {
+    showNotice({
+      title: t('appUnavailableTitle'),
+      body: t('appUnavailableBody'),
+      retry: true,
+      kind: 'appUnavailable',
+    });
+  }
+}
+
+async function refreshStatus() {
+  try {
+    const status = await bg<StatusPayload>('status');
+    applyStatus(status);
+  } catch {
+    // The notice already reflects the failure state.
+  }
+}
+
+function syncJobsPolling() {
+  if (document.hidden) {
+    if (jobsPollTimer !== null) {
+      clearInterval(jobsPollTimer);
+      jobsPollTimer = null;
+    }
+    return;
+  }
+  if (jobsPollTimer === null) {
+    jobsPollTimer = window.setInterval(() => {
+      if (!document.hidden) void refreshJobs();
+    }, 2000);
+  }
+}
+
+function showErrorNotice(error: unknown): boolean {
+  const code = (error as { code?: string }).code;
+  if (code === 'HOST_MISSING') {
+    stopStartingPoll();
+    setOnline(false);
+    showNotice({
+      title: t('hostMissingTitle'),
+      body: t('hostMissingBody'),
+      retry: true,
+      more: t('openOptions'),
+      kind: 'hostMissing',
+    });
+    return true;
+  }
+  if (code === 'HOST_FORBIDDEN') {
+    stopStartingPoll();
+    setOnline(false);
+    showNotice({
+      title: t('hostForbiddenTitle'),
+      body: t('hostForbiddenBody'),
+      retry: true,
+      more: t('openOptions'),
+      kind: 'hostForbidden',
+    });
+    return true;
+  }
+  if (code === 'BRIDGE_UNKNOWN') {
+    stopStartingPoll();
+    setOnline(false);
+    showNotice({
+      title: t('bridgeNotAnsweringTitle'),
+      body: t('bridgeNotAnsweringBody'),
+      retry: true,
+      more: t('openOptions'),
+      kind: 'bridgeNotAnswering',
+    });
+    return true;
+  }
+  if (code === 'APP_UNAVAILABLE') {
+    stopStartingPoll();
+    setOnline(false);
+    showNotice({
+      title: t('appUnavailableTitle'),
+      body: t('appUnavailableBody'),
+      retry: true,
+      kind: 'appUnavailable',
+    });
+    return true;
+  }
+  return false;
 }
 
 function applyStaticText() {
@@ -449,16 +630,8 @@ async function analyze(url: string) {
     setOnline(true);
     void rememberProbe(url, result);
   } catch (error) {
-    const missing = (error as { code?: string }).code === 'HOST_MISSING';
-    const message = error instanceof Error ? error.message : String(error);
-    if (missing) {
-      showNotice({
-        title: t('hostMissingTitle'),
-        body: t('hostMissingBody'),
-        retry: true,
-        more: t('openOptions'),
-      });
-      setOnline(false);
+    if (showErrorNotice(error)) {
+      // Connection state notice replaces the target for now.
     } else {
       // The host answered but the page did not parse. Losing the cover image or
       // the format list must not block the download, so keep a usable target
@@ -476,6 +649,7 @@ async function analyze(url: string) {
         title: t('probeDegradedTitle'),
         body: t('probeDegradedBody'),
         retry: true,
+        kind: 'probe',
       });
       setOnline(true);
     }
@@ -510,7 +684,9 @@ async function download() {
     toast(result.duplicate ? t('duplicate') : t('started'));
     await refreshJobs();
   } catch (error) {
-    toast(shortError(error instanceof Error ? error.message : String(error)));
+    if (!showErrorNotice(error)) {
+      toast(shortError(error instanceof Error ? error.message : String(error)));
+    }
   } finally {
     dom.download.disabled = false;
   }
@@ -539,10 +715,15 @@ function onEvent(event: Envelope) {
     }
     queueRender();
   } else if (event.type === 'status') {
-    const status = event.payload as StatusPayload;
-    setOnline(status.connected);
-  } else if (event.type === 'hostMissing') {
+    applyStatus(event.payload as StatusPayload);
+  } else if (
+    event.type === 'hostMissing' ||
+    event.type === 'hostForbidden' ||
+    event.type === 'disconnected' ||
+    event.type === 'appClosed'
+  ) {
     setOnline(false);
+    stopStartingPoll();
   }
 }
 
@@ -571,6 +752,7 @@ async function init() {
     }
   });
   dom.retry.addEventListener('click', () => {
+    void refreshStatus();
     if (pageUrl) void analyze(pageUrl);
   });
   dom.more.addEventListener('click', () => {
@@ -581,6 +763,25 @@ async function init() {
   browser.runtime.onMessage.addListener((message) => {
     const data = message as BackgroundEvent | undefined;
     if (data?.scope === 'zylra' && data.kind === 'event') onEvent(data.event);
+  });
+
+  // Instant paint from the last status saved in session storage (D11), then
+  // ask the background for the live status; the worker connects lazily.
+  try {
+    const cached = await bg<StatusPayload>('cachedStatus');
+    if (cached) applyStatus(cached);
+  } catch {
+    // No cached status yet.
+  }
+  void refreshStatus();
+
+  document.addEventListener('visibilitychange', syncJobsPolling);
+  window.addEventListener('pagehide', () => {
+    stopStartingPoll();
+    if (jobsPollTimer !== null) {
+      clearInterval(jobsPollTimer);
+      jobsPollTimer = null;
+    }
   });
 
   const tab = await currentTab();
@@ -602,6 +803,7 @@ async function init() {
   // Never let metadata resolution hold the queue behind it.
   void analyze(pageUrl);
   await refreshJobs();
+  syncJobsPolling();
 }
 
 void init();

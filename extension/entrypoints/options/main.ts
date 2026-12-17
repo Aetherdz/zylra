@@ -70,26 +70,81 @@ async function load() {
   playlistSelect.value = settings.defaultPlaylist;
   notify.checked = settings.notifyOnComplete;
   language.value = settings.language;
-  void refreshStatus();
+  try {
+    const cached = await bg<StatusPayload>('cachedStatus');
+    if (cached) applyStatus(cached);
+  } catch {
+    // No cached status yet.
+  }
+  void refreshStatus(false);
 }
 
-async function refreshStatus() {
+let startingTimer: number | null = null;
+let startingSince = 0;
+let checking = false;
+
+function stopStartingPoll() {
+  if (startingTimer !== null) {
+    clearInterval(startingTimer);
+    startingTimer = null;
+  }
+}
+
+function applyStatus(status: StatusPayload) {
   const host = byId('diag-host');
   const app = byId('diag-app');
   const protocol = byId('diag-protocol');
   const error = byId('diag-error');
-  host.textContent = '—';
-  app.textContent = '—';
-  protocol.textContent = '—';
-  error.textContent = '—';
+  host.textContent = status.hostVersion || (status.hostMissing ? 'not installed' : '—');
+  app.textContent = status.appRunning
+    ? status.appVersion || '—'
+    : status.appStarting
+      ? t('starting')
+      : status.connected || status.hostPresent
+        ? 'not running'
+        : '—';
+  protocol.textContent = status.protocol ? `${status.protocol.min} – ${status.protocol.max}` : '—';
+  error.textContent = status.lastError || '—';
+
+  if (status.appRunning) {
+    stopStartingPoll();
+  } else if (status.appStarting) {
+    // Re-send hello every 500 ms for at most 15 s while the app opens (D2).
+    if (startingTimer === null) {
+      startingSince = Date.now();
+      startingTimer = window.setInterval(() => {
+        if (Date.now() - startingSince > 15000) {
+          stopStartingPoll();
+          return;
+        }
+        void refreshStatus(false);
+      }, 500);
+    }
+  } else {
+    stopStartingPoll();
+  }
+}
+
+async function refreshStatus(manual = false) {
+  if (manual) {
+    if (checking) return;
+    checking = true;
+    const button = byId<HTMLButtonElement>('refresh');
+    button.disabled = true;
+    button.textContent = t('checking');
+  }
   try {
     const status = await bg<StatusPayload>('status');
-    host.textContent = status.hostVersion || (status.hostMissing ? 'not installed' : '—');
-    app.textContent = status.appVersion || (status.connected ? '' : 'not running');
-    protocol.textContent = status.protocol ? `${status.protocol.min} – ${status.protocol.max}` : '—';
-    error.textContent = status.lastError || '—';
+    applyStatus(status);
   } catch (reason) {
-    error.textContent = reason instanceof Error ? reason.message : String(reason);
+    byId('diag-error').textContent = reason instanceof Error ? reason.message : String(reason);
+  } finally {
+    if (manual) {
+      checking = false;
+      const button = byId<HTMLButtonElement>('refresh');
+      button.disabled = false;
+      button.textContent = t('retry');
+    }
   }
 }
 
@@ -119,14 +174,15 @@ async function save() {
 }
 
 byId('save').addEventListener('click', () => void save());
-byId('refresh').addEventListener('click', () => void refreshStatus());
+byId('refresh').addEventListener('click', () => void refreshStatus(true));
 byId('open-app').addEventListener('click', async () => {
   try {
     await bg('openApp');
-    await refreshStatus();
+    await refreshStatus(false);
   } catch (reason) {
     byId('diag-error').textContent = reason instanceof Error ? reason.message : String(reason);
   }
 });
 
+window.addEventListener('pagehide', stopStartingPoll);
 void load();

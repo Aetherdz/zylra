@@ -3,8 +3,12 @@ import { browser } from 'wxt/browser';
 import { t, initI18n } from '../lib/i18n';
 import { getSettings } from '../lib/settings';
 import {
+  AppUnavailableError,
+  HostForbiddenError,
   HostMissingError,
+  ProtocolTimeoutError,
   cancelJob,
+  classifyHostError,
   enqueue,
   listJobs,
   native,
@@ -30,6 +34,7 @@ const PRESETS = [
 
 const RECENT_KEY = 'recent';
 const RECENT_LIMIT = 8;
+const STATUS_KEY = 'status';
 
 function isDownloadable(url: string | undefined): url is string {
   return !!url && /^https?:\/\//i.test(url);
@@ -97,21 +102,69 @@ function broadcast(event: Envelope) {
   });
 }
 
-function broadcastStatus(status: StatusPayload) {
-  broadcast({ v: 1, type: 'status', payload: status });
+type SessionArea = {
+  get(key: string): Promise<Record<string, unknown>>;
+  set(items: Record<string, unknown>): Promise<void>;
+};
+
+function sessionArea(): SessionArea | null {
+  try {
+    const area = (browser.storage as unknown as { session?: SessionArea }).session;
+    return area ?? null;
+  } catch {
+    return null;
+  }
 }
+
+let cachedStatus: StatusPayload | null = null;
+
+// Last status for instant paint after a worker restart (D11). The queue is
+// never persisted as job ids: `listJobs` asks the app (the source of truth).
+const hydration = (async () => {
+  try {
+    const area = sessionArea();
+    if (!area) return;
+    const stored = await area.get(STATUS_KEY);
+    const value = stored?.[STATUS_KEY];
+    if (value && typeof value === 'object') cachedStatus = value as StatusPayload;
+  } catch {
+    // Session storage is optional.
+  }
+})();
 
 function status(): StatusPayload {
   const hello = native.helloInfo;
   const message = native.lastError;
+  const kind = native.hostFailure ?? (message ? classifyHostError(message) : null);
   return {
-    connected: !!hello,
-    hostMissing: /not found|not installed|forbidden|no such native application/i.test(message),
+    connected: native.connected,
+    hostPresent: native.hostPresent,
+    appRunning: native.appRunning,
+    hostMissing: kind === 'missing',
     hostVersion: hello?.hostVersion ?? '',
     appVersion: hello?.appVersion ?? '',
     protocol: hello?.protocol ?? null,
     lastError: message,
+    hostForbidden: kind === 'forbidden',
+    appStarting: native.appStarting,
+    hostFailure: kind,
   };
+}
+
+function rememberStatus(payload: StatusPayload) {
+  cachedStatus = payload;
+  const area = sessionArea();
+  if (!area) return;
+  void area.set({ [STATUS_KEY]: payload }).catch(() => {
+    // Never fail a status request over storage.
+  });
+}
+
+function publishStatus(): StatusPayload {
+  const payload = status();
+  rememberStatus(payload);
+  broadcast({ v: 1, type: 'status', payload });
+  return payload;
 }
 
 native.onEvent((event) => {
@@ -128,8 +181,13 @@ native.onEvent((event) => {
     const payload = event.payload as JobErrorEvent;
     void notify(t('failed'), payload.message.slice(0, 180));
   }
-  if (event.type === 'hostMissing' || event.type === 'disconnected') {
-    broadcastStatus(status());
+  if (
+    event.type === 'hostMissing' ||
+    event.type === 'hostForbidden' ||
+    event.type === 'disconnected' ||
+    event.type === 'appClosed'
+  ) {
+    publishStatus();
   }
   broadcast(event);
 });
@@ -145,6 +203,7 @@ async function handleRequest(request: BackgroundRequest): Promise<unknown> {
       return null;
     }
     case 'listJobs':
+      // Queue jobs live in the app (source of truth), never persisted here.
       return listJobs();
     case 'reveal': {
       await revealFile(request.params.jobId);
@@ -154,15 +213,27 @@ async function handleRequest(request: BackgroundRequest): Promise<unknown> {
       await openApp();
       return null;
     }
-    case 'status':
+    case 'status': {
       try {
         await native.ready();
-      } catch (error) {
-        if (error instanceof HostMissingError) {
-          return { ...status(), hostMissing: true, lastError: error.message };
-        }
+      } catch {
+        // `status()` carries the classified failure (missing/forbidden/unknown).
       }
-      return status();
+      return publishStatus();
+    }
+    case 'cachedStatus': {
+      await hydration;
+      return cachedStatus ?? status();
+    }
+    case 'reconnect': {
+      native.drop();
+      try {
+        await native.ready();
+      } catch {
+        // `status()` carries the classified failure.
+      }
+      return publishStatus();
+    }
     case 'settingsChanged':
       await initI18n();
       await buildMenus();
@@ -229,23 +300,32 @@ export default defineBackground(() => {
       .then((data) => ({ ok: true, data }) satisfies BackgroundResponse)
       .catch((error: unknown) => {
         const text = error instanceof Error ? error.message : String(error);
-        const missing =
-          error instanceof HostMissingError ||
-          /not found|not installed|forbidden|no such native application|native messaging host/i.test(
-            text,
-          );
-        const code = missing
-          ? 'HOST_MISSING'
-          : /did not answer|APP_UNAVAILABLE|not connected|disconnected/i.test(text)
-            ? 'APP_UNAVAILABLE'
-            : 'UNKNOWN';
+        const hostCode = (error as { code?: string }).code;
+        let code:
+          | 'HOST_MISSING'
+          | 'HOST_FORBIDDEN'
+          | 'BRIDGE_UNKNOWN'
+          | 'APP_UNAVAILABLE'
+          | 'UNKNOWN' = 'UNKNOWN';
+        if (error instanceof HostMissingError) code = 'HOST_MISSING';
+        else if (error instanceof HostForbiddenError) code = 'HOST_FORBIDDEN';
+        else if (error instanceof AppUnavailableError) code = 'BRIDGE_UNKNOWN';
+        else if (error instanceof ProtocolTimeoutError) code = 'APP_UNAVAILABLE';
+        else if (/bridge did not answer/i.test(text)) code = 'BRIDGE_UNKNOWN';
+        else if (hostCode === 'APP_UNAVAILABLE' || hostCode === 'APP_TIMEOUT') {
+          code = 'APP_UNAVAILABLE';
+        } else if (/APP_UNAVAILABLE|APP_TIMEOUT|not connected|disconnected/i.test(text)) {
+          code = 'APP_UNAVAILABLE';
+        } else if (classifyHostError(text) === 'missing') code = 'HOST_MISSING';
+        else if (classifyHostError(text) === 'forbidden') code = 'HOST_FORBIDDEN';
         return { ok: false, error: text, code } satisfies BackgroundResponse;
       });
   });
 
   // Never connect here: a background service worker starts with the browser,
   // and an eager connect would launch the desktop app on every boot. The popup,
-  // options and onboarding pages connect on demand.
+  // options and onboarding pages connect on demand. `native.onDisconnect` only
+  // clears the port; the next request reconnects lazily (no reconnect loop).
 });
 
 export type { Job };

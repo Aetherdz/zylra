@@ -74,6 +74,8 @@ export interface HelloAck {
   protocol: { min: number; max: number };
   appRunning: boolean;
   hostVersion: string;
+  /** Additive host field: the app is starting after a launch we triggered. */
+  appStarting?: boolean;
 }
 
 export interface ListJobsResult {
