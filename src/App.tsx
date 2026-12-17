@@ -49,8 +49,8 @@ const DEFAULT_SETTINGS: Settings = {
   sponsorblockCategories: "sponsor,selfpromo,interaction",
   proxy: "",
   rateLimit: "",
-  theme: "dark",
-  accent: "brass",
+  theme: "light",
+  accent: "hum",
   density: "comfortable",
   maxConcurrentDownloads: 3,
   idmConnections: 12,
@@ -79,20 +79,30 @@ const storedLanguage: Language =
     ? "ar"
     : "en";
 
-const storedAccent = (): Accent => {
-  const value = window.localStorage.getItem("zylra-accent");
-  return value === "brass" ||
-    value === "emerald" ||
-    value === "sky" ||
-    value === "vermilion" ||
-    value === "cobalt"
-    ? value
-    : "brass";
+const ACCENT_VALUES: Accent[] = ["hum", "folio", "tenth", "argot"];
+const LEGACY_ACCENTS: Record<string, Accent> = {
+  brass: "hum",
+  emerald: "folio",
+  sky: "argot",
+  vermilion: "tenth",
+  cobalt: "hum",
 };
+
+function normalizeAccent(value: string | null): Accent {
+  if (value && (ACCENT_VALUES as string[]).includes(value)) {
+    return value as Accent;
+  }
+  return (value && LEGACY_ACCENTS[value]) || "hum";
+}
+
+const storedAccent = (): Accent =>
+  normalizeAccent(window.localStorage.getItem("zylra-accent"));
 
 const storedTheme = (): Theme => {
   const value = window.localStorage.getItem("zylra-theme");
-  return value === "light" || value === "system" ? value : "dark";
+  return value === "light" || value === "dark" || value === "system"
+    ? value
+    : "light";
 };
 
 const storedDensity = (): Density => {
@@ -423,16 +433,8 @@ export default function App() {
         const params = new URLSearchParams(window.location.search);
         if (params.has("demo")) {
           const languageParam = params.get("lang") === "ar" ? "ar" : "en";
-          const themeParam = params.get("theme") === "light" ? "light" : "dark";
-          const accentParam = params.get("accent");
-          const accentValue: Accent =
-            accentParam === "brass" ||
-            accentParam === "emerald" ||
-            accentParam === "sky" ||
-            accentParam === "vermilion" ||
-            accentParam === "cobalt"
-              ? accentParam
-              : "brass";
+          const themeParam = params.get("theme") === "dark" ? "dark" : "light";
+          const accentValue = normalizeAccent(params.get("accent"));
           const snapshot = demoSnapshot({
             language: languageParam,
             theme: themeParam,
@@ -882,7 +884,7 @@ export default function App() {
               role="group"
               aria-label={t("themeLabel")}
             >
-              {(["dark", "light", "system"] as Theme[]).map((value) => (
+              {(["light", "dark", "system"] as Theme[]).map((value) => (
                 <button
                   key={value}
                   type="button"

@@ -162,15 +162,8 @@ function contrast(a, b) {
   const [high, low] = l1 >= l2 ? [l1, l2] : [l2, l1];
   return (high + 0.05) / (low + 0.05);
 }
-function hex(color) {
-  return `#${color
-    .slice(0, 3)
-    .map((value) => Math.round(value).toString(16).padStart(2, "0"))
-    .join("")}`;
-}
-
 const base = declarationsFor((selector) => selector === ":root");
-const accents = ["brass", "emerald", "sky", "vermilion", "cobalt"];
+const accents = ["hum", "folio", "tenth", "argot"];
 const failures = [];
 const rows = [];
 
@@ -202,15 +195,6 @@ for (const theme of ["dark", "light"]) {
     const accentContrast = resolve("var(--accent-contrast)", vars);
     const accentSoft = over(resolve("var(--accent-soft)", vars), surface);
     const accentInk = resolve("var(--accent-ink)", vars);
-
-    if (theme === "light") {
-      for (const key of ["--bg", "--bg-deep", "--surface"]) {
-        const value = hex(resolve(`var(${key})`, vars));
-        if (value !== "#ffffff") {
-          failures.push(`light/${accent}: ${key} is ${value}, expected #ffffff`);
-        }
-      }
-    }
 
     const pairs = [
       ["text/bg", resolve("var(--text)", vars), bg, 7],

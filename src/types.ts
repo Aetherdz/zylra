@@ -4,7 +4,7 @@ export type Theme = "dark" | "light" | "system";
 
 export type Density = "comfortable" | "compact";
 
-export type Accent = "brass" | "emerald" | "sky" | "vermilion" | "cobalt";
+export type Accent = "hum" | "folio" | "tenth" | "argot";
 
 export type Engine = "auto" | "idm" | "ytdlp";
 

@@ -157,7 +157,7 @@ interactive preview of the interface at
 - **Player** — audio and video play inside Zylra over a token-gated range server,
   with playback speed and keyboard shortcuts.
 - **History** — completed items with local search, copy and direct playback.
-- **Settings** — folder picker, theme and accent controls, connection and
+- **Settings** — folder picker, theme and palette controls, connection and
   concurrency sliders, Turtle Mode, proxy, rate limits, tool installer and
   updater, and the signed app updater.
 
@@ -321,10 +321,11 @@ native host are both `1.0.3`: the host rejects unknown protocol versions, the
 Windows installer compares registry values exactly and reports the view that
 worked, extension status polls use a cache instead of spawning helpers, the
 popup stops polling when idle or hidden, and a signed CRX3 is verified before
-the update manifests move. The interface uses the Studio Graphite + Brass
-palette (warm dark surfaces, pure white light mode, no purple or glowing blue),
-adds a comfortable/compact density setting, and remembers playback position per
-file. This release ships extension `1.0.3` and host `1.0.3`; a Windows CI job
+the update manifests move. The interface switches between four palettes — Hum
+(soft grey and magenta, the default), Folio (warm paper and emerald), Tenth
+(plum and gold) and Argot (ink and spectrum) — each in light and dark planes.
+Light is the default and the theme choice persists, and the release also adds a
+comfortable/compact density setting and remembers playback position per file. This release ships extension `1.0.3` and host `1.0.3`; a Windows CI job
 runs the native tests and clippy, and the Windows control-plane benchmark runs
 by workflow dispatch.
 
@@ -351,15 +352,17 @@ Downloads also start sooner: a link is probed with one bounded range request
 ten minutes, and the probe key ignores tracking parameters and `youtu.be`
 shortcuts, so the preview and the transfer share one result. A host that never
 answers no longer blocks the start: the transfer begins on a single stream and
-reports its own size. The interface uses the Brass accent by default, with
-emerald, sky, vermilion and cobalt still selectable.
+reports its own size. The interface ships four switchable palettes — Hum
+(soft grey with magenta, the default), Folio (warm paper with emerald), Tenth
+(plum with gold) and Argot (monochrome ink with a spectrum) — each in light and
+dark planes. Light is the default and the theme choice is remembered.
 
 | Check | Result |
 | --- | :---: |
 | `cargo fmt --check` | ✅ |
 | `cargo clippy --all-targets -- -D warnings` | ✅ |
-| `cargo test` (108 tests, 1 ignored) | ✅ |
-| `npm run test:contrast` (dark and light themes) | ✅ |
+| `cargo test` (109 tests, 1 ignored) | ✅ |
+| `npm run test:contrast` (4 palettes, dark and light themes) | ✅ |
 | `node scripts/test-i18n-fallback.mjs` | ✅ |
 | `node scripts/check-extension-release.mjs` (signed CRX3) | ✅ |
 | Policy install end to end (`ext_policy` ignored test, real Chrome) | ✅ |

@@ -82,10 +82,10 @@ pub fn validate_max_concurrent(value: u32) -> Result<u32, String> {
 
 pub fn validate_theme(raw: &str) -> Result<String, String> {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "" | "dark" => Ok("dark".to_string()),
-        "light" => Ok("light".to_string()),
+        "" | "light" => Ok("light".to_string()),
+        "dark" => Ok("dark".to_string()),
         "system" => Ok("system".to_string()),
-        _ => Err("theme must be dark, light or system".to_string()),
+        _ => Err("theme must be light, dark or system".to_string()),
     }
 }
 
@@ -99,12 +99,11 @@ pub fn validate_density(raw: &str) -> Result<String, String> {
 
 pub fn validate_accent(raw: &str) -> Result<String, String> {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "" | "brass" => Ok("brass".to_string()),
-        "emerald" => Ok("emerald".to_string()),
-        "sky" => Ok("sky".to_string()),
-        "vermilion" => Ok("vermilion".to_string()),
-        "cobalt" => Ok("cobalt".to_string()),
-        _ => Err("accent must be brass, emerald, sky, vermilion or cobalt".to_string()),
+        "" | "hum" | "brass" | "cobalt" => Ok("hum".to_string()),
+        "folio" | "emerald" => Ok("folio".to_string()),
+        "tenth" | "vermilion" => Ok("tenth".to_string()),
+        "argot" | "sky" => Ok("argot".to_string()),
+        _ => Err("palette must be hum, folio, tenth or argot".to_string()),
     }
 }
 

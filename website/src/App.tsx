@@ -3,6 +3,14 @@ import { type CSSProperties, useEffect, useMemo, useState } from "react";
 type Lang = "en" | "ar";
 type Theme = "light" | "dark";
 type ThemePref = Theme | "system";
+type Palette = "hum" | "folio" | "tenth" | "argot";
+
+const PALETTES: { id: Palette; name: string }[] = [
+  { id: "hum", name: "Hum" },
+  { id: "folio", name: "Folio" },
+  { id: "tenth", name: "Tenth" },
+  { id: "argot", name: "Argot" },
+];
 
 interface ReleaseAsset {
   name: string;
@@ -24,6 +32,7 @@ const en = {
   navDownload: "Download",
 
   themeLabel: "Theme",
+  paletteLabel: "Palette",
   light: "Light",
   dark: "Dark",
   system: "System",
@@ -189,6 +198,7 @@ const ar: Copy = {
   navDownload: "تحميل",
 
   themeLabel: "المظهر",
+  paletteLabel: "لوحة الألوان",
   light: "فاتح",
   dark: "داكن",
   system: "النظام",
@@ -590,7 +600,24 @@ function storedTheme(): ThemePref | null {
 }
 
 function initialThemePref(): ThemePref {
-  return storedTheme() ?? "system";
+  return storedTheme() ?? "light";
+}
+
+function storedPalette(): Palette {
+  if (typeof window === "undefined") return "hum";
+  const query = new URLSearchParams(window.location.search).get("palette");
+  if (query === "hum" || query === "folio" || query === "tenth" || query === "argot") {
+    return query;
+  }
+  try {
+    const saved = window.localStorage.getItem("zylra-palette");
+    if (saved === "hum" || saved === "folio" || saved === "tenth" || saved === "argot") {
+      return saved;
+    }
+  } catch {
+    // Storage can be unavailable; the default palette still applies.
+  }
+  return "hum";
 }
 
 function resolveTheme(pref: ThemePref): Theme {
@@ -771,6 +798,7 @@ export default function App() {
   const [lang, setLang] = useState<Lang>(() => initial("lang", ["en", "ar"], "en"));
   const [themePref, setThemePref] = useState<ThemePref>(initialThemePref);
   const [theme, setTheme] = useState<Theme>(() => resolveTheme(initialThemePref()));
+  const [palette, setPalette] = useState<Palette>(storedPalette);
   const [copied, setCopied] = useState(false);
   const [installOs, setInstallOs] = useState<"linux" | "windows" | "macos">(() => {
     const detected = detectPlatform();
@@ -788,6 +816,16 @@ export default function App() {
     root.lang = lang;
     root.dir = lang === "ar" ? "rtl" : "ltr";
   }, [lang]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.accent = palette;
+    try {
+      window.localStorage.setItem("zylra-palette", palette);
+    } catch {
+      // Storage can be unavailable; the palette still applies for this visit.
+    }
+  }, [palette]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -898,6 +936,23 @@ export default function App() {
           </nav>
 
           <div className="header-controls">
+            <div className="palette-toggle" role="group" aria-label={t.paletteLabel}>
+              {PALETTES.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={palette === item.id ? "active" : ""}
+                  data-palette={item.id}
+                  onClick={() => setPalette(item.id)}
+                  aria-label={`${t.paletteLabel}: ${item.name}`}
+                  aria-pressed={palette === item.id}
+                  title={item.name}
+                >
+                  <span />
+                </button>
+              ))}
+            </div>
+
             <button
               type="button"
               className="icon-btn"

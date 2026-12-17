@@ -61,12 +61,11 @@ function readProfiles(raw: string): SiteProfile[] {
   }
 }
 
-const ACCENTS: { value: Accent; key: string }[] = [
-  { value: "brass", key: "accentBrass" },
-  { value: "emerald", key: "accentEmerald" },
-  { value: "sky", key: "accentSky" },
-  { value: "vermilion", key: "accentVermilion" },
-  { value: "cobalt", key: "accentCobalt" },
+const PALETTES: { value: Accent; key: string; hint: string }[] = [
+  { value: "hum", key: "paletteHum", hint: "paletteHumHint" },
+  { value: "folio", key: "paletteFolio", hint: "paletteFolioHint" },
+  { value: "tenth", key: "paletteTenth", hint: "paletteTenthHint" },
+  { value: "argot", key: "paletteArgot", hint: "paletteArgotHint" },
 ];
 
 export function SettingsView({
@@ -329,7 +328,7 @@ export function SettingsView({
           <div className="field">
             <span className="field-label">{t("themeLabel")}</span>
             <div className="segmented wide">
-              {(["dark", "light", "system"] as Theme[]).map((value) => (
+              {(["light", "dark", "system"] as Theme[]).map((value) => (
                 <button
                   key={value}
                   type="button"
@@ -343,22 +342,23 @@ export function SettingsView({
           </div>
 
           <div className="field">
-            <span className="field-label">{t("accentLabel")}</span>
+            <span className="field-label">{t("paletteLabel")}</span>
             <div className="accent-row">
-              {ACCENTS.map((item) => (
+              {PALETTES.map((item) => (
                 <button
                   key={item.value}
                   type="button"
                   className={draft.accent === item.value ? "accent-swatch active" : "accent-swatch"}
                   data-accent-value={item.value}
                   onClick={() => saveImmediate({ accent: item.value })}
-                  title={t(item.key as Parameters<TFunction>[0])}
+                  title={t(item.hint as Parameters<TFunction>[0])}
                 >
                   <span />
                   {t(item.key as Parameters<TFunction>[0])}
                 </button>
               ))}
             </div>
+            <span className="field-hint">{t("paletteHint")}</span>
           </div>
 
           <div className="field">

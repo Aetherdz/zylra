@@ -142,8 +142,8 @@ const QUEUE_COLUMNS_V2: &[(&str, &str)] = &[
 ];
 
 const SETTINGS_COLUMNS_V2: &[(&str, &str)] = &[
-    ("theme", "TEXT NOT NULL DEFAULT 'dark'"),
-    ("accent", "TEXT NOT NULL DEFAULT 'brass'"),
+    ("theme", "TEXT NOT NULL DEFAULT 'light'"),
+    ("accent", "TEXT NOT NULL DEFAULT 'hum'"),
     ("max_concurrent_downloads", "INTEGER NOT NULL DEFAULT 3"),
     ("idm_connections", "INTEGER NOT NULL DEFAULT 8"),
     ("smart_categories", "INTEGER NOT NULL DEFAULT 1"),
@@ -329,6 +329,27 @@ fn migrate(conn: &Connection) -> Result<(), String> {
             ensure_column(conn, "settings", column, declaration)?;
         }
         conn.pragma_update(None, "user_version", 6_i64)
+            .map_err(|error| format!("cannot record database schema version: {error}"))?;
+    }
+
+    if current < 7 {
+        // Palette v1: the light plane is the new default and the five old
+        // accent names map to the four palettes. Runs once, so a theme the
+        // user picks afterwards stays chosen.
+        conn.execute_batch(
+            "UPDATE settings SET theme = 'light' WHERE id = 1;
+             UPDATE settings SET accent = CASE lower(accent)
+                 WHEN 'folio' THEN 'folio'
+                 WHEN 'emerald' THEN 'folio'
+                 WHEN 'tenth' THEN 'tenth'
+                 WHEN 'vermilion' THEN 'tenth'
+                 WHEN 'argot' THEN 'argot'
+                 WHEN 'sky' THEN 'argot'
+                 ELSE 'hum' END
+             WHERE id = 1;",
+        )
+        .map_err(|error| format!("cannot apply palette migration: {error}"))?;
+        conn.pragma_update(None, "user_version", 7_i64)
             .map_err(|error| format!("cannot record database schema version: {error}"))?;
     }
 
@@ -1764,23 +1785,23 @@ mod tests {
         db.init("/tmp/zylra-downloads").unwrap();
         let mut settings = db.get_settings().unwrap();
         assert_eq!(settings.download_dir, "/tmp/zylra-downloads");
-        assert_eq!(settings.accent, "brass");
+        assert_eq!(settings.accent, "hum");
         settings.language = "ar".to_string();
         settings.concurrent_fragments = 8;
-        settings.accent = "sky".to_string();
+        settings.accent = "tenth".to_string();
         settings.max_concurrent_downloads = 5;
         settings.turtle_mode = true;
         db.save_settings(&settings).unwrap();
         let loaded = db.get_settings().unwrap();
         assert_eq!(loaded.language, "ar");
         assert_eq!(loaded.concurrent_fragments, 8);
-        assert_eq!(loaded.accent, "sky");
+        assert_eq!(loaded.accent, "tenth");
         assert_eq!(loaded.max_concurrent_downloads, 5);
         assert!(loaded.turtle_mode);
     }
 
     #[test]
-    fn migration_reaches_v6_and_adds_columns() {
+    fn migration_reaches_v7_and_adds_columns() {
         let db = Db::in_memory().unwrap();
         db.init("/tmp/zylra-downloads").unwrap();
         let version: i64 = db
@@ -1789,7 +1810,7 @@ mod tests {
             .unwrap()
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 6);
+        assert_eq!(version, 7);
         let guard = db.conn.lock().unwrap();
         assert!(column_exists(&guard, "queue", "engine").unwrap());
         assert!(column_exists(&guard, "queue", "video_format_id").unwrap());
@@ -1805,6 +1826,41 @@ mod tests {
         assert!(column_exists(&guard, "settings", "run_in_background").unwrap());
         assert!(column_exists(&guard, "settings", "density").unwrap());
         assert!(table_exists(&guard, "archive_jobs"));
+    }
+
+    #[test]
+    fn palette_migration_maps_legacy_names_and_keeps_later_choices() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        {
+            let guard = db.conn.lock().unwrap();
+            guard
+                .execute(
+                    "UPDATE settings SET theme = 'dark', accent = 'emerald' WHERE id = 1",
+                    [],
+                )
+                .unwrap();
+            guard.pragma_update(None, "user_version", 6_i64).unwrap();
+            migrate(&guard).unwrap();
+            let (theme, accent): (String, String) = guard
+                .query_row(
+                    "SELECT theme, accent FROM settings WHERE id = 1",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(theme, "light");
+            assert_eq!(accent, "folio");
+            let version: i64 = guard
+                .pragma_query_value(None, "user_version", |row| row.get(0))
+                .unwrap();
+            assert_eq!(version, 7);
+            guard
+                .execute("UPDATE settings SET theme = 'dark' WHERE id = 1", [])
+                .unwrap();
+            migrate(&guard).unwrap();
+        }
+        assert_eq!(db.get_settings().unwrap().theme, "dark");
     }
 
     #[test]
