@@ -1,1 +1,2 @@
-win-stub/stub_app.exe
+stub_app.exe
+__pycache__/

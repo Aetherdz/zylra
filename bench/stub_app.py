@@ -4,7 +4,7 @@
 Listens on the same per-user socket/pipe the real app creates and answers the
 extension protocol frames. Behaviour is selected through environment variables:
 
-  ZYLRA_STUB_MODE       normal | delayed | hung | close_after_first
+  ZYLRA_STUB_MODE       normal | delayed | hung | hang_once | close_after_first
   ZYLRA_STUB_DELAY_MS   delay before binding (delayed mode)
   ZYLRA_STUB_LOG        path to append one JSON line per received frame
   ZYLRA_STUB_APP_DATA   override the app-data directory
@@ -102,9 +102,9 @@ def write_frame(conn, envelope: dict) -> None:
 def serve_connection(conn, mode: str, close_after: int):
     try:
         if mode == "hung":
-            # Accept and hold the connection open without ever answering.
-            while conn.recv(4096):
-                pass
+            # Accept and hold the connection open without reading or answering.
+            while True:
+                time.sleep(0.5)
             return
         count = 0
         while True:
@@ -151,11 +151,19 @@ def main() -> int:
     server.listen(16)
     log({"event": "listening", "path": path, "mode": mode})
     try:
+        accepted = 0
         while True:
             conn, _ = server.accept()
-            threading.Thread(
-                target=serve_connection, args=(conn, mode, close_after), daemon=True
-            ).start()
+            accepted += 1
+            if mode == "hang_once" and accepted == 1:
+                # First connection never reads or answers; later connections work.
+                threading.Thread(target=serve_connection, args=(conn, "hung", close_after), daemon=True).start()
+            else:
+                threading.Thread(
+                    target=serve_connection,
+                    args=(conn, "normal" if mode == "hang_once" else mode, close_after),
+                    daemon=True,
+                ).start()
     finally:
         try:
             os.unlink(path)

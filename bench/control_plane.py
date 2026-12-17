@@ -210,6 +210,52 @@ class Harness:
             self.kill_host(proc)
 
 
+class HostSession:
+    """One host process driven across multiple frames (Imp 4, D10, D2 retry)."""
+
+    def __init__(self, harness, extra_env=None):
+        self.proc = harness.spawn_host(extra_env)
+        self.next_id = 0
+
+    def new_id(self, prefix="req"):
+        self.next_id += 1
+        return "%s-%d" % (prefix, self.next_id)
+
+    def send(self, kind, payload, frame_id=None):
+        frame_id = frame_id or self.new_id()
+        write_frame(
+            self.proc.stdin,
+            {"v": 1, "id": frame_id, "type": kind, "payload": payload},
+        )
+        return frame_id
+
+    def read_frame(self, timeout=10.0):
+        import select
+
+        ready, _, _ = select.select([self.proc.stdout], [], [], timeout)
+        if not ready:
+            return None
+        try:
+            return read_frame(self.proc.stdout)
+        except EOFError:
+            return None
+
+    def wait_for(self, frame_id, timeout=10.0):
+        deadline = time.time() + timeout
+        while True:
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                return None
+            frame = self.read_frame(remaining)
+            if frame is None:
+                return None
+            if frame.get("id") == frame_id:
+                return frame
+
+    def close(self, harness):
+        harness.kill_host(self.proc)
+
+
 def summarize(values):
     ordered = sorted(values)
     def pct(p):
@@ -273,12 +319,24 @@ def main():
         harness.prepare()
         times = []
         codes = []
+        states = []
+        versions = []
         for _ in range(args.closed_runs):
             frame, ms = harness.round_trip("hello", {"protocol": 1})
             times.append(ms)
-            codes.append(frame.get("payload", {}).get("code") if frame else None)
+            payload = (frame or {}).get("payload", {})
+            codes.append(payload.get("code"))
+            states.append(
+                {
+                    "appRunning": payload.get("appRunning"),
+                    "appStarting": payload.get("appStarting"),
+                }
+            )
+            versions.append(payload.get("hostVersion"))
         results["hello_closed"] = summarize(times)
         results["hello_closed"]["codes"] = codes
+        results["hello_closed"]["states"] = states
+        results["hello_closed"]["hostVersions"] = versions
 
     if want("cold_start"):
         times = []
@@ -335,6 +393,124 @@ def main():
                 outcomes.append(frame.get("type") if frame else None)
             results[f"hello_pipe_after_{delay}ms"] = summarize(times)
             results[f"hello_pipe_after_{delay}ms"]["outcomes"] = outcomes
+
+    if want("gate1"):
+        # D2: popup re-sends hello every 500 ms for up to 15 s. A launch we
+        # triggered must never report closed; a genuine closed app must answer
+        # within 100 ms with appRunning:false and no start signal.
+        for delay in (0, 300, 900):
+            runs = []
+            for _ in range(max(1, args.cold_runs)):
+                harness.prepare()
+                env = {
+                    "ZYLRA_APP_PATH": harness.stub_app_path(),
+                    "ZYLRA_STUB_MODE": "delayed",
+                    "ZYLRA_STUB_DELAY_MS": str(delay),
+                }
+                session = HostSession(harness, extra_env=env)
+                started = time.perf_counter()
+                saw_closed = False
+                connected_ms = None
+                attempts = 0
+                try:
+                    frame_id = session.send("hello", {"protocol": 1})
+                    deadline = time.time() + 15.0
+                    while time.time() < deadline:
+                        frame = session.wait_for(frame_id, timeout=max(0.1, deadline - time.time()))
+                        if frame is None:
+                            break
+                        attempts += 1
+                        payload = frame.get("payload", {})
+                        if payload.get("appRunning"):
+                            connected_ms = (time.perf_counter() - started) * 1000.0
+                            break
+                        if payload.get("appStarting") is False:
+                            saw_closed = True
+                            break
+                        time.sleep(0.5)
+                        frame_id = session.send("hello", {"protocol": 1})
+                finally:
+                    session.close(harness)
+                runs.append(
+                    {
+                        "delay_ms": delay,
+                        "saw_closed": saw_closed,
+                        "connected_ms": None if connected_ms is None else round(connected_ms, 1),
+                        "attempts": attempts,
+                    }
+                )
+            results["gate1_hello_starting_%dms" % delay] = runs
+
+        # D2: genuinely closed app -> hello answered quickly with no start signal.
+        harness.prepare()
+        times = []
+        closed_flags = []
+        for _ in range(args.closed_runs):
+            frame, ms = harness.round_trip("hello", {"protocol": 1})
+            payload = (frame or {}).get("payload", {})
+            times.append(ms)
+            closed_flags.append(
+                payload.get("appRunning") is False and payload.get("appStarting") is False
+            )
+        results["gate1_closed_hello"] = summarize(times)
+        results["gate1_closed_hello"]["closed_flags"] = closed_flags
+
+        # Imp 4: hello during a slow cold launch must answer inline in <= 100 ms,
+        # while the queued enqueue frame still completes afterwards.
+        harness.prepare()
+        env = {
+            "ZYLRA_APP_PATH": harness.stub_app_path(),
+            "ZYLRA_STUB_MODE": "delayed",
+            "ZYLRA_STUB_DELAY_MS": "800",
+        }
+        session = HostSession(harness, extra_env=env)
+        try:
+            job_started = time.perf_counter()
+            job_id = session.send(
+                "enqueue",
+                {"url": "https://example.com/f.bin", "preset": "best"},
+            )
+            hello_started = time.perf_counter()
+            hello_id = session.send("hello", {"protocol": 1})
+            hello_frame = session.wait_for(hello_id, timeout=1.0)
+            hello_ms = (time.perf_counter() - hello_started) * 1000.0
+            job_frame = session.wait_for(job_id, timeout=20.0)
+            job_ms = (time.perf_counter() - job_started) * 1000.0
+            results["gate1_hello_during_launch"] = {
+                "hello_ms": round(hello_ms, 1),
+                "hello_type": (hello_frame or {}).get("type"),
+                "hello_payload": (hello_frame or {}).get("payload"),
+                "job_type": (job_frame or {}).get("type"),
+                "job_ms": round(job_ms, 1),
+            }
+        finally:
+            session.close(harness)
+
+        # D10: stub that never reads/answers on the first connection; error code
+        # inside the deadline, and the following frame gets a fresh connection.
+        harness.prepare()
+        stub = harness.start_stub("hang_once")
+        session = HostSession(harness)
+        try:
+            hung_started = time.perf_counter()
+            first_id = session.send("hello", {"protocol": 1})
+            first = session.wait_for(first_id, timeout=10.0)
+            first_ms = (time.perf_counter() - hung_started) * 1000.0
+            second_started = time.perf_counter()
+            second_id = session.send("hello", {"protocol": 1})
+            second = session.wait_for(second_id, timeout=5.0)
+            second_ms = (time.perf_counter() - second_started) * 1000.0
+            results["gate1_hung_once"] = {
+                "first_type": (first or {}).get("type"),
+                "first_code": ((first or {}).get("payload") or {}).get("code"),
+                "first_ms": round(first_ms, 1),
+                "second_type": (second or {}).get("type"),
+                "second_appRunning": ((second or {}).get("payload") or {}).get("appRunning"),
+                "second_ms": round(second_ms, 1),
+            }
+        finally:
+            session.close(harness)
+            harness.stop_stub(stub)
 
     text = json.dumps(results, indent=2)
     print(text)
