@@ -5,8 +5,11 @@
 #   ./scripts/package-extension.sh              # build + zip + host binary
 #   ./scripts/package-extension.sh --skip-build # re-zip what is already built
 #   ./scripts/package-extension.sh --crx        # also pack a signed .crx
+#   ./scripts/package-extension.sh --release    # pack, verify key, publish
 #
-# Output: dist/extension/<version>/
+# --release requires extension/keys/zylra.pem and a successful CRX3 key check;
+# it exits non-zero when the key is missing and only then moves both update
+# manifests to the built version. Plain and --crx builds keep exiting 0.
 #
 # Nothing is uploaded anywhere. Individual users load the unpacked folder (or
 # the zip contents) from the browser's developer page; managed fleets use the
@@ -21,10 +24,12 @@ policy_dir="$repo_root/policy"
 
 skip_build=0
 pack_crx=0
+release_mode=0
 for arg in "$@"; do
   case "$arg" in
     --skip-build) skip_build=1 ;;
     --crx) pack_crx=1 ;;
+    --release) pack_crx=1 release_mode=1 ;;
     -h|--help)
       sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0
@@ -37,6 +42,16 @@ for arg in "$@"; do
 done
 
 version="$(node -p "require('$extension_dir/package.json').version")"
+release_file="$extension_dir/release.json"
+if [[ ! -f "$release_file" ]]; then
+  echo "missing $release_file (source/published version file)" >&2
+  exit 1
+fi
+source_version="$(node -p "require('$release_file').source")"
+if [[ "$source_version" != "$version" ]]; then
+  echo "extension/release.json source $source_version != package.json $version" >&2
+  exit 1
+fi
 out="$repo_root/dist/extension/$version"
 mkdir -p "$out"
 rm -f "$out"/SHA256SUMS.txt
@@ -96,31 +111,81 @@ if [[ -d "$policy_dir" ]]; then
   cp -R "$policy_dir" "$out/policy"
 fi
 
+run_check() {
+  node "$repo_root/scripts/check-extension-release.mjs" "$@"
+}
+
+packed_crx=0
 if [[ $pack_crx -eq 1 ]]; then
-  chromium=""
-  for candidate in google-chrome google-chrome-stable chromium chromium-browser brave-browser microsoft-edge; do
-    if command -v "$candidate" >/dev/null 2>&1; then
-      chromium="$candidate"
-      break
+  key_file="$extension_dir/keys/zylra.pem"
+  if [[ ! -f "$key_file" ]]; then
+    echo "extension/keys/zylra.pem is missing; cannot pack a signed .crx." >&2
+    echo "Manual step: export the extension private key from the original key pair as" >&2
+    echo "  extension/keys/zylra.pem (PKCS#8, kept out of git), then re-run:" >&2
+    echo "  ./scripts/package-extension.sh --release" >&2
+    if [[ $release_mode -eq 1 ]]; then
+      exit 1
     fi
-  done
-  if [[ -z "$chromium" ]]; then
-    echo "No Chromium binary found; skipping the .crx. Run this on a machine with Chrome installed." >&2
-  elif [[ ! -f "$extension_dir/keys/zylra.pem" ]]; then
-    echo "extension/keys/zylra.pem is missing; cannot pack a .crx without the private key." >&2
+    echo "Plain build continues; updates.xml was not touched." >&2
   else
-    stage="$(mktemp -d)"
-    cp -R "$extension_dir/.output/chrome-mv3" "$stage/zylra-extension"
-    if "$chromium" --pack-extension="$stage/zylra-extension" \
-      --pack-extension-key="$extension_dir/keys/zylra.pem" \
-      --no-message-box >/dev/null 2>&1 && [[ -f "$stage/zylra-extension.crx" ]]; then
-      cp "$stage/zylra-extension.crx" "$out/zylra-extension-$version.crx"
-      echo "Packed signed CRX: zylra-extension-$version.crx"
+    chromium=""
+    for candidate in google-chrome google-chrome-stable chromium chromium-browser brave-browser microsoft-edge; do
+      if command -v "$candidate" >/dev/null 2>&1; then
+        chromium="$candidate"
+        break
+      fi
+    done
+    if [[ -z "$chromium" ]]; then
+      echo "No Chromium binary found; cannot pack the .crx. Run this on a machine with Chrome installed." >&2
+      if [[ $release_mode -eq 1 ]]; then
+        exit 1
+      fi
     else
-      echo "Chromium refused to pack the CRX; skip it or pack on a desktop session." >&2
+      stage="$(mktemp -d)"
+      cp -R "$extension_dir/.output/chrome-mv3" "$stage/zylra-extension"
+      if "$chromium" --pack-extension="$stage/zylra-extension" \
+        --pack-extension-key="$key_file" \
+        --no-message-box >/dev/null 2>&1 && [[ -f "$stage/zylra-extension.crx" ]]; then
+        cp "$stage/zylra-extension.crx" "$out/zylra-extension-$version.crx"
+        packed_crx=1
+        echo "Packed signed CRX: zylra-extension-$version.crx"
+      else
+        echo "Chromium refused to pack the CRX; skip it or pack on a desktop session." >&2
+        if [[ $release_mode -eq 1 ]]; then
+          rm -rf "$stage"
+          exit 1
+        fi
+      fi
+      rm -rf "$stage"
     fi
-    rm -rf "$stage"
   fi
+fi
+
+if [[ $release_mode -eq 1 ]]; then
+  if [[ $packed_crx -ne 1 ]]; then
+    echo "release mode needs a freshly packed CRX; update manifests were not moved." >&2
+    exit 1
+  fi
+  # Verify the CRX3 header carries the pinned public key before publishing.
+  cp "$out/zylra-extension-$version.crx" "$repo_root/docs/extension/zylra-extension-$version.crx"
+  if ! node -e '
+    const fs = require("node:fs");
+    const path = process.argv[1];
+    const rel = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+    rel.published = process.argv[3];
+    fs.writeFileSync(process.argv[2], JSON.stringify(rel, null, 2) + "\n");
+  ' "$out/zylra-extension-$version.crx" "$release_file" "$version"; then
+    echo "could not update extension/release.json" >&2
+    exit 1
+  fi
+  if ! run_check --write-updates; then
+    echo "CRX verification failed; restore extension/release.json and update manifests before retrying." >&2
+    exit 1
+  fi
+fi
+
+if ! run_check; then
+  exit 1
 fi
 
 cat >"$out/README.txt" <<TXT
