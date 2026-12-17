@@ -1,0 +1,100 @@
+{
+  "hello_up": {
+    "runs": 20,
+    "p50_ms": 2.4,
+    "p95_ms": 2.7,
+    "min_ms": 1.4,
+    "max_ms": 3.1,
+    "sample": {
+      "id": "req-1",
+      "payload": {
+        "appRunning": true,
+        "appVersion": "0.5.4",
+        "hostVersion": "1.0.1",
+        "protocol": {
+          "max": 1,
+          "min": 1
+        },
+        "seenToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "type": "hello",
+      "v": 1
+    }
+  },
+  "add_job_up": {
+    "runs": 20,
+    "p50_ms": 2.2,
+    "p95_ms": 2.4,
+    "min_ms": 1.4,
+    "max_ms": 3.6
+  },
+  "hello_closed": {
+    "runs": 2,
+    "p50_ms": 12013.3,
+    "p95_ms": 12014.5,
+    "min_ms": 12013.3,
+    "max_ms": 12014.5,
+    "codes": [
+      "APP_UNAVAILABLE",
+      "APP_UNAVAILABLE"
+    ]
+  },
+  "cold_start_800ms": {
+    "runs": 3,
+    "p50_ms": 1004.5,
+    "p95_ms": 1006.0,
+    "min_ms": 1003.5,
+    "max_ms": 1006.0,
+    "outcomes": [
+      "enqueue",
+      "enqueue",
+      "enqueue"
+    ]
+  },
+  "hung": {
+    "runs": 1,
+    "p50_ms": 25000.0,
+    "p95_ms": 25000.0,
+    "min_ms": 25000.0,
+    "max_ms": 25000.0,
+    "codes": [
+      "NO_FRAME_25S"
+    ]
+  },
+  "hello_pipe_after_0ms": {
+    "runs": 3,
+    "p50_ms": 253.6,
+    "p95_ms": 254.6,
+    "min_ms": 253.5,
+    "max_ms": 254.6,
+    "outcomes": [
+      "hello",
+      "hello",
+      "hello"
+    ]
+  },
+  "hello_pipe_after_300ms": {
+    "runs": 3,
+    "p50_ms": 505.3,
+    "p95_ms": 505.3,
+    "min_ms": 504.3,
+    "max_ms": 505.3,
+    "outcomes": [
+      "hello",
+      "hello",
+      "hello"
+    ]
+  },
+  "hello_pipe_after_900ms": {
+    "runs": 3,
+    "p50_ms": 1004.3,
+    "p95_ms": 1004.4,
+    "min_ms": 1003.6,
+    "max_ms": 1004.4,
+    "outcomes": [
+      "hello",
+      "hello",
+      "hello"
+    ]
+  }
+}

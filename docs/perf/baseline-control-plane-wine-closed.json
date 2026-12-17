@@ -1,0 +1,13 @@
+{
+  "hello_closed": {
+    "runs": 2,
+    "p50_ms": 12092.1,
+    "p95_ms": 12734.8,
+    "min_ms": 12092.1,
+    "max_ms": 12734.8,
+    "codes": [
+      "APP_UNAVAILABLE",
+      "APP_UNAVAILABLE"
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+[
+  {
+    "scenario": "small_files_2000",
+    "mode": "engine",
+    "connections_arg": 4,
+    "wall_sec": 514.632,
+    "mean_mb_s": 1.02,
+    "worst_5s_mb_s": 0.99,
+    "connections_opened": 8001,
+    "requests": 4000,
+    "resets": 0,
+    "cpu_pct": 1.5,
+    "batch_completed": 2000,
+    "hash_ok": true,
+    "peak_rss_mb": 6.3,
+    "progress_events_per_sec": 7.77
+  }
+]
