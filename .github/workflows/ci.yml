@@ -61,6 +61,15 @@ jobs:
       - name: Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
+      - name: Theme contrast check
+        run: npm run test:contrast
+
+      - name: i18n fallback test
+        run: node scripts/test-i18n-fallback.mjs
+
+      - name: Extension release consistency
+        run: node scripts/check-extension-release.mjs
+
       - name: Frontend typecheck and build
         run: npm run typecheck && npm run build
 
@@ -70,3 +79,89 @@ jobs:
           npm ci
           cd ..
           npm run build:site
+
+  windows:
+    name: Windows verify
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri -> target
+            native-host -> target
+
+      - name: Rust tests (desktop app)
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+
+      - name: Rust lint (desktop app, Windows-only warnings are errors)
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+      - name: Rust tests (host)
+        run: cargo test --manifest-path native-host/Cargo.toml
+
+      - name: Rust lint (host)
+        run: cargo clippy --manifest-path native-host/Cargo.toml --all-targets -- -D warnings
+
+      - name: Build host for install check
+        run: cargo build --manifest-path native-host/Cargo.toml
+
+      - name: Install host into scratch APPDATA and verify manifest + registry
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $scratch = Join-Path $env:RUNNER_TEMP "zylra-appdata"
+          New-Item -ItemType Directory -Force -Path $scratch | Out-Null
+          $env:ZYLRA_TEST_APPDATA = $scratch
+          $env:ZYLRA_TEST_HOST = (Resolve-Path "native-host\target\debug\zylra-host.exe").Path
+          cargo test --manifest-path src-tauri/Cargo.toml --lib windows_install_into_scratch_appdata -- --nocapture
+          $key = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.zylra.bridge"
+          $item = Get-ItemProperty -Path $key
+          $manifest = [string]$item.'(default)'
+          if (-not $manifest) { throw "default registry value missing" }
+          if ($manifest.StartsWith('\\?\')) { throw "verbatim prefix in manifest path: $manifest" }
+          if (-not (Test-Path -LiteralPath $manifest)) { throw "manifest does not exist: $manifest" }
+          Write-Host "Verified manifest at $manifest"
+          Write-Host "Registry value:"
+          reg query $key /ve
+
+  bench-windows:
+    name: Windows control-plane bench
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build host (release)
+        run: cargo build --release --manifest-path native-host/Cargo.toml
+
+      - name: Build Windows stub app
+        shell: pwsh
+        run: |
+          rustc --edition 2021 -O bench/win-stub/main.rs -o bench/win-stub/stub_app_windows.exe
+
+      - name: Run control-plane harness on Windows
+        run: python bench/control_plane_windows.py --host-bin native-host/target/release/zylra-host.exe --stub-bin bench/win-stub/stub_app_windows.exe --runs 20 --json windows-control-plane.json
+
+      - name: Upload numbers
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-control-plane
+          path: windows-control-plane.json

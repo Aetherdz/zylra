@@ -21,6 +21,7 @@ use crate::ext_install::CHROME_EXTENSION_ID;
 /// Where the signed CRX and its update manifest are published.
 pub const UPDATE_URL: &str = "https://zylra.aetherdz.cv/extension/updates.xml";
 
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 const POLICY_FILE: &str = "zylra-extension.json";
 #[cfg(target_os = "macos")]
 const PROFILE_ID: &str = "app.zylra.extension";
@@ -86,6 +87,7 @@ pub fn policy_json() -> String {
     format!("{:#}\n", Value::Object(root))
 }
 
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 fn home_dir() -> PathBuf {
     std::env::var_os("HOME")
         .map(PathBuf::from)
@@ -802,6 +804,7 @@ fn wait_for_extension(
 /// How Chrome recorded an extension in its profile: 4 is unpacked, 8 is
 /// command line, 9 is policy. An old unpacked copy with our pinned id shadows
 /// the policy build, which looks exactly like "nothing happened".
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 fn extension_location(roots: &[PathBuf], id: &str) -> Option<i64> {
     for root in roots {
         let Ok(profiles) = std::fs::read_dir(root) else {
@@ -1601,6 +1604,7 @@ mod tests {
     /// it when it is missing).
     ///
     /// ZYLRA_TEST_CHROME=/path/to/chrome cargo test --lib -- --ignored --nocapture
+    #[cfg(target_os = "linux")]
     #[test]
     #[ignore]
     fn browser_installs_the_extension_from_the_policy() {
