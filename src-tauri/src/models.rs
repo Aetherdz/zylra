@@ -46,6 +46,8 @@ pub struct Settings {
     pub archive_verify: bool,
     #[serde(default = "default_site_profiles")]
     pub site_profiles: String,
+    #[serde(default = "default_density")]
+    pub density: String,
 }
 
 fn default_true() -> bool {
@@ -70,6 +72,10 @@ fn default_archive_name() -> String {
 
 fn default_site_profiles() -> String {
     "[]".to_string()
+}
+
+fn default_density() -> String {
+    "comfortable".to_string()
 }
 
 /// Per-download packaging options. `password` is request-only; persisted
@@ -202,6 +208,7 @@ impl Settings {
             archive_split_size: String::new(),
             archive_verify: true,
             site_profiles: "[]".to_string(),
+            density: "comfortable".to_string(),
         }
     }
 }

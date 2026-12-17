@@ -6,6 +6,7 @@ import type { TFunction } from "../i18n";
 import type {
   Accent,
   AppUpdateInfo,
+  Density,
   ArchiveFormat,
   ArchiveLevel,
   BinariesReport,
@@ -133,6 +134,7 @@ export function SettingsView({
       const copy: Record<string, unknown> = { ...value };
       delete copy.theme;
       delete copy.accent;
+      delete copy.density;
       delete copy.language;
       delete copy.autoUpdateTools;
       delete copy.autoInstallTools;
@@ -357,6 +359,23 @@ export function SettingsView({
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="field">
+            <span className="field-label">{t("densityLabel")}</span>
+            <div className="segmented wide">
+              {(["comfortable", "compact"] as Density[]).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={draft.density === value ? "active" : ""}
+                  onClick={() => saveImmediate({ density: value })}
+                >
+                  {value === "compact" ? t("densityCompact") : t("densityComfortable")}
+                </button>
+              ))}
+            </div>
+            <span className="field-hint">{t("densityHint")}</span>
           </div>
 
           <div className="field">

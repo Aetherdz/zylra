@@ -2,6 +2,8 @@ export type Language = "en" | "ar";
 
 export type Theme = "dark" | "light" | "system";
 
+export type Density = "comfortable" | "compact";
+
 export type Accent = "brass" | "emerald" | "sky" | "vermilion" | "cobalt";
 
 export type Engine = "auto" | "idm" | "ytdlp";
@@ -109,6 +111,7 @@ export interface Settings {
   rateLimit: string;
   theme: Theme;
   accent: Accent;
+  density: Density;
   maxConcurrentDownloads: number;
   idmConnections: number;
   smartCategories: boolean;

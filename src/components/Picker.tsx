@@ -188,6 +188,7 @@ export function Picker({
     switch (event.key) {
       case "Escape":
         event.preventDefault();
+        event.stopPropagation();
         close(true);
         break;
       case "ArrowDown":

@@ -270,6 +270,7 @@ export function demoSnapshot(options?: {
       rateLimit: "",
       theme: options?.theme ?? "dark",
       accent: options?.accent ?? "brass",
+      density: "comfortable",
       maxConcurrentDownloads: 3,
       idmConnections: 12,
       smartCategories: true,

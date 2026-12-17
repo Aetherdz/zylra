@@ -89,6 +89,7 @@ fn normalize_settings(settings: Settings) -> Result<Settings, String> {
     let rate_limit = validate::validate_rate_limit(&settings.rate_limit)?;
     let theme = validate::validate_theme(&settings.theme)?;
     let accent = validate::validate_accent(&settings.accent)?;
+    let density = validate::validate_density(&settings.density)?;
     let max_concurrent_downloads =
         validate::validate_max_concurrent(settings.max_concurrent_downloads)?;
     let idm_connections = validate::validate_connections(settings.idm_connections)?;
@@ -113,6 +114,7 @@ fn normalize_settings(settings: Settings) -> Result<Settings, String> {
         rate_limit,
         theme,
         accent,
+        density,
         max_concurrent_downloads,
         idm_connections,
         smart_categories: settings.smart_categories,

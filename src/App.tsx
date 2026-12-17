@@ -25,6 +25,7 @@ import type {
   Accent,
   ArchiveJob,
   AppUpdateInfo,
+  Density,
   DownloadItem,
   DownloadTelemetry,
   HistoryItem,
@@ -50,6 +51,7 @@ const DEFAULT_SETTINGS: Settings = {
   rateLimit: "",
   theme: "dark",
   accent: "brass",
+  density: "comfortable",
   maxConcurrentDownloads: 3,
   idmConnections: 12,
   smartCategories: true,
@@ -91,6 +93,11 @@ const storedAccent = (): Accent => {
 const storedTheme = (): Theme => {
   const value = window.localStorage.getItem("zylra-theme");
   return value === "light" || value === "system" ? value : "dark";
+};
+
+const storedDensity = (): Density => {
+  const value = window.localStorage.getItem("zylra-density");
+  return value === "compact" ? "compact" : "comfortable";
 };
 
 // Seed the sidebar sparkline with the combined throughput of every queue row,
@@ -344,6 +351,7 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [accent, setAccent] = useState<Accent>(storedAccent);
   const [theme, setTheme] = useState<Theme>(storedTheme);
+  const [density, setDensity] = useState<Density>(storedDensity);
   const [navOpen, setNavOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [queueFilter, setQueueFilter] = useState<QueueFilter>("all");
@@ -435,6 +443,7 @@ export default function App() {
           setLanguage(snapshot.language);
           setTheme(snapshot.theme);
           setAccent(snapshot.accent);
+          setDensity(snapshot.settings.density);
           setQueue(snapshot.queue);
           setHistory(snapshot.history);
           setTelemetry(snapshot.telemetry);
@@ -456,6 +465,7 @@ export default function App() {
         setLanguage(loaded.language);
         setAccent(loaded.accent);
         setTheme(loaded.theme);
+        setDensity(loaded.density);
         await refreshAll();
         if (loaded.autoCheckAppUpdates) {
           void api
@@ -582,6 +592,11 @@ export default function App() {
   }, [accent]);
 
   useEffect(() => {
+    document.documentElement.dataset.density = density;
+    window.localStorage.setItem("zylra-density", density);
+  }, [density]);
+
+  useEffect(() => {
     if (tab === "history") void refreshHistory();
   }, [tab, refreshHistory]);
 
@@ -596,6 +611,7 @@ export default function App() {
       setLanguage(next.language);
       setAccent(next.accent);
       setTheme(next.theme);
+      setDensity(next.density);
       if (!isTauri) return;
       try {
         const saved = await api.saveSettings(next);
@@ -603,6 +619,7 @@ export default function App() {
         setLanguage(saved.language);
         setAccent(saved.accent);
         setTheme(saved.theme);
+        setDensity(saved.density);
       } catch (error) {
         setSettings(previous);
         const message = error instanceof Error ? error.message : String(error);
@@ -1017,6 +1034,7 @@ export default function App() {
               setLanguage(next.language);
               setAccent(next.accent);
               setTheme(next.theme);
+              setDensity(next.density);
               void refreshAll();
             }}
             notify={notify}

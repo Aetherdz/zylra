@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type SyntheticEvent,
+} from "react";
 import { api } from "../api";
 import type { TFunction } from "../i18n";
 import type { MediaStreamInfo } from "../types";
@@ -12,6 +20,266 @@ const SPEEDS = [
   { value: "2", label: "2.0x" },
 ];
 
+const PREFS_KEY = "zylra-player-prefs";
+const POSITIONS_KEY = "zylra-player-positions";
+const MAX_POSITIONS = 200;
+
+interface PlaybackPosition {
+  t: number;
+  d: number;
+  at: number;
+}
+
+function loadPositions(): Record<string, PlaybackPosition> {
+  try {
+    const raw = window.localStorage.getItem(POSITIONS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, PlaybackPosition>;
+    if (!parsed || typeof parsed !== "object") return {};
+    const clean: Record<string, PlaybackPosition> = {};
+    for (const [key, entry] of Object.entries(parsed)) {
+      if (
+        entry &&
+        typeof entry.t === "number" &&
+        Number.isFinite(entry.t) &&
+        entry.t > 0
+      ) {
+        clean[key] = { t: entry.t, d: Number(entry.d) || 0, at: Number(entry.at) || 0 };
+      }
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+function savePositions(positions: Record<string, PlaybackPosition>) {
+  try {
+    const entries = Object.entries(positions)
+      .sort((a, b) => b[1].at - a[1].at)
+      .slice(0, MAX_POSITIONS);
+    window.localStorage.setItem(POSITIONS_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    // Storage can be unavailable; playback positions simply do not persist.
+  }
+}
+
+interface PlayerPrefs {
+  volume: number;
+  muted: boolean;
+  speed: string;
+  loop: boolean;
+}
+
+function loadPrefs(): PlayerPrefs {
+  const fallback: PlayerPrefs = { volume: 1, muted: false, speed: "1", loop: false };
+  try {
+    const raw = window.localStorage.getItem(PREFS_KEY);
+    if (!raw) return fallback;
+    const data = JSON.parse(raw) as Partial<PlayerPrefs>;
+    const volume =
+      typeof data.volume === "number" && Number.isFinite(data.volume)
+        ? Math.min(1, Math.max(0, data.volume))
+        : fallback.volume;
+    const speed = SPEEDS.some((entry) => entry.value === data.speed)
+      ? String(data.speed)
+      : fallback.speed;
+    return {
+      volume,
+      muted: Boolean(data.muted),
+      speed,
+      loop: Boolean(data.loop),
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function formatTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
+  const total = Math.floor(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = String(total % 60).padStart(2, "0");
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${secs}`
+    : `${minutes}:${secs}`;
+}
+
+function baseName(path: string): string {
+  const parts = path.split(/[\\/]/);
+  return parts[parts.length - 1] || path;
+}
+
+type PlayerIconName =
+  | "play"
+  | "pause"
+  | "back10"
+  | "forward10"
+  | "volume"
+  | "mute"
+  | "repeat"
+  | "pip"
+  | "fullscreen"
+  | "audio";
+
+function PlayerIcon({ name, size = 18 }: { name: PlayerIconName; size?: number }) {
+  switch (name) {
+    case "play":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M8 5.5v13a1 1 0 0 0 1.53.85l10-6.5a1 1 0 0 0 0-1.7l-10-6.5A1 1 0 0 0 8 5.5Z"
+            fill="currentColor"
+          />
+        </svg>
+      );
+    case "pause":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="6" y="5" width="4" height="14" rx="1.2" fill="currentColor" />
+          <rect x="14" y="5" width="4" height="14" rx="1.2" fill="currentColor" />
+        </svg>
+      );
+    case "back10":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <path
+            d="M4 4.5v4h4"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <text
+            x="12"
+            y="15"
+            textAnchor="middle"
+            fontSize="7"
+            fontWeight="700"
+            fill="currentColor"
+            stroke="none"
+            fontFamily="inherit"
+          >
+            10
+          </text>
+        </svg>
+      );
+    case "forward10":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <path
+            d="M20 4.5v4h-4"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <text
+            x="12"
+            y="15"
+            textAnchor="middle"
+            fontSize="7"
+            fontWeight="700"
+            fill="currentColor"
+            stroke="none"
+            fontFamily="inherit"
+          >
+            10
+          </text>
+        </svg>
+      );
+    case "volume":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M4 9.5v5h3.4l4.6 3.8V5.7L7.4 9.5H4Z" fill="currentColor" />
+          <path
+            d="M15.5 9a4.2 4.2 0 0 1 0 6M17.8 6.6a7.6 7.6 0 0 1 0 10.8"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+    case "mute":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M4 9.5v5h3.4l4.6 3.8V5.7L7.4 9.5H4Z" fill="currentColor" />
+          <path
+            d="m16 9.5 5 5M21 9.5l-5 5"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+    case "repeat":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="m17 2.5 3.5 3.5L17 9.5M3.5 11.5V10a4 4 0 0 1 4-4h13M7 21.5 3.5 18 7 14.5M20.5 12.5V14a4 4 0 0 1-4 4h-13"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      );
+    case "pip":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect
+            x="3"
+            y="4.5"
+            width="18"
+            height="15"
+            rx="2.5"
+            stroke="currentColor"
+            strokeWidth="1.7"
+          />
+          <rect x="12" y="11" width="7" height="5.5" rx="1.2" fill="currentColor" />
+        </svg>
+      );
+    case "fullscreen":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+    case "audio":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M9 17.5V5.5l10-2v11.5"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <circle cx="6.5" cy="17.5" r="2.5" stroke="currentColor" strokeWidth="1.7" />
+          <circle cx="16.5" cy="15" r="2.5" stroke="currentColor" strokeWidth="1.7" />
+        </svg>
+      );
+  }
+}
+
 export function MediaPlayerModal({
   t,
   media,
@@ -24,15 +292,146 @@ export function MediaPlayerModal({
   notify: (kind: "info" | "error" | "success", text: string) => void;
 }) {
   const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
-  const [speed, setSpeed] = useState("1");
+  const positionsRef = useRef<Record<string, PlaybackPosition>>(loadPositions());
+  const restoredRef = useRef(false);
+  const lastPersistRef = useRef(0);
+  const mediaKey = media.filePath || media.url;
+  const mediaKeyRef = useRef(mediaKey);
+  mediaKeyRef.current = mediaKey;
+  const [restoredFrom, setRestoredFrom] = useState(0);
+  const initial = useMemo(loadPrefs, []);
+  const [speed, setSpeed] = useState(initial.speed);
+  const [loop, setLoop] = useState(initial.loop);
+  const [volume, setVolume] = useState(initial.volume);
+  const [muted, setMuted] = useState(initial.muted);
   const [errored, setErrored] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [buffered, setBuffered] = useState(0);
 
+  const canPip =
+    !media.isAudio &&
+    typeof document !== "undefined" &&
+    Boolean(document.pictureInPictureEnabled);
+
+  const persistPosition = useCallback(
+    (key: string, time: number, duration: number, clear = false) => {
+      if (!key) return;
+      if (clear) {
+        delete positionsRef.current[key];
+      } else {
+        if (!Number.isFinite(time) || time < 1) return;
+        if (Number.isFinite(duration) && duration > 0 && time > duration - 2) return;
+        positionsRef.current[key] = {
+          t: time,
+          d: Number.isFinite(duration) ? duration : 0,
+          at: Date.now(),
+        };
+      }
+      savePositions(positionsRef.current);
+    },
+    [],
+  );
+
+  // A new file starts from a clean slate even if the modal is reused.
+  const previousUrlRef = useRef(media.url);
+  useEffect(() => {
+    if (previousUrlRef.current === media.url) return;
+    previousUrlRef.current = media.url;
+    restoredRef.current = false;
+    lastPersistRef.current = 0;
+    setRestoredFrom(0);
+    setErrored(false);
+    setLoading(true);
+    setPlaying(false);
+    setCurrentTime(0);
+    setDuration(0);
+    setBuffered(0);
+  }, [media.url]);
+
+  // Persist the current position when the modal closes or unmounts.
+  useEffect(() => {
+    return () => {
+      const el = mediaRef.current;
+      if (!el) return;
+      persistPosition(mediaKeyRef.current, el.currentTime, el.duration);
+    };
+  }, [persistPosition]);
+
+  // Apply playback settings to whichever media element is mounted.
   useEffect(() => {
     const el = mediaRef.current;
-    if (el) {
-      el.playbackRate = Number(speed);
+    if (!el) return;
+    el.playbackRate = Number(speed);
+    el.loop = loop;
+    el.volume = volume;
+    el.muted = muted;
+  }, [speed, loop, volume, muted, media.url, errored]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        PREFS_KEY,
+        JSON.stringify({ volume, muted, speed, loop }),
+      );
+    } catch {
+      // Storage can be unavailable; preferences simply do not persist.
     }
-  }, [speed]);
+  }, [volume, muted, speed, loop]);
+
+  const togglePlay = useCallback(() => {
+    const el = mediaRef.current;
+    if (!el) return;
+    if (el.paused || el.ended) void el.play().catch(() => undefined);
+    else el.pause();
+  }, []);
+
+  const seekBy = useCallback((delta: number) => {
+    const el = mediaRef.current;
+    if (!el) return;
+    const upper =
+      Number.isFinite(el.duration) && el.duration > 0
+        ? el.duration
+        : Math.max(el.currentTime + delta, 0);
+    const next = Math.min(Math.max(0, el.currentTime + delta), upper);
+    el.currentTime = next;
+    setCurrentTime(next);
+  }, []);
+
+  const changeVolume = useCallback((value: number) => {
+    const next = Math.min(1, Math.max(0, value));
+    setVolume(next);
+    setMuted(next === 0);
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    if (muted || volume === 0) {
+      if (volume === 0) setVolume(0.6);
+      setMuted(false);
+    } else {
+      setMuted(true);
+    }
+  }, [muted, volume]);
+
+  const toggleFullscreen = useCallback(() => {
+    if (media.isAudio) return;
+    const el = mediaRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void el.requestFullscreen?.();
+  }, [media.isAudio]);
+
+  const togglePip = useCallback(() => {
+    const el = mediaRef.current;
+    if (!(el instanceof HTMLVideoElement)) return;
+    if (document.pictureInPictureElement) {
+      void document.exitPictureInPicture();
+    } else if (document.pictureInPictureEnabled) {
+      void el.requestPictureInPicture().catch(() => undefined);
+    }
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -44,31 +443,38 @@ export function MediaPlayerModal({
       if (target && ["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(target.tagName)) {
         return;
       }
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       const el = mediaRef.current;
       if (!el) return;
+      const key = event.key.toLowerCase();
       if (event.code === "Space") {
         event.preventDefault();
-        if (el.paused) void el.play();
-        else el.pause();
+        togglePlay();
       } else if (event.key === "ArrowRight") {
         event.preventDefault();
-        el.currentTime = Math.min(el.duration || el.currentTime + 5, el.currentTime + 5);
+        seekBy(event.shiftKey ? 10 : 5);
       } else if (event.key === "ArrowLeft") {
         event.preventDefault();
-        el.currentTime = Math.max(0, el.currentTime - 5);
-      } else if (event.key.toLowerCase() === "m") {
-        el.muted = !el.muted;
-      } else if (event.key.toLowerCase() === "f" && !media.isAudio && el instanceof HTMLVideoElement) {
-        if (document.fullscreenElement) {
-          void document.exitFullscreen();
-        } else {
-          void el.requestFullscreen();
-        }
+        seekBy(event.shiftKey ? -10 : -5);
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        const next = Math.min(1, Math.round(((muted ? 0 : volume) + 0.05) * 100) / 100);
+        setVolume(next);
+        setMuted(next === 0);
+      } else if (event.key === "ArrowDown") {
+        event.preventDefault();
+        const next = Math.max(0, Math.round(((muted ? 0 : volume) - 0.05) * 100) / 100);
+        setVolume(next);
+        setMuted(next === 0);
+      } else if (key === "m") {
+        toggleMute();
+      } else if (key === "f") {
+        toggleFullscreen();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [media.isAudio, onClose]);
+  }, [muted, onClose, seekBy, toggleFullscreen, toggleMute, togglePlay, volume]);
 
   const openExternal = async () => {
     try {
@@ -78,15 +484,141 @@ export function MediaPlayerModal({
     }
   };
 
+  const handleLoadedMetadata = (event: SyntheticEvent<HTMLMediaElement>) => {
+    const el = event.currentTarget;
+    const nextDuration = Number.isFinite(el.duration) ? el.duration : 0;
+    setDuration(nextDuration);
+    setLoading(false);
+    const ranges = el.buffered;
+    setBuffered(ranges.length ? ranges.end(ranges.length - 1) : 0);
+    if (restoredRef.current) return;
+    restoredRef.current = true;
+    const saved = positionsRef.current[mediaKey];
+    if (
+      saved &&
+      saved.t > 5 &&
+      (nextDuration <= 0 || saved.t < nextDuration - 5)
+    ) {
+      const target = Math.min(saved.t, nextDuration > 0 ? nextDuration : saved.t);
+      el.currentTime = target;
+      setCurrentTime(target);
+      setRestoredFrom(target);
+      notify("info", t("playerResumed", { time: formatTime(target) }));
+    }
+  };
+
+  const handleProgress = (event: SyntheticEvent<HTMLMediaElement>) => {
+    const ranges = event.currentTarget.buffered;
+    setBuffered(ranges.length ? ranges.end(ranges.length - 1) : 0);
+  };
+
+  const handleMediaError = () => {
+    setLoading(false);
+    setPlaying(false);
+    setErrored(true);
+  };
+
+  const mediaEvents = {
+    onPlay: () => setPlaying(true),
+    onPlaying: () => {
+      setLoading(false);
+      setPlaying(true);
+    },
+    onPause: (event: SyntheticEvent<HTMLMediaElement>) => {
+      setPlaying(false);
+      const el = event.currentTarget;
+      persistPosition(mediaKey, el.currentTime, el.duration);
+    },
+    onWaiting: () => setLoading(true),
+    onCanPlay: () => setLoading(false),
+    onLoadedMetadata: handleLoadedMetadata,
+    onDurationChange: handleLoadedMetadata,
+    onTimeUpdate: (event: SyntheticEvent<HTMLMediaElement>) => {
+      const el = event.currentTarget;
+      setCurrentTime(el.currentTime);
+      const now = Date.now();
+      if (el.paused || now - lastPersistRef.current < 1000) return;
+      lastPersistRef.current = now;
+      persistPosition(mediaKey, el.currentTime, el.duration);
+    },
+    onProgress: handleProgress,
+    onEnded: () => {
+      setPlaying(false);
+      persistPosition(mediaKey, 0, 0, true);
+      setRestoredFrom(0);
+    },
+    onError: handleMediaError,
+  };
+
+  const safeDuration = duration > 0 && Number.isFinite(duration) ? duration : 0;
+  const progressPct = safeDuration
+    ? Math.min(100, (currentTime / safeDuration) * 100)
+    : 0;
+  const bufferedPct = safeDuration
+    ? Math.min(100, (buffered / safeDuration) * 100)
+    : 0;
+  const volumePct = Math.round((muted ? 0 : volume) * 100);
+  const fileName = baseName(media.filePath);
+  const heading = media.title || fileName || t("playerTitle");
+
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={media.title || t("playerTitle")} onClick={onClose}>
-      <div className="modal player-modal" onClick={(event) => event.stopPropagation()}>
-        <header className="modal-header">
-          <div className="player-heading">
-            <h2>{media.title || t("playerTitle")}</h2>
-            {media.transcoded && <span className="engine-badge">{t("playerRemuxed")}</span>}
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={heading}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="modal player-modal">
+        <header className="player-head">
+          <div className="player-meta">
+            <h2 className="player-title" title={heading}>
+              {heading}
+            </h2>
+            <div className="player-sub">
+              <span className="player-chip">
+                {media.isAudio ? t("playerAudio") : t("playerVideo")}
+              </span>
+              {media.transcoded && (
+                <span className="engine-badge">{t("playerRemuxed")}</span>
+              )}
+              {restoredFrom > 0 && (
+                <span className="player-chip" title={t("playerResumed", { time: formatTime(restoredFrom) })}>
+                  {t("playerResumed", { time: formatTime(restoredFrom) })}
+                </span>
+              )}
+              {fileName && (
+                <span className="player-file mono" dir="ltr" title={media.filePath}>
+                  {fileName}
+                </span>
+              )}
+            </div>
           </div>
           <div className="player-head-actions">
+            {canPip && (
+              <button
+                type="button"
+                className="icon-button"
+                onClick={togglePip}
+                aria-label={t("playerPip")}
+                title={t("playerPip")}
+              >
+                <PlayerIcon name="pip" size={17} />
+              </button>
+            )}
+            {!media.isAudio && (
+              <button
+                type="button"
+                className="icon-button"
+                onClick={toggleFullscreen}
+                aria-label={t("playerFullscreen")}
+                title={t("playerFullscreen")}
+              >
+                <PlayerIcon name="fullscreen" size={17} />
+              </button>
+            )}
             <Picker
               value={speed}
               options={SPEEDS}
@@ -94,10 +626,19 @@ export function MediaPlayerModal({
               ariaLabel={t("playerSpeed")}
               align="end"
             />
-            <button type="button" className="btn ghost small" onClick={() => void openExternal()}>
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={() => void openExternal()}
+            >
               {t("openExternal")}
             </button>
-            <button type="button" className="icon-button" onClick={onClose} aria-label={t("close")}>
+            <button
+              type="button"
+              className="icon-button"
+              onClick={onClose}
+              aria-label={t("close")}
+            >
               ×
             </button>
           </div>
@@ -107,25 +648,153 @@ export function MediaPlayerModal({
           {errored ? (
             <div className="player-fallback">
               <p>{t("cannotPlay")}</p>
-              <button type="button" className="btn primary small" onClick={() => void openExternal()}>
+              <button
+                type="button"
+                className="btn primary small"
+                onClick={() => void openExternal()}
+              >
                 {t("openExternal")}
               </button>
             </div>
           ) : media.isAudio ? (
             <div className="audio-stage">
-              <div className="audio-badge mono">AUDIO</div>
-              <strong className="audio-title">{media.title}</strong>
-              <span className="path-chip" title={media.filePath}>{media.filePath}</span>
+              <div className={playing ? "audio-art playing" : "audio-art"} aria-hidden="true">
+                <PlayerIcon name="audio" size={34} />
+                <div className="audio-eq">
+                  <span />
+                  <span />
+                  <span />
+                  <span />
+                  <span />
+                </div>
+              </div>
+              <div className="audio-caption">
+                <strong className="audio-title" title={heading}>
+                  {heading}
+                </strong>
+                <span className="audio-file mono" dir="ltr" title={media.filePath}>
+                  {fileName}
+                </span>
+              </div>
               <audio
                 ref={(node) => {
                   mediaRef.current = node;
                 }}
                 src={media.url}
-                controls
                 autoPlay
-                className="audio-element"
-                onError={() => setErrored(true)}
+                preload="metadata"
+                className="player-media-hidden"
+                {...mediaEvents}
               />
+              <div className="player-controls">
+                <div className="player-seek">
+                  <span className="player-time mono" dir="ltr">
+                    {formatTime(currentTime)}
+                  </span>
+                  <input
+                    type="range"
+                    className="player-range"
+                    dir="ltr"
+                    min={0}
+                    max={safeDuration || 1}
+                    step={0.1}
+                    value={safeDuration ? Math.min(currentTime, safeDuration) : 0}
+                    disabled={!safeDuration}
+                    aria-label={t("playerSeek")}
+                    onChange={(event) => {
+                      const next = Number(event.target.value);
+                      setCurrentTime(next);
+                      const el = mediaRef.current;
+                      if (el) el.currentTime = next;
+                    }}
+                    style={
+                      {
+                        "--progress": `${progressPct}%`,
+                        "--buffered": `${bufferedPct}%`,
+                      } as CSSProperties
+                    }
+                  />
+                  <span className="player-time mono" dir="ltr">
+                    {formatTime(safeDuration)}
+                  </span>
+                </div>
+                <div className="player-transport">
+                  <div className="player-transport-side">
+                    <button
+                      type="button"
+                      className={loop ? "player-toggle on" : "player-toggle"}
+                      onClick={() => setLoop((value) => !value)}
+                      aria-pressed={loop}
+                      aria-label={t("playerLoop")}
+                      title={t("playerLoop")}
+                    >
+                      <PlayerIcon name="repeat" size={17} />
+                    </button>
+                  </div>
+                  <div className="player-transport-main">
+                    <button
+                      type="button"
+                      className="player-skip"
+                      onClick={() => seekBy(-10)}
+                      aria-label={t("playerBack10")}
+                      title={t("playerBack10")}
+                    >
+                      <PlayerIcon name="back10" size={20} />
+                    </button>
+                    <button
+                      type="button"
+                      className="player-play"
+                      onClick={togglePlay}
+                      aria-label={playing ? t("playerPause") : t("playerPlay")}
+                      title={playing ? t("playerPause") : t("playerPlay")}
+                    >
+                      <PlayerIcon name={playing ? "pause" : "play"} size={22} />
+                    </button>
+                    <button
+                      type="button"
+                      className="player-skip"
+                      onClick={() => seekBy(10)}
+                      aria-label={t("playerForward10")}
+                      title={t("playerForward10")}
+                    >
+                      <PlayerIcon name="forward10" size={20} />
+                    </button>
+                  </div>
+                  <div className="player-transport-side player-volume">
+                    <button
+                      type="button"
+                      className="player-toggle"
+                      onClick={toggleMute}
+                      aria-label={
+                        muted || volume === 0 ? t("playerUnmute") : t("playerMute")
+                      }
+                      title={muted || volume === 0 ? t("playerUnmute") : t("playerMute")}
+                    >
+                      <PlayerIcon
+                        name={muted || volume === 0 ? "mute" : "volume"}
+                        size={18}
+                      />
+                    </button>
+                    <input
+                      type="range"
+                      className="player-range player-volume-range"
+                      dir="ltr"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={muted ? 0 : volume}
+                      aria-label={t("playerVolume")}
+                      onChange={(event) => changeVolume(Number(event.target.value))}
+                      style={
+                        {
+                          "--progress": `${volumePct}%`,
+                          "--buffered": "0%",
+                        } as CSSProperties
+                      }
+                    />
+                  </div>
+                </div>
+              </div>
             </div>
           ) : (
             <video
@@ -137,10 +806,18 @@ export function MediaPlayerModal({
               autoPlay
               playsInline
               className="video-element"
-              onError={() => setErrored(true)}
+              {...mediaEvents}
             />
           )}
+          {!errored && loading && (
+            <div className="player-loading" role="status">
+              <span className="player-spinner" aria-hidden="true" />
+              <span>{t("playerLoading")}</span>
+            </div>
+          )}
         </div>
+
+        <p className="player-hint">{t("playerKeysHint")}</p>
       </div>
     </div>
   );

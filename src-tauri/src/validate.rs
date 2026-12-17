@@ -89,6 +89,14 @@ pub fn validate_theme(raw: &str) -> Result<String, String> {
     }
 }
 
+pub fn validate_density(raw: &str) -> Result<String, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "" | "comfortable" => Ok("comfortable".to_string()),
+        "compact" => Ok("compact".to_string()),
+        _ => Err("density must be comfortable or compact".to_string()),
+    }
+}
+
 pub fn validate_accent(raw: &str) -> Result<String, String> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "" | "brass" => Ok("brass".to_string()),

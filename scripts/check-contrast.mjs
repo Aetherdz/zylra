@@ -1,0 +1,254 @@
+// Checks the light and dark theme tokens in src/styles.css for WCAG contrast.
+// Run with: npm run test:contrast
+import { readFileSync } from "node:fs";
+
+const cssPath = new URL("../src/styles.css", import.meta.url);
+const css = readFileSync(cssPath, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+
+function normalizeSelector(selector) {
+  return selector.trim().replace(/\s+/g, " ");
+}
+
+// Collect custom properties in source order for the selectors we care about.
+const rules = [];
+{
+  let depth = 0;
+  let start = 0;
+  let header = "";
+  for (let index = 0; index < css.length; index += 1) {
+    const char = css[index];
+    if (char === "{") {
+      if (depth === 0) header = css.slice(start, index).trim();
+      depth += 1;
+    } else if (char === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        const body = css.slice(css.indexOf("{", start) + 1, index);
+        for (const selector of header.split(",")) {
+          const name = normalizeSelector(selector);
+          if (name.includes(":root")) {
+            rules.push({ selector: name, body });
+          }
+        }
+        start = index + 1;
+      }
+    }
+  }
+}
+
+function declarationsFor(matcher) {
+  const map = {};
+  for (const rule of rules) {
+    if (!matcher(rule.selector)) continue;
+    for (const match of rule.body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
+      map[match[1]] = match[2].trim();
+    }
+  }
+  return map;
+}
+
+const HEX = /^#([0-9a-f]{3,8})$/i;
+function parseHex(value) {
+  let hex = value.slice(1);
+  if (hex.length === 3 || hex.length === 4) {
+    hex = hex
+      .split("")
+      .map((c) => c + c)
+      .join("");
+  }
+  const r = parseInt(hex.slice(0, 2), 16);
+  const g = parseInt(hex.slice(2, 4), 16);
+  const b = parseInt(hex.slice(4, 6), 16);
+  const a = hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1;
+  return [r, g, b, a];
+}
+function parseRgb(value) {
+  const match = value.match(/rgba?\(([^)]+)\)/i);
+  if (!match) return null;
+  const parts = match[1].split(/[,\s/]+/).filter(Boolean).map(Number);
+  return [parts[0], parts[1], parts[2], parts.length > 3 ? parts[3] : 1];
+}
+function splitTopLevel(value) {
+  const parts = [];
+  let current = "";
+  let depth = 0;
+  for (const char of value) {
+    if (char === "(") depth += 1;
+    if (char === ")") depth -= 1;
+    if (char === "," && depth === 0) {
+      parts.push(current.trim());
+      current = "";
+    } else {
+      current += char;
+    }
+  }
+  if (current.trim()) parts.push(current.trim());
+  return parts;
+}
+function resolve(value, vars, depth = 0) {
+  if (depth > 24) throw new Error(`color recursion too deep: ${value}`);
+  const text = value.trim();
+  if (HEX.test(text)) return parseHex(text);
+  if (text === "transparent") return [0, 0, 0, 0];
+  if (/^rgba?\(/i.test(text)) return parseRgb(text);
+  const varMatch = text.match(/^var\(\s*(--[\w-]+)\s*\)$/);
+  if (varMatch) {
+    if (!(varMatch[1] in vars)) throw new Error(`unknown variable ${varMatch[1]}`);
+    return resolve(vars[varMatch[1]], vars, depth + 1);
+  }
+  const mixMatch = text.match(/^color-mix\(\s*in srgb\s*,\s*([\s\S]+)\)$/i);
+  if (mixMatch) {
+    return mixColor(splitTopLevel(mixMatch[1]), vars, depth + 1);
+  }
+  throw new Error(`unsupported color: ${text}`);
+}
+function mixColor(parts, vars, depth) {
+  const parsed = parts.map((part) => {
+    const match = part.match(/^(.*?)\s+(\d+(?:\.\d+)?)%\s*$/);
+    const color = resolve(match ? match[1] : part, vars, depth);
+    return { color, weight: match ? Number(match[2]) : null };
+  });
+  if (parsed.length === 1) return parsed[0].color;
+  const weights = parsed.map((entry) => entry.weight);
+  const known = weights.filter((weight) => weight !== null);
+  let sum = known.reduce((total, weight) => total + weight, 0);
+  if (known.length < weights.length) {
+    const missing = weights.length - known.length;
+    const remaining = Math.max(0, 100 - sum);
+    let assigned = 0;
+    for (const entry of parsed) {
+      if (entry.weight === null) {
+        entry.weight = remaining / missing;
+        assigned += entry.weight;
+      }
+    }
+    sum += assigned;
+  }
+  if (sum <= 0) throw new Error("color-mix without weights");
+  const result = [0, 0, 0, 0];
+  for (const entry of parsed) {
+    const alphaWeight = entry.weight / sum;
+    const [r, g, b, a] = entry.color;
+    result[0] += r * a * alphaWeight;
+    result[1] += g * a * alphaWeight;
+    result[2] += b * a * alphaWeight;
+    result[3] += a * alphaWeight;
+  }
+  if (result[3] > 0) {
+    result[0] /= result[3];
+    result[1] /= result[3];
+    result[2] /= result[3];
+  }
+  return result;
+}
+function over(foreground, background) {
+  const [fr, fg, fb, fa] = foreground;
+  const [br, bg, bb] = background;
+  return [fr * fa + br * (1 - fa), fg * fa + bg * (1 - fa), fb * fa + bb * (1 - fa), 1];
+}
+function luminance(color) {
+  const channel = (value) => {
+    const normalized = value / 255;
+    return normalized <= 0.03928
+      ? normalized / 12.92
+      : ((normalized + 0.055) / 1.055) ** 2.4;
+  };
+  const [r, g, b] = color;
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+function contrast(a, b) {
+  const l1 = luminance(a);
+  const l2 = luminance(b);
+  const [high, low] = l1 >= l2 ? [l1, l2] : [l2, l1];
+  return (high + 0.05) / (low + 0.05);
+}
+function hex(color) {
+  return `#${color
+    .slice(0, 3)
+    .map((value) => Math.round(value).toString(16).padStart(2, "0"))
+    .join("")}`;
+}
+
+const base = declarationsFor((selector) => selector === ":root");
+const accents = ["brass", "emerald", "sky", "vermilion", "cobalt"];
+const failures = [];
+const rows = [];
+
+for (const theme of ["dark", "light"]) {
+  for (const accent of accents) {
+    const vars = { ...base };
+    Object.assign(
+      vars,
+      declarationsFor(
+        (selector) => selector === `:root[data-theme="${theme}"]`,
+      ),
+    );
+    Object.assign(
+      vars,
+      declarationsFor((selector) => selector === `:root[data-accent="${accent}"]`),
+    );
+    Object.assign(
+      vars,
+      declarationsFor(
+        (selector) =>
+          selector === `:root[data-theme="${theme}"][data-accent="${accent}"]`,
+      ),
+    );
+
+    const bg = resolve("var(--bg)", vars);
+    const surface = resolve("var(--surface)", vars);
+    const surface2 = resolve("var(--surface-2)", vars);
+    const accentColor = resolve("var(--accent)", vars);
+    const accentContrast = resolve("var(--accent-contrast)", vars);
+    const accentSoft = over(resolve("var(--accent-soft)", vars), surface);
+    const accentInk = resolve("var(--accent-ink)", vars);
+
+    if (theme === "light") {
+      for (const key of ["--bg", "--bg-deep", "--surface"]) {
+        const value = hex(resolve(`var(${key})`, vars));
+        if (value !== "#ffffff") {
+          failures.push(`light/${accent}: ${key} is ${value}, expected #ffffff`);
+        }
+      }
+    }
+
+    const pairs = [
+      ["text/bg", resolve("var(--text)", vars), bg, 7],
+      ["text/surface", resolve("var(--text)", vars), surface, 7],
+      ["text-soft/surface", resolve("var(--text-soft)", vars), surface, 4.5],
+      ["text-soft/surface-2", resolve("var(--text-soft)", vars), surface2, 4.5],
+      ["muted/surface", resolve("var(--muted)", vars), surface, 4.5],
+      ["muted/bg", resolve("var(--muted)", vars), bg, 4.5],
+      ["accent-contrast/accent", accentContrast, accentColor, 4.5],
+      ["accent-ink/surface", accentInk, surface, 4.5],
+      ["accent-ink/accent-soft", accentInk, accentSoft, 4.5],
+    ];
+    for (const [name, fg, back, minimum] of pairs) {
+      const ratio = contrast(over(fg, back), back);
+      rows.push({ theme, accent, name, ratio, minimum });
+      if (ratio < minimum) {
+        failures.push(
+          `${theme}/${accent}: ${name} = ${ratio.toFixed(2)}:1 (needs ${minimum}:1)`,
+        );
+      }
+    }
+  }
+}
+
+const worst = new Map();
+for (const row of rows) {
+  const key = `${row.theme}/${row.name}`;
+  if (!worst.has(key) || row.ratio < worst.get(key).ratio) worst.set(key, row);
+}
+console.log("Lowest contrast per theme/pair (across all accents):");
+for (const row of worst.values()) {
+  console.log(
+    `  ${row.theme.padEnd(5)} ${row.name.padEnd(24)} ${row.ratio.toFixed(2)}:1 (min ${row.minimum}) [${row.accent}]`,
+  );
+}
+if (failures.length) {
+  console.error(`\nContrast check failed (${failures.length}):`);
+  for (const failure of failures) console.error(`  - ${failure}`);
+  process.exit(1);
+}
+console.log("\nContrast check passed for dark and light themes across all accents.");
