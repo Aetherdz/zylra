@@ -5,23 +5,22 @@
 //! persists per-segment progress, supports resumable part files, an instant
 //! token-bucket style rate limit and optional SHA-256 verification.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use reqwest::header::{
-    ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG,
-    LAST_MODIFIED, RANGE,
+    CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG, LAST_MODIFIED, RANGE,
 };
 use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 
 use crate::models::{DownloadTelemetry, SegmentRecord, SegmentTelemetry};
 use crate::util::sha256_file;
@@ -96,6 +95,14 @@ pub fn build_client() -> Result<Client, String> {
 /// Builds a client, routing every request through `proxy` when it is not empty.
 /// Supported schemes are `http`, `https`, `socks5` and `socks5h`.
 pub fn build_client_with_proxy(proxy: Option<&str>) -> Result<Client, String> {
+    let key = proxy.map(str::trim).unwrap_or("").to_string();
+    static POOL: OnceLock<StdMutex<HashMap<String, Client>>> = OnceLock::new();
+    let pool = POOL.get_or_init(|| StdMutex::new(HashMap::new()));
+    if let Ok(guard) = pool.lock() {
+        if let Some(client) = guard.get(&key) {
+            return Ok(client.clone());
+        }
+    }
     let mut builder = Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(60 * 30))
@@ -111,9 +118,17 @@ pub fn build_client_with_proxy(proxy: Option<&str>) -> Result<Client, String> {
             .map_err(|error| format!("proxy configuration is not valid: {error}"))?;
         builder = builder.proxy(parsed);
     }
-    builder
+    let client = builder
         .build()
-        .map_err(|error| format!("cannot build HTTP client: {error}"))
+        .map_err(|error| format!("cannot build HTTP client: {error}"))?;
+    if let Ok(mut guard) = pool.lock() {
+        // Proxy settings change rarely; keep the cache bounded.
+        if guard.len() >= 8 {
+            guard.clear();
+        }
+        guard.insert(key, client.clone());
+    }
+    Ok(client)
 }
 
 fn header_value(response: &reqwest::Response, name: reqwest::header::HeaderName) -> String {
@@ -273,10 +288,10 @@ pub async fn probe_direct_url(client: &Client, url: &str) -> Result<ProbeResult,
     let last_modified = header_value(&response, LAST_MODIFIED);
     let disposition = header_value(&response, CONTENT_DISPOSITION);
     let ranged = status == StatusCode::PARTIAL_CONTENT;
-    let mut accepts_ranges = ranged
-        || header_value(&response, ACCEPT_RANGES)
-            .to_ascii_lowercase()
-            .contains("bytes");
+    // A 200 answer to our `Range: bytes=0-0` probe means the server ignored
+    // Range, whatever Accept-Ranges claims; go straight to single-stream instead
+    // of starting segment workers that would each be rejected.
+    let mut accepts_ranges = ranged;
     let content_length = if ranged {
         parse_total_from_content_range(&header_value(&response, CONTENT_RANGE))
     } else {
@@ -302,6 +317,11 @@ pub async fn probe_direct_url(client: &Client, url: &str) -> Result<ProbeResult,
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| "download.bin".to_string());
 
+    if ranged {
+        // Drain the one-byte range reply so the pooled connection stays reusable
+        // for the download that follows.
+        let _ = response.bytes().await;
+    }
     Ok(ProbeResult {
         url: url.to_string(),
         final_url,
@@ -536,6 +556,7 @@ struct Shared {
     segments: std::sync::Mutex<Vec<Arc<LiveSegment>>>,
     cancel: Arc<AtomicBool>,
     done: AtomicBool,
+    done_notify: Notify,
     abort: AtomicBool,
 }
 
@@ -842,13 +863,17 @@ async fn single_stream(
         let _ = tokio::fs::remove_file(&part).await;
     }
 
-    let mut file = tokio::fs::OpenOptions::new()
+    let file = tokio::fs::OpenOptions::new()
         .create(true)
+        .write(true)
         .append(resumed)
         .truncate(!resumed)
         .open(&part)
         .await
         .map_err(|error| format!("cannot open partial file: {error}"))?;
+    // One sequential writer: pool network chunks into 1 MiB before each
+    // blocking-pool write instead of one fs round-trip per socket read.
+    let mut file = tokio::io::BufWriter::with_capacity(1024 * 1024, file);
 
     let segment = Arc::new(LiveSegment::new(0, 0, total.saturating_sub(1), downloaded));
     segment.active.store(true, Ordering::Relaxed);
@@ -859,6 +884,7 @@ async fn single_stream(
         segments: std::sync::Mutex::new(vec![segment.clone()]),
         cancel: req.cancel.clone(),
         done: AtomicBool::new(false),
+        done_notify: Notify::new(),
         abort: AtomicBool::new(false),
     };
     let shared_arc = Arc::new(shared);
@@ -871,15 +897,21 @@ async fn single_stream(
             paused = true;
             break;
         }
-        let bytes =
-            item.map_err(|error| format!("download stream failed, partial file kept: {error}"))?;
+        let bytes = match item {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                let _ = file.flush().await;
+                return Err(format!("download stream failed, partial file kept: {error}"));
+            }
+        };
         if bytes.is_empty() {
             continue;
         }
         let written = bytes.len() as u64;
-        file.write_all(&bytes)
-            .await
-            .map_err(|error| format!("download interrupted, partial file kept: {error}"))?;
+        if let Err(error) = file.write_all(&bytes).await {
+            let _ = file.flush().await;
+            return Err(format!("download interrupted, partial file kept: {error}"));
+        }
         downloaded += written;
         shared_arc.downloaded.store(downloaded, Ordering::Relaxed);
         if let Ok(mut b) = segment.bounds.lock() {
@@ -894,6 +926,7 @@ async fn single_stream(
     drop(file);
 
     shared_arc.done.store(true, Ordering::Relaxed);
+    shared_arc.done_notify.notify_one();
     let _ = reporter.await;
 
     if paused {
@@ -929,7 +962,12 @@ fn spawn_reporter(
         let mut last_bytes = shared.downloaded.load(Ordering::Relaxed);
         let mut last_at = Instant::now();
         loop {
-            tokio::time::sleep(Duration::from_millis(250)).await;
+            // Waking on completion removes the up-to-250 ms reporter tail
+            // that dominated small files; periodic ticks stay at 250 ms.
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_millis(250)) => {}
+                _ = shared.done_notify.notified() => break,
+            }
             let downloaded = shared.downloaded.load(Ordering::Relaxed);
             let elapsed = last_at.elapsed().as_secs_f64().max(0.001);
             let speed = (((downloaded.saturating_sub(last_bytes)) as f64) / elapsed) as u64;
@@ -1042,6 +1080,7 @@ where
         segments: std::sync::Mutex::new(live),
         cancel: req.cancel.clone(),
         done: AtomicBool::new(false),
+        done_notify: Notify::new(),
         abort: AtomicBool::new(false),
     });
     let reporter = spawn_reporter(shared.clone(), progress.clone());
@@ -1120,6 +1159,7 @@ where
     }
 
     shared.done.store(true, Ordering::Relaxed);
+    shared.done_notify.notify_one();
     let _ = reporter.await;
 
     let cancelled = shared.cancel.load(Ordering::Relaxed);
@@ -1624,6 +1664,67 @@ mod tests {
         );
         assert!(probe.content_length.is_none());
         assert!(!probe.accepts_ranges);
+    }
+
+    #[tokio::test]
+    async fn single_stream_fallback_completes_without_ranges() {
+        let body: Vec<u8> = (0..(512 * 1024))
+            .map(|index| (index % 239) as u8)
+            .collect();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let payload = Arc::new(body.clone());
+        let served = payload.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let data = served.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let mut buffer = [0_u8; 2048];
+                    let _ = stream.read(&mut buffer);
+                    // No Accept-Ranges and always 200: the engine must use its
+                    // single-stream path instead of segments.
+                    let header = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n",
+                        data.len()
+                    );
+                    if stream.write_all(header.as_bytes()).is_err() {
+                        return;
+                    }
+                    let _ = stream.write_all(&data);
+                });
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("zylra-idm-single-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("single.bin");
+        let url = format!("http://{address}/single.bin");
+        let client = build_client().unwrap();
+        let probe = probe_direct_url(&client, &url).await.unwrap();
+        assert!(!probe.accepts_ranges);
+        assert_eq!(probe.content_length, Some(body.len() as u64));
+        let outcome = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe,
+                connections: 4,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, .. } => assert_eq!(bytes, body.len() as u64),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), body);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]

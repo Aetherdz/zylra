@@ -1,0 +1,17 @@
+[
+  {
+    "scenario": "flaky",
+    "mode": "engine",
+    "connections_arg": 8,
+    "wall_sec": 32.672,
+    "mean_mb_s": 16.45,
+    "worst_5s_mb_s": 15.62,
+    "connections_opened": 25,
+    "requests": 30,
+    "resets": 2,
+    "cpu_pct": 4.6,
+    "hash_ok": true,
+    "peak_rss_mb": 8.9,
+    "progress_events_per_sec": 3.96
+  }
+]

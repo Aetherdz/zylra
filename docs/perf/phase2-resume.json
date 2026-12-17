@@ -1,0 +1,23 @@
+[
+  {
+    "scenario": "server_killed_mid_transfer",
+    "first_outcomes": [
+      "error: aborted because another segment failed"
+    ],
+    "persisted_downloaded_before_resume": 6815744,
+    "resume_bytes_sent": 18350081,
+    "file_size": 25165824,
+    "resume_wall_ms": 4367,
+    "resumed": true,
+    "hash_ok": true
+  },
+  {
+    "scenario": "app_killed_mid_transfer",
+    "persisted_downloaded_before_kill": 5505024,
+    "first_run_bytes_sent": 5505025,
+    "resume_bytes_sent": 19922945,
+    "file_size": 25165824,
+    "resumed": true,
+    "hash_ok": true
+  }
+]
