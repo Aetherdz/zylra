@@ -32,23 +32,28 @@ export function ExtensionView({
   const [setup, setSetup] = useState<BrowserSetupReport | null>(null);
   const [adding, setAdding] = useState(false);
 
-  const refresh = useCallback(async () => {
-    if (!isTauri) return;
-    setChecking(true);
-    try {
-      setStatus(await api.extensionStatus());
-    } catch (error) {
-      notify("error", String(error));
-    } finally {
-      setChecking(false);
-    }
-  }, [notify]);
+  // Background polls pass force=false and spawn no process (D12); only the
+  // manual "Check again" button rescans the process list and shows Loading.
+  const refresh = useCallback(
+    async (force = false) => {
+      if (!isTauri) return;
+      if (force) setChecking(true);
+      try {
+        setStatus(await api.extensionStatus(force));
+      } catch (error) {
+        notify("error", String(error));
+      } finally {
+        if (force) setChecking(false);
+      }
+    },
+    [notify],
+  );
 
   useEffect(() => {
-    void refresh();
+    void refresh(false);
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refresh();
-    }, 4000);
+      if (document.visibilityState === "visible") void refresh(false);
+    }, 10000);
     return () => window.clearInterval(timer);
   }, [refresh]);
 
@@ -104,7 +109,8 @@ export function ExtensionView({
   const connected = status?.connected ?? false;
   const installed = status?.hostInstalled ?? false;
   const source = status?.hostSource ?? "";
-  const busy = installing || checking || adding;
+  // The three operations own separate flags (Imp 8): a manual refresh must not
+  // disable "Add to browser", and installing must not hide the refresh action.
   const launch = useCallback(
     async (launcher: string, label: string) => {
       try {
@@ -148,17 +154,17 @@ export function ExtensionView({
             type="button"
             className="btn primary small"
             onClick={() => void addToBrowser()}
-            disabled={busy}
+            disabled={adding || installing}
           >
             {adding ? t("extensionAdding") : t("extensionAddToBrowser")}
           </button>
           <button
             type="button"
             className="btn ghost small"
-            onClick={() => void refresh()}
-            disabled={busy}
+            onClick={() => void refresh(true)}
+            disabled={checking}
           >
-            {checking && !adding ? t("loading") : t("refresh")}
+            {checking ? t("loading") : t("refresh")}
           </button>
         </div>
       </section>
@@ -221,7 +227,7 @@ export function ExtensionView({
                 type="button"
                 className="btn subtle small"
                 onClick={() => void install()}
-                disabled={busy || !source}
+                disabled={installing || adding || !source}
               >
                 {installing ? t("extensionInstalling") : t("extensionBridgeOnly")}
               </button>

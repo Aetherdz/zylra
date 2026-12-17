@@ -1046,8 +1046,9 @@ fn install(app_data_dir: &Path, body: &str) -> Result<PolicyReport, String> {
 }
 
 #[cfg(target_os = "linux")]
-fn platform_installed_versions() -> Vec<BrowserExtension> {
+fn platform_installed_versions(_force: bool) -> Vec<BrowserExtension> {
     let base = config_base();
+    // Linux reads /proc directly; no process is spawned on any poll.
     let commands = running_commands();
     candidates(&home_dir(), &base)
         .into_iter()
@@ -1056,7 +1057,7 @@ fn platform_installed_versions() -> Vec<BrowserExtension> {
                 BrowserExtension {
                     label: candidate.label.to_string(),
                     version,
-                    running: is_running(&commands, candidate.launcher),
+                    running: browser_running(Some(&commands), candidate.launcher),
                 }
             })
         })
@@ -1233,8 +1234,10 @@ fn install(_app_data_dir: &Path, _body: &str) -> Result<PolicyReport, String> {
 }
 
 #[cfg(target_os = "windows")]
-fn platform_installed_versions() -> Vec<BrowserExtension> {
-    let commands = running_commands();
+fn platform_installed_versions(force: bool) -> Vec<BrowserExtension> {
+    // Only the manual "Check again" (force) may spawn tasklist (D12). A plain
+    // poll answers "running" from ext_bridge::client_count() instead.
+    let commands = force.then(running_commands);
     WINDOWS_BROWSERS
         .iter()
         .filter(|(_, _, exe)| !exe.is_empty())
@@ -1243,7 +1246,7 @@ fn platform_installed_versions() -> Vec<BrowserExtension> {
                 BrowserExtension {
                     label: (*label).to_string(),
                     version,
-                    running: is_running(&commands, program_name(exe)),
+                    running: browser_running(commands.as_deref(), program_name(exe)),
                 }
             })
         })
@@ -1434,8 +1437,9 @@ fn profile_roots_for(label: &str) -> Vec<PathBuf> {
 }
 
 #[cfg(target_os = "macos")]
-fn platform_installed_versions() -> Vec<BrowserExtension> {
-    let commands = running_commands();
+fn platform_installed_versions(force: bool) -> Vec<BrowserExtension> {
+    // Spawning `ps` on every poll is what D12 removes on macOS too.
+    let commands = force.then(running_commands);
     ["Google Chrome", "Microsoft Edge", "Brave", "Vivaldi"]
         .iter()
         .filter_map(|label| {
@@ -1443,16 +1447,54 @@ fn platform_installed_versions() -> Vec<BrowserExtension> {
                 BrowserExtension {
                     label: (*label).to_string(),
                     version,
-                    running: is_running(&commands, label),
+                    running: browser_running(commands.as_deref(), label),
                 }
             })
         })
         .collect()
 }
 
+/// How long a full browser scan (which may spawn `tasklist` on Windows) is
+/// reused before the manual "Check again" is needed (D12).
+const INSTALLED_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(15);
+
+type InstalledCache = Option<(std::time::Instant, Vec<BrowserExtension>)>;
+
+fn installed_cache() -> &'static std::sync::Mutex<InstalledCache> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<InstalledCache>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+/// Running state for one browser. A forced refresh (manual "Check again")
+/// reads the process list; a background poll spawns nothing and treats an open
+/// extension bridge connection as the authoritative "running" signal.
+fn browser_running(commands: Option<&[String]>, browser: &str) -> bool {
+    match commands {
+        Some(names) => is_running(names, browser),
+        None => crate::ext_bridge::client_count() > 0,
+    }
+}
+
 /// Browsers that already hold the extension, read from their own profiles.
-pub fn installed_versions() -> Vec<BrowserExtension> {
-    platform_installed_versions()
+/// `force` bypasses the 15 s cache and is the only path that spawns a process
+/// on Windows/macOS. The background poll must pass `false`.
+pub fn installed_versions(force: bool) -> Vec<BrowserExtension> {
+    let now = std::time::Instant::now();
+    if !force {
+        if let Ok(guard) = installed_cache().lock() {
+            if let Some((at, cached)) = guard.as_ref() {
+                if now.duration_since(*at) < INSTALLED_CACHE_TTL {
+                    return cached.clone();
+                }
+            }
+        }
+    }
+    let fresh = platform_installed_versions(force);
+    if let Ok(mut guard) = installed_cache().lock() {
+        *guard = Some((now, fresh.clone()));
+    }
+    fresh
 }
 
 /// Entry point used by the command.

@@ -2009,14 +2009,20 @@ pub fn prime_rate(state: &AppState) {
 
 /// Snapshot for the in-app "Browser integration" card.
 #[tauri::command]
-pub fn extension_status(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+pub fn extension_status(
+    state: State<'_, AppState>,
+    force: Option<bool>,
+) -> Result<serde_json::Value, String> {
     let clients = crate::ext_bridge::client_count();
+    // Background polls pass force=false and spawn no process (D12); only the
+    // manual "Check again" sets force=true to rescan the process list.
+    let installed = crate::ext_policy::installed_versions(force.unwrap_or(false));
     let host_source = crate::ext_install::find_host_source(&state.app_data_dir)
         .map(|path| path.to_string_lossy().to_string());
     Ok(serde_json::json!({
         "connected": clients > 0,
         "clients": clients,
-        "installed": crate::ext_policy::installed_versions(),
+        "installed": installed,
         "socket": crate::ext_bridge::socket_description(&state.app_data_dir),
         "appDataDir": state.app_data_dir.to_string_lossy(),
         "extensionId": crate::ext_install::CHROME_EXTENSION_ID,
