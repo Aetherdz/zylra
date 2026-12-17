@@ -32,9 +32,11 @@ const SOCKET_FILE: &str = "zylra-ipc.sock";
 #[cfg(windows)]
 const PIPE_PREFIX: &str = "zylra-ipc";
 
-/// Chrome documents its own limits as 1 MB host -> browser and 4 GB
-/// browser -> host. `MAX_FROM_BROWSER` below is this host's own cap, not
-/// Chrome's; `MAX_TO_BROWSER` matches Chrome's documented 1 MB reply limit.
+/// Chrome's native-messaging documentation (Imp 11) states 1 MB for a message
+/// from the host to the browser and 4 GB for a message from the browser to
+/// the host (https://developer.chrome.com/docs/apps/nativeMessaging).
+/// `MAX_FROM_BROWSER` below is this host's own defensive cap, not Chrome's
+/// limit; `MAX_TO_BROWSER` matches Chrome's documented 1 MB host reply limit.
 const MAX_FROM_BROWSER: usize = 64 * 1024 * 1024;
 const MAX_TO_BROWSER: usize = 1024 * 1024;
 const MAX_APP_FRAME: usize = 4 * 1024 * 1024;
@@ -572,10 +574,13 @@ fn app_starting(shared: &Shared) -> bool {
         }
     }
     #[cfg(windows)]
-    if win::single_instance_alive() {
-        return true;
+    {
+        win::single_instance_alive()
     }
-    false
+    #[cfg(not(windows))]
+    {
+        false
+    }
 }
 
 fn writer_handle(shared: &Shared, expected_gen: Option<u64>) -> Option<(u64, Pipe)> {
@@ -977,6 +982,27 @@ fn send_hello_without_app(shared: &Shared, id: Option<&str>, starting: bool) {
     }
 }
 
+/// Imp 3: the extension sends `protocol: 1` in the hello payload; compare it
+/// with the host's advertised range instead of advertising it unused.
+fn check_hello_protocol(outbound: &Value) -> Result<(), String> {
+    let offered = outbound
+        .pointer("/payload/protocol")
+        .and_then(Value::as_u64);
+    match offered {
+        Some(version)
+            if version >= u64::from(PROTOCOL_MIN) && version <= u64::from(PROTOCOL_MAX) =>
+        {
+            Ok(())
+        }
+        Some(version) => Err(format!(
+            "protocol {version} is not supported (host supports {PROTOCOL_MIN}-{PROTOCOL_MAX})"
+        )),
+        None => Err(format!(
+            "hello is missing protocol (host supports {PROTOCOL_MIN}-{PROTOCOL_MAX})"
+        )),
+    }
+}
+
 fn inject_hello_fields(outbound: &mut Value, token: &str) -> bool {
     let slot = outbound
         .as_object_mut()
@@ -1003,6 +1029,10 @@ fn inject_hello_fields(outbound: &mut Value, token: &str) -> bool {
 /// host answers the handshake itself with `appRunning:false` and the D2
 /// `appStarting` signal.
 fn handle_hello_inline(shared: &Arc<Shared>, mut outbound: Value, id: Option<String>) {
+    if let Err(message) = check_hello_protocol(&outbound) {
+        shared.send_error(id.as_deref(), "PROTOCOL_UNSUPPORTED", &message);
+        return;
+    }
     let gen = match ensure_writer_now(shared) {
         Ok(gen) => gen,
         Err(starting) => {
@@ -1366,5 +1396,20 @@ mod tests {
         assert!(matches!(outcome, Err(ForwardError::Timeout)));
         assert!(started.elapsed() < Duration::from_secs(2));
         assert!(browser_frames(&buffer).is_empty());
+    }
+
+    #[test]
+    fn hello_protocol_is_checked() {
+        let hello = |protocol: Option<u64>| {
+            let mut envelope = json!({ "v": 1, "type": "hello", "payload": {} });
+            if let Some(version) = protocol {
+                envelope["payload"]["protocol"] = json!(version);
+            }
+            envelope
+        };
+        assert!(check_hello_protocol(&hello(Some(1))).is_ok());
+        assert!(check_hello_protocol(&hello(Some(0))).is_err());
+        assert!(check_hello_protocol(&hello(Some(2))).is_err());
+        assert!(check_hello_protocol(&hello(None)).is_err());
     }
 }
