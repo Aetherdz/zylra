@@ -7,9 +7,11 @@
 #   ./scripts/package-extension.sh --crx        # also pack a signed .crx
 #   ./scripts/package-extension.sh --release    # pack, verify key, publish
 #
-# --release requires extension/keys/zylra.pem and a successful CRX3 key check;
-# it exits non-zero when the key is missing and only then moves both update
-# manifests to the built version. Plain and --crx builds keep exiting 0.
+# --release requires extension/keys/zylra.pem and a successful CRX3 signature
+# and key check; it exits non-zero when the key is missing and only then moves
+# the update manifests and website artifacts to the built version. CRX3 is
+# packed by scripts/pack-crx3.mjs, so no Chromium binary is needed. Plain and
+# --crx builds keep exiting 0.
 #
 # Nothing is uploaded anywhere. Individual users load the unpacked folder (or
 # the zip contents) from the browser's developer page; managed fleets use the
@@ -128,35 +130,20 @@ if [[ $pack_crx -eq 1 ]]; then
     fi
     echo "Plain build continues; updates.xml was not touched." >&2
   else
-    chromium=""
-    for candidate in google-chrome google-chrome-stable chromium chromium-browser brave-browser microsoft-edge; do
-      if command -v "$candidate" >/dev/null 2>&1; then
-        chromium="$candidate"
-        break
-      fi
-    done
-    if [[ -z "$chromium" ]]; then
-      echo "No Chromium binary found; cannot pack the .crx. Run this on a machine with Chrome installed." >&2
+    chrome_zip="$out/zylra-extension-$version-chrome.zip"
+    if [[ ! -f "$chrome_zip" ]]; then
+      chrome_zip="$extension_dir/.output/zylra-extension-$version-chrome.zip"
+    fi
+    if node "$repo_root/scripts/pack-crx3.mjs" \
+      "$chrome_zip" \
+      "$key_file" \
+      "$out/zylra-extension-$version.crx"; then
+      packed_crx=1
+    else
+      echo "Could not pack the signed CRX from $chrome_zip." >&2
       if [[ $release_mode -eq 1 ]]; then
         exit 1
       fi
-    else
-      stage="$(mktemp -d)"
-      cp -R "$extension_dir/.output/chrome-mv3" "$stage/zylra-extension"
-      if "$chromium" --pack-extension="$stage/zylra-extension" \
-        --pack-extension-key="$key_file" \
-        --no-message-box >/dev/null 2>&1 && [[ -f "$stage/zylra-extension.crx" ]]; then
-        cp "$stage/zylra-extension.crx" "$out/zylra-extension-$version.crx"
-        packed_crx=1
-        echo "Packed signed CRX: zylra-extension-$version.crx"
-      else
-        echo "Chromium refused to pack the CRX; skip it or pack on a desktop session." >&2
-        if [[ $release_mode -eq 1 ]]; then
-          rm -rf "$stage"
-          exit 1
-        fi
-      fi
-      rm -rf "$stage"
     fi
   fi
 fi
@@ -166,8 +153,13 @@ if [[ $release_mode -eq 1 ]]; then
     echo "release mode needs a freshly packed CRX; update manifests were not moved." >&2
     exit 1
   fi
-  # Verify the CRX3 header carries the pinned public key before publishing.
-  cp "$out/zylra-extension-$version.crx" "$repo_root/docs/extension/zylra-extension-$version.crx"
+  # Publish the artifact set into both copies of the public extension folder:
+  # docs/ is what GitHub Pages serves and website/public/ is what Vercel builds.
+  for dir in "$repo_root/docs/extension" "$repo_root/website/public/extension"; do
+    cp "$out/zylra-extension-$version.crx" "$dir/zylra-extension-$version.crx"
+    cp "$out/zylra-extension-$version-chrome.zip" "$dir/zylra-extension-$version-chrome.zip"
+    cp "$out/zylra-extension-$version-firefox.zip" "$dir/zylra-extension-$version-firefox.zip"
+  done
   if ! node -e '
     const fs = require("node:fs");
     const path = process.argv[1];

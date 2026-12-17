@@ -1,11 +1,11 @@
 <?xml version='1.0' encoding='UTF-8'?>
-<!-- Chrome/Edge self-hosted update manifest. Change the version and codebase
-     URL on each release; the appid is the pinned extension id and must never
-     change. Serve it over HTTPS with a stable URL. -->
+<!-- Chromium/Edge self-hosted update manifest. Generated from
+     extension/release.json; appid is the pinned extension id and must never
+     change. Served from https://zylra.aetherdz.cv/extension/. -->
 <gupdate xmlns='http://www.google.com/update2/response' protocol='2.0'>
   <app appid='ddohmgenibpfpkokfihlndlbdmohchip'>
     <updatecheck
-      codebase='https://zylra.aetherdz.cv/extension/zylra-extension-1.0.2.crx'
-      version='1.0.2' />
+      codebase='https://zylra.aetherdz.cv/extension/zylra-extension-1.0.3.crx'
+      version='1.0.3' />
   </app>
 </gupdate>

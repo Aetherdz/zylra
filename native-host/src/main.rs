@@ -101,7 +101,9 @@ mod win {
     /// IPC pipe is not ready yet (D2).
     pub fn single_instance_alive() -> bool {
         let wide = wide("app.zylra.desktop-sim");
-        let handle = unsafe { OpenMutexW(0x0010_0000 /* SYNCHRONIZE */, 0, wide.as_ptr()) };
+        let handle = unsafe {
+            OpenMutexW(0x0010_0000 /* SYNCHRONIZE */, 0, wide.as_ptr())
+        };
         if handle.is_null() {
             false
         } else {
@@ -782,10 +784,7 @@ fn forward_to_app(
 
 fn frame_id(body: &[u8]) -> Option<String> {
     let value: Value = serde_json::from_slice(body).ok()?;
-    value
-        .get("id")
-        .and_then(Value::as_str)
-        .map(str::to_string)
+    value.get("id").and_then(Value::as_str).map(str::to_string)
 }
 
 fn register_pending(shared: &Shared, id: &str, gen: u64, deadline: Instant) {
@@ -897,7 +896,12 @@ fn handle_app_eof(shared: &Shared, gen: u64) {
             .lock()
             .map(|guard| guard.as_ref().map(|conn| conn.gen) == Some(gen))
             .unwrap_or(false);
-    fail_pending_for_gen(shared, gen, "APP_UNAVAILABLE", "the Zylra app closed the connection");
+    fail_pending_for_gen(
+        shared,
+        gen,
+        "APP_UNAVAILABLE",
+        "the Zylra app closed the connection",
+    );
     if !is_current {
         return;
     }

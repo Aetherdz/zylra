@@ -191,8 +191,7 @@ const SETTINGS_COLUMNS_V4: &[(&str, &str)] = &[
 
 const SETTINGS_COLUMNS_V5: &[(&str, &str)] = &[("run_in_background", "INTEGER NOT NULL DEFAULT 1")];
 
-const SETTINGS_COLUMNS_V6: &[(&str, &str)] =
-    &[("density", "TEXT NOT NULL DEFAULT 'comfortable'")];
+const SETTINGS_COLUMNS_V6: &[(&str, &str)] = &[("density", "TEXT NOT NULL DEFAULT 'comfortable'")];
 
 const SCHEMA_V4_ARCHIVES: &str = "CREATE TABLE IF NOT EXISTS archive_jobs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

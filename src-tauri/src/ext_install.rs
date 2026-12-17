@@ -535,9 +535,8 @@ pub fn parse_reg_sz_line(decoded: &str) -> Option<String> {
                     .is_some_and(|ch| ch.is_whitespace());
             let after = &trimmed[start + "REG_SZ".len()..];
             let after_trimmed = after.trim_start();
-            let after_ok = after.len() != after_trimmed.len()
-                || after.is_empty()
-                || after.starts_with(':');
+            let after_ok =
+                after.len() != after_trimmed.len() || after.is_empty() || after.starts_with(':');
             if before_ok && after_ok && !after_trimmed.is_empty() {
                 return Some(after_trimmed.to_string());
             }
@@ -571,7 +570,14 @@ fn decode_console(bytes: &[u8]) -> String {
         return String::new();
     }
     let needed = unsafe {
-        MultiByteToWideChar(CP_OEMCP, 0, bytes.as_ptr(), bytes.len() as i32, std::ptr::null_mut(), 0)
+        MultiByteToWideChar(
+            CP_OEMCP,
+            0,
+            bytes.as_ptr(),
+            bytes.len() as i32,
+            std::ptr::null_mut(),
+            0,
+        )
     };
     if needed <= 0 {
         return String::from_utf8_lossy(bytes).into_owned();
@@ -633,11 +639,7 @@ pub fn compare_reg_query(bytes: &[u8], expected: &str) -> RegMatch {
 /// queries it back through the same view and compares exactly (D3). Multi-view
 /// is tried by the caller, which reports which view won.
 #[cfg(windows)]
-fn reg_write_in_view(
-    key: &str,
-    manifest_path: &Path,
-    view: RegView,
-) -> Result<(), String> {
+fn reg_write_in_view(key: &str, manifest_path: &Path, view: RegView) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
 
     let manifest = manifest_path.to_string_lossy().to_string();
@@ -710,10 +712,7 @@ fn reg_write_value(key: &str, manifest_path: &Path) -> Result<RegView, String> {
             Err(error) => errors.push(format!("{} view: {error}", view.as_str())),
         }
     }
-    Err(format!(
-        "could not write {key}: {}",
-        errors.join("; ")
-    ))
+    Err(format!("could not write {key}: {}", errors.join("; ")))
 }
 
 /// Plain location of a browser family's manifest plus the error if it could
@@ -766,11 +765,7 @@ fn register_windows(app_data_dir: &Path, host_path: &str) -> (Vec<String>, Vec<S
             false,
         ),
         ("Vivaldi", r"Software\Vivaldi\NativeMessagingHosts", false),
-        (
-            "Firefox",
-            r"Software\Mozilla\NativeMessagingHosts",
-            true,
-        ),
+        ("Firefox", r"Software\Mozilla\NativeMessagingHosts", true),
     ];
 
     // Opera has no key here: its documented Windows native-messaging location
@@ -803,16 +798,19 @@ fn register_windows(app_data_dir: &Path, host_path: &str) -> (Vec<String>, Vec<S
 #[cfg(windows)]
 fn windows_browser_detected(_app_data_dir: &Path) -> bool {
     let roots = [
-        (
-            "LOCALAPPDATA",
-            r"Google\Chrome\Application\chrome.exe",
-        ),
+        ("LOCALAPPDATA", r"Google\Chrome\Application\chrome.exe"),
         ("LOCALAPPDATA", r"Google\Chrome Beta\Application\chrome.exe"),
         ("PROGRAMFILES", r"Google\Chrome\Application\chrome.exe"),
         ("PROGRAMFILES(X86)", r"Google\Chrome\Application\chrome.exe"),
         ("LOCALAPPDATA", r"Microsoft\Edge\Application\msedge.exe"),
-        ("PROGRAMFILES(X86)", r"Microsoft\Edge\Application\msedge.exe"),
-        ("LOCALAPPDATA", r"BraveSoftware\Brave-Browser\Application\brave.exe"),
+        (
+            "PROGRAMFILES(X86)",
+            r"Microsoft\Edge\Application\msedge.exe",
+        ),
+        (
+            "LOCALAPPDATA",
+            r"BraveSoftware\Brave-Browser\Application\brave.exe",
+        ),
         ("LOCALAPPDATA", r"Vivaldi\Application\vivaldi.exe"),
         ("PROGRAMFILES", r"Mozilla Firefox\firefox.exe"),
         ("PROGRAMFILES(X86)", r"Mozilla Firefox\firefox.exe"),
@@ -905,9 +903,7 @@ pub fn empty_targets_error(warnings: &[String], detected: bool) -> String {
             "browser registration failed for every target, but no error detail was reported."
                 .to_string()
         } else {
-            format!(
-                "browser registration failed for every detected browser: {detail}"
-            )
+            format!("browser registration failed for every detected browser: {detail}")
         }
     } else if detail.is_empty() {
         "no browser profile was found to register. Install a supported browser and try again."
@@ -1006,7 +1002,10 @@ mod tests {
         // correct text must not be defeated by a garbling UTF-8 pass.
         let expected = "C:\\Users\\أحمد\\manifest.json";
         let line = format!("    (Default)    REG_SZ    {expected}\r\n");
-        assert_eq!(compare_reg_query(line.as_bytes(), expected), RegMatch::Match);
+        assert_eq!(
+            compare_reg_query(line.as_bytes(), expected),
+            RegMatch::Match
+        );
         // Garbled reply is a mismatch, never silently accepted.
         let garbled = "    (Default)    REG_SZ    C:\\Users\\????\\manifest.json\r\n";
         assert!(matches!(
@@ -1034,9 +1033,8 @@ mod tests {
 
     #[test]
     fn empty_targets_keeps_registry_errors() {
-        let warnings = vec![
-            "Google Chrome: ERROR: Access is denied. (reg.exe add 64-bit)".to_string(),
-        ];
+        let warnings =
+            vec!["Google Chrome: ERROR: Access is denied. (reg.exe add 64-bit)".to_string()];
         let error = empty_targets_error(&warnings, true);
         assert!(error.contains("Access is denied"), "{error}");
         assert!(error.contains("reg.exe"), "{error}");
@@ -1048,7 +1046,10 @@ mod tests {
 
     #[test]
     fn plain_path_strips_verbatim_prefix() {
-        assert_eq!(plain_text(r"\\?\C:\Users\a\host.exe"), r"C:\Users\a\host.exe");
+        assert_eq!(
+            plain_text(r"\\?\C:\Users\a\host.exe"),
+            r"C:\Users\a\host.exe"
+        );
         assert_eq!(
             plain_text(r"\\?\UNC\server\share\host.exe"),
             r"\\server\share\host.exe"
@@ -1093,16 +1094,27 @@ mod windows_tests {
             Path::new(&report.installed_path).is_file(),
             "installed host path must be plain and exist"
         );
-        assert!(!report.installed_path.contains(r"\\?\"), "verbatim prefix leaked");
-        assert!(!report.targets.is_empty(), "no registry targets: {:?}", report.warnings);
+        assert!(
+            !report.installed_path.contains(r"\\?\"),
+            "verbatim prefix leaked"
+        );
+        assert!(
+            !report.targets.is_empty(),
+            "no registry targets: {:?}",
+            report.warnings
+        );
         assert!(
             report.targets.iter().any(|target| target.contains("view")),
             "winning registry view not reported: {:?}",
             report.targets
         );
         for manifest in [
-            app_data.join("native-messaging").join(format!("{HOST_NAME}.chromium.json")),
-            app_data.join("native-messaging").join(format!("{HOST_NAME}.firefox.json")),
+            app_data
+                .join("native-messaging")
+                .join(format!("{HOST_NAME}.chromium.json")),
+            app_data
+                .join("native-messaging")
+                .join(format!("{HOST_NAME}.firefox.json")),
         ] {
             assert!(manifest.is_file(), "{} missing", manifest.display());
             assert!(!manifest.to_string_lossy().contains(r"\\?\"));

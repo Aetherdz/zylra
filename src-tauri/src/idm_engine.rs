@@ -901,7 +901,9 @@ async fn single_stream(
             Ok(bytes) => bytes,
             Err(error) => {
                 let _ = file.flush().await;
-                return Err(format!("download stream failed, partial file kept: {error}"));
+                return Err(format!(
+                    "download stream failed, partial file kept: {error}"
+                ));
             }
         };
         if bytes.is_empty() {
@@ -1668,9 +1670,7 @@ mod tests {
 
     #[tokio::test]
     async fn single_stream_fallback_completes_without_ranges() {
-        let body: Vec<u8> = (0..(512 * 1024))
-            .map(|index| (index % 239) as u8)
-            .collect();
+        let body: Vec<u8> = (0..(512 * 1024)).map(|index| (index % 239) as u8).collect();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let payload = Arc::new(body.clone());

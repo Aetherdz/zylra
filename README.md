@@ -313,15 +313,29 @@ The extension architecture, protocol and install paths are documented in
 
 ## Verification status
 
-Snapshot for `0.5.4`. This release removes the console window that Windows
-showed while the extension was in use. The native-messaging host now builds as a
-GUI-subsystem binary (no console can ever appear), the app hides every helper it
-starts (`tasklist`, `reg`), and the app refreshes the registered host at launch
-when it ships a newer one, so an app update fixes the bridge without
-reinstalling the extension. It replaces a host that Windows may still hold open
-by renaming the old image aside and copying the new one in. This release ships
-extension `1.0.2` and host `1.0.1`; run the checks below against the current
-checkout before publishing.
+Snapshot for `0.5.5`. The data-plane pass fixes single-stream and range-less
+downloads, shares one connection for small files, and preserves the resumable
+on-disk format; transfer hashes match in every benchmark scenario and resume
+succeeds after either the server or the app is killed. The extension and
+native host are both `1.0.3`: the host rejects unknown protocol versions, the
+Windows installer compares registry values exactly and reports the view that
+worked, extension status polls use a cache instead of spawning helpers, the
+popup stops polling when idle or hidden, and a signed CRX3 is verified before
+the update manifests move. The interface uses the Studio Graphite + Brass
+palette (warm dark surfaces, pure white light mode, no purple or glowing blue),
+adds a comfortable/compact density setting, and remembers playback position per
+file. This release ships extension `1.0.3` and host `1.0.3`; a Windows CI job
+runs the native tests and clippy, and the Windows control-plane benchmark runs
+by workflow dispatch.
+
+The 0.5.4 release removed the console window that Windows showed while the
+extension was in use. The native-messaging host builds as a GUI-subsystem
+binary (no console can ever appear), the app hides every helper it starts
+(`tasklist`, `reg`), and the app refreshes the registered host at launch when
+it ships a newer one, so an app update fixes the bridge without reinstalling
+the extension. It replaces a host that Windows may still hold open by renaming
+the old image aside and copying the new one in. That release shipped extension
+`1.0.2` and host `1.0.1`.
 
 The 0.5.3 work made "Add to browser" verifiable: it asks
 each detected browser which managed-policy directory it actually reads (so
@@ -344,13 +358,17 @@ emerald, sky, vermilion and cobalt still selectable.
 | --- | :---: |
 | `cargo fmt --check` | ✅ |
 | `cargo clippy --all-targets -- -D warnings` | ✅ |
-| `cargo test` (102 tests, 1 ignored) | ✅ |
+| `cargo test` (108 tests, 1 ignored) | ✅ |
+| `npm run test:contrast` (dark and light themes) | ✅ |
+| `node scripts/test-i18n-fallback.mjs` | ✅ |
+| `node scripts/check-extension-release.mjs` (signed CRX3) | ✅ |
 | Policy install end to end (`ext_policy` ignored test, real Chrome) | ✅ |
 | `npm run typecheck && npm run build` | ✅ |
 | `cargo test ext_install` (host discovery + manifests) | ✅ |
-| Extension build (`wxt build`, Chromium + Firefox) | ✅ |
-| Windows native host cross-check (`cargo check --target x86_64-pc-windows-msvc`) | ✅ |
+| Extension build (`wxt build` + signed CRX3 pack) | ✅ |
+| Windows cross-check + clippy (`cargo check`/`clippy --target x86_64-pc-windows-gnu`) | ✅ |
 | `npm run build:site` (`docs/` + live demo) | ✅ |
+| Resume after killed server/app (`bench/resume_test.py`) | ✅ |
 | Linux `.deb` bundle | CI |
 | Live `yt-dlp` extractor runs against external sites | — |
 | Windows and macOS runtime behavior | CI only |

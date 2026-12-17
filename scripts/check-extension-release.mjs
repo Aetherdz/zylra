@@ -12,7 +12,7 @@
 //   published — the version the two update manifests advertise
 // source may run ahead of published until the owner signs a CRX.
 
-import { createHash } from "node:crypto";
+import { createHash, verify as verifySignature } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -103,10 +103,17 @@ function inspectCrx(path) {
   const headerEnd = 12 + headerLength;
   if (headerEnd > buffer.length) fail(`${path}: truncated CRX header`);
   const header = protobufFields(buffer.subarray(12, headerEnd));
+  const archive = buffer.subarray(headerEnd);
+  if (archive.length < 4 || archive.readUInt32LE(0) !== 0x04034b50) {
+    fail(`${path}: CRX payload is not a zip archive`);
+  }
+  let signedHeader = null;
   let crxId = null;
   const keyHashes = [];
+  const rsaProofs = [];
   for (const [field, value] of header) {
     if (field === 10000 && Buffer.isBuffer(value)) {
+      signedHeader = value;
       const signed = protobufFields(value);
       const idField = signed.find(([name]) => name === 1);
       if (idField && Buffer.isBuffer(idField[1])) crxId = idField[1];
@@ -114,15 +121,50 @@ function inspectCrx(path) {
     if ((field === 2 || field === 3) && Buffer.isBuffer(value)) {
       const proof = protobufFields(value);
       const keyField = proof.find(([name]) => name === 1);
+      const signatureField = proof.find(([name]) => name === 2);
       if (keyField && Buffer.isBuffer(keyField[1])) {
         keyHashes.push(
           createHash("sha256").update(keyField[1]).digest(),
         );
+        if (
+          field === 2 &&
+          signatureField &&
+          Buffer.isBuffer(signatureField[1])
+        ) {
+          rsaProofs.push({ publicKey: keyField[1], signature: signatureField[1] });
+        }
       }
     }
   }
-  if (!crxId || crxId.length !== 16) fail(`${path}: CRX3 header has no crx_id`);
-  return { path, buffer, crxId, keyHashes };
+  if (!signedHeader || !crxId || crxId.length !== 16) {
+    fail(`${path}: CRX3 header has no crx_id`);
+  }
+  const size = Buffer.alloc(4);
+  size.writeUInt32LE(signedHeader.length);
+  const signedPayload = Buffer.concat([
+    Buffer.from("CRX3 SignedData\x00", "latin1"),
+    size,
+    signedHeader,
+    archive,
+  ]);
+  const validProofHashes = [];
+  for (const { publicKey, signature } of rsaProofs) {
+    try {
+      const valid = verifySignature(
+        "sha256",
+        signedPayload,
+        { key: publicKey, format: "der", type: "spki" },
+        signature,
+      );
+      if (valid) validProofHashes.push(createHash("sha256").update(publicKey).digest());
+    } catch {
+      // A malformed proof is simply not a valid one.
+    }
+  }
+  if (validProofHashes.length === 0) {
+    fail(`${path}: CRX3 RSA signature does not verify`);
+  }
+  return { path, buffer, crxId, keyHashes: validProofHashes };
 }
 
 function expectedIdBytes(keyBase64) {
@@ -207,10 +249,15 @@ function parseUpdatesXml(text, label) {
 
 function validate(release) {
   const { source, published } = release;
-  const updates = [
-    ["docs/extension/updates.xml", parseUpdatesXml(readFileSync(join(ROOT, "docs/extension/updates.xml"), "utf8"), "docs/extension/updates.xml")],
-    ["policy/updates.xml", parseUpdatesXml(readFileSync(join(ROOT, "policy/updates.xml"), "utf8"), "policy/updates.xml")],
+  const updateNames = [
+    "docs/extension/updates.xml",
+    "policy/updates.xml",
+    "website/public/extension/updates.xml",
   ];
+  const updates = updateNames.map((name) => [
+    name,
+    parseUpdatesXml(readFileSync(join(ROOT, name), "utf8"), name),
+  ]);
   for (const [label, manifest] of updates) {
     if (manifest.appid !== PINNED_ID) fail(`${label}: appid ${manifest.appid} != ${PINNED_ID}`);
     if (manifest.version !== published) {
@@ -220,20 +267,33 @@ function validate(release) {
       fail(`${label}: codebase ${manifest.codebase} != ${expectedCodebase(published)}`);
     }
   }
-  if (updates[0][1].version !== updates[1][1].version || updates[0][1].codebase !== updates[1][1].codebase) {
-    fail("docs/extension/updates.xml and policy/updates.xml disagree");
+  for (const [label, manifest] of updates.slice(1)) {
+    if (manifest.version !== updates[0][1].version || manifest.codebase !== updates[0][1].codebase) {
+      fail(`${label} disagrees with docs/extension/updates.xml`);
+    }
   }
 
   // Artifacts for both the published CRX and the built source zips.
-  const crxPath = join(ROOT, `docs/extension/zylra-extension-${published}.crx`);
-  const crx = inspectCrx(crxPath);
-  if (!crx) fail(`docs/extension/zylra-extension-${published}.crx is missing`);
-  verifyCrxForPin(crx);
+  for (const dir of ["docs/extension", "website/public/extension"]) {
+    const crxPath = join(ROOT, `${dir}/zylra-extension-${published}.crx`);
+    const crx = inspectCrx(crxPath);
+    if (!crx) fail(`${dir}/zylra-extension-${published}.crx is missing`);
+    verifyCrxForPin(crx);
+  }
 
   for (const target of ["chrome", "firefox"]) {
-    const zip = join(ROOT, `docs/extension/zylra-extension-${source}-${target}.zip`);
-    if (!existsSync(zip)) {
-      fail(`docs/extension/zylra-extension-${source}-${target}.zip is missing for source ${source}`);
+    for (const dir of ["docs/extension", "website/public/extension"]) {
+      const zip = join(ROOT, `${dir}/zylra-extension-${source}-${target}.zip`);
+      if (!existsSync(zip)) {
+        fail(`${dir}/zylra-extension-${source}-${target}.zip is missing for source ${source}`);
+      }
+    }
+  }
+  const websiteSource = readFileSync(join(ROOT, "website/src/App.tsx"), "utf8");
+  for (const target of ["chrome", "firefox"]) {
+    const fallback = `zylra-extension-${published}-${target}.zip`;
+    if (!websiteSource.includes(fallback)) {
+      fail(`website/src/App.tsx fallback does not reference ${fallback}`);
     }
   }
 
@@ -312,7 +372,11 @@ function writeUpdates(release) {
   const crx = inspectCrx(crxPath);
   if (!crx) fail(`cannot move updates.xml without ${crxPath}`);
   verifyCrxForPin(crx);
-  for (const name of ["docs/extension/updates.xml", "policy/updates.xml"]) {
+  for (const name of [
+    "docs/extension/updates.xml",
+    "policy/updates.xml",
+    "website/public/extension/updates.xml",
+  ]) {
     writeFileSync(updateManifestPath(name), renderUpdatesXml(published));
   }
   console.log(`update manifests now advertise ${published}`);

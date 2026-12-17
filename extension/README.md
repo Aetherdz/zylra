@@ -175,8 +175,11 @@ carries the pinned public key. Firefox uses `zylra@zylra.app`.
 - `policy/` (managed templates)
 - `SHA256SUMS.txt`
 
-`--crx` additionally packs a signed CRX with `extension/keys/zylra.pem` when a
-Chromium binary is available.
+`--crx` additionally packs a signed CRX with `extension/keys/zylra.pem`
+through `scripts/pack-crx3.mjs`; no Chromium binary is required. `--release`
+also verifies the CRX3 signature and pinned id, copies the CRX and both zips
+into `docs/extension/` and `website/public/extension/`, and moves the three
+`updates.xml` copies and `extension/release.json` to the built version.
 
 ### Managed fleets
 

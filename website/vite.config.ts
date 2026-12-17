@@ -8,6 +8,8 @@ export default defineConfig({
   plugins: [react()],
   build: {
     outDir: "../docs",
-    emptyOutDir: true,
+    // docs/ also holds tracked files (perf evidence, extension notes) that
+    // scripts/build-site.mjs preserves while removing stale generated assets.
+    emptyOutDir: false,
   },
 });
