@@ -1019,7 +1019,10 @@ export type TFunction = (
 export function makeT(language: "en" | "ar"): TFunction {
   const dict = dictionaries[language];
   return (key, vars) => {
-    let text = dict[key];
+    // Locale fallback: active language -> English -> the key itself (Imp 10).
+    let text: string = (dict as Record<string, string>)[key]
+      ?? (en as Record<string, string>)[key]
+      ?? key;
     if (vars) {
       for (const [name, value] of Object.entries(vars)) {
         text = text.replaceAll(`{${name}}`, String(value));

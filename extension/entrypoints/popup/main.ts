@@ -280,7 +280,10 @@ async function refreshStatus() {
 }
 
 function syncJobsPolling() {
-  if (document.hidden) {
+  // Imp 7: no 2 s timer while the queue is empty or the popup is hidden.
+  // renderJobs and onEvent call this again, so the next job event restarts it.
+  const needsPolling = !document.hidden && jobs.size > 0;
+  if (!needsPolling) {
     if (jobsPollTimer !== null) {
       clearInterval(jobsPollTimer);
       jobsPollTimer = null;
@@ -289,7 +292,8 @@ function syncJobsPolling() {
   }
   if (jobsPollTimer === null) {
     jobsPollTimer = window.setInterval(() => {
-      if (!document.hidden) void refreshJobs();
+      if (!document.hidden && jobs.size > 0) void refreshJobs();
+      else syncJobsPolling();
     }, 2000);
   }
 }
@@ -534,6 +538,7 @@ function renderJobs() {
     item.append(top, track, foot);
     dom.jobs.append(item);
   }
+  syncJobsPolling();
 }
 
 function queueRender() {
@@ -547,6 +552,7 @@ async function refreshJobs() {
     const list = await bg<Job[]>('listJobs');
     jobs = new Map(list.map((job) => [job.jobId, job]));
     queueRender();
+    syncJobsPolling();
   } catch {
     // The notice already explains a missing host.
   }
