@@ -386,10 +386,17 @@ mod tests {
             serde_json::json!({"name": "SHA256SUMS", "browser_download_url": "https://x/sums"}),
             serde_json::json!({"name": "zylra_0.2.0.deb", "browser_download_url": "https://x/deb"}),
             serde_json::json!({"name": "zylra_0.2.0.AppImage", "browser_download_url": "https://x/app"}),
+            serde_json::json!({"name": "zylra_0.2.0.exe", "browser_download_url": "https://x/exe"}),
+            serde_json::json!({"name": "zylra_0.2.0.dmg", "browser_download_url": "https://x/dmg"}),
         ];
-        let selected = platform_asset(&assets).unwrap();
-        if cfg!(target_os = "linux") {
-            assert!(selected.0.to_ascii_lowercase().ends_with(".appimage"));
+        let selected = platform_asset(&assets).expect("one asset for every target");
+        let name = selected.0.to_ascii_lowercase();
+        if cfg!(windows) {
+            assert!(name.ends_with(".exe") || name.ends_with(".msi"));
+        } else if cfg!(target_os = "macos") {
+            assert!(name.ends_with(".dmg"));
+        } else {
+            assert!(name.ends_with(".appimage") || name.ends_with(".deb"));
         }
     }
 }

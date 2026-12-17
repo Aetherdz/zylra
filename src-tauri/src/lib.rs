@@ -388,7 +388,8 @@ mod download_dir_tests {
 
     #[test]
     fn missing_platform_answer_still_returns_a_usable_folder() {
-        let dir = default_download_dir(None, Path::new("/data/app"));
+        let base = std::env::temp_dir().join("zylra-default-download-test");
+        let dir = default_download_dir(None, &base);
         assert!(dir.is_absolute());
         assert!(!dir.as_os_str().is_empty());
     }
