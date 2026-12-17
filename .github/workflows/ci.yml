@@ -131,7 +131,7 @@ jobs:
           if (-not (Test-Path -LiteralPath $manifest)) { throw "manifest does not exist: $manifest" }
           Write-Host "Verified manifest at $manifest"
           Write-Host "Registry value:"
-          reg query $key /ve
+          reg query "HKCU\Software\Google\Chrome\NativeMessagingHosts\com.zylra.bridge" /ve
 
   bench-windows:
     name: Windows control-plane bench
