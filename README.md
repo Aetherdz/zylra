@@ -313,16 +313,24 @@ The extension architecture, protocol and install paths are documented in
 
 ## Verification status
 
-Snapshot for `0.5.7`. The download composer adds a quick add row with Auto,
-Audio only and Mute modes, clipboard paste shortcuts, and an opt-in
-paste-to-start choice that accepts only one valid link and offers undo. Backend
-errors now share one stable code set with English and Arabic wording in both
-the app and the browser extension. Video codec (H.264 or AV1) and container
-(MP4, MKV or WebM) preferences sit beside ready-made filename styles with a
-live preview, embed metadata and cover-art options, and Mute mode removes the
-audio track with ffmpeg after download. This release ships extension `1.0.4`
-and host `1.0.4`; run the checks below against the current checkout before
-publishing.
+Snapshot for `0.5.8`. Palettes rest on shared neutral light and dark planes
+with flat, vivid accents (Hum, Folio, Tenth, Argot). Settings split into a
+persisted Simple view for appearance, download folder and everyday behavior
+and an Advanced view for defaults, media, packaging, profiles, network and
+tools. Downloads gained a compact insight rail with storage usage read through
+a native `disk_usage` command, the sidebar carries the faceted total-speed
+plate, and the queue-filter tiles are restyled. This release ships extension
+`1.0.4` and host `1.0.4`; run the checks below against the current checkout
+before publishing.
+
+The 0.5.7 release added the download composer quick add row with Auto, Audio
+only and Mute modes, clipboard paste shortcuts, and an opt-in paste-to-start
+choice that accepts only one valid link and offers undo. Backend errors share
+one stable code set with English and Arabic wording in both the app and the
+browser extension. Video codec (H.264 or AV1) and container (MP4, MKV or WebM)
+preferences sit beside ready-made filename styles with a live preview, embed
+metadata and cover-art options, and Mute mode removes the audio track with
+ffmpeg after download. That release shipped extension `1.0.4` and host `1.0.4`.
 
 The 0.5.6 release rebuilt the website around four vivid palettes (Hum, Folio,
 Tenth, Argot) with a highlights ticker, a compact side preview of the app, and

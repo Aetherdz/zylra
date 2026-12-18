@@ -4,7 +4,6 @@ import { errorDetail, errorFromParts, errorMessage } from "../errors";
 import { sampleFilename, TEMPLATE_STYLES, templateForStyle } from "../filename";
 import { formatBytes, formatPercentOf, formatSpeed } from "../format";
 import { Picker } from "./Picker";
-import { SpeedSparkline } from "./SpeedSparkline";
 import type { TFunction } from "../i18n";
 import type {
   ArchiveFormat,
@@ -53,22 +52,6 @@ const DEMO_DISK: DiskUsage = {
   totalBytes: DEMO_DISK_TOTAL,
   availableBytes: Math.round(DEMO_DISK_TOTAL * 0.32),
 };
-
-function railSeries(sparklines: Record<number, number[]>): number[] {
-  const rows = Object.values(sparklines).filter((entry) => entry.length > 0);
-  if (!rows.length) return [];
-  const length = Math.min(
-    48,
-    Math.max(...rows.map((entry) => entry.length)),
-  );
-  return Array.from({ length }, (_, index) =>
-    rows.reduce((sum, entry) => {
-      const offset = length - entry.length;
-      const value = index + offset >= 0 ? entry[index + offset] ?? 0 : 0;
-      return sum + value;
-    }, 0),
-  );
-}
 
 function demoPreview(): boolean {
   if (isTauri || typeof window === "undefined") return false;
@@ -919,7 +902,6 @@ export function DownloadsView({
     ],
   );
   const activeMode = MODES.find((entry) => entry.value === mode) ?? MODES[0];
-  const seed = useMemo(() => railSeries(sparklines), [sparklines]);
   const diskUsed = disk ? Math.max(0, disk.totalBytes - disk.availableBytes) : 0;
   const diskPercent =
     disk && disk.totalBytes > 0
@@ -1938,21 +1920,6 @@ export function DownloadsView({
         </div>
 
         <aside className="downloads-rail" aria-label={t("railOverview")}>
-          <section className="rail-card card rail-speed">
-            <span className="rail-label">{t("railSpeedLabel")}</span>
-            <strong className="rail-value" dir="ltr">
-              {formatSpeed(queueTotals.totalSpeedBps)}
-            </strong>
-            <SpeedSparkline
-              value={queueTotals.totalSpeedBps}
-              seed={seed}
-              label={t("speedSparkLabel")}
-            />
-            <span className="rail-meta">
-              {t("activeDownloads")} · {queueTotals.activeCount}
-            </span>
-          </section>
-
           {disk && (
             <section className="rail-card card rail-storage">
               <div className="rail-storage-row">

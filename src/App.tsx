@@ -844,7 +844,9 @@ export default function App() {
             aria-pressed={queueFilter === "queued"}
             title={`${t("filterQueued")} · ${t("chipQueuedHint")}`}
           >
-            <Icon name="clock" size={14} />
+            <span className="chip-icon" aria-hidden="true">
+              <Icon name="clock" size={14} />
+            </span>
             <span className="chip-count">{queuedCount}</span>
             <span className="chip-caption">{t("filterQueued")}</span>
           </button>
@@ -855,7 +857,9 @@ export default function App() {
             aria-pressed={queueFilter === "active"}
             title={`${t("filterActive")} · ${t("chipActiveHint")}`}
           >
-            <Icon name="download" size={14} />
+            <span className="chip-icon" aria-hidden="true">
+              <Icon name="download" size={14} />
+            </span>
             <span className="chip-count">{activeCount}</span>
             <span className="chip-caption">{t("filterActive")}</span>
           </button>
@@ -866,7 +870,9 @@ export default function App() {
             aria-pressed={queueFilter === "done"}
             title={`${t("filterDone")} · ${t("chipDoneHint")}`}
           >
-            <Icon name="check" size={14} />
+            <span className="chip-icon" aria-hidden="true">
+              <Icon name="check" size={14} />
+            </span>
             <span className="chip-count">{doneCount}</span>
             <span className="chip-caption">{t("filterDone")}</span>
           </button>
