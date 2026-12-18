@@ -28,7 +28,7 @@ export function formatBytes(bytes: number): string {
 }
 
 export function formatSpeed(bps: number): string {
-  if (!Number.isFinite(bps) || bps <= 0) return "—";
+  if (!Number.isFinite(bps) || bps <= 0) return "0 B/s";
   return `${formatBytes(bps)}/s`;
 }
 

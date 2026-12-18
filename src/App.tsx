@@ -938,7 +938,7 @@ export default function App() {
                     name={
                       value === "dark" ? "moon" : value === "light" ? "sun" : "monitor"
                     }
-                    size={15}
+                    size={16}
                   />
                 </button>
               ))}
