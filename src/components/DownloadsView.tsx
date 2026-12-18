@@ -1916,7 +1916,12 @@ export function DownloadsView({
         )}
       </section>
 
-      <p className="footnote">{t("dlpNote")}</p>
+      <div className="footnote" role="note">
+        <span className="footnote-icon" aria-hidden="true">
+          <Icon name="info" size={14} />
+        </span>
+        <span>{t("dlpNote")}</span>
+      </div>
         </div>
 
         <aside className="downloads-rail" aria-label={t("railOverview")}>

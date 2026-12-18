@@ -344,6 +344,14 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
           <path d="m4 7.2 8 4.3 8-4.3M12 11.5V21" />
         </svg>
       );
+    case "info":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 11v5" />
+          <circle cx="12" cy="7.6" r="1" fill="currentColor" stroke="none" />
+        </svg>
+      );
     default:
       return null;
   }
