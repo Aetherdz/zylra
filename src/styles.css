@@ -2784,12 +2784,12 @@ html[dir="rtl"] .preparing-bar::after {
   gap: 7px;
   padding: 6px 11px 6px 7px;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--border);
+  border: 0;
   background: var(--surface-2);
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
-  transition: all 150ms ease;
+  transition: background 150ms ease, color 150ms ease, box-shadow 150ms ease;
 }
 .accent-swatch > span {
   width: 18px;
@@ -2820,12 +2820,20 @@ html[dir="rtl"] .preparing-bar::after {
 }
 .accent-swatch:hover {
   color: var(--text-soft);
-  border-color: var(--border-strong);
+  background: var(--surface-3);
+}
+.accent-swatch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .accent-swatch.active {
-  color: var(--text);
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  color: var(--accent-contrast);
+  background: var(--accent);
+}
+.accent-swatch.active > span {
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.18),
+    0 0 0 2px color-mix(in srgb, var(--accent-contrast) 26%, transparent);
 }
 
 .switch-row {
