@@ -168,9 +168,71 @@ function contrast(a, b) {
   return (high + 0.05) / (low + 0.05);
 }
 const base = declarationsFor(rules, (selector) => selector === ":root");
+const siteRules = parseRootRules(siteCss);
+const siteBase = declarationsFor(siteRules, (selector) => selector === ":root");
 const appAccents = ["amber", "hum", "folio", "tenth", "argot"];
 const siteAccents = ["hum", "folio", "tenth", "argot"];
 const failures = [];
+
+// Every primitive ramp must carry all 11 steps and get strictly darker from
+// 50 to 950 so the 50-950 light-to-deep contract cannot drift.
+const SCALE_STEPS = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950];
+function collectRamps(vars) {
+  const ramps = new Map();
+  for (const [token, value] of Object.entries(vars)) {
+    const match = token.match(/^--(.+)-(50|100|200|300|400|500|600|700|800|900|950)$/);
+    if (!match) continue;
+    if (!ramps.has(match[1])) ramps.set(match[1], {});
+    ramps.get(match[1])[Number(match[2])] = value;
+  }
+  return ramps;
+}
+const rampErrors = [];
+function checkRamps(label, vars) {
+  const ramps = collectRamps(vars);
+  for (const [name, steps] of ramps) {
+    if (Object.keys(steps).length !== SCALE_STEPS.length) {
+      rampErrors.push(`${label} ${name}: missing steps (${SCALE_STEPS.filter((s) => !(s in steps)).join(", ")})`);
+      continue;
+    }
+    let previous = Infinity;
+    let previousStep = null;
+    for (const step of SCALE_STEPS) {
+      const value = steps[step];
+      if (!HEX.test(value)) {
+        rampErrors.push(`${label} ${name}-${step}: expected hex, got ${value}`);
+        continue;
+      }
+      const lum = luminance(parseHex(value));
+      if (lum >= previous) {
+        rampErrors.push(`${label} ${name}-${step} (${value}) is not darker than step ${previousStep}`);
+      }
+      previous = lum;
+      previousStep = step;
+    }
+  }
+  return ramps.size;
+}
+const appRampCount = checkRamps("app", base);
+const siteRampCount = checkRamps("site", siteBase);
+for (const [minName, minValue] of [
+  ["--warning", "var(--warning-600)"],
+  ["--danger", "var(--danger-600)"],
+  ["--success", "var(--success-600)"],
+  ["--info", "var(--info-600)"],
+]) {
+  if (base[minName] !== minValue) {
+    rampErrors.push(`light semantic alias ${minName} should map to ${minValue}, got ${base[minName]}`);
+  }
+}
+if (rampErrors.length) {
+  console.error(`Shade scale check failed (${rampErrors.length}):`);
+  for (const failure of rampErrors) console.error(`  - ${failure}`);
+  process.exit(1);
+}
+console.log(
+  `Shade scales verified: ${appRampCount} app ramps + ${siteRampCount} site ramps x ${SCALE_STEPS.length} steps (50-950).\n`,
+);
 const rows = [];
 
 for (const theme of ["dark", "light"]) {
@@ -207,6 +269,12 @@ for (const theme of ["dark", "light"]) {
     const accent3Contrast = resolve("var(--accent-3-contrast)", vars);
     const accent3Soft = over(resolve("var(--accent-3-soft)", vars), surface2);
     const accent3Ink = resolve("var(--accent-3-ink)", vars);
+    const danger = resolve("var(--danger)", vars);
+    const warning = resolve("var(--warning)", vars);
+    const success = resolve("var(--success)", vars);
+    const info = resolve("var(--info)", vars);
+    const onSoft = (color) =>
+      over(resolve(`color-mix(in srgb, ${color} 14%, transparent)`, vars), surface);
 
     const pairs = [
       ["text/bg", resolve("var(--text)", vars), bg, 7],
@@ -221,6 +289,14 @@ for (const theme of ["dark", "light"]) {
       ["accent-3-contrast/accent-3", accent3Contrast, accent3Color, 4.5],
       ["accent-3-ink/surface", accent3Ink, surface, 4.5],
       ["accent-3-ink/accent-3-soft", accent3Ink, accent3Soft, 3],
+      ["danger/surface", danger, surface, 4.5],
+      ["danger/soft-14", danger, onSoft("var(--danger)"), 4.5],
+      ["warning/surface", warning, surface, 4.5],
+      ["warning/soft-14", warning, onSoft("var(--warning)"), 4.5],
+      ["success/surface", success, surface, 4.5],
+      ["success/soft-14", success, onSoft("var(--success)"), 4.5],
+      ["info/surface", info, surface, 4.5],
+      ["info/soft-14", info, onSoft("var(--info)"), 4.5],
     ];
     for (const [name, fg, back, minimum] of pairs) {
       const ratio = contrast(over(fg, back), back);
@@ -254,12 +330,11 @@ console.log("\nContrast check passed for dark and light themes across all accent
 
 // Website tokens: neutral ground, ink text, mint primary, red download accent,
 // violet extension accent, plus the dark release plate.
-const siteRules = parseRootRules(siteCss);
 const siteFailures = [];
 const siteRows = [];
 for (const theme of ["dark", "light"]) {
   for (const accent of siteAccents) {
-    const vars = { ...declarationsFor(siteRules, (selector) => selector === ":root") };
+    const vars = { ...siteBase };
     Object.assign(
       vars,
       declarationsFor(siteRules, (selector) => selector === `:root[data-accent="${accent}"]`),
@@ -297,10 +372,13 @@ for (const theme of ["dark", "light"]) {
       ["accent/bg", accentColor, bg, 4.5],
       ["accent/surface", accentColor, surface, 4.5],
       ["accent-bright/bg", resolve("var(--accent-bright)", vars), bg, 3],
+      ["accent-hover/accent-soft", resolve("var(--accent-hover)", vars), resolve("var(--accent-soft)", vars), 4.5],
       ["accent-ink/accent", accentInk, accentColor, 4.5],
       ["accent-2/surface", accent2, surface, 4.5],
+      ["accent-2/bg", accent2, bg, 4.5],
       ["accent-2/tag-bg", accent2, versionBg, 4.5],
       ["accent-3/surface", accent3, surface, 4.5],
+      ["accent-3/bg", accent3, bg, 4.5],
       ["plate ink/dark", resolve("var(--dark-ink)", vars), dark, 7],
       ["plate ink-2/dark", resolve("var(--dark-ink-2)", vars), dark, 4.5],
       ["plate ink-3/dark", resolve("var(--dark-ink-3)", vars), dark, 4.5],
