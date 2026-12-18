@@ -889,6 +889,15 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   font-weight: 700;
   letter-spacing: -0.03em;
 }
+.title-slash {
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 0.68em;
+  font-weight: 600;
+  letter-spacing: -0.1em;
+  margin-inline-end: 6px;
+  vertical-align: 0.1em;
+}
 .topbar p {
   margin: 2px 0 0;
 }

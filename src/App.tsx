@@ -995,7 +995,10 @@ export default function App() {
             </svg>
           </button>
           <div>
-            <h1>{tabMeta[tab].title}</h1>
+            <h1>
+              <span className="title-slash" aria-hidden="true">//</span>
+              {tabMeta[tab].title}
+            </h1>
             <p className="muted small">{tabMeta[tab].subtitle}</p>
           </div>
           <div className="topbar-actions">
