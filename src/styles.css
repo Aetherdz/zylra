@@ -44,11 +44,11 @@
   --c-orange: #dc4a24;
   --spectrum: linear-gradient(100deg, #2563eb, #7c3aed 30%, #ff1f8f 58%, #ff7a00 82%, #10d98a);
 
-  /* Amber — orange flame on the neutral white plane (the default). */
+  /* Amber — orange flame with a gold secondary (the default). */
   --accent: #c2410c;
   --accent-strong: #9a3412;
   --accent-contrast: #ffffff;
-  --accent-2: #b45309;
+  --accent-2: #f59e0b;
 
   /* Derived tokens follow --accent and --text; no palette repeats them. */
   --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
@@ -68,13 +68,13 @@
   color-scheme: light;
 }
 
-/* Amber light — burnt-orange flame on the shared neutral white plane.
-   Only the accent and copper facets change here; whites stay white. */
+/* Amber light — burnt-orange flame, gold secondary and copper facets on the
+   shared neutral white plane; whites stay white. */
 :root[data-accent="amber"] {
   --accent: #c2410c;
   --accent-strong: #9a3412;
   --accent-contrast: #ffffff;
-  --accent-2: #b45309;
+  --accent-2: #f59e0b;
   --gem-shard: linear-gradient(112deg, #1c130b 0%, #4d2c12 30%, #8a4f1f 47%, #2a190c 63%, #100a06 100%);
   --gem-edge: rgba(255, 224, 178, 0.58);
   --facet-line: rgba(255, 224, 178, 0.18);
@@ -1937,10 +1937,10 @@ html[dir="rtl"] .rail-manage:hover .rail-manage-arrow {
   background: var(--accent);
 }
 .rail-connections-bar span:nth-child(2n) {
-  background: color-mix(in srgb, var(--accent) 55%, var(--surface));
+  background: var(--accent-2);
 }
 .rail-connections-bar span:nth-child(3n) {
-  background: var(--accent-2);
+  background: color-mix(in srgb, var(--accent) 55%, var(--surface));
 }
 :root[data-accent="argot"] .rail-connections-bar span {
   background: var(--accent-2);
@@ -2764,7 +2764,7 @@ html[dir="rtl"] .preparing-bar::after {
 }
 /* Swatch dots mirror each palette's exact light-theme tokens: --accent on
    the upper-left half and --accent-2 on the lower-right half. */
-.accent-swatch[data-accent-value="amber"] > span { --swatch: #c2410c; --swatch-2: #b45309; }
+.accent-swatch[data-accent-value="amber"] > span { --swatch: #c2410c; --swatch-2: #f59e0b; }
 .accent-swatch[data-accent-value="hum"] > span { --swatch: #e11d74; --swatch-2: #ff7a59; }
 .accent-swatch[data-accent-value="folio"] > span { --swatch: #0a8659; --swatch-2: #c98a12; }
 .accent-swatch[data-accent-value="tenth"] > span { --swatch: #7c3aed; --swatch-2: #c98a12; }
