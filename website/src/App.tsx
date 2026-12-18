@@ -40,21 +40,21 @@ const en = {
   dark: "Dark",
   system: "System",
   langLabel: "Language",
+  tickerLabel: "Highlights",
 
   heroEyebrow: "Desktop app · Linux, Windows, macOS",
   heroTitle1: "Every site.",
   heroTitle2: "One downloader.",
   heroLead:
-    "Zylra is a download manager for your computer. It pulls files from any site into one queue, fetches big ones over several connections, and resumes where it stopped. No account, no cloud.",
+    "Zylra is a download manager for your computer. It brings downloads from any site into one list, grabs big files in several pieces at once, and picks up where it stopped. No account, no cloud.",
   downloadFor: "Download for",
   addToBrowser: "Add to browser",
-  heroPlatformNote: "Installers and checksums are published on GitHub Releases.",
+  heroPlatformNote: "Grab the installer from GitHub Releases and you are ready to go.",
   heroStat1: "connections per file",
   heroStat2: "accounts required",
-  heroStat3: "local database",
+  heroStat3: "folder on your computer",
   heroReleaseLabel: "Current release",
   heroReleaseState: "Stable",
-  heroChecksumLine: "SHA-256 with every release",
   heroSource: "Source on GitHub",
   heroLicenseNote: "MIT · free to use",
   repoAria: "Open Zylra on GitHub",
@@ -74,7 +74,7 @@ const en = {
     "Each part of a file keeps its place on disk. Close the app mid-transfer and it continues from the last byte it wrote, not zero.",
   benefit4Title: "Your disk is the cloud.",
   benefit4Body:
-    "The queue, history and settings live in one local database. No account, no sync, no telemetry.",
+    "The list, history and settings live in one folder on your computer. No account, no sync, no tracking.",
 
   folioApp: "02 · The app",
   surfacesTitle: "Three screens. Nothing to learn.",
@@ -136,8 +136,7 @@ const en = {
     "Installers for all three systems come from the same source. If the page guessed wrong, choose a package below.",
   dlAll: "All releases",
   dlNote:
-    "Checksums are published with every release. Check the file before you install.",
-  dlChecksums: "SHA256SUMS",
+    "Every installer is built from the same public source, and every release is free to use.",
   platformLinux: "Linux",
   platformWindows: "Windows",
   platformMac: "macOS",
@@ -190,7 +189,7 @@ const en = {
   footerLicenseLink: "License",
   footerIssues: "Issues",
   footerVersion: "Version",
-  footerRights: "Built with Tauri, Rust and React.",
+  footerRights: "Made for Linux, Windows and macOS.",
 } as const;
 
 type Copy = Record<keyof typeof en, string>;
@@ -209,21 +208,21 @@ const ar: Copy = {
   dark: "داكن",
   system: "النظام",
   langLabel: "اللغة",
+  tickerLabel: "أهم المزايا",
 
   heroEyebrow: "تطبيق لسطح المكتب · لينكس وويندوز وماك",
   heroTitle1: "كل المواقع.",
   heroTitle2: "برنامج تحميل واحد.",
   heroLead:
-    "زيلرا مدير تنزيلات على حاسوبك. يجمع ملفات كل المواقع في قائمة واحدة، وينزّل الكبيرة على أجزاء، ويكمل من حيث توقف. بلا حساب وبلا سحابة.",
+    "زيلرا مدير تنزيلات على حاسوبك. يجمع تنزيلات كل المواقع في قائمة واحدة، وينزّل الملفات الكبيرة على أجزاء في الوقت نفسه، ويكمل من حيث توقف. بلا حساب وبلا سحابة.",
   downloadFor: "نزّل نسخة",
   addToBrowser: "أضفها إلى المتصفح",
-  heroPlatformNote: "حزم لينكس وويندوز وماك منشورة على صفحة الإصدارات في GitHub.",
+  heroPlatformNote: "خذ المثبّت من صفحة الإصدارات على GitHub وابدأ مباشرة.",
   heroStat1: "اتصالًا لكل ملف",
   heroStat2: "حساب مطلوب",
-  heroStat3: "قاعدة بيانات محلية",
+  heroStat3: "مجلد على حاسوبك",
   heroReleaseLabel: "الإصدار الحالي",
   heroReleaseState: "مستقر",
-  heroChecksumLine: "بصمة SHA-256 مع كل إصدار",
   heroSource: "المصدر على GitHub",
   heroLicenseNote: "رخصة MIT · مجاني",
   repoAria: "افتح زيلرا على GitHub",
@@ -303,8 +302,7 @@ const ar: Copy = {
   dlLead:
     "حزم الأنظمة الثلاثة من المصدر نفسه. وإن أخطأت الصفحة في تخمين نظامك فاختر حزمة أدناه.",
   dlAll: "كل الإصدارات",
-  dlNote: "تُنشر البصمات مع كل إصدار. تحقق من الملف قبل تثبيته.",
-  dlChecksums: "SHA256SUMS",
+  dlNote: "كل مثبّت مبني من المصدر العام نفسه، وكل إصدار مجاني.",
   platformLinux: "لينكس",
   platformWindows: "ويندوز",
   platformMac: "ماك",
@@ -326,7 +324,7 @@ const ar: Copy = {
     "لا شيء. مفتوح المصدر برخصة MIT، بلا حساب وبلا نسخة تجريبية وبلا نسخة مدفوعة.",
   faq2Q: "أين تذهب روابطي وتنزيلاتي؟",
   faq2A:
-    "تبقى على حاسوبك. التنزيل يمرّ من الموقع إلى قرصك، والقائمة والسجل والإعدادات في مجلد محلي واحد. بلا مزامنة وبلا إحصاءات. والصفحة نفسها تسأل GitHub عن آخر إصدار، وهذا هو الطلب الخارجي الوحيد.",
+    "تبقى على حاسوبك. التنزيل يمرّ من الموقع إلى قرصك، والقائمة والسجل والإعدادات في مجلد محلي واحد. بلا مزامنة وبلا إحصاءات.",
   faq3Q: "هل أستطيع إغلاق التطبيق أثناء التنزيل؟",
   faq3A:
     "نعم. كل جزء من الملف يحفظ موضعه على القرص، والتشغيل التالي يكمل من هناك. لا تبدأ من الصفر.",
@@ -355,10 +353,31 @@ const ar: Copy = {
   footerLicenseLink: "الرخصة",
   footerIssues: "المشاكل",
   footerVersion: "الإصدار",
-  footerRights: "مبني بـ Tauri وRust وReact.",
+  footerRights: "مصنوع للينكس وويندوز وماك.",
 };
 
 const copy: Record<Lang, Copy> = { en, ar };
+
+const TICKER: Record<Lang, string[]> = {
+  en: [
+    "Every site in one queue",
+    "Big files fetched in up to 16 parts",
+    "Picks up where it stopped",
+    "No account, no cloud",
+    "For Linux, Windows and macOS",
+    "Browser add-on for Chrome and Firefox",
+    "Free and open source",
+  ],
+  ar: [
+    "كل المواقع في قائمة واحدة",
+    "الملفات الكبيرة على 16 جزءًا",
+    "يكمل من حيث توقف",
+    "بلا حساب وبلا سحابة",
+    "لينكس وويندوز وماك",
+    "إضافة للمتصفح لكروم وفايرفوكس",
+    "مجاني ومفتوح المصدر",
+  ],
+};
 
 const INSTALL_COMMANDS = {
   linux: "curl -fsSL https://zylra.aetherdz.cv/extension/install-linux.sh | bash",
@@ -377,7 +396,6 @@ const DEMO =
 const REPO = "Aetherdz/zylra";
 const REPO_URL = `https://github.com/${REPO}`;
 const RELEASES = `https://github.com/${REPO}/releases/latest`;
-const CHECKSUMS = `https://github.com/${REPO}/releases/latest/download/SHA256SUMS`;
 const API = `https://api.github.com/repos/${REPO}/releases/latest`;
 const REPO_API = `https://api.github.com/repos/${REPO}`;
 const STATS_KEY = "zylra-repo-stats";
@@ -1239,6 +1257,9 @@ export default function App() {
       <main id="main">
         <section className="hero" id="top">
           <div className="hero-bg" aria-hidden="true">
+            <span className="hero-blob hero-blob--a" />
+            <span className="hero-blob hero-blob--b" />
+            <span className="hero-blob hero-blob--c" />
             <DotField />
           </div>
 
@@ -1309,15 +1330,6 @@ export default function App() {
                       {formatStars(stars)}
                     </span>
                   ) : null}
-                  <span className="ext-arrow" aria-hidden="true">
-                    <ArrowGlyph />
-                  </span>
-                </a>
-                <span className="trust-sep" aria-hidden="true" />
-                <a href={CHECKSUMS} target="_blank" rel="noreferrer">
-                  <span className="mono" dir="ltr">
-                    {t.dlChecksums}
-                  </span>
                   <span className="ext-arrow" aria-hidden="true">
                     <ArrowGlyph />
                   </span>
@@ -1421,16 +1433,6 @@ export default function App() {
                     </dd>
                   </div>
                 </dl>
-                <p className="plate-checksum">{t.heroChecksumLine}</p>
-                <a
-                  className="plate-link mono"
-                  dir="ltr"
-                  href={CHECKSUMS}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {t.dlChecksums}
-                </a>
                 <div className="plate-foot">
                   <a href={REPO_URL} target="_blank" rel="noreferrer">
                     <GitHubGlyph size={14} />
@@ -1442,6 +1444,36 @@ export default function App() {
             </div>
           </div>
         </section>
+
+        <div className="ticker-band">
+          <div className="wrap">
+            <div className="ticker-shell">
+              <div className="ticker-track">
+                {[0, 1].map((group) => (
+                  <ul
+                    className="ticker-group"
+                    key={group}
+                    role="list"
+                    aria-hidden={group === 1 ? "true" : undefined}
+                    aria-label={group === 0 ? t.tickerLabel : undefined}
+                  >
+                    {TICKER[lang].map((item, index) => (
+                      <li key={item}>
+                        <span
+                          className={`ticker-star ticker-star--${(index % 3) + 1}`}
+                          aria-hidden="true"
+                        >
+                          ✦
+                        </span>
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
 
         <section className="section" id="how" aria-labelledby="how-title">
           <div className="wrap">
@@ -1588,8 +1620,10 @@ export default function App() {
                     <tbody>
                       <tr>
                         <th scope="row">{t.matrixChromium}</th>
-                        <td>{t.matrixChromiumBrowsers}</td>
-                        <td>
+                        <td data-label={t.matrixBuild}>
+                          {t.matrixChromiumBrowsers}
+                        </td>
+                        <td data-label={t.matrixDownload}>
                           <a
                             className="btn-small"
                             href={chromeZip}
@@ -1603,8 +1637,10 @@ export default function App() {
                       </tr>
                       <tr>
                         <th scope="row">{t.matrixFirefox}</th>
-                        <td>{t.matrixFirefoxBuild}</td>
-                        <td>
+                        <td data-label={t.matrixBuild}>
+                          {t.matrixFirefoxBuild}
+                        </td>
+                        <td data-label={t.matrixDownload}>
                           <a
                             className="btn-small"
                             href={firefoxZip}
@@ -1618,8 +1654,10 @@ export default function App() {
                       </tr>
                       <tr>
                         <th scope="row">{t.matrixSafari}</th>
-                        <td>{t.matrixSafariNote}</td>
-                        <td className="matrix-none">{t.matrixNone}</td>
+                        <td data-label={t.matrixBuild}>{t.matrixSafariNote}</td>
+                        <td className="matrix-none" data-label={t.matrixDownload}>
+                          {t.matrixNone}
+                        </td>
                       </tr>
                     </tbody>
                   </table>
@@ -1736,17 +1774,7 @@ export default function App() {
                   </a>
                 </div>
 
-                <p className="fine-print">
-                  <span>{t.dlNote}</span>
-                  <a
-                    className="text-link mono"
-                    href={CHECKSUMS}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {t.dlChecksums}
-                  </a>
-                </p>
+                <p className="fine-print">{t.dlNote}</p>
 
                 <ul className="platform-list">
                   {platforms.length > 0 ? (
@@ -1811,12 +1839,16 @@ export default function App() {
                     {COMPARE[lang].map(([feature, browser, zylra]) => (
                       <tr key={feature}>
                         <th scope="row">{feature}</th>
-                        <td>{browser}</td>
-                        <td className="is-zylra">
-                          <span className="cmp-mark" aria-hidden="true">
-                            ✓
+                        <td data-label={t.compareBrowser}>
+                          <span>{browser}</span>
+                        </td>
+                        <td className="is-zylra" data-label={t.compareZylra}>
+                          <span className="cmp-val">
+                            <span className="cmp-mark" aria-hidden="true">
+                              ✓
+                            </span>
+                            {zylra}
                           </span>
-                          {zylra}
                         </td>
                       </tr>
                     ))}
@@ -1945,15 +1977,6 @@ export default function App() {
                 v{version}
               </span>
             </span>
-            <a
-              className="mono"
-              dir="ltr"
-              href={CHECKSUMS}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {t.dlChecksums}
-            </a>
           </span>
         </div>
 
