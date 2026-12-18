@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use serde_json::Value;
 use tauri::{AppHandle, Emitter};
-use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::UpdaterExt;
 
 use crate::models::{AppUpdateInfo, AppUpdateInstallResult};
@@ -306,8 +305,7 @@ pub async fn install_fallback(
         ));
     }
 
-    app.opener()
-        .open_path(dest.to_string_lossy().into_owned(), Option::<String>::None)
+    crate::system_open::open_with_system_default(&dest)
         .map_err(|error| format!("cannot open the update package: {error}"))?;
 
     Ok(AppUpdateInstallResult {

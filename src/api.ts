@@ -78,8 +78,7 @@ export const api = {
   updateAllTools: () => call<ToolsBootstrapReport>("update_all_tools"),
   prepareMediaPlayback: (kind: "queue" | "history", id: number) =>
     call<MediaStreamInfo>("prepare_media_playback", { kind, id }),
-  openExternalPath: (path: string) =>
-    call<void>("plugin:opener|open_path", { path }),
+  openExternalPath: (path: string) => call<void>("open_path", { path }),
   openExternalUrl: (url: string) =>
     isTauri
       ? invoke<void>("plugin:opener|open_url", { url })

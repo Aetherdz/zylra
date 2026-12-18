@@ -1150,11 +1150,7 @@ pub fn clear_history(state: State<'_, AppState>) -> Result<usize, String> {
 }
 
 #[tauri::command]
-pub fn open_history_file(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    id: i64,
-) -> Result<(), String> {
+pub fn open_history_file(state: State<'_, AppState>, id: i64) -> Result<(), String> {
     let id = validate::validate_id(id)?;
     let item = state
         .db
@@ -1163,9 +1159,7 @@ pub fn open_history_file(
     if item.file_path.trim().is_empty() || !Path::new(&item.file_path).exists() {
         return Err("the downloaded file no longer exists on disk".to_string());
     }
-    app.opener()
-        .open_path(item.file_path, Option::<String>::None)
-        .map_err(|error| format!("cannot open file: {error}"))
+    crate::system_open::open_with_system_default(Path::new(&item.file_path))
 }
 
 #[tauri::command]
@@ -1277,11 +1271,7 @@ pub async fn pick_download_folder(
 }
 
 #[tauri::command]
-pub fn open_downloaded_file(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    id: i64,
-) -> Result<(), String> {
+pub fn open_downloaded_file(state: State<'_, AppState>, id: i64) -> Result<(), String> {
     let id = validate::validate_id(id)?;
     let row = state
         .db
@@ -1290,9 +1280,7 @@ pub fn open_downloaded_file(
     if row.file_path.trim().is_empty() || !Path::new(&row.file_path).exists() {
         return Err("the downloaded file does not exist on disk".to_string());
     }
-    app.opener()
-        .open_path(row.file_path, Option::<String>::None)
-        .map_err(|error| format!("cannot open file: {error}"))
+    crate::system_open::open_with_system_default(Path::new(&row.file_path))
 }
 
 #[tauri::command]
@@ -2178,11 +2166,9 @@ pub fn pack_now(state: State<'_, AppState>, id: i64) -> Result<i64, String> {
 /// Opens any absolute path that the app itself produced (an archive part, for
 /// example). Paths are canonicalized and must exist.
 #[tauri::command]
-pub fn open_path(app: AppHandle, path: String) -> Result<(), String> {
+pub fn open_path(path: String) -> Result<(), String> {
     let path = existing_path(&path)?;
-    app.opener()
-        .open_path(path.to_string_lossy().into_owned(), Option::<String>::None)
-        .map_err(|error| format!("cannot open file: {error}"))
+    crate::system_open::open_with_system_default(&path)
 }
 
 #[tauri::command]

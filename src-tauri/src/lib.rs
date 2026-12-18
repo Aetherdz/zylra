@@ -13,6 +13,7 @@ mod idm_engine;
 mod models;
 mod player;
 mod router;
+mod system_open;
 mod update;
 mod util;
 mod validate;
