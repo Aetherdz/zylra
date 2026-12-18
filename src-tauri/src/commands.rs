@@ -109,12 +109,26 @@ fn effective_rate(settings: &Settings) -> u64 {
 }
 
 fn normalize_settings(settings: Settings) -> Result<Settings, String> {
+    normalize_settings_inner(settings).map_err(crate::errors::tag)
+}
+
+fn normalize_settings_inner(settings: Settings) -> Result<Settings, String> {
     let download_dir = validate::validate_download_dir(&settings.download_dir)?
         .to_string_lossy()
         .into_owned();
     let language = validate::normalize_language(&settings.language)?;
     let preset = validate::validate_preset(&settings.preset)?;
-    let template = validate::sanitize_template(&settings.template)?;
+    let template_style = validate::validate_template_style(&settings.template_style)?;
+    // Keep the custom template around so switching styles back to Custom does
+    // not lose it. The active style is resolved for each queued download.
+    let template = if template_style == "custom" {
+        validate::sanitize_template(&settings.template)?
+    } else if settings.template.trim().is_empty() {
+        "%(title)s [%(id)s].%(ext)s".to_string()
+    } else {
+        validate::sanitize_template(&settings.template)
+            .unwrap_or_else(|_| "%(title)s [%(id)s].%(ext)s".to_string())
+    };
     let concurrent_fragments =
         validate::validate_concurrent_fragments(settings.concurrent_fragments)?;
     let (sponsorblock_mode, sponsorblock_categories) = validate::validate_sponsorblock(
@@ -124,6 +138,8 @@ fn normalize_settings(settings: Settings) -> Result<Settings, String> {
     )?;
     let proxy = validate::validate_proxy(&settings.proxy)?;
     let rate_limit = validate::validate_rate_limit(&settings.rate_limit)?;
+    let (video_codec, video_container) =
+        validate::validate_video_preferences(&settings.video_codec, &settings.video_container)?;
     let theme = validate::validate_theme(&settings.theme)?;
     let accent = validate::validate_accent(&settings.accent)?;
     let density = validate::validate_density(&settings.density)?;
@@ -171,15 +187,29 @@ fn normalize_settings(settings: Settings) -> Result<Settings, String> {
         archive_split_size,
         archive_verify: settings.archive_verify,
         site_profiles,
+        video_codec,
+        video_container,
+        template_style,
+        embed_metadata: settings.embed_metadata,
+        embed_thumbnail: settings.embed_thumbnail,
+        paste_starts_download: settings.paste_starts_download,
     })
 }
 
 fn normalize_options(options: DownloadOptions) -> Result<NormalizedOptions, String> {
+    normalize_options_inner(options).map_err(crate::errors::tag)
+}
+
+fn normalize_options_inner(options: DownloadOptions) -> Result<NormalizedOptions, String> {
     let download_dir = validate::validate_download_dir(&options.download_dir)?
         .to_string_lossy()
         .into_owned();
     let preset = validate::validate_preset(&options.preset)?;
-    let template = validate::sanitize_template(&options.template)?;
+    let template_style = validate::validate_template_style(&options.template_style)?;
+    let template = match validate::template_for_style(&template_style) {
+        Some(style_template) => validate::sanitize_template(style_template)?,
+        None => validate::sanitize_template(&options.template)?,
+    };
     let concurrent_fragments =
         validate::validate_concurrent_fragments(options.concurrent_fragments)?;
     let (sponsorblock_mode, sponsorblock_categories) = validate::validate_sponsorblock(
@@ -201,6 +231,9 @@ fn normalize_options(options: DownloadOptions) -> Result<NormalizedOptions, Stri
     let subtitle_langs = validate::validate_subtitle_langs(&options.subtitle_langs)?;
     let video_format_id = validate::validate_format_id(&options.video_format_id)?;
     let audio_format_id = validate::validate_audio_format(&options.audio_format_id)?;
+    let download_mode = validate::validate_download_mode(&options.download_mode)?;
+    let (video_codec, video_container) =
+        validate::validate_video_preferences(&options.video_codec, &options.video_container)?;
     let archive = if options.archive.enabled {
         let format = validate::validate_archive_format(&options.archive.format)?;
         ArchiveOptions {
@@ -248,6 +281,11 @@ fn normalize_options(options: DownloadOptions) -> Result<NormalizedOptions, Stri
         audio_format_id,
         archive,
         scheduled_at,
+        download_mode,
+        video_codec,
+        video_container,
+        embed_metadata: options.embed_metadata,
+        embed_thumbnail: options.embed_thumbnail,
     })
 }
 
@@ -317,6 +355,11 @@ fn build_queue_item(
         playlist_title,
         archive_json: archive_json.to_string(),
         not_before: normalized.scheduled_at,
+        download_mode: normalized.download_mode.clone(),
+        video_codec: normalized.video_codec.clone(),
+        video_container: normalized.video_container.clone(),
+        embed_metadata: normalized.embed_metadata,
+        embed_thumbnail: normalized.embed_thumbnail,
     }
 }
 
@@ -518,6 +561,27 @@ pub(crate) fn add_urls(
     urls: Vec<String>,
     options: DownloadOptions,
 ) -> Result<AddSummary, String> {
+    add_urls_inner(app, state, urls, options).map_err(crate::errors::tag)
+}
+
+fn options_target_audio(options: &NormalizedOptions) -> bool {
+    options.download_mode == "audio"
+        || (options.download_mode != "mute"
+            && (options.video_format_id == "audio_only"
+                || matches!(
+                    options.audio_format_id.as_str(),
+                    "mp3" | "m4a" | "opus" | "flac" | "wav"
+                )
+                || (options.video_format_id.is_empty()
+                    && matches!(options.preset.as_str(), "audio_mp3" | "audio_flac"))))
+}
+
+fn add_urls_inner(
+    app: &AppHandle,
+    state: &AppState,
+    urls: Vec<String>,
+    options: DownloadOptions,
+) -> Result<AddSummary, String> {
     let normalized = normalize_options(options)?;
     let settings = state.db.get_settings().ok();
 
@@ -537,6 +601,7 @@ pub(crate) fn add_urls(
                 status: "invalid".to_string(),
                 message: "too many URLs in one batch".to_string(),
                 id: None,
+                code: "url.too_many".to_string(),
             });
         }
     }
@@ -552,12 +617,14 @@ pub(crate) fn add_urls(
         let url = match validate::validate_url(candidate) {
             Ok(url) => url,
             Err(reason) => {
+                let (code, detail) = crate::errors::classify(&reason);
                 summary.invalid += 1;
                 summary.results.push(AddResult {
                     url: candidate.to_string(),
                     status: "invalid".to_string(),
-                    message: reason,
+                    message: detail,
                     id: None,
+                    code,
                 });
                 continue;
             }
@@ -575,6 +642,7 @@ pub(crate) fn add_urls(
                 status: "duplicate".to_string(),
                 message,
                 id: None,
+                code: "queue.duplicate".to_string(),
             });
             continue;
         }
@@ -584,7 +652,14 @@ pub(crate) fn add_urls(
             None => normalized.clone(),
         };
         let archive_json = archive_json_for(&options);
-        let engine = router::resolve_engine(&options.engine, &url_text);
+        let engine = if options.download_mode != "auto" {
+            // Audio extraction and muting are yt-dlp post-processing features,
+            // so they always run through yt-dlp, even for direct media files
+            // or when the caller asked for the raw IDM path.
+            "ytdlp".to_string()
+        } else {
+            router::resolve_engine(&options.engine, &url_text)
+        };
         sequence += 1;
         let group_id = if normalized.archive.enabled && normalized.archive.mode == "link" {
             format!("{}.{}", batch_id, sequence)
@@ -596,7 +671,11 @@ pub(crate) fn add_urls(
         // placeholder immediately and expand it in the background so adding a
         // batch never delays the first download.
         if engine == "ytdlp" && normalized.allow_playlist {
-            let category = router::category_for(&url_text, "");
+            let category = if options_target_audio(&options) {
+                "Audio".to_string()
+            } else {
+                router::category_for(&url_text, "")
+            };
             let item = build_queue_item(
                 &options,
                 url_text.clone(),
@@ -622,6 +701,7 @@ pub(crate) fn add_urls(
                         status: "added".to_string(),
                         message: "reading playlist".to_string(),
                         id: Some(id),
+                        code: String::new(),
                     });
                     spawn_playlist_expansion(app.clone(), state.clone(), id, url_text);
                 }
@@ -632,15 +712,18 @@ pub(crate) fn add_urls(
                         status: "duplicate".to_string(),
                         message: "already in the queue".to_string(),
                         id: None,
+                        code: "queue.duplicate".to_string(),
                     });
                 }
                 Err(error) => {
+                    let (code, detail) = crate::errors::classify(&error);
                     summary.invalid += 1;
                     summary.results.push(AddResult {
                         url: url_text,
                         status: "invalid".to_string(),
-                        message: error,
+                        message: detail,
                         id: None,
+                        code,
                     });
                 }
             }
@@ -652,7 +735,11 @@ pub(crate) fn add_urls(
         } else {
             String::new()
         };
-        let category = router::category_for(&url_text, "");
+        let category = if options_target_audio(&options) {
+            "Audio".to_string()
+        } else {
+            router::category_for(&url_text, "")
+        };
         let item = build_queue_item(
             &options,
             url_text.clone(),
@@ -675,6 +762,7 @@ pub(crate) fn add_urls(
                     status: "added".to_string(),
                     message: String::new(),
                     id: Some(id),
+                    code: String::new(),
                 });
             }
             Err(error) if error.contains("UNIQUE constraint failed") => {
@@ -685,15 +773,18 @@ pub(crate) fn add_urls(
                     status: "duplicate".to_string(),
                     message: "already in the queue".to_string(),
                     id: None,
+                    code: "queue.duplicate".to_string(),
                 });
             }
             Err(error) => {
+                let (code, detail) = crate::errors::classify(&error);
                 summary.invalid += 1;
                 summary.results.push(AddResult {
                     url: url_text,
                     status: "invalid".to_string(),
-                    message: error,
+                    message: detail,
                     id: None,
+                    code,
                 });
             }
         }
@@ -737,7 +828,20 @@ fn requeue_from_row(
         allow_playlist: row.allow_playlist,
         download_subtitles: row.download_subtitles,
         subtitle_langs: row.subtitle_langs.clone(),
-        category: router::category_for(&url, ""),
+        category: if row.download_mode == "audio"
+            || (row.download_mode != "mute"
+                && (row.video_format_id == "audio_only"
+                    || matches!(
+                        row.audio_format_id.as_str(),
+                        "mp3" | "m4a" | "opus" | "flac" | "wav"
+                    )
+                    || (row.video_format_id.is_empty()
+                        && matches!(row.preset.as_str(), "audio_mp3" | "audio_flac"))))
+        {
+            "Audio".to_string()
+        } else {
+            router::category_for(&url, "")
+        },
         video_format_id: row.video_format_id.clone(),
         audio_format_id: row.audio_format_id.clone(),
         batch_id: row.batch_id.clone(),
@@ -745,6 +849,11 @@ fn requeue_from_row(
         playlist_title,
         archive_json: row.archive_json.clone(),
         not_before: row.not_before,
+        download_mode: row.download_mode.clone(),
+        video_codec: row.video_codec.clone(),
+        video_container: row.video_container.clone(),
+        embed_metadata: row.embed_metadata,
+        embed_thumbnail: row.embed_thumbnail,
     }
 }
 
@@ -1774,6 +1883,17 @@ fn salvage_completed_file(row: &crate::models::QueueRow, saw_final: bool) -> Opt
     Some(path)
 }
 
+fn finalize_muted_download(
+    state: &AppState,
+    row: &crate::models::QueueRow,
+    file_path: &str,
+) -> Result<(), String> {
+    if row.download_mode.trim().eq_ignore_ascii_case("mute") {
+        ytdlp::strip_audio(&state.app_data_dir, Path::new(file_path))?;
+    }
+    Ok(())
+}
+
 fn run_ytdlp(app: &AppHandle, state: &AppState, id: i64) -> Result<(), String> {
     run_ytdlp_with_cache(app, state, id, true)
 }
@@ -1952,6 +2072,11 @@ fn run_ytdlp_with_cache(
 
     if exit_status.success() {
         let file_path = current.file_path.clone();
+        if let Err(error) = finalize_muted_download(state, &current, &file_path) {
+            state.db.mark_error(id, &error)?;
+            emit_queue(app);
+            return Ok(());
+        }
         state.db.mark_completed(id, &file_path)?;
         let mut history_row = current;
         history_row.file_path = file_path;
@@ -1962,6 +2087,11 @@ fn run_ytdlp_with_cache(
     } else if let Some(path) = salvage_completed_file(&current, saw_final.load(Ordering::Relaxed)) {
         // The media finished; only a post-processing step failed.
         let path_text = path.to_string_lossy().into_owned();
+        if let Err(error) = finalize_muted_download(state, &current, &path_text) {
+            state.db.mark_error(id, &error)?;
+            emit_queue(app);
+            return Ok(());
+        }
         state.db.mark_completed(id, &path_text)?;
         let mut history_row = current;
         history_row.file_path = path_text;

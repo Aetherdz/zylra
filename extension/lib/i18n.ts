@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { shortError } from './format';
 import { getSettings } from './settings';
 
 type Dict = Record<string, string>;
@@ -93,6 +94,34 @@ const en: Dict = {
   duration: 'Duration',
   playlistItems: '{count} items',
   unknownExtractor: 'this site',
+  'error.backend.unavailable':
+    'The Zylra backend is not available. Open the desktop app and try again.',
+  'error.tool.ytdlp_missing': 'yt-dlp is missing. Install it in Zylra under Settings → Media tools.',
+  'error.tool.ffmpeg_missing':
+    'ffmpeg is missing. It is required for audio and muting. Install it in Zylra under Settings → Media tools.',
+  'error.tool.spawn_failed': 'A helper tool could not start. Check that it is installed and try again.',
+  'error.disk.full': 'There is not enough disk space to finish this download.',
+  'error.download.postprocess_failed':
+    'The download finished, but ffmpeg could not process the file.',
+  'error.extractor.failed':
+    'This site did not provide a downloadable video. Check the link or try another page.',
+  'error.network.failed': 'The connection failed. Check your network or proxy, then try again.',
+  'error.download.failed': 'The download failed. Try again.',
+  'error.url.too_many': 'Too many links in one batch. Add up to 200 at a time.',
+  'error.queue.duplicate': 'This link is already in the queue.',
+  'error.download.not_pausable': 'Only queued or active downloads can be paused.',
+  'error.download.not_resumable': 'This download cannot be resumed. Start it again.',
+  'error.download.not_retryable': 'Only failed or canceled downloads can be retried.',
+  'error.download.not_found': 'This download is no longer in the queue.',
+  'error.setting.download_dir': 'Choose an absolute download folder that exists or can be created.',
+  'error.setting.proxy': 'The proxy URL is not valid. Use http, https, socks4, socks4a, socks5 or socks5h.',
+  'error.setting.template': 'The filename template is empty or not valid.',
+  'error.setting.video':
+    'That video codec and container cannot be combined. Choose H.264 with MP4 or MKV, or WebM with VP9/AV1.',
+  'error.archive.failed': 'Packaging failed. Check the archive name, format and password.',
+  'error.url.invalid': 'Enter a valid http:// or https:// link.',
+  'error.setting.invalid': 'One of the settings is not valid. Check the selected options and try again.',
+  'error.error.generic': 'Something went wrong. Check the details and try again.',
 };
 
 const ar: Dict = {
@@ -184,6 +213,33 @@ const ar: Dict = {
   duration: 'المدة',
   playlistItems: '{count} عنصراً',
   unknownExtractor: 'هذا الموقع',
+  'error.backend.unavailable': 'خلفية زيلرا غير متاحة. افتح التطبيق المكتبي وحاول مرة أخرى.',
+  'error.tool.ytdlp_missing': 'أداة yt-dlp غير مثبتة. ثبّتها من زيلرا عبر الإعدادات ← أدوات الوسائط.',
+  'error.tool.ffmpeg_missing':
+    'أداة ffmpeg غير مثبتة. تلزم لاستخراج الصوت وكتمه. ثبّتها من زيلرا عبر الإعدادات ← أدوات الوسائط.',
+  'error.tool.spawn_failed': 'تعذّر تشغيل أداة مساعدة. تأكد من تثبيتها وحاول مرة أخرى.',
+  'error.disk.full': 'لا توجد مساحة كافية على القرص لإكمال هذا التنزيل.',
+  'error.download.postprocess_failed': 'اكتمل التنزيل لكن ffmpeg لم يتمكن من معالجة الملف.',
+  'error.extractor.failed':
+    'لم يوفّر هذا الموقع فيديو قابلًا للتنزيل. تحقق من الرابط أو جرّب صفحة أخرى.',
+  'error.network.failed': 'فشل الاتصال. تحقق من الشبكة أو الوسيط ثم حاول مرة أخرى.',
+  'error.download.failed': 'فشل التنزيل. حاول مرة أخرى.',
+  'error.url.too_many': 'روابط كثيرة في دفعة واحدة. أضف حتى 200 رابط في المرة.',
+  'error.queue.duplicate': 'هذا الرابط موجود مسبقًا في قائمة الانتظار.',
+  'error.download.not_pausable': 'يمكن إيقاف التنزيلات التي في الانتظار أو الجارية فقط.',
+  'error.download.not_resumable': 'لا يمكن استئناف هذا التنزيل. ابدأه من جديد.',
+  'error.download.not_retryable': 'يمكن إعادة محاولة التنزيلات الفاشلة أو الملغاة فقط.',
+  'error.download.not_found': 'هذا التنزيل لم يعد في قائمة الانتظار.',
+  'error.setting.download_dir': 'اختر مجلد تنزيل بمسار مطلق، موجودًا أو قابلًا للإنشاء.',
+  'error.setting.proxy':
+    'رابط الوسيط غير صالح. استخدم http أو https أو socks4 أو socks4a أو socks5 أو socks5h.',
+  'error.setting.template': 'قالب اسم الملف فارغ أو غير صالح.',
+  'error.setting.video':
+    'لا يمكن الجمع بين ترميز الفيديو وهذه الحاوية. اختر H.264 مع MP4 أو MKV، أو WebM مع VP9 أو AV1.',
+  'error.archive.failed': 'فشل التغليف. تحقق من اسم الأرشيف وصيغته وكلمة المرور.',
+  'error.url.invalid': 'أدخل رابطًا صالحًا يبدأ بـ http:// أو https://.',
+  'error.setting.invalid': 'إحدى الإعدادات غير صالحة. تحقق من الخيارات المحددة وحاول مرة أخرى.',
+  'error.error.generic': 'حدث خطأ ما. تحقق من التفاصيل وحاول مرة أخرى.',
 };
 
 const dicts: Record<string, Dict> = { en, ar };
@@ -220,4 +276,17 @@ export function t(key: string, vars?: Record<string, string | number>): string {
   return template.replace(/\{(\w+)\}/g, (match, name: string) =>
     name in vars ? String(vars[name]) : match,
   );
+}
+
+
+/** Translates a stable backend error code, falling back to a short detail line. */
+export function errorText(
+  code: string | undefined,
+  detail: string | undefined,
+  limit = 90,
+): string {
+  const key = code ? `error.${code}` : '';
+  const template = key ? (dicts[active]?.[key] ?? en[key]) : undefined;
+  if (template) return shortError(template, limit);
+  return shortError((detail || '').trim() || t('failed'), limit);
 }

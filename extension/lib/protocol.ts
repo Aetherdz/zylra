@@ -56,6 +56,7 @@ export interface Job {
   totalBytes: number;
   speedBps: number;
   error: string;
+  errorCode?: string;
   createdAt: number;
 }
 
@@ -91,5 +92,6 @@ export interface JobDoneEvent {
 export interface JobErrorEvent {
   jobId: number;
   message: string;
+  code?: string;
   title: string;
 }

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, isTauri, listenToolsUpdated } from "../api";
+import { errorMessage } from "../errors";
+import { sampleFilename, TEMPLATE_STYLES, templateForStyle } from "../filename";
 import { ExtensionTeaser } from "./ExtensionTeaser";
 import { Picker } from "./Picker";
 import type { TFunction } from "../i18n";
@@ -60,6 +62,19 @@ function readProfiles(raw: string): SiteProfile[] {
     return [];
   }
 }
+
+const VIDEO_CODECS: { value: Settings["videoCodec"]; key: string }[] = [
+  { value: "auto", key: "videoCodecAuto" },
+  { value: "h264", key: "videoCodecH264" },
+  { value: "av1", key: "videoCodecAv1" },
+];
+
+const VIDEO_CONTAINERS: { value: Settings["videoContainer"]; key: string }[] = [
+  { value: "auto", key: "videoContainerAuto" },
+  { value: "mp4", key: "videoContainerMp4" },
+  { value: "mkv", key: "videoContainerMkv" },
+  { value: "webm", key: "videoContainerWebm" },
+];
 
 const PALETTES: { value: Accent; key: string; hint: string }[] = [
   { value: "hum", key: "paletteHum", hint: "paletteHumHint" },
@@ -210,7 +225,7 @@ export function SettingsView({
         onSaved(saved);
         notify("success", t("settingsSaved"));
       } catch (error) {
-        notify("error", `${t("actionFailed")}: ${String(error)}`);
+        notify("error", errorMessage(t, error));
       } finally {
         setSaving(false);
       }
@@ -236,7 +251,7 @@ export function SettingsView({
         notify("info", picked);
       }
     } catch (error) {
-      notify("error", String(error));
+      notify("error", errorMessage(t, error));
     }
   }, [notify, patch]);
 
@@ -262,7 +277,7 @@ export function SettingsView({
         );
       setBinaries(await api.detectBinaries());
     } catch (error) {
-      notify("error", String(error));
+      notify("error", errorMessage(t, error));
     } finally {
       setUpdatingTools(false);
     }
@@ -281,7 +296,7 @@ export function SettingsView({
           : t("upToDate"),
       );
     } catch (error) {
-      notify("error", String(error));
+      notify("error", errorMessage(t, error));
     } finally {
       setCheckingApp(false);
     }
@@ -294,11 +309,27 @@ export function SettingsView({
       const result = await api.installAppUpdate();
       notify("success", result.message || t("updateInstalled"));
     } catch (error) {
-      notify("error", String(error));
+      notify("error", errorMessage(t, error));
     } finally {
       setInstallingApp(false);
     }
   }, [notify, t]);
+
+  const resolvedTemplate = templateForStyle(draft.templateStyle, draft.template);
+  const templatePreview = useMemo(
+    () =>
+      sampleFilename({
+        template: resolvedTemplate,
+        preview: null,
+        mode: "auto",
+        videoFormatId: "",
+        audioFormatId: "",
+        container: draft.videoContainer,
+        sampleTitle: t("filenameSampleTitle"),
+        sampleUploader: t("filenameSampleUploader"),
+      }),
+    [resolvedTemplate, draft.videoContainer, t],
+  );
 
   const toolsReady = Boolean(binaries?.ytDlp.found && binaries?.ffmpeg.found);
 
@@ -411,10 +442,44 @@ export function SettingsView({
           </label>
 
           <label className="field">
-            <span className="field-label">{t("templateLabel")}</span>
-            <input className="text-input mono" value={draft.template} onChange={(event) => patch({ template: event.target.value })} dir="ltr" />
+            <span className="field-label">{t("templateStyleLabel")}</span>
+            <Picker
+              value={draft.templateStyle}
+              options={TEMPLATE_STYLES.map((entry) => ({
+                value: entry.value,
+                label: t(entry.key),
+              }))}
+              onChange={(value) =>
+                patch({ templateStyle: value as Settings["templateStyle"] })
+              }
+              ariaLabel={t("templateStyleLabel")}
+            />
+            <span className="field-hint">{t("templateStyleHint")}</span>
+          </label>
+
+          <label className="field">
+            <span className="field-label">
+              {draft.templateStyle === "custom"
+                ? t("templateLabel")
+                : t("templateResolvedLabel")}
+            </span>
+            <input
+              className="text-input mono"
+              value={resolvedTemplate}
+              readOnly={draft.templateStyle !== "custom"}
+              onChange={(event) => patch({ template: event.target.value })}
+              dir="ltr"
+            />
             <span className="field-hint">{t("templateHint")}</span>
           </label>
+
+          <div className="field filename-preview">
+            <span className="field-label">{t("filenamePreviewLabel")}</span>
+            <code className="filename-preview-value" dir="ltr" title={templatePreview}>
+              {templatePreview}
+            </code>
+            <span className="field-hint">{t("filenamePreviewHint")}</span>
+          </div>
 
           <label className="field">
             <span className="field-label">
@@ -439,6 +504,77 @@ export function SettingsView({
             <input type="range" min={1} max={32} value={draft.concurrentFragments} onChange={(event) => patch({ concurrentFragments: Number(event.target.value) })} />
             <span className="field-hint">{t("concurrencySettingsHint")}</span>
           </label>
+        </section>
+
+        <section className="card settings-card">
+          <header>
+            <h2>{t("mediaDefaultsTitle")}</h2>
+            <p className="muted small">{t("mediaDefaultsHint")}</p>
+          </header>
+
+          <label className="field">
+            <span className="field-label">{t("videoCodecLabel")}</span>
+            <Picker
+              value={draft.videoCodec}
+              options={VIDEO_CODECS.map((entry) => ({
+                value: entry.value,
+                label: t(entry.key as Parameters<TFunction>[0]),
+              }))}
+              onChange={(value) => {
+                const next = value as Settings["videoCodec"];
+                patch({
+                  videoCodec: next,
+                  ...(next === "h264" && draft.videoContainer === "webm"
+                    ? { videoContainer: "mp4" as Settings["videoContainer"] }
+                    : {}),
+                });
+              }}
+              ariaLabel={t("videoCodecLabel")}
+            />
+            <span className="field-hint">{t("videoCodecHint")}</span>
+          </label>
+
+          <label className="field">
+            <span className="field-label">{t("videoContainerLabel")}</span>
+            <Picker
+              value={draft.videoContainer}
+              options={VIDEO_CONTAINERS.map((entry) => ({
+                value: entry.value,
+                label: t(entry.key as Parameters<TFunction>[0]),
+              }))}
+              onChange={(value) => {
+                const next = value as Settings["videoContainer"];
+                patch({
+                  videoContainer: next,
+                  ...(next === "webm" && draft.videoCodec === "h264"
+                    ? { videoCodec: "auto" as Settings["videoCodec"] }
+                    : {}),
+                });
+              }}
+              ariaLabel={t("videoContainerLabel")}
+            />
+            <span className="field-hint">{t("videoContainerHint")}</span>
+          </label>
+
+          <label className="switch-row">
+            <span>{t("embedMetadataLabel")}</span>
+            <input
+              type="checkbox"
+              checked={draft.embedMetadata}
+              onChange={(event) => patch({ embedMetadata: event.target.checked })}
+            />
+          </label>
+          <span className="field-hint">{t("embedMetadataHint")}</span>
+
+          <label className="switch-row">
+            <span>{t("embedThumbnailLabel")}</span>
+            <input
+              type="checkbox"
+              checked={draft.embedThumbnail}
+              onChange={(event) => patch({ embedThumbnail: event.target.checked })}
+            />
+          </label>
+          <span className="field-hint">{t("embedThumbnailHint")}</span>
         </section>
 
         <section className="card settings-card">
@@ -695,6 +831,11 @@ export function SettingsView({
             <span>{t("notifyOnComplete")}</span>
             <input type="checkbox" checked={draft.notifyOnComplete} onChange={(event) => patch({ notifyOnComplete: event.target.checked })} />
           </label>
+          <label className="switch-row">
+            <span>{t("pasteStartsDownload")}</span>
+            <input type="checkbox" checked={draft.pasteStartsDownload} onChange={(event) => patch({ pasteStartsDownload: event.target.checked })} />
+          </label>
+          <span className="field-hint">{t("pasteStartsDownloadHint")}</span>
           <label className="switch-row">
             <span>{t("autoCheckUpdates")}</span>
             <input type="checkbox" checked={draft.autoCheckAppUpdates} onChange={(event) => patch({ autoCheckAppUpdates: event.target.checked })} />

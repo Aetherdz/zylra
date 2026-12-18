@@ -1,6 +1,6 @@
 import { defineBackground } from 'wxt/utils/define-background';
 import { browser } from 'wxt/browser';
-import { t, initI18n } from '../lib/i18n';
+import { errorText, t, initI18n } from '../lib/i18n';
 import { getSettings } from '../lib/settings';
 import {
   AppUnavailableError,
@@ -179,7 +179,7 @@ native.onEvent((event) => {
     });
   } else if (event.type === 'jobError') {
     const payload = event.payload as JobErrorEvent;
-    void notify(t('failed'), payload.message.slice(0, 180));
+    void notify(t('failed'), errorText(payload.code, payload.message, 180));
   }
   if (
     event.type === 'hostMissing' ||

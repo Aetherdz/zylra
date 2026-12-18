@@ -194,6 +194,23 @@ const SETTINGS_COLUMNS_V5: &[(&str, &str)] = &[("run_in_background", "INTEGER NO
 
 const SETTINGS_COLUMNS_V6: &[(&str, &str)] = &[("density", "TEXT NOT NULL DEFAULT 'comfortable'")];
 
+const SETTINGS_COLUMNS_V9: &[(&str, &str)] = &[
+    ("video_codec", "TEXT NOT NULL DEFAULT 'auto'"),
+    ("video_container", "TEXT NOT NULL DEFAULT 'auto'"),
+    ("template_style", "TEXT NOT NULL DEFAULT 'classic'"),
+    ("embed_metadata", "INTEGER NOT NULL DEFAULT 0"),
+    ("embed_thumbnail", "INTEGER NOT NULL DEFAULT 0"),
+    ("paste_starts_download", "INTEGER NOT NULL DEFAULT 0"),
+];
+
+const QUEUE_COLUMNS_V9: &[(&str, &str)] = &[
+    ("download_mode", "TEXT NOT NULL DEFAULT 'auto'"),
+    ("video_codec", "TEXT NOT NULL DEFAULT 'auto'"),
+    ("video_container", "TEXT NOT NULL DEFAULT 'auto'"),
+    ("embed_metadata", "INTEGER NOT NULL DEFAULT 0"),
+    ("embed_thumbnail", "INTEGER NOT NULL DEFAULT 0"),
+];
+
 const SCHEMA_V4_ARCHIVES: &str = "CREATE TABLE IF NOT EXISTS archive_jobs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         batch_id TEXT NOT NULL,
@@ -360,6 +377,26 @@ fn migrate(conn: &Connection) -> Result<(), String> {
             .map_err(|error| format!("cannot record database schema version: {error}"))?;
     }
 
+    if current < 9 {
+        for (column, declaration) in QUEUE_COLUMNS_V9 {
+            ensure_column(conn, "queue", column, declaration)?;
+        }
+        for (column, declaration) in SETTINGS_COLUMNS_V9 {
+            ensure_column(conn, "settings", column, declaration)?;
+        }
+        // Older installs always used the classic template; leave their
+        // template string alone but keep the picker pointing at "custom" when
+        // they had already typed a different one.
+        conn.execute(
+            "UPDATE settings SET template_style = 'custom'
+             WHERE id = 1 AND template <> '%(title)s [%(id)s].%(ext)s'",
+            [],
+        )
+        .map_err(|error| format!("cannot adopt filename style: {error}"))?;
+        conn.pragma_update(None, "user_version", 9_i64)
+            .map_err(|error| format!("cannot record database schema version: {error}"))?;
+    }
+
     Ok(())
 }
 
@@ -371,7 +408,9 @@ const SETTINGS_SELECT: &str =
             notify_on_complete, auto_check_app_updates, auto_install_tools, auto_update_tools,
             archive_default_format, archive_default_mode, archive_default_level,
             archive_delete_originals, archive_name_template, archive_split_size,
-            archive_verify, site_profiles, run_in_background, density
+            archive_verify, site_profiles, run_in_background, density,
+            video_codec, video_container, template_style, embed_metadata,
+            embed_thumbnail, paste_starts_download
      FROM settings WHERE id = 1";
 
 const SETTINGS_WRITE: &str = "INSERT OR REPLACE INTO settings
@@ -382,10 +421,12 @@ const SETTINGS_WRITE: &str = "INSERT OR REPLACE INTO settings
       notify_on_complete, auto_check_app_updates, auto_install_tools, auto_update_tools,
       archive_default_format, archive_default_mode, archive_default_level,
       archive_delete_originals, archive_name_template, archive_split_size,
-      archive_verify, site_profiles, run_in_background, density)
+      archive_verify, site_profiles, run_in_background, density,
+      video_codec, video_container, template_style, embed_metadata,
+      embed_thumbnail, paste_starts_download)
      VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
              ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27,
-             ?28, ?29, ?30, ?31, ?32)";
+             ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38)";
 
 fn read_settings(row: &Row<'_>) -> rusqlite::Result<Settings> {
     Ok(Settings {
@@ -421,10 +462,16 @@ fn read_settings(row: &Row<'_>) -> rusqlite::Result<Settings> {
         site_profiles: row.get(29)?,
         run_in_background: row.get(30)?,
         density: row.get(31)?,
+        video_codec: row.get(32)?,
+        video_container: row.get(33)?,
+        template_style: row.get(34)?,
+        embed_metadata: row.get(35)?,
+        embed_thumbnail: row.get(36)?,
+        paste_starts_download: row.get(37)?,
     })
 }
 
-fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSql; 32] {
+fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSql; 38] {
     [
         &settings.download_dir,
         &settings.language,
@@ -458,6 +505,12 @@ fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSql; 32] {
         &settings.site_profiles,
         &settings.run_in_background,
         &settings.density,
+        &settings.video_codec,
+        &settings.video_container,
+        &settings.template_style,
+        &settings.embed_metadata,
+        &settings.embed_thumbnail,
+        &settings.paste_starts_download,
     ]
 }
 
@@ -553,7 +606,8 @@ impl Db {
 
     pub fn save_settings(&self, settings: &Settings) -> Result<(), String> {
         let conn = self.lock()?;
-        conn.execute(SETTINGS_WRITE, write_settings_params(settings))
+        let params = write_settings_params(settings);
+        conn.execute(SETTINGS_WRITE, params.as_slice())
             .map_err(|error| format!("cannot save settings: {error}"))?;
         Ok(())
     }
@@ -570,10 +624,13 @@ impl Db {
               proxy, rate_limit, retry_count, created_at, updated_at,
               engine, thumbnail_url, connections, allow_playlist, download_subtitles,
               subtitle_langs, category, video_format_id, audio_format_id,
-              batch_id, group_id, playlist_title, archive_json, not_before)
+              batch_id, group_id, playlist_title, archive_json, not_before,
+              download_mode, video_codec, video_container, embed_metadata,
+              embed_thumbnail)
              VALUES (?1, ?2, ?3, ?4, 'queued', 0, '', '', NULL, NULL, '', '',
                      ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 0, ?16, ?16,
-                     ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30)",
+                     ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29,
+                     ?30, ?31, ?32, ?33, ?34, ?35)",
             params![
                 item.url,
                 item.title,
@@ -605,6 +662,11 @@ impl Db {
                 item.playlist_title,
                 item.archive_json,
                 item.not_before,
+                item.download_mode,
+                item.video_codec,
+                item.video_container,
+                item.embed_metadata,
+                item.embed_thumbnail,
             ],
         )
         .map_err(|error| format!("cannot add queue item: {error}"))?;
@@ -648,7 +710,8 @@ impl Db {
                     verified_sha256, allow_playlist, download_subtitles, subtitle_langs,
                     category, etag, source_url, video_format_id, audio_format_id,
                     batch_id, group_id, playlist_title, archive_json, archive_state,
-                    archive_path, not_before
+                    archive_path, not_before, download_mode, video_codec,
+                    video_container, embed_metadata, embed_thumbnail
              FROM queue WHERE id = ?1",
             params![id],
             map_queue_row,
@@ -719,7 +782,8 @@ impl Db {
                     verified_sha256, allow_playlist, download_subtitles, subtitle_langs,
                     category, etag, source_url, video_format_id, audio_format_id,
                     batch_id, group_id, playlist_title, archive_json, archive_state,
-                    archive_path, not_before
+                    archive_path, not_before, download_mode, video_codec,
+                    video_container, embed_metadata, embed_thumbnail
              FROM queue WHERE {column} = ?1 ORDER BY id ASC"
         );
         let mut statement = conn
@@ -1125,11 +1189,12 @@ impl Db {
 
     pub fn mark_error(&self, id: i64, error: &str) -> Result<(), String> {
         let conn = self.lock()?;
+        let tagged = crate::errors::tag(error);
         conn.execute(
             "UPDATE queue SET status = 'error', speed = '', eta = '', error = ?2,
                     speed_bps = 0, updated_at = ?3
              WHERE id = ?1",
-            params![id, error, now_secs()],
+            params![id, tagged, now_secs()],
         )
         .map_err(|error| format!("cannot record item error: {error}"))?;
         Ok(())
@@ -1604,6 +1669,12 @@ fn map_history(row: &Row<'_>) -> rusqlite::Result<HistoryItem> {
 
 fn map_download_item(row: &Row<'_>) -> rusqlite::Result<DownloadItem> {
     let status: String = row.get(5)?;
+    let raw_error: String = row.get(12)?;
+    let (error_code, error) = if raw_error.trim().is_empty() {
+        (String::new(), String::new())
+    } else {
+        crate::errors::classify(&raw_error)
+    };
     Ok(DownloadItem {
         id: row.get(0)?,
         url: row.get(1)?,
@@ -1625,7 +1696,7 @@ fn map_download_item(row: &Row<'_>) -> rusqlite::Result<DownloadItem> {
             .get::<_, Option<i64>>(10)?
             .and_then(|value| value.try_into().ok()),
         file_path: row.get(11)?,
-        error: row.get(12)?,
+        error,
         preset: row.get(13)?,
         created_at: row.get(14)?,
         updated_at: row.get(15)?,
@@ -1649,6 +1720,7 @@ fn map_download_item(row: &Row<'_>) -> rusqlite::Result<DownloadItem> {
         archive_path: row.get(33)?,
         not_before: row.get(34)?,
         scheduled: row.get::<_, String>(5)? == "scheduled",
+        error_code,
     })
 }
 
@@ -1708,6 +1780,11 @@ fn map_queue_row(row: &Row<'_>) -> rusqlite::Result<QueueRow> {
         archive_state: row.get(47)?,
         archive_path: row.get(48)?,
         not_before: row.get(49)?,
+        download_mode: row.get(50)?,
+        video_codec: row.get(51)?,
+        video_container: row.get(52)?,
+        embed_metadata: row.get(53)?,
+        embed_thumbnail: row.get(54)?,
     })
 }
 
@@ -1769,6 +1846,11 @@ mod tests {
             playlist_title: String::new(),
             archive_json: String::new(),
             not_before: 0,
+            download_mode: "auto".to_string(),
+            video_codec: "auto".to_string(),
+            video_container: "auto".to_string(),
+            embed_metadata: false,
+            embed_thumbnail: false,
         }
     }
 
@@ -1835,7 +1917,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_reaches_v8_and_adds_columns() {
+    fn migration_reaches_v9_and_adds_columns() {
         let db = Db::in_memory().unwrap();
         db.init("/tmp/zylra-downloads").unwrap();
         let version: i64 = db
@@ -1844,7 +1926,7 @@ mod tests {
             .unwrap()
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 8);
+        assert_eq!(version, 9);
         let guard = db.conn.lock().unwrap();
         assert!(column_exists(&guard, "history", "thumbnail_url").unwrap());
         assert!(column_exists(&guard, "queue", "engine").unwrap());
@@ -1860,6 +1942,17 @@ mod tests {
         assert!(column_exists(&guard, "settings", "site_profiles").unwrap());
         assert!(column_exists(&guard, "settings", "run_in_background").unwrap());
         assert!(column_exists(&guard, "settings", "density").unwrap());
+        assert!(column_exists(&guard, "settings", "video_codec").unwrap());
+        assert!(column_exists(&guard, "settings", "video_container").unwrap());
+        assert!(column_exists(&guard, "settings", "template_style").unwrap());
+        assert!(column_exists(&guard, "settings", "embed_metadata").unwrap());
+        assert!(column_exists(&guard, "settings", "embed_thumbnail").unwrap());
+        assert!(column_exists(&guard, "settings", "paste_starts_download").unwrap());
+        assert!(column_exists(&guard, "queue", "download_mode").unwrap());
+        assert!(column_exists(&guard, "queue", "video_codec").unwrap());
+        assert!(column_exists(&guard, "queue", "video_container").unwrap());
+        assert!(column_exists(&guard, "queue", "embed_metadata").unwrap());
+        assert!(column_exists(&guard, "queue", "embed_thumbnail").unwrap());
         assert!(table_exists(&guard, "archive_jobs"));
     }
 
@@ -1889,7 +1982,7 @@ mod tests {
             let version: i64 = guard
                 .pragma_query_value(None, "user_version", |row| row.get(0))
                 .unwrap();
-            assert_eq!(version, 8);
+            assert_eq!(version, 9);
             guard
                 .execute("UPDATE settings SET theme = 'dark' WHERE id = 1", [])
                 .unwrap();

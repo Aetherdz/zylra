@@ -47,6 +47,7 @@ function queueItems(): DownloadItem[] {
     fragmentIndex: null,
     fragmentCount: null,
     error: "",
+    errorCode: "",
     retryCount: 0,
     allowPlaylist: false,
     downloadSubtitles: false,
@@ -299,6 +300,12 @@ export function demoSnapshot(options?: {
       archiveNameTemplate: "batch_%(date)s",
       archiveSplitSize: "",
       archiveVerify: true,
+      videoCodec: "auto",
+      videoContainer: "auto",
+      templateStyle: "classic",
+      embedMetadata: false,
+      embedThumbnail: false,
+      pasteStartsDownload: false,
       siteProfiles: JSON.stringify([
         {
           id: "demo-youtube",

@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { api, isTauri } from "../api";
+import { errorMessage } from "../errors";
 import { formatDate, truncateMiddle } from "../format";
 import type { TFunction } from "../i18n";
 import type { HistoryItem, Language } from "../types";
@@ -64,7 +65,7 @@ export function HistoryView({
       notify("info", t("clearedCount", { count }));
       onChanged();
     } catch (error) {
-      notify("error", String(error));
+      notify("error", errorMessage(t, error));
     }
   }, [notify, onChanged, t]);
 
@@ -76,10 +77,10 @@ export function HistoryView({
         notify("success", successText);
         onChanged();
       } catch (error) {
-        notify("error", String(error));
+        notify("error", errorMessage(t, error));
       }
     },
-    [notify, onChanged],
+    [notify, onChanged, t],
   );
 
   const removeEntry = useCallback(

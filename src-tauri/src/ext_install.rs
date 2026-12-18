@@ -962,7 +962,7 @@ mod tests {
             manifest["allowed_origins"][0],
             format!("chrome-extension://{CHROME_EXTENSION_ID}/")
         );
-        assert_eq!(report.host_version, "1.0.3");
+        assert_eq!(report.host_version, "1.0.4");
 
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -1087,7 +1087,7 @@ mod windows_tests {
         };
         let app_data = PathBuf::from(app_data);
         let report = install(&app_data, Some(Path::new(&host))).expect("install on Windows");
-        assert_eq!(report.host_version, "1.0.3");
+        assert_eq!(report.host_version, "1.0.4");
         // report.installed_path is the plain host path; the manifest path is
         // checked below.
         assert!(

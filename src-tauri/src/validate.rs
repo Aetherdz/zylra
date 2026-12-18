@@ -37,6 +37,74 @@ pub fn validate_preset(raw: &str) -> Result<String, String> {
     }
 }
 
+/// Ready-made filename styles offered by the composer and settings. Each one
+/// resolves to a yt-dlp output template; `custom` keeps the user's template.
+const TEMPLATE_STYLES: &[(&str, &str)] = &[
+    ("classic", "%(title)s [%(id)s].%(ext)s"),
+    ("clean", "%(title)s.%(ext)s"),
+    ("creator", "%(uploader)s - %(title)s.%(ext)s"),
+    ("dated", "%(upload_date)s - %(title)s.%(ext)s"),
+];
+
+pub fn validate_template_style(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    if trimmed.is_empty() {
+        return Ok("custom".to_string());
+    }
+    if trimmed == "custom" || TEMPLATE_STYLES.iter().any(|(name, _)| *name == trimmed) {
+        Ok(trimmed)
+    } else {
+        Err(format!("unknown filename style: {}", raw.trim()))
+    }
+}
+
+pub fn template_for_style(style: &str) -> Option<&'static str> {
+    TEMPLATE_STYLES
+        .iter()
+        .find(|(name, _)| *name == style.trim().to_ascii_lowercase())
+        .map(|(_, template)| *template)
+}
+
+pub fn validate_download_mode(raw: &str) -> Result<String, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "" | "auto" => Ok("auto".to_string()),
+        "audio" => Ok("audio".to_string()),
+        "mute" => Ok("mute".to_string()),
+        _ => Err("download mode must be auto, audio or mute".to_string()),
+    }
+}
+
+pub fn validate_video_codec(raw: &str) -> Result<String, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "" | "auto" => Ok("auto".to_string()),
+        "h264" | "avc" => Ok("h264".to_string()),
+        "av1" | "av01" => Ok("av1".to_string()),
+        _ => Err("video codec must be auto, h264 or av1".to_string()),
+    }
+}
+
+pub fn validate_video_container(raw: &str) -> Result<String, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "" | "auto" => Ok("auto".to_string()),
+        "mp4" => Ok("mp4".to_string()),
+        "mkv" => Ok("mkv".to_string()),
+        "webm" => Ok("webm".to_string()),
+        _ => Err("video container must be auto, mp4, mkv or webm".to_string()),
+    }
+}
+
+pub fn validate_video_preferences(
+    codec_raw: &str,
+    container_raw: &str,
+) -> Result<(String, String), String> {
+    let codec = validate_video_codec(codec_raw)?;
+    let container = validate_video_container(container_raw)?;
+    if container == "webm" && codec == "h264" {
+        return Err("H.264 video cannot be stored in WebM; choose MP4 or MKV".to_string());
+    }
+    Ok((codec, container))
+}
+
 pub fn validate_format_id(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -627,6 +695,31 @@ pub fn duplicate_decision(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn video_and_mode_preferences_normalize() {
+        assert_eq!(validate_download_mode("Audio").unwrap(), "audio");
+        assert_eq!(validate_download_mode("mute").unwrap(), "mute");
+        assert!(validate_download_mode("silent").is_err());
+        assert_eq!(validate_video_codec("H264").unwrap(), "h264");
+        assert_eq!(validate_video_codec("av01").unwrap(), "av1");
+        assert!(validate_video_codec("h265").is_err());
+        assert_eq!(validate_video_container("MP4").unwrap(), "mp4");
+        assert!(validate_video_container("avi").is_err());
+        assert!(validate_video_preferences("h264", "webm").is_err());
+        assert_eq!(
+            validate_video_preferences("av1", "mp4").unwrap(),
+            ("av1".to_string(), "mp4".to_string())
+        );
+        assert_eq!(validate_template_style("Creator").unwrap(), "creator");
+        assert_eq!(validate_template_style("").unwrap(), "custom");
+        assert!(validate_template_style("chaos").is_err());
+        assert_eq!(
+            template_for_style("classic").unwrap(),
+            "%(title)s [%(id)s].%(ext)s"
+        );
+        assert!(template_for_style("custom").is_none());
+    }
 
     #[test]
     fn sanitize_strips_separators_and_traversal() {

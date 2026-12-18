@@ -201,6 +201,103 @@ pub fn extract_video_thumbnail(
     bytes
 }
 
+/// Removes every audio stream from a finished media file with ffmpeg stream
+/// copy, replacing the file in place. Used by the Mute download mode for
+/// combined-only sources that yt-dlp could not fetch as video-only.
+pub fn strip_audio(app_data_dir: &Path, file_path: &Path) -> Result<(), String> {
+    if !file_path.is_file() {
+        return Err(crate::errors::raise(
+            "download.postprocess_failed",
+            "the finished file is missing before removing audio",
+        ));
+    }
+    let ffmpeg = resolve_ffmpeg(app_data_dir).ok_or_else(|| {
+        crate::errors::raise(
+            "tool.ffmpeg_missing",
+            "ffmpeg is required to remove audio from this download",
+        )
+    })?;
+    let extension = file_path
+        .extension()
+        .and_then(|value| value.to_str())
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            crate::errors::raise(
+                "download.postprocess_failed",
+                "cannot remove audio from a file without an extension",
+            )
+        })?;
+    let stem = file_path
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or("download");
+    let temp_path = file_path.with_file_name(format!("{stem}.zylra-mute.{extension}"));
+    let _ = std::fs::remove_file(&temp_path);
+    let args: Vec<String> = vec![
+        "-hide_banner".to_string(),
+        "-loglevel".to_string(),
+        "error".to_string(),
+        "-y".to_string(),
+        "-i".to_string(),
+        file_path.to_string_lossy().into_owned(),
+        "-map".to_string(),
+        "0:v?".to_string(),
+        "-map".to_string(),
+        "0:s?".to_string(),
+        "-map".to_string(),
+        "0:t?".to_string(),
+        "-map_metadata".to_string(),
+        "0".to_string(),
+        "-c".to_string(),
+        "copy".to_string(),
+        "-an".to_string(),
+        temp_path.to_string_lossy().into_owned(),
+    ];
+    let output = hidden_command(&ffmpeg)
+        .args(&args)
+        .output()
+        .map_err(|error| {
+            crate::errors::raise("tool.spawn_failed", format!("cannot start ffmpeg: {error}"))
+        })?;
+    if !output.status.success() {
+        let _ = std::fs::remove_file(&temp_path);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let tail: String = stderr
+            .chars()
+            .rev()
+            .take(500)
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect();
+        let detail = if tail.trim().is_empty() {
+            "ffmpeg could not remove the audio track".to_string()
+        } else {
+            format!("ffmpeg could not remove the audio track: {}", tail.trim())
+        };
+        return Err(crate::errors::raise("download.postprocess_failed", detail));
+    }
+    if !temp_path.is_file()
+        || std::fs::metadata(&temp_path)
+            .map(|meta| meta.len())
+            .unwrap_or(0)
+            == 0
+    {
+        let _ = std::fs::remove_file(&temp_path);
+        return Err(crate::errors::raise(
+            "download.postprocess_failed",
+            "ffmpeg produced no file while removing audio",
+        ));
+    }
+    std::fs::rename(&temp_path, file_path).map_err(|error| {
+        let _ = std::fs::remove_file(&temp_path);
+        crate::errors::raise(
+            "download.postprocess_failed",
+            format!("cannot replace the muted file: {error}"),
+        )
+    })
+}
+
 pub fn resolve_deno(app_data_dir: &Path) -> Option<PathBuf> {
     resolve_tool(app_data_dir, "deno")
 }
@@ -984,16 +1081,24 @@ pub fn build_download_args_with_tools(
         audio_fmt.to_ascii_lowercase().as_str(),
         "mp3" | "m4a" | "opus" | "flac" | "wav"
     );
+    let download_mode = item.download_mode.trim().to_ascii_lowercase();
+    let mute = download_mode == "mute";
+    let force_audio = download_mode == "audio";
+    let explicit_video = !video_fmt.is_empty() && video_fmt != "audio_only";
+    let mut audio_target: Option<String> = None;
 
-    if !video_fmt.is_empty() && video_fmt != "audio_only" {
-        if !audio_fmt.is_empty() && !is_audio_extract {
-            args.push("-f".to_string());
+    if explicit_video && !force_audio {
+        args.push("-f".to_string());
+        if mute {
+            // A muted download needs no companion audio stream; combined-only
+            // sources fall back to the file itself and are stripped afterwards.
+            args.push(video_fmt.to_string());
+        } else if !audio_fmt.is_empty() && !is_audio_extract {
             args.push(format!("{video_fmt}+{audio_fmt}/{video_fmt}"));
         } else {
-            args.push("-f".to_string());
             args.push(format!("{video_fmt}+ba/{video_fmt}/b"));
         }
-    } else if video_fmt == "audio_only" || is_audio_extract {
+    } else if !mute && (force_audio || video_fmt == "audio_only" || is_audio_extract) {
         let target = if is_audio_extract {
             audio_fmt.to_ascii_lowercase()
         } else {
@@ -1003,13 +1108,22 @@ pub fn build_download_args_with_tools(
         args.push("ba/b".to_string());
         args.push("-x".to_string());
         args.push("--audio-format".to_string());
-        args.push(target);
+        args.push(target.clone());
         args.push("--audio-quality".to_string());
         args.push("0".to_string());
+        audio_target = Some(target);
     } else {
-        match item.preset.as_str() {
+        let preset = if mute && matches!(item.preset.as_str(), "audio" | "audio_mp3" | "audio_flac")
+        {
+            "best"
+        } else {
+            item.preset.as_str()
+        };
+        match preset {
             "best" => {
-                let selector = if !audio_fmt.is_empty() {
+                let selector = if mute {
+                    "bv*/b".to_string()
+                } else if !audio_fmt.is_empty() {
                     format!("bv*+{audio_fmt}/bv*+ba/b")
                 } else {
                     "bv*+ba/b".to_string()
@@ -1018,85 +1132,94 @@ pub fn build_download_args_with_tools(
                 args.push(selector);
             }
             "audio" | "audio_mp3" => {
-                args.push("-f".to_string());
-                args.push(if !audio_fmt.is_empty() {
+                let selector = if !audio_fmt.is_empty() {
                     format!("{audio_fmt}/ba/b")
                 } else {
                     "ba/b".to_string()
-                });
+                };
+                args.push("-f".to_string());
+                args.push(selector);
                 args.push("-x".to_string());
                 args.push("--audio-format".to_string());
                 args.push("mp3".to_string());
                 args.push("--audio-quality".to_string());
                 args.push("0".to_string());
+                audio_target = Some("mp3".to_string());
             }
             "audio_flac" => {
-                args.push("-f".to_string());
-                args.push(if !audio_fmt.is_empty() {
+                let selector = if !audio_fmt.is_empty() {
                     format!("{audio_fmt}/ba/b")
                 } else {
                     "ba/b".to_string()
-                });
+                };
+                args.push("-f".to_string());
+                args.push(selector);
                 args.push("-x".to_string());
                 args.push("--audio-format".to_string());
                 args.push("flac".to_string());
+                audio_target = Some("flac".to_string());
             }
-            "360p" => {
-                let selector = if !audio_fmt.is_empty() {
-                    format!("bv*[height<=360]+{audio_fmt}/bv*[height<=360]+ba/b[height<=360]/b")
-                } else {
-                    "bv*[height<=360]+ba/b[height<=360]/b".to_string()
+            "360p" | "480p" | "720p" | "1080p" | "1440p" | "4k" => {
+                let height = match preset {
+                    "360p" => "360",
+                    "480p" => "480",
+                    "720p" => "720",
+                    "1080p" => "1080",
+                    "1440p" => "1440",
+                    _ => "2160",
                 };
-                args.push("-f".to_string());
-                args.push(selector);
-            }
-            "480p" => {
-                let selector = if !audio_fmt.is_empty() {
-                    format!("bv*[height<=480]+{audio_fmt}/bv*[height<=480]+ba/b[height<=480]/b")
+                let selector = if mute {
+                    format!("bv*[height<={height}]/b[height<={height}]/b")
+                } else if !audio_fmt.is_empty() {
+                    format!("bv*[height<={height}]+{audio_fmt}/bv*[height<={height}]+ba/b[height<={height}]/b")
                 } else {
-                    "bv*[height<=480]+ba/b[height<=480]/b".to_string()
-                };
-                args.push("-f".to_string());
-                args.push(selector);
-            }
-            "720p" => {
-                let selector = if !audio_fmt.is_empty() {
-                    format!("bv*[height<=720]+{audio_fmt}/bv*[height<=720]+ba/b[height<=720]/b")
-                } else {
-                    "bv*[height<=720]+ba/b[height<=720]/b".to_string()
-                };
-                args.push("-f".to_string());
-                args.push(selector);
-            }
-            "1080p" => {
-                let selector = if !audio_fmt.is_empty() {
-                    format!("bv*[height<=1080]+{audio_fmt}/bv*[height<=1080]+ba/b[height<=1080]/b")
-                } else {
-                    "bv*[height<=1080]+ba/b[height<=1080]/b".to_string()
-                };
-                args.push("-f".to_string());
-                args.push(selector);
-            }
-            "1440p" => {
-                let selector = if !audio_fmt.is_empty() {
-                    format!("bv*[height<=1440]+{audio_fmt}/bv*[height<=1440]+ba/b[height<=1440]/b")
-                } else {
-                    "bv*[height<=1440]+ba/b[height<=1440]/b".to_string()
-                };
-                args.push("-f".to_string());
-                args.push(selector);
-            }
-            "4k" => {
-                let selector = if !audio_fmt.is_empty() {
-                    format!("bv*[height<=2160]+{audio_fmt}/bv*[height<=2160]+ba/b[height<=2160]/b")
-                } else {
-                    "bv*[height<=2160]+ba/b[height<=2160]/b".to_string()
+                    format!("bv*[height<={height}]+ba/b[height<={height}]/b")
                 };
                 args.push("-f".to_string());
                 args.push(selector);
             }
             other => return Err(format!("unknown preset: {other}")),
         }
+    }
+
+    let audio_output = audio_target.is_some();
+    let video_codec = item.video_codec.trim().to_ascii_lowercase();
+    let video_container = item.video_container.trim().to_ascii_lowercase();
+    let container = if audio_output {
+        "auto"
+    } else {
+        video_container.as_str()
+    };
+    if !audio_output && !explicit_video {
+        let sort = match video_codec.as_str() {
+            "h264" | "avc" => Some("vcodec:h264"),
+            "av1" | "av01" => Some("vcodec:av01"),
+            _ if container == "webm" => Some("vcodec:vp9"),
+            _ => None,
+        };
+        if let Some(sort) = sort {
+            args.push("-S".to_string());
+            args.push(sort.to_string());
+        }
+    }
+    if !audio_output && container != "auto" {
+        args.push("--merge-output-format".to_string());
+        args.push(container.to_string());
+        args.push("--remux-video".to_string());
+        args.push(container.to_string());
+    }
+    if item.embed_metadata {
+        args.push("--embed-metadata".to_string());
+    }
+    let cover_allowed = if audio_output {
+        matches!(audio_target.as_deref(), Some("mp3") | Some("m4a"))
+    } else {
+        container != "webm"
+    };
+    if item.embed_thumbnail && cover_allowed {
+        args.push("--embed-thumbnail".to_string());
+        args.push("--convert-thumbnails".to_string());
+        args.push("jpg".to_string());
     }
 
     if item.allow_playlist {
@@ -1327,6 +1450,11 @@ mod tests {
             archive_state: String::new(),
             archive_path: String::new(),
             not_before: 0,
+            download_mode: "auto".to_string(),
+            video_codec: "auto".to_string(),
+            video_container: "auto".to_string(),
+            embed_metadata: false,
+            embed_thumbnail: false,
         };
         let args = build_download_args(&item, Path::new("/tmp/%(title)s.%(ext)s")).unwrap();
         let position = args.iter().position(|arg| arg == "--").unwrap();
@@ -1394,6 +1522,11 @@ mod tests {
             archive_state: String::new(),
             archive_path: String::new(),
             not_before: 0,
+            download_mode: "auto".to_string(),
+            video_codec: "auto".to_string(),
+            video_container: "auto".to_string(),
+            embed_metadata: false,
+            embed_thumbnail: false,
         };
         let args = build_download_args(&item, Path::new("/tmp/out.mp4")).unwrap();
         let idx = args.iter().position(|a| a == "-f").unwrap();
@@ -1461,5 +1594,176 @@ mod tests {
         assert_eq!(entries[0].video_id, "v1");
         assert_eq!(entries[0].extractor, "Youtube");
         assert_eq!(entries[1].url, "https://www.youtube.com/watch?v=v2");
+    }
+
+    fn preference_item() -> QueueRow {
+        QueueRow {
+            id: 1,
+            url: "https://example.com/v".to_string(),
+            title: String::new(),
+            extractor: String::new(),
+            video_id: String::new(),
+            status: "queued".to_string(),
+            progress: 0.0,
+            speed: String::new(),
+            eta: String::new(),
+            fragment_index: None,
+            fragment_count: None,
+            file_path: String::new(),
+            error: String::new(),
+            preset: "best".to_string(),
+            template: "%(title)s.%(ext)s".to_string(),
+            download_dir: "/tmp".to_string(),
+            concurrent_fragments: 4,
+            sponsorblock_enabled: false,
+            sponsorblock_mode: "mark".to_string(),
+            sponsorblock_categories: String::new(),
+            trim_start: String::new(),
+            trim_end: String::new(),
+            proxy: String::new(),
+            rate_limit: String::new(),
+            retry_count: 0,
+            created_at: 0,
+            updated_at: 0,
+            engine: "ytdlp".to_string(),
+            thumbnail_url: String::new(),
+            total_bytes: 0,
+            downloaded_bytes: 0,
+            connections: 8,
+            speed_bps: 0,
+            expected_sha256: String::new(),
+            verified_sha256: String::new(),
+            allow_playlist: false,
+            download_subtitles: false,
+            subtitle_langs: String::new(),
+            category: "Videos".to_string(),
+            etag: String::new(),
+            source_url: String::new(),
+            video_format_id: String::new(),
+            audio_format_id: String::new(),
+            batch_id: "b1".to_string(),
+            group_id: "b1.1".to_string(),
+            playlist_title: String::new(),
+            archive_json: String::new(),
+            archive_state: String::new(),
+            archive_path: String::new(),
+            not_before: 0,
+            download_mode: "auto".to_string(),
+            video_codec: "auto".to_string(),
+            video_container: "auto".to_string(),
+            embed_metadata: false,
+            embed_thumbnail: false,
+        }
+    }
+
+    fn flag_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
+        let index = args.iter().position(|arg| arg == flag)?;
+        args.get(index + 1).map(String::as_str)
+    }
+
+    #[test]
+    fn codec_and_container_preferences_build_expected_args() {
+        let mut item = preference_item();
+        item.video_codec = "h264".to_string();
+        item.video_container = "mp4".to_string();
+        item.embed_metadata = true;
+        item.embed_thumbnail = true;
+        let args = build_download_args(&item, Path::new("/tmp/out.%(ext)s")).unwrap();
+        assert_eq!(flag_value(&args, "-S"), Some("vcodec:h264"));
+        assert_eq!(flag_value(&args, "--merge-output-format"), Some("mp4"));
+        assert_eq!(flag_value(&args, "--remux-video"), Some("mp4"));
+        assert!(args.contains(&"--embed-metadata".to_string()));
+        assert!(args.contains(&"--embed-thumbnail".to_string()));
+        assert_eq!(flag_value(&args, "--convert-thumbnails"), Some("jpg"));
+
+        let mut av1 = preference_item();
+        av1.video_codec = "av1".to_string();
+        av1.video_container = "mkv".to_string();
+        let args = build_download_args(&av1, Path::new("/tmp/out.%(ext)s")).unwrap();
+        assert_eq!(flag_value(&args, "-S"), Some("vcodec:av01"));
+        assert_eq!(flag_value(&args, "--remux-video"), Some("mkv"));
+
+        let mut webm = preference_item();
+        webm.video_container = "webm".to_string();
+        webm.embed_thumbnail = true;
+        let args = build_download_args(&webm, Path::new("/tmp/out.%(ext)s")).unwrap();
+        assert_eq!(flag_value(&args, "-S"), Some("vcodec:vp9"));
+        assert_eq!(flag_value(&args, "--merge-output-format"), Some("webm"));
+        assert_eq!(flag_value(&args, "--remux-video"), Some("webm"));
+        // WebM has no usable cover slot for yt-dlp, so cover embedding is skipped.
+        assert!(!args.contains(&"--embed-thumbnail".to_string()));
+    }
+
+    #[test]
+    fn explicit_video_format_overrides_codec_sort() {
+        let mut item = preference_item();
+        item.video_format_id = "137".to_string();
+        item.video_codec = "h264".to_string();
+        item.video_container = "mp4".to_string();
+        let args = build_download_args(&item, Path::new("/tmp/out.%(ext)s")).unwrap();
+        assert_eq!(flag_value(&args, "-f"), Some("137+ba/137/b"));
+        assert!(!args.contains(&"-S".to_string()));
+        assert_eq!(flag_value(&args, "--remux-video"), Some("mp4"));
+    }
+
+    #[test]
+    fn audio_mode_extracts_and_ignores_video_preferences() {
+        let mut item = preference_item();
+        item.preset = "1080p".to_string();
+        item.video_format_id = "137".to_string();
+        item.download_mode = "audio".to_string();
+        item.video_codec = "av1".to_string();
+        item.video_container = "webm".to_string();
+        item.embed_metadata = true;
+        item.embed_thumbnail = true;
+        let args = build_download_args(&item, Path::new("/tmp/out.%(ext)s")).unwrap();
+        assert_eq!(flag_value(&args, "-f"), Some("ba/b"));
+        assert!(args.contains(&"-x".to_string()));
+        assert_eq!(flag_value(&args, "--audio-format"), Some("mp3"));
+        assert!(!args.contains(&"-S".to_string()));
+        assert!(!args.contains(&"--merge-output-format".to_string()));
+        assert!(!args.contains(&"--remux-video".to_string()));
+        assert!(args.contains(&"--embed-metadata".to_string()));
+        assert!(args.contains(&"--embed-thumbnail".to_string()));
+
+        item.audio_format_id = "flac".to_string();
+        let args = build_download_args(&item, Path::new("/tmp/out.%(ext)s")).unwrap();
+        assert_eq!(flag_value(&args, "--audio-format"), Some("flac"));
+        assert!(!args.contains(&"--embed-thumbnail".to_string()));
+    }
+
+    #[test]
+    fn mute_mode_uses_video_only_selectors() {
+        let mut item = preference_item();
+        item.download_mode = "mute".to_string();
+        let args = build_download_args(&item, Path::new("/tmp/out.%(ext)s")).unwrap();
+        assert_eq!(flag_value(&args, "-f"), Some("bv*/b"));
+
+        item.preset = "720p".to_string();
+        let args = build_download_args(&item, Path::new("/tmp/out.%(ext)s")).unwrap();
+        assert_eq!(
+            flag_value(&args, "-f"),
+            Some("bv*[height<=720]/b[height<=720]/b")
+        );
+
+        item.preset = "audio_mp3".to_string();
+        let args = build_download_args(&item, Path::new("/tmp/out.%(ext)s")).unwrap();
+        assert_eq!(flag_value(&args, "-f"), Some("bv*/b"));
+        assert!(!args.contains(&"-x".to_string()));
+
+        item.preset = "best".to_string();
+        item.video_format_id = "137".to_string();
+        item.audio_format_id = "251".to_string();
+        let args = build_download_args(&item, Path::new("/tmp/out.%(ext)s")).unwrap();
+        assert_eq!(flag_value(&args, "-f"), Some("137"));
+    }
+
+    #[test]
+    fn strip_audio_classifies_missing_file() {
+        let error =
+            strip_audio(Path::new("/tmp"), Path::new("/tmp/zylra-missing-file.mp4")).unwrap_err();
+        let (code, detail) = crate::errors::parse(&error).expect("tagged error");
+        assert_eq!(code, "download.postprocess_failed");
+        assert!(detail.contains("missing"));
     }
 }

@@ -512,6 +512,88 @@ export const en = {
   categoryOther: "Other",
   categoryFile: "File",
   statusPreparingLink: "Preparing link…",
+  modeLabel: "Download mode",
+  modeAuto: "Auto",
+  modeAudio: "Audio only",
+  modeMute: "Mute",
+  modeAutoHint: "Video with sound, as usual.",
+  modeAudioHint: "Extracts the sound only. MP3 unless another audio format is chosen.",
+  modeMuteHint: "Keeps the video and removes the sound track after download.",
+  modeNeedsYtdlpHint: "Audio only and Mute use yt-dlp.",
+  pasteStartsDownload: "Paste starts download",
+  pasteStartsDownloadHint:
+    "When a single valid link is pasted into an empty link box, Zylra starts downloading it right away. Multiple links still wait for you.",
+  pasteStartedToast: "Download started from clipboard.",
+  undo: "Undo",
+  undoneToast: "Download removed.",
+  quickPasteTitle: "Paste from clipboard",
+  shortcutPaste: "Paste the clipboard into the link box",
+  templateStyleLabel: "Filename style",
+  templateStyleHint:
+    "Ready-made ways to name files. Choose Custom template to edit the template yourself.",
+  templateStyleClassic: "Title [id]",
+  templateStyleClean: "Title only",
+  templateStyleCreator: "Uploader - Title",
+  templateStyleDated: "Date - Title",
+  templateStyleCustom: "Custom template",
+  templateResolvedLabel: "Template used",
+  filenamePreviewLabel: "Filename preview",
+  filenamePreviewHint: "Example only. The real title and extension come from the link.",
+  filenameSampleTitle: "Sample video title",
+  filenameSampleUploader: "Channel name",
+  mediaDefaultsTitle: "Video & metadata",
+  mediaDefaultsHint:
+    "Defaults for new downloads. Each link can override them in Advanced options.",
+  videoCodecLabel: "Video codec",
+  videoCodecHint:
+    "Preferred when the page offers more than one codec. A chosen video quality overrides this.",
+  videoCodecAuto: "Auto",
+  videoCodecH264: "H.264 · most compatible",
+  videoCodecAv1: "AV1 · smaller files",
+  videoContainerLabel: "Video container",
+  videoContainerHint:
+    "MP4 and MKV hold H.264 or AV1; WebM holds VP9 or AV1. Audio extraction ignores this.",
+  videoContainerAuto: "Auto",
+  videoContainerMp4: "MP4",
+  videoContainerMkv: "MKV · Matroska",
+  videoContainerWebm: "WebM",
+  embedMetadataLabel: "Embed title and metadata",
+  embedMetadataHint: "Writes tags into the finished file when the format supports them.",
+  embedThumbnailLabel: "Embed cover art",
+  embedThumbnailHint:
+    "Adds the page thumbnail as cover art. Supported on MP4, MKV, MP3 and M4A; skipped on WebM.",
+  "error.backend.unavailable":
+    "The Zylra backend is not available. Open the desktop app and try again.",
+  "error.tool.ytdlp_missing": "yt-dlp is missing. Install it from Settings → Media tools.",
+  "error.tool.ffmpeg_missing":
+    "ffmpeg is missing. It is required for audio and muting. Install it from Settings → Media tools.",
+  "error.tool.spawn_failed":
+    "A helper tool could not start. Check that it is installed and try again.",
+  "error.disk.full": "There is not enough disk space to finish this download.",
+  "error.download.postprocess_failed":
+    "The download finished, but ffmpeg could not process the file.",
+  "error.extractor.failed":
+    "This site did not provide a downloadable video. Check the link or try a different page.",
+  "error.network.failed": "The connection failed. Check your network or proxy, then try again.",
+  "error.download.failed": "The download failed. Try again.",
+  "error.url.too_many": "Too many links in one batch. Add up to 200 at a time.",
+  "error.queue.duplicate": "This link is already in the queue.",
+  "error.download.not_pausable": "Only queued or active downloads can be paused.",
+  "error.download.not_resumable": "This download cannot be resumed. Start it again.",
+  "error.download.not_retryable": "Only failed or canceled downloads can be retried.",
+  "error.download.not_found": "This download is no longer in the queue.",
+  "error.setting.download_dir":
+    "Choose an absolute download folder that exists or can be created.",
+  "error.setting.proxy":
+    "The proxy URL is not valid. Use http, https, socks4, socks4a, socks5 or socks5h.",
+  "error.setting.template": "The filename template is empty or not valid.",
+  "error.setting.video":
+    "That video codec and container cannot be combined. Choose H.264 with MP4 or MKV, or WebM with VP9/AV1.",
+  "error.archive.failed": "Packaging failed. Check the archive name, format and password.",
+  "error.url.invalid": "Enter a valid http:// or https:// link.",
+  "error.setting.invalid":
+    "One of the settings is not valid. Check the selected options and try again.",
+  "error.error.generic": "Something went wrong. Check the details and try again.",
 } as const;
 
 export type TranslationKey = keyof typeof en;
@@ -1032,6 +1114,93 @@ const ar: Record<TranslationKey, string> = {
   categoryOther: "أخرى",
   categoryFile: "ملف",
   statusPreparingLink: "جارٍ تجهيز الرابط…",
+  modeLabel: "نمط التنزيل",
+  modeAuto: "تلقائي",
+  modeAudio: "صوت فقط",
+  modeMute: "بلا صوت",
+  modeAutoHint: "فيديو مع الصوت كالمعتاد.",
+  modeAudioHint: "يستخرج الصوت فقط. بصيغة MP3 ما لم تختر صيغة صوت أخرى.",
+  modeMuteHint: "يبقي الفيديو ويزيل المسار الصوتي بعد التنزيل.",
+  modeNeedsYtdlpHint: "صوت فقط وبلا صوت يستخدمان yt-dlp.",
+  pasteStartsDownload: "اللصق يبدأ التنزيل",
+  pasteStartsDownloadHint:
+    "عند لصق رابط واحد صالح في حقل روابط فارغ يبدأ زيلرا تنزيله فورًا. الروابط المتعددة تبقى بانتظارك.",
+  pasteStartedToast: "بدأ التنزيل من الحافظة.",
+  undo: "تراجع",
+  undoneToast: "أُزيل التنزيل.",
+  quickPasteTitle: "لصق من الحافظة",
+  shortcutPaste: "لصق محتوى الحافظة في حقل الروابط",
+  templateStyleLabel: "نمط اسم الملف",
+  templateStyleHint:
+    "طرق جاهزة لتسمية الملفات. اختر قالبًا مخصصًا لتحرير القالب بنفسك.",
+  templateStyleClassic: "العنوان [المعرّف]",
+  templateStyleClean: "العنوان فقط",
+  templateStyleCreator: "الناشر - العنوان",
+  templateStyleDated: "التاريخ - العنوان",
+  templateStyleCustom: "قالب مخصص",
+  templateResolvedLabel: "القالب المستخدم",
+  filenamePreviewLabel: "معاينة اسم الملف",
+  filenamePreviewHint: "مثال فقط. العنوان والامتداد الحقيقيان يأتيان من الرابط.",
+  filenameSampleTitle: "عنوان فيديو تجريبي",
+  filenameSampleUploader: "اسم القناة",
+  mediaDefaultsTitle: "الفيديو والبيانات الوصفية",
+  mediaDefaultsHint:
+    "إعدادات افتراضية للتنزيلات الجديدة. يمكن لكل رابط تجاوزها من الخيارات المتقدمة.",
+  videoCodecLabel: "ترميز الفيديو",
+  videoCodecHint:
+    "يُفضَّل عندما توفّر الصفحة أكثر من ترميز. جودة الفيديو المختارة تتجاوز هذا.",
+  videoCodecAuto: "تلقائي",
+  videoCodecH264: "H.264 · الأكثر توافقًا",
+  videoCodecAv1: "AV1 · ملفات أصغر",
+  videoContainerLabel: "حاوية الفيديو",
+  videoContainerHint:
+    "MP4 و MKV يحملان H.264 أو AV1، و WebM يحمل VP9 أو AV1. استخراج الصوت يتجاهل هذا.",
+  videoContainerAuto: "تلقائي",
+  videoContainerMp4: "MP4",
+  videoContainerMkv: "MKV · ماتروسكا",
+  videoContainerWebm: "WebM",
+  embedMetadataLabel: "تضمين العنوان والبيانات الوصفية",
+  embedMetadataHint: "يكتب الوسوم داخل الملف النهائي عندما تدعمها الصيغة.",
+  embedThumbnailLabel: "تضمين صورة الغلاف",
+  embedThumbnailHint:
+    "يضيف صورة الصفحة المصغّرة كغلاف. مدعوم في MP4 و MKV و MP3 و M4A، ويُتجاهل في WebM.",
+  "error.backend.unavailable":
+    "خلفية زيلرا غير متاحة. افتح التطبيق المكتبي وحاول مرة أخرى.",
+  "error.tool.ytdlp_missing":
+    "أداة yt-dlp غير مثبتة. ثبّتها من الإعدادات ← أدوات الوسائط.",
+  "error.tool.ffmpeg_missing":
+    "أداة ffmpeg غير مثبتة. تلزم لاستخراج الصوت وكتمه. ثبّتها من الإعدادات ← أدوات الوسائط.",
+  "error.tool.spawn_failed":
+    "تعذّر تشغيل أداة مساعدة. تأكد من تثبيتها وحاول مرة أخرى.",
+  "error.disk.full": "لا توجد مساحة كافية على القرص لإكمال هذا التنزيل.",
+  "error.download.postprocess_failed":
+    "اكتمل التنزيل لكن ffmpeg لم يتمكن من معالجة الملف.",
+  "error.extractor.failed":
+    "لم يوفّر هذا الموقع فيديو قابلًا للتنزيل. تحقق من الرابط أو جرّب صفحة أخرى.",
+  "error.network.failed":
+    "فشل الاتصال. تحقق من الشبكة أو الوسيط ثم حاول مرة أخرى.",
+  "error.download.failed": "فشل التنزيل. حاول مرة أخرى.",
+  "error.url.too_many": "روابط كثيرة في دفعة واحدة. أضف حتى 200 رابط في المرة.",
+  "error.queue.duplicate": "هذا الرابط موجود مسبقًا في قائمة الانتظار.",
+  "error.download.not_pausable":
+    "يمكن إيقاف التنزيلات التي في الانتظار أو الجارية فقط.",
+  "error.download.not_resumable": "لا يمكن استئناف هذا التنزيل. ابدأه من جديد.",
+  "error.download.not_retryable":
+    "يمكن إعادة محاولة التنزيلات الفاشلة أو الملغاة فقط.",
+  "error.download.not_found": "هذا التنزيل لم يعد في قائمة الانتظار.",
+  "error.setting.download_dir":
+    "اختر مجلد تنزيل بمسار مطلق، موجودًا أو قابلًا للإنشاء.",
+  "error.setting.proxy":
+    "رابط الوسيط غير صالح. استخدم http أو https أو socks4 أو socks4a أو socks5 أو socks5h.",
+  "error.setting.template": "قالب اسم الملف فارغ أو غير صالح.",
+  "error.setting.video":
+    "لا يمكن الجمع بين ترميز الفيديو وهذه الحاوية. اختر H.264 مع MP4 أو MKV، أو WebM مع VP9 أو AV1.",
+  "error.archive.failed":
+    "فشل التغليف. تحقق من اسم الأرشيف وصيغته وكلمة المرور.",
+  "error.url.invalid": "أدخل رابطًا صالحًا يبدأ بـ http:// أو https://.",
+  "error.setting.invalid":
+    "إحدى الإعدادات غير صالحة. تحقق من الخيارات المحددة وحاول مرة أخرى.",
+  "error.error.generic": "حدث خطأ ما. تحقق من التفاصيل وحاول مرة أخرى.",
 };
 
 export const dictionaries: Record<"en" | "ar", Record<TranslationKey, string>> = {

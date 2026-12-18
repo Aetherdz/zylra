@@ -17,8 +17,9 @@ import { HistoryView } from "./components/HistoryView";
 import { MediaPlayerModal } from "./components/MediaPlayerModal";
 import { SettingsView } from "./components/SettingsView";
 import { SpeedSparkline } from "./components/SpeedSparkline";
-import { Toast, type ToastState } from "./components/Toast";
+import { Toast, type ToastAction, type ToastState } from "./components/Toast";
 import { UpdateModal } from "./components/UpdateModal";
+import { errorMessage } from "./errors";
 import { directionFor, makeT } from "./i18n";
 import { demoSnapshot } from "./demo";
 import { formatSpeed } from "./format";
@@ -72,6 +73,12 @@ const DEFAULT_SETTINGS: Settings = {
   archiveSplitSize: "",
   archiveVerify: true,
   siteProfiles: "[]",
+  videoCodec: "auto",
+  videoContainer: "auto",
+  templateStyle: "classic",
+  embedMetadata: false,
+  embedThumbnail: false,
+  pasteStartsDownload: false,
 };
 
 const storedLanguage: Language =
@@ -369,9 +376,12 @@ export default function App() {
   const [speedSeed, setSpeedSeed] = useState<number[] | null>(null);
 
   const t = useMemo(() => makeT(language), [language]);
-  const notify = useCallback((kind: ToastState["kind"], text: string) => {
-    setToast({ id: Date.now(), kind, text });
-  }, []);
+  const notify = useCallback(
+    (kind: ToastState["kind"], text: string, action?: ToastAction) => {
+      setToast({ id: Date.now(), kind, text, action });
+    },
+    [],
+  );
 
   const refreshQueue = useCallback(async () => {
     if (!isTauri) return;
@@ -482,8 +492,7 @@ export default function App() {
         }
       } catch (error) {
         if (!cancelled) {
-          const message = error instanceof Error ? error.message : String(error);
-          notify("error", `${makeT("en")("actionFailed")}: ${message}`);
+          notify("error", errorMessage(makeT("en"), error));
         }
       } finally {
         if (!cancelled) setReady(true);
@@ -633,8 +642,7 @@ export default function App() {
         setDensity(saved.density);
       } catch (error) {
         setSettings(previous);
-        const message = error instanceof Error ? error.message : String(error);
-        notify("error", `${makeT(next.language)("actionFailed")}: ${message}`);
+        notify("error", errorMessage(makeT(next.language), error));
       }
     },
     [notify, settings],
@@ -657,7 +665,7 @@ export default function App() {
         on ? makeT(language)("turtleOn") : makeT(language)("turtleOff"),
       );
     } catch (error) {
-      notify("error", String(error));
+      notify("error", errorMessage(makeT(language), error));
     }
   }, [language, notify]);
 
@@ -668,10 +676,10 @@ export default function App() {
         const info = await api.prepareMediaPlayback(kind, id);
         setPlayingMedia(info);
       } catch (error) {
-        notify("error", String(error));
+        notify("error", errorMessage(t, error));
       }
     },
-    [notify],
+    [notify, t],
   );
 
   const activeCount =
@@ -755,6 +763,17 @@ export default function App() {
           void refreshAll();
           return;
         }
+      }
+
+      if (event.shiftKey && mod && event.key.toLowerCase() === "v" && !isTyping(event.target)) {
+        event.preventDefault();
+        setTab("downloads");
+        setNavOpen(false);
+        window.dispatchEvent(new CustomEvent("zylra:quick-paste"));
+        requestAnimationFrame(() => {
+          document.getElementById("composer-urls")?.focus();
+        });
+        return;
       }
 
       if (event.key === "?" && !isTyping(event.target)) {
@@ -1021,6 +1040,7 @@ export default function App() {
             archiveJobs={archiveJobs}
             onChanged={() => void refreshAll()}
             onPlay={(id) => void openPlayer("queue", id)}
+            onSaveSettings={(next) => saveSettings(next)}
             notify={notify}
           />
         ) : tab === "history" ? (
@@ -1065,6 +1085,7 @@ export default function App() {
               { keys: ["Ctrl", "1 / 2 / 3 / 4"], label: t("shortcutNavigate") },
               { keys: ["Ctrl", "N"], label: t("shortcutFocus") },
               { keys: ["Ctrl", "R"], label: t("shortcutRefresh") },
+              { keys: ["Ctrl", "Shift", "V"], label: t("shortcutPaste") },
               { keys: ["?"], label: t("shortcutHelp") },
               { keys: ["Esc"], label: t("shortcutClose") },
             ].map((entry) => (

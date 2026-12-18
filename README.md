@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white" alt="Tauri 2" />
   <img src="https://img.shields.io/badge/Rust-1.77%2B-B7410E?style=flat-square&logo=rust&logoColor=white" alt="Rust 1.77+" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=06121F" alt="React 19" />
-  <img src="https://img.shields.io/badge/tests-57%20passing-10B981?style=flat-square" alt="57 tests passing" />
+  <img src="https://img.shields.io/badge/tests-130%20passing-10B981?style=flat-square" alt="130 tests passing" />
 </div>
 
 <p align="center">
@@ -313,17 +313,27 @@ The extension architecture, protocol and install paths are documented in
 
 ## Verification status
 
-Snapshot for `0.5.6`. The website was rebuilt around four vivid palettes
-(Hum, Folio, Tenth, Argot) with a highlights ticker, a compact side preview of
-the app, and a mobile layout that stacks the comparison table and extension
-matrix without sideways scrolling; its copy stays plain in English and Arabic
-and prints no version number or checksum wording. On Linux, the signed in-app
-updater installs `.deb` and `.rpm` packages through `pkexec` and the desktop
+Snapshot for `0.5.7`. The download composer adds a quick add row with Auto,
+Audio only and Mute modes, clipboard paste shortcuts, and an opt-in
+paste-to-start choice that accepts only one valid link and offers undo. Backend
+errors now share one stable code set with English and Arabic wording in both
+the app and the browser extension. Video codec (H.264 or AV1) and container
+(MP4, MKV or WebM) preferences sit beside ready-made filename styles with a
+live preview, embed metadata and cover-art options, and Mute mode removes the
+audio track with ffmpeg after download. This release ships extension `1.0.4`
+and host `1.0.4`; run the checks below against the current checkout before
+publishing.
+
+The 0.5.6 release rebuilt the website around four vivid palettes (Hum, Folio,
+Tenth, Argot) with a highlights ticker, a compact side preview of the app, and
+a mobile layout that stacks the comparison table and extension matrix without
+sideways scrolling; its copy stays plain in English and Arabic and prints no
+version number or checksum wording. On Linux, the signed in-app updater
+installs `.deb` and `.rpm` packages through `pkexec` and the desktop
 authorization dialog on a background thread, reports authorization,
 installation and restart stages in the update dialog, and no longer falls back
-to a zenity/kdialog password prompt or terminal `sudo`. This release ships
-extension `1.0.3` and host `1.0.3`; run the checks below against the current
-checkout before publishing.
+to a zenity/kdialog password prompt or terminal `sudo`. That release shipped
+extension `1.0.3` and host `1.0.3`.
 
 The 0.5.5 release fixed single-stream and range-less downloads, shared one
 connection for small files, and preserved the resumable on-disk format; transfer

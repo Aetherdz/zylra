@@ -5,6 +5,7 @@ mod bridge;
 mod commands;
 mod db;
 pub mod downloader;
+mod errors;
 mod ext_bridge;
 mod ext_install;
 mod ext_policy;

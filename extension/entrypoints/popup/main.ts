@@ -1,5 +1,5 @@
 import { browser } from 'wxt/browser';
-import { applyDirection, initI18n, t } from '../../lib/i18n';
+import { applyDirection, errorText, initI18n, t } from '../../lib/i18n';
 import { PRESET_OPTIONS, getSettings, isPreset } from '../../lib/settings';
 import { humanBytes, humanDuration, shortError } from '../../lib/format';
 import type {
@@ -459,7 +459,7 @@ function statusText(job: Job): string {
     return [job.speed, job.eta].filter(Boolean).join(' · ');
   }
   if (job.state === 'completed') return t('completed');
-  if (job.state === 'error') return shortError(job.error || t('failed'), 90);
+  if (job.state === 'error') return errorText(job.errorCode, job.error, 90);
   if (job.state === 'paused') return t('paused');
   if (job.state === 'queued') return t('queued');
   return job.state;
@@ -705,7 +705,9 @@ function onEvent(event: Envelope) {
     if (typeof jobId !== 'number') return;
     const existing = jobs.get(jobId);
     if (event.type === 'jobUpdate') {
-      jobs.set(jobId, { ...(existing ?? ({} as Job)), ...(payload as Job) });
+      const next = { ...(existing ?? ({} as Job)), ...(payload as Job) };
+      if (next.state !== 'error') next.errorCode = '';
+      jobs.set(jobId, next);
     } else if (event.type === 'jobDone') {
       if (existing) {
         existing.state = 'completed';
@@ -717,6 +719,7 @@ function onEvent(event: Envelope) {
       if (existing) {
         existing.state = 'error';
         existing.error = (payload as JobErrorEvent).message;
+        existing.errorCode = (payload as JobErrorEvent).code;
       }
     }
     queueRender();

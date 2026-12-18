@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, isTauri } from "../api";
+import { errorMessage } from "../errors";
 import type { TFunction } from "../i18n";
 import type {
   BrowserSetupReport,
@@ -56,7 +57,7 @@ export function ExtensionView({
       try {
         setStatus(await api.extensionStatus(force));
       } catch (error) {
-        notify("error", String(error));
+        notify("error", errorMessage(t, error));
       } finally {
         if (force) setChecking(false);
       }
@@ -83,7 +84,7 @@ export function ExtensionView({
         notify("success", t("extensionInstalledFor", { targets: result.targets.join(", ") }));
         await refresh();
       } catch (error) {
-        notify("error", String(error));
+        notify("error", errorMessage(t, error));
       } finally {
         setInstalling(false);
       }
@@ -125,7 +126,7 @@ export function ExtensionView({
       }
       await refresh();
     } catch (error) {
-      notify("error", String(error));
+      notify("error", errorMessage(t, error));
     } finally {
       setAdding(false);
     }
@@ -142,7 +143,7 @@ export function ExtensionView({
         await api.launchBrowser(launcher);
         notify("success", t("extensionBrowserLaunched", { browser: label }));
       } catch (error) {
-        notify("error", String(error));
+        notify("error", errorMessage(t, error));
       }
     },
     [notify, t],

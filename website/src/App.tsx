@@ -1103,8 +1103,8 @@ export default function App() {
           : t.platformUnknown;
   const platforms = listPlatformAssets(release);
   const ext = extensionAssets(release);
-  const chromeZip = ext.chrome ?? `${BASE}extension/zylra-extension-1.0.3-chrome.zip`;
-  const firefoxZip = ext.firefox ?? `${BASE}extension/zylra-extension-1.0.3-firefox.zip`;
+  const chromeZip = ext.chrome ?? `${BASE}extension/zylra-extension-1.0.4-chrome.zip`;
+  const firefoxZip = ext.firefox ?? `${BASE}extension/zylra-extension-1.0.4-firefox.zip`;
   const demoHref = `${DEMO}?demo&theme=${theme}&lang=${lang}`;
   const themeLabel =
     themePref === "light" ? t.light : themePref === "dark" ? t.dark : t.system;

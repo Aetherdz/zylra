@@ -8,6 +8,7 @@ import {
   type SyntheticEvent,
 } from "react";
 import { api } from "../api";
+import { errorMessage } from "../errors";
 import type { TFunction } from "../i18n";
 import type { MediaStreamInfo } from "../types";
 import { Picker } from "./Picker";
@@ -480,7 +481,7 @@ export function MediaPlayerModal({
     try {
       await api.openExternalPath(media.filePath);
     } catch (error) {
-      notify("error", String(error));
+      notify("error", errorMessage(t, error));
     }
   };
 

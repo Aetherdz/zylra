@@ -136,6 +136,10 @@ fn insert_urls(state: &AppState, urls: &[String]) -> Vec<String> {
         Ok(settings) => settings,
         Err(_) => return Vec::new(),
     };
+    let template = match crate::validate::template_for_style(&settings.template_style) {
+        Some(style_template) => style_template.to_string(),
+        None => settings.template.clone(),
+    };
     let batch_id = crate::util::new_batch_id();
     let mut added = Vec::new();
     for (sequence, raw) in urls.iter().take(50).enumerate() {
@@ -154,7 +158,7 @@ fn insert_urls(state: &AppState, urls: &[String]) -> Vec<String> {
             extractor: String::new(),
             video_id: String::new(),
             preset: settings.preset.clone(),
-            template: settings.template.clone(),
+            template: template.clone(),
             download_dir: settings.download_dir.clone(),
             concurrent_fragments: settings.concurrent_fragments,
             sponsorblock_enabled: settings.sponsorblock_enabled,
@@ -178,6 +182,11 @@ fn insert_urls(state: &AppState, urls: &[String]) -> Vec<String> {
             playlist_title: String::new(),
             archive_json: String::new(),
             not_before: 0,
+            download_mode: "auto".to_string(),
+            video_codec: settings.video_codec.clone(),
+            video_container: settings.video_container.clone(),
+            embed_metadata: settings.embed_metadata,
+            embed_thumbnail: settings.embed_thumbnail,
         };
         if state.db.insert_queue(&item).is_ok() {
             added.push(url);

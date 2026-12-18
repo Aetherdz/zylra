@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, isTauri } from "../api";
+import { errorDetail, errorFromParts, errorMessage } from "../errors";
+import { sampleFilename, TEMPLATE_STYLES, templateForStyle } from "../filename";
 import { formatBytes, formatPercentOf, formatSpeed } from "../format";
 import { Picker } from "./Picker";
 import type { TFunction } from "../i18n";
@@ -9,14 +11,18 @@ import type {
   ArchiveLevel,
   ArchiveMode,
   DownloadItem,
+  DownloadMode,
   DownloadOptions,
   DownloadTelemetry,
   Engine,
   Preset,
   Settings,
   SiteProfile,
+  TemplateStyle,
   Telemetry,
   UrlPreview,
+  VideoCodec,
+  VideoContainer,
 } from "../types";
 import { ConfirmDialog } from "./Dialog";
 import { Icon } from "../App";
@@ -26,7 +32,49 @@ type Filter = "all" | "active" | "done";
 /** Sidebar status chips collapse back to "all" when pressed twice. */
 export type QueueFilter = "all" | "queued" | "active" | "done";
 
-type Notify = (kind: "info" | "error" | "success", text: string) => void;
+type Notify = (
+  kind: "info" | "error" | "success",
+  text: string,
+  action?: { label: string; onClick: () => void },
+) => void;
+
+const MODES: { value: DownloadMode; key: string; hintKey: string }[] = [
+  { value: "auto", key: "modeAuto", hintKey: "modeAutoHint" },
+  { value: "audio", key: "modeAudio", hintKey: "modeAudioHint" },
+  { value: "mute", key: "modeMute", hintKey: "modeMuteHint" },
+];
+
+const VIDEO_CODECS: { value: VideoCodec; key: string }[] = [
+  { value: "auto", key: "videoCodecAuto" },
+  { value: "h264", key: "videoCodecH264" },
+  { value: "av1", key: "videoCodecAv1" },
+];
+
+const VIDEO_CONTAINERS: { value: VideoContainer; key: string }[] = [
+  { value: "auto", key: "videoContainerAuto" },
+  { value: "mp4", key: "videoContainerMp4" },
+  { value: "mkv", key: "videoContainerMkv" },
+  { value: "webm", key: "videoContainerWebm" },
+];
+
+/** A paste auto-starts only when the clipboard is exactly one http(s) link. */
+function singleHttpUrl(text: string): string | null {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > 8192 || /\s/.test(trimmed)) return null;
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    if (!url.hostname) return null;
+    if (url.username || url.password) return null;
+    return trimmed;
+  } catch {
+    return null;
+  }
+}
+
+function labelKey(key: string): Parameters<TFunction>[0] {
+  return key as Parameters<TFunction>[0];
+}
 
 const PRESETS: { value: Preset; key: string }[] = [
   { value: "best", key: "presetBest" },
@@ -221,6 +269,7 @@ export function DownloadsView({
   archiveJobs,
   onChanged,
   onPlay,
+  onSaveSettings,
   notify,
 }: {
   t: TFunction;
@@ -232,9 +281,11 @@ export function DownloadsView({
   archiveJobs: ArchiveJob[];
   onChanged: () => void;
   onPlay: (id: number) => void;
+  onSaveSettings: (next: Settings) => void | Promise<void>;
   notify: Notify;
 }) {
   const [urls, setUrls] = useState("");
+  const [mode, setMode] = useState<DownloadMode>("auto");
   const [engine, setEngine] = useState<Engine>("auto");
   const [preset, setPreset] = useState<Preset>(settings.preset);
   const [videoFormatId, setVideoFormatId] = useState("");
@@ -245,6 +296,15 @@ export function DownloadsView({
   const [subtitleLangs, setSubtitleLangs] = useState("en");
   const [advanced, setAdvanced] = useState(false);
   const [template, setTemplate] = useState(settings.template);
+  const [templateStyle, setTemplateStyle] = useState<TemplateStyle>(
+    settings.templateStyle,
+  );
+  const [videoCodec, setVideoCodec] = useState<VideoCodec>(settings.videoCodec);
+  const [videoContainer, setVideoContainer] = useState<VideoContainer>(
+    settings.videoContainer,
+  );
+  const [embedMetadata, setEmbedMetadata] = useState(settings.embedMetadata);
+  const [embedThumbnail, setEmbedThumbnail] = useState(settings.embedThumbnail);
   const [proxy, setProxy] = useState(settings.proxy);
   const [rateLimit, setRateLimit] = useState(settings.rateLimit);
   const [trimStart, setTrimStart] = useState("");
@@ -281,6 +341,11 @@ export function DownloadsView({
   const [menuUp, setMenuUp] = useState(false);
   const pendingTimers = useRef<number[]>([]);
   const fileInput = useRef<HTMLInputElement | null>(null);
+  const urlsRef = useRef(urls);
+
+  useEffect(() => {
+    urlsRef.current = urls;
+  }, [urls]);
 
   useEffect(() => {
     // Never leave an encryption secret resident after submission or when the
@@ -332,11 +397,23 @@ export function DownloadsView({
         verify: settings.archiveVerify,
       },
       scheduledAt: scheduleValue,
+      downloadMode: mode,
+      videoCodec,
+      videoContainer,
+      templateStyle,
+      embedMetadata,
+      embedThumbnail,
     }),
     [
       settings,
       preset,
       template,
+      templateStyle,
+      mode,
+      videoCodec,
+      videoContainer,
+      embedMetadata,
+      embedThumbnail,
       trimStart,
       trimEnd,
       proxy,
@@ -370,10 +447,107 @@ export function DownloadsView({
     [urls],
   );
 
+  const submitUrls = useCallback(
+    async (list: string[], autoFromPaste = false) => {
+      if (!list.length) {
+        notify("error", t("noValidUrls"));
+        return null;
+      }
+      if (scheduleAt && scheduleValue * 1000 <= Date.now()) {
+        notify("error", t("scheduleFutureError"));
+        return null;
+      }
+      if (!isTauri) {
+        notify("error", t("backendUnavailable"));
+        return null;
+      }
+      setBusy(true);
+      try {
+        const summary = await api.addDownloads(list, buildOptions());
+        const addedRows = summary.results
+          .filter((result) => result.status === "added" && result.id !== null)
+          .map((result) => ({ id: result.id as number, url: result.url }));
+        if (addedRows.length) {
+          setPending((current) => {
+            const fresh = new Set(addedRows.map((row) => row.id));
+            return [...current.filter((row) => !fresh.has(row.id)), ...addedRows];
+          });
+          const ids = addedRows.map((row) => row.id);
+          const timer = window.setTimeout(() => {
+            pendingTimers.current = pendingTimers.current.filter(
+              (entry) => entry !== timer,
+            );
+            setPending((current) => current.filter((row) => !ids.includes(row.id)));
+          }, 20000);
+          pendingTimers.current.push(timer);
+        }
+        if (autoFromPaste && summary.added === 1 && addedRows.length === 1) {
+          const targetId = addedRows[0].id;
+          notify("success", t("pasteStartedToast"), {
+            label: t("undo"),
+            onClick: () => {
+              void (async () => {
+                try {
+                  await api.removeDownload(targetId);
+                  onChanged();
+                  notify("info", t("undoneToast"));
+                } catch (error) {
+                  notify("error", errorMessage(t, error));
+                }
+              })();
+            },
+          });
+        } else {
+          const parts = [
+            t("addSummaryAdded", { count: summary.added }),
+            t("addSummaryDuplicates", { count: summary.duplicates }),
+            t("addSummaryInvalid", { count: summary.invalid }),
+          ];
+          const firstInvalid = summary.results.find(
+            (result) =>
+              result.status === "invalid" && (result.code || result.message),
+          );
+          if (summary.invalid > 0 && firstInvalid) {
+            parts.push(errorFromParts(t, firstInvalid.code, firstInvalid.message));
+          }
+          notify(summary.added > 0 ? "success" : "info", parts.join(" · "));
+        }
+        setUrls("");
+        urlsRef.current = "";
+        setPreview(null);
+        setScheduleAt("");
+        setArchivePassword("");
+        onChanged();
+        return summary;
+      } catch (error) {
+        notify("error", errorMessage(t, error));
+        return null;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [buildOptions, notify, t, onChanged, scheduleAt, scheduleValue],
+  );
+
+  const maybeAutoStartFromPaste = useCallback(
+    async (text: string): Promise<boolean> => {
+      if (!settings.pasteStartsDownload) return false;
+      if (urlsRef.current.trim() !== "") return false;
+      const single = singleHttpUrl(text);
+      if (!single) return false;
+      setUrls(single);
+      urlsRef.current = single;
+      await submitUrls([single], true);
+      return true;
+    },
+    [settings.pasteStartsDownload, submitUrls],
+  );
+
   const pasteFromClipboard = useCallback(async () => {
     try {
       if (!navigator.clipboard?.readText) throw new Error("unavailable");
       const text = await navigator.clipboard.readText();
+      if (await maybeAutoStartFromPaste(text)) return;
       const lines = text
         .split(/\r?\n/)
         .map((line) => line.trim())
@@ -400,7 +574,15 @@ export function DownloadsView({
     } catch {
       notify("error", t("clipboardUnavailable"));
     }
-  }, [notify, t]);
+  }, [maybeAutoStartFromPaste, notify, t]);
+
+  useEffect(() => {
+    const onQuickPaste = () => {
+      void pasteFromClipboard();
+    };
+    window.addEventListener("zylra:quick-paste", onQuickPaste);
+    return () => window.removeEventListener("zylra:quick-paste", onQuickPaste);
+  }, [pasteFromClipboard]);
 
   const inspect = useCallback(async () => {
     if (!isTauri || !firstUrl) return;
@@ -409,66 +591,19 @@ export function DownloadsView({
     try {
       setPreview(await api.probeUrlPreview(firstUrl));
     } catch (error) {
-      notify("error", String(error));
+      notify("error", errorMessage(t, error));
     } finally {
       setPreviewing(false);
     }
-  }, [firstUrl, notify]);
+  }, [firstUrl, notify, t]);
 
   const add = useCallback(async () => {
     const list = urls
       .split(/\r?\n/)
       .map((line) => line.trim())
       .filter(Boolean);
-    if (!list.length) {
-      notify("error", t("noValidUrls"));
-      return;
-    }
-    if (scheduleAt && scheduleValue * 1000 <= Date.now()) {
-      notify("error", t("scheduleFutureError"));
-      return;
-    }
-    if (!isTauri) {
-      notify("error", t("backendUnavailable"));
-      return;
-    }
-    setBusy(true);
-    try {
-      const summary = await api.addDownloads(list, buildOptions());
-      const addedRows = summary.results
-        .filter((result) => result.status === "added" && result.id !== null)
-        .map((result) => ({ id: result.id as number, url: result.url }));
-      if (addedRows.length) {
-        setPending((current) => {
-          const fresh = new Set(addedRows.map((row) => row.id));
-          return [...current.filter((row) => !fresh.has(row.id)), ...addedRows];
-        });
-        const ids = addedRows.map((row) => row.id);
-        const timer = window.setTimeout(() => {
-          pendingTimers.current = pendingTimers.current.filter(
-            (entry) => entry !== timer,
-          );
-          setPending((current) => current.filter((row) => !ids.includes(row.id)));
-        }, 20000);
-        pendingTimers.current.push(timer);
-      }
-      const parts = [
-        t("addSummaryAdded", { count: summary.added }),
-        t("addSummaryDuplicates", { count: summary.duplicates }),
-        t("addSummaryInvalid", { count: summary.invalid }),
-      ];
-      notify(summary.added > 0 ? "success" : "info", parts.join(" · "));
-      setUrls("");
-      setPreview(null);
-      setScheduleAt("");
-      setArchivePassword("");
-      onChanged();
-    } catch (error) {
-      notify("error", `${t("actionFailed")}: ${String(error)}`);
-    } finally {
-      setBusy(false);
-    }
-  }, [urls, buildOptions, notify, t, onChanged, scheduleAt, scheduleValue]);
+    await submitUrls(list);
+  }, [urls, submitUrls]);
 
   const importFile = useCallback(
     async (file: File | undefined) => {
@@ -482,7 +617,7 @@ export function DownloadsView({
         setUrls((current) => [current, ...lines].filter(Boolean).join("\n"));
         notify("info", t("fileImported", { count: lines.length }));
       } catch (error) {
-        notify("error", String(error));
+        notify("error", errorMessage(t, error));
       }
     },
     [notify, t],
@@ -492,6 +627,11 @@ export function DownloadsView({
     setPreset(settings.preset);
     setConnections(settings.idmConnections);
     setTemplate(settings.template);
+    setTemplateStyle(settings.templateStyle);
+    setVideoCodec(settings.videoCodec);
+    setVideoContainer(settings.videoContainer);
+    setEmbedMetadata(settings.embedMetadata);
+    setEmbedThumbnail(settings.embedThumbnail);
     setProxy(settings.proxy);
     setRateLimit(settings.rateLimit);
     setArchiveFormat(settings.archiveDefaultFormat);
@@ -505,6 +645,11 @@ export function DownloadsView({
     settings.preset,
     settings.idmConnections,
     settings.template,
+    settings.templateStyle,
+    settings.videoCodec,
+    settings.videoContainer,
+    settings.embedMetadata,
+    settings.embedThumbnail,
     settings.proxy,
     settings.rateLimit,
     settings.archiveDefaultFormat,
@@ -621,10 +766,10 @@ export function DownloadsView({
         await action();
         onChanged();
       } catch (error) {
-        notify("error", String(error));
+        notify("error", errorMessage(t, error));
       }
     },
-    [notify, onChanged],
+    [notify, onChanged, t],
   );
 
   const filtered = items.filter((item) => {
@@ -670,6 +815,54 @@ export function DownloadsView({
     items: [],
   };
 
+  const chooseMode = useCallback((next: DownloadMode) => {
+    setMode(next);
+    if (next !== "auto") {
+      setEngine((current) => (current === "idm" ? "auto" : current));
+    }
+    if (next === "audio") setVideoFormatId("");
+    if (next === "mute") setAudioFormatId("");
+  }, []);
+
+  const chooseCodec = useCallback((next: VideoCodec) => {
+    setVideoCodec(next);
+    setVideoContainer((current) =>
+      next === "h264" && current === "webm" ? "mp4" : current,
+    );
+  }, []);
+
+  const chooseContainer = useCallback((next: VideoContainer) => {
+    setVideoContainer(next);
+    setVideoCodec((current) =>
+      next === "webm" && current === "h264" ? "auto" : current,
+    );
+  }, []);
+
+  const resolvedTemplate = templateForStyle(templateStyle, template);
+  const filenamePreview = useMemo(
+    () =>
+      sampleFilename({
+        template: resolvedTemplate,
+        preview,
+        mode,
+        videoFormatId,
+        audioFormatId,
+        container: videoContainer,
+        sampleTitle: t("filenameSampleTitle"),
+        sampleUploader: t("filenameSampleUploader"),
+      }),
+    [
+      resolvedTemplate,
+      preview,
+      mode,
+      videoFormatId,
+      audioFormatId,
+      videoContainer,
+      t,
+    ],
+  );
+  const activeMode = MODES.find((entry) => entry.value === mode) ?? MODES[0];
+
   return (
     <div className="view downloads-view">
       <section className="composer card">
@@ -690,7 +883,7 @@ export function DownloadsView({
               type="button"
               className="btn ghost small"
               onClick={() => void pasteFromClipboard()}
-              title={`${t("paste")} · Ctrl+V`}
+              title={`${t("quickPasteTitle")} · Ctrl+Shift+V`}
             >
               <Icon name="clipboard" size={15} />
               <span>{t("paste")}</span>
@@ -740,6 +933,16 @@ export function DownloadsView({
               spellCheck={false}
               value={urls}
               placeholder={t("urlsPlaceholder2")}
+              onPaste={(event) => {
+                if (!settings.pasteStartsDownload || urlsRef.current.trim() !== "") return;
+                const text = event.clipboardData?.getData("text/plain") ?? "";
+                const single = singleHttpUrl(text);
+                if (!single) return;
+                event.preventDefault();
+                setUrls(single);
+                urlsRef.current = single;
+                void submitUrls([single], true);
+              }}
               onChange={(event) => {
                 setUrls(event.target.value);
                 if (videoFormatId || audioFormatId) {
@@ -749,8 +952,15 @@ export function DownloadsView({
               }}
             />
             <div className="link-bench-foot">
-              <span className="field-hint">{t("addHint")}</span>
-              <kbd className="kbd">Ctrl V</kbd>
+              <span className="field-hint">
+                {t("addHint")}
+                {mode !== "auto" ? ` · ${t(labelKey(activeMode.hintKey))}` : ""}
+              </span>
+              <span className="link-bench-keys" title={t("quickPasteTitle")}>
+                <kbd className="kbd">Ctrl V</kbd>
+                <span className="kbd-sep">/</span>
+                <kbd className="kbd">Ctrl Shift V</kbd>
+              </span>
             </div>
           </div>
 
@@ -817,6 +1027,28 @@ export function DownloadsView({
         </div>
 
         <div className="options-row">
+          <div className="mode-picker">
+            <span className="mode-picker-label">{t("modeLabel")}</span>
+            <div
+              className="segmented mode-segmented"
+              role="group"
+              aria-label={t("modeLabel")}
+            >
+              {MODES.map((entry) => (
+                <button
+                  key={entry.value}
+                  type="button"
+                  className={mode === entry.value ? "active" : ""}
+                  aria-pressed={mode === entry.value}
+                  title={t(labelKey(entry.hintKey))}
+                  onClick={() => chooseMode(entry.value)}
+                >
+                  {t(labelKey(entry.key))}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <Picker
             value={preset}
             options={PRESETS.map((item) => ({
@@ -832,7 +1064,9 @@ export function DownloadsView({
 
           {engine !== "idm" && (
             <>
-              {preview && preview.formats.some((fmt) => fmt.kind !== "audio") && (
+              {mode !== "audio" &&
+                preview &&
+                preview.formats.some((fmt) => fmt.kind !== "audio") && (
                 <Picker
                   value={videoFormatId}
                   options={[
@@ -852,27 +1086,29 @@ export function DownloadsView({
                 />
               )}
 
-              <Picker
-                value={audioFormatId}
-                options={[
-                  { value: "", label: t("audioAuto") },
-                  { value: "mp3", label: t("audioMp3") },
-                  { value: "m4a", label: t("audioM4a") },
-                  { value: "opus", label: t("audioOpus") },
-                  { value: "flac", label: t("audioFlac") },
-                  { value: "wav", label: t("audioWav") },
-                  ...(preview?.formats
-                    .filter((fmt) => fmt.kind === "audio")
-                    .map((fmt) => ({
-                      value: fmt.formatId,
-                      label: fmt.filesizeBytes
-                        ? `${fmt.label} · ${formatBytes(fmt.filesizeBytes)}`
-                        : fmt.label,
-                    })) ?? []),
-                ]}
-                onChange={setAudioFormatId}
-                ariaLabel={t("audioFormatLabel")}
-              />
+              {mode !== "mute" && (
+                <Picker
+                  value={audioFormatId}
+                  options={[
+                    { value: "", label: t("audioAuto") },
+                    { value: "mp3", label: t("audioMp3") },
+                    { value: "m4a", label: t("audioM4a") },
+                    { value: "opus", label: t("audioOpus") },
+                    { value: "flac", label: t("audioFlac") },
+                    { value: "wav", label: t("audioWav") },
+                    ...(preview?.formats
+                      .filter((fmt) => fmt.kind === "audio")
+                      .map((fmt) => ({
+                        value: fmt.formatId,
+                        label: fmt.filesizeBytes
+                          ? `${fmt.label} · ${formatBytes(fmt.filesizeBytes)}`
+                          : fmt.label,
+                      })) ?? []),
+                  ]}
+                  onChange={setAudioFormatId}
+                  ariaLabel={t("audioFormatLabel")}
+                />
+              )}
             </>
           )}
 
@@ -899,6 +1135,8 @@ export function DownloadsView({
                       key={value}
                       type="button"
                       className={engine === value ? "active" : ""}
+                      disabled={value === "idm" && mode !== "auto"}
+                      title={value === "idm" && mode !== "auto" ? t("modeNeedsYtdlpHint") : undefined}
                       onClick={() => setEngine(value)}
                     >
                       {value === "auto" ? t("engineAuto") : value === "idm" ? t("engineIdm") : t("engineYtdlp")}
@@ -956,27 +1194,39 @@ export function DownloadsView({
                 <span>{t("archiveLabel")}</span>
               </label>
 
-              {archiveEnabled && (
-                <label className="advanced-field schedule-field">
-                  <span className="field-label">{t("scheduleLabel")}</span>
-                  <input
-                    type="datetime-local"
-                    className="text-input small-input"
-                    value={scheduleAt}
-                    onChange={(event) => setScheduleAt(event.target.value)}
-                    title={t("scheduleHint")}
-                  />
-                  {scheduleAt && (
-                    <button
-                      type="button"
-                      className="link-button"
-                      onClick={() => setScheduleAt("")}
-                    >
-                      {t("scheduleClear")}
-                    </button>
-                  )}
-                </label>
-              )}
+              <label className="advanced-field schedule-field">
+                <span className="field-label">{t("scheduleLabel")}</span>
+                <input
+                  type="datetime-local"
+                  className="text-input small-input"
+                  value={scheduleAt}
+                  onChange={(event) => setScheduleAt(event.target.value)}
+                  title={t("scheduleHint")}
+                />
+                {scheduleAt && (
+                  <button
+                    type="button"
+                    className="link-button"
+                    onClick={() => setScheduleAt("")}
+                  >
+                    {t("scheduleClear")}
+                  </button>
+                )}
+              </label>
+
+              <label className="checkbox" title={t("pasteStartsDownloadHint")}>
+                <input
+                  type="checkbox"
+                  checked={settings.pasteStartsDownload}
+                  onChange={(event) =>
+                    void onSaveSettings({
+                      ...settings,
+                      pasteStartsDownload: event.target.checked,
+                    })
+                  }
+                />
+                <span>{t("pasteStartsDownload")}</span>
+              </label>
             </div>
 
         {archiveEnabled && (
@@ -1101,16 +1351,95 @@ export function DownloadsView({
         )}
 
             <div className="advanced-grid">
+              <div className="field">
+                <span className="field-label">{t("templateStyleLabel")}</span>
+                <Picker
+                  value={templateStyle}
+                  options={TEMPLATE_STYLES.map((entry) => ({
+                    value: entry.value,
+                    label: t(entry.key),
+                  }))}
+                  onChange={(value) => setTemplateStyle(value as TemplateStyle)}
+                  ariaLabel={t("templateStyleLabel")}
+                />
+                <span className="field-hint">{t("templateStyleHint")}</span>
+              </div>
               <label className="field">
-                <span className="field-label">{t("templateLabel")}</span>
+                <span className="field-label">
+                  {templateStyle === "custom"
+                    ? t("templateLabel")
+                    : t("templateResolvedLabel")}
+                </span>
                 <input
                   className="text-input"
                   dir="ltr"
-                  value={template}
+                  value={resolvedTemplate}
+                  readOnly={templateStyle !== "custom"}
                   onChange={(event) => setTemplate(event.target.value)}
                 />
                 <span className="field-hint">{t("templateHint")}</span>
               </label>
+              <div className="field filename-preview">
+                <span className="field-label">{t("filenamePreviewLabel")}</span>
+                <code
+                  className="filename-preview-value"
+                  dir="ltr"
+                  title={filenamePreview}
+                >
+                  {filenamePreview}
+                </code>
+                <span className="field-hint">{t("filenamePreviewHint")}</span>
+              </div>
+              <div className="field">
+                <span className="field-label">{t("videoCodecLabel")}</span>
+                <Picker
+                  value={videoCodec}
+                  options={VIDEO_CODECS.map((entry) => ({
+                    value: entry.value,
+                    label: t(labelKey(entry.key)),
+                  }))}
+                  onChange={(value) => chooseCodec(value as VideoCodec)}
+                  ariaLabel={t("videoCodecLabel")}
+                />
+                <span className="field-hint">{t("videoCodecHint")}</span>
+              </div>
+              <div className="field">
+                <span className="field-label">{t("videoContainerLabel")}</span>
+                <Picker
+                  value={videoContainer}
+                  options={VIDEO_CONTAINERS.map((entry) => ({
+                    value: entry.value,
+                    label: t(labelKey(entry.key)),
+                  }))}
+                  onChange={(value) => chooseContainer(value as VideoContainer)}
+                  ariaLabel={t("videoContainerLabel")}
+                />
+                <span className="field-hint">{t("videoContainerHint")}</span>
+              </div>
+              <div className="embed-options">
+                <div className="embed-option">
+                  <label className="checkbox">
+                    <input
+                      type="checkbox"
+                      checked={embedMetadata}
+                      onChange={(event) => setEmbedMetadata(event.target.checked)}
+                    />
+                    <span>{t("embedMetadataLabel")}</span>
+                  </label>
+                  <span className="field-hint">{t("embedMetadataHint")}</span>
+                </div>
+                <div className="embed-option">
+                  <label className="checkbox">
+                    <input
+                      type="checkbox"
+                      checked={embedThumbnail}
+                      onChange={(event) => setEmbedThumbnail(event.target.checked)}
+                    />
+                    <span>{t("embedThumbnailLabel")}</span>
+                  </label>
+                  <span className="field-hint">{t("embedThumbnailHint")}</span>
+                </div>
+              </div>
               <label className="field">
                 <span className="field-label">{t("proxyLabel")}</span>
                 <input
@@ -1304,9 +1633,13 @@ export function DownloadsView({
                           )}
                         </>
                       )}
-                      {item.status === "error" && (
-                        <span className="error-text" dir="ltr" title={item.error}>
-                          {item.error}
+                      {item.status === "error" && (item.errorCode || item.error) && (
+                        <span
+                          className="error-text"
+                          dir="auto"
+                          title={errorDetail(t, item.error)}
+                        >
+                          {errorFromParts(t, item.errorCode, item.error)}
                         </span>
                       )}
                       {item.status === "completed" &&

@@ -5,6 +5,7 @@ import {
   listenAppUpdateStage,
   type AppUpdateStage,
 } from "../api";
+import { errorMessage } from "../errors";
 import { formatBytes } from "../format";
 import type { TFunction } from "../i18n";
 import type { AppUpdateInfo } from "../types";
@@ -58,7 +59,7 @@ export function UpdateModal({
       notify("success", result.message || t("updateInstalled"));
       onClose();
     } catch (error) {
-      notify("error", String(error));
+      notify("error", errorMessage(t, error));
       setInstalling(false);
       setStage(null);
     }

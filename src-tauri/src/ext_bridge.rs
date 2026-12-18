@@ -192,6 +192,7 @@ fn job_json(item: &DownloadItem) -> Value {
         "totalBytes": item.total_bytes,
         "speedBps": item.speed_bps,
         "error": item.error,
+        "errorCode": item.error_code,
         "createdAt": item.created_at,
     })
 }
@@ -283,6 +284,12 @@ fn settings_options(state: &AppState, request: &Value) -> Result<DownloadOptions
             .to_string(),
         archive: Default::default(),
         scheduled_at: 0,
+        download_mode: "auto".to_string(),
+        video_codec: settings.video_codec,
+        video_container: settings.video_container,
+        template_style: settings.template_style,
+        embed_metadata: settings.embed_metadata,
+        embed_thumbnail: settings.embed_thumbnail,
     })
 }
 
@@ -496,6 +503,7 @@ fn start_pump(state: AppState, events: broadcast::Sender<Vec<u8>>) {
                             "payload": {
                                 "jobId": item.id,
                                 "message": item.error,
+                                "code": item.error_code,
                                 "title": job["title"],
                             },
                         })) {

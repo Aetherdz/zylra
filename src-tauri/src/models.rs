@@ -48,6 +48,26 @@ pub struct Settings {
     pub site_profiles: String,
     #[serde(default = "default_density")]
     pub density: String,
+    #[serde(default = "default_video_option")]
+    pub video_codec: String,
+    #[serde(default = "default_video_option")]
+    pub video_container: String,
+    #[serde(default = "default_custom_template_style")]
+    pub template_style: String,
+    #[serde(default)]
+    pub embed_metadata: bool,
+    #[serde(default)]
+    pub embed_thumbnail: bool,
+    #[serde(default)]
+    pub paste_starts_download: bool,
+}
+
+fn default_video_option() -> String {
+    "auto".to_string()
+}
+
+fn default_custom_template_style() -> String {
+    "custom".to_string()
 }
 
 fn default_true() -> bool {
@@ -209,6 +229,12 @@ impl Settings {
             archive_verify: true,
             site_profiles: "[]".to_string(),
             density: "comfortable".to_string(),
+            video_codec: "auto".to_string(),
+            video_container: "auto".to_string(),
+            template_style: "classic".to_string(),
+            embed_metadata: false,
+            embed_thumbnail: false,
+            paste_starts_download: false,
         }
     }
 }
@@ -246,6 +272,18 @@ pub struct DownloadOptions {
     /// Unix seconds before which the queue must not start. `0` means immediately.
     #[serde(default)]
     pub scheduled_at: i64,
+    #[serde(default = "default_video_option")]
+    pub download_mode: String,
+    #[serde(default = "default_video_option")]
+    pub video_codec: String,
+    #[serde(default = "default_video_option")]
+    pub video_container: String,
+    #[serde(default = "default_custom_template_style")]
+    pub template_style: String,
+    #[serde(default)]
+    pub embed_metadata: bool,
+    #[serde(default)]
+    pub embed_thumbnail: bool,
 }
 
 fn default_engine() -> String {
@@ -274,6 +312,11 @@ pub struct NormalizedOptions {
     pub audio_format_id: String,
     pub archive: ArchiveOptions,
     pub scheduled_at: i64,
+    pub download_mode: String,
+    pub video_codec: String,
+    pub video_container: String,
+    pub embed_metadata: bool,
+    pub embed_thumbnail: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -316,6 +359,8 @@ pub struct DownloadItem {
     pub not_before: i64,
     #[serde(default)]
     pub scheduled: bool,
+    #[serde(default)]
+    pub error_code: String,
 }
 
 #[derive(Debug, Clone)]
@@ -370,6 +415,11 @@ pub struct QueueRow {
     pub archive_state: String,
     pub archive_path: String,
     pub not_before: i64,
+    pub download_mode: String,
+    pub video_codec: String,
+    pub video_container: String,
+    pub embed_metadata: bool,
+    pub embed_thumbnail: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -403,6 +453,11 @@ pub struct NewQueueItem {
     pub playlist_title: String,
     pub archive_json: String,
     pub not_before: i64,
+    pub download_mode: String,
+    pub video_codec: String,
+    pub video_container: String,
+    pub embed_metadata: bool,
+    pub embed_thumbnail: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -421,6 +476,8 @@ pub struct AddResult {
     pub status: String,
     pub message: String,
     pub id: Option<i64>,
+    #[serde(default)]
+    pub code: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

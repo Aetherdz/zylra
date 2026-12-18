@@ -21,6 +21,14 @@ export type Preset =
 
 export type SponsorBlockMode = "mark" | "remove";
 
+export type DownloadMode = "auto" | "audio" | "mute";
+
+export type VideoCodec = "auto" | "h264" | "av1";
+
+export type VideoContainer = "auto" | "mp4" | "mkv" | "webm";
+
+export type TemplateStyle = "custom" | "classic" | "clean" | "creator" | "dated";
+
 export type DownloadStatus =
   | "queued"
   | "expanding"
@@ -131,6 +139,12 @@ export interface Settings {
   archiveSplitSize: string;
   archiveVerify: boolean;
   siteProfiles: string;
+  videoCodec: VideoCodec;
+  videoContainer: VideoContainer;
+  templateStyle: TemplateStyle;
+  embedMetadata: boolean;
+  embedThumbnail: boolean;
+  pasteStartsDownload: boolean;
 }
 
 export interface DownloadOptions {
@@ -154,6 +168,12 @@ export interface DownloadOptions {
   audioFormatId: string;
   archive: ArchiveOptions;
   scheduledAt: number;
+  downloadMode: DownloadMode;
+  videoCodec: VideoCodec;
+  videoContainer: VideoContainer;
+  templateStyle: TemplateStyle;
+  embedMetadata: boolean;
+  embedThumbnail: boolean;
 }
 
 export interface DownloadItem {
@@ -193,6 +213,7 @@ export interface DownloadItem {
   archivePath: string;
   notBefore: number;
   scheduled: boolean;
+  errorCode: string;
 }
 
 export interface AddResult {
@@ -200,6 +221,7 @@ export interface AddResult {
   status: "added" | "duplicate" | "invalid";
   message: string;
   id: number | null;
+  code: string;
 }
 
 export interface AddSummary {
