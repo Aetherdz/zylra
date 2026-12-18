@@ -107,6 +107,24 @@ export function SettingsView({
   const [checkingApp, setCheckingApp] = useState(false);
   const [installingApp, setInstallingApp] = useState(false);
 
+  // The simple view keeps the frequent choices in front; the rest stays one
+  // click away in advanced mode and the choice survives restarts.
+  const [advanced, setAdvanced] = useState(() => {
+    try {
+      return window.localStorage.getItem("zylra-settings-advanced") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const setAdvancedMode = useCallback((value: boolean) => {
+    setAdvanced(value);
+    try {
+      window.localStorage.setItem("zylra-settings-advanced", value ? "1" : "0");
+    } catch {
+      // Storage can be unavailable; the view still switches for this visit.
+    }
+  }, []);
+
   useEffect(() => {
     setDraft(settings);
   }, [settings]);
@@ -336,25 +354,42 @@ export function SettingsView({
   return (
     <div className="view settings-view">
       <div className="settings-grid">
+        <div className="settings-mode card">
+          <div className="settings-mode-copy">
+            <span className="eyebrow">{t("settingsModeLabel")}</span>
+            <strong>{advanced ? t("settingsModeAdvanced") : t("settingsModeBasic")}</strong>
+            <span className="muted small">
+              {advanced ? t("settingsModeAdvancedHint") : t("settingsModeBasicHint")}
+            </span>
+          </div>
+          <div
+            className="segmented settings-mode-switch"
+            role="group"
+            aria-label={t("settingsModeLabel")}
+          >
+            <button
+              type="button"
+              className={!advanced ? "active" : ""}
+              aria-pressed={!advanced}
+              onClick={() => setAdvancedMode(false)}
+            >
+              {t("settingsModeBasic")}
+            </button>
+            <button
+              type="button"
+              className={advanced ? "active" : ""}
+              aria-pressed={advanced}
+              onClick={() => setAdvancedMode(true)}
+            >
+              {t("settingsModeAdvanced")}
+            </button>
+          </div>
+        </div>
+
         <section className="card settings-card">
           <header>
-            <h2>{t("storageTitle")}</h2>
+            <h2>{t("appearanceTitle")}</h2>
           </header>
-          <label className="field">
-            <span className="field-label">{t("downloadFolderLabel")}</span>
-            <div className="inline-field">
-              <input
-                className="text-input mono"
-                value={draft.downloadDir}
-                onChange={(event) => patch({ downloadDir: event.target.value })}
-                dir="ltr"
-              />
-              <button type="button" className="btn ghost" onClick={() => void pickFolder()}>
-                {t("pickFolder")}
-              </button>
-            </div>
-            <span className="field-hint">{t("downloadFolderHint")}</span>
-          </label>
 
           <div className="field">
             <span className="field-label">{t("themeLabel")}</span>
@@ -425,7 +460,75 @@ export function SettingsView({
 
         <section className="card settings-card">
           <header>
-            <h2>{t("advancedOptions")}</h2>
+            <h2>{t("downloadsTitle")}</h2>
+          </header>
+
+          <label className="field">
+            <span className="field-label">{t("downloadFolderLabel")}</span>
+            <div className="inline-field">
+              <input
+                className="text-input mono"
+                value={draft.downloadDir}
+                onChange={(event) => patch({ downloadDir: event.target.value })}
+                dir="ltr"
+              />
+              <button type="button" className="btn ghost" onClick={() => void pickFolder()}>
+                {t("pickFolder")}
+              </button>
+            </div>
+            <span className="field-hint">{t("downloadFolderHint")}</span>
+          </label>
+
+          <label className="switch-row">
+            <span>{t("smartCategories")}</span>
+            <input
+              type="checkbox"
+              checked={draft.smartCategories}
+              onChange={(event) => patch({ smartCategories: event.target.checked })}
+            />
+          </label>
+          <span className="field-hint">{t("smartCategoriesHint")}</span>
+        </section>
+
+        <section className="card settings-card">
+          <header>
+            <h2>{t("behaviorTitle")}</h2>
+          </header>
+          <label className="switch-row">
+            <span>{t("pasteStartsDownload")}</span>
+            <input type="checkbox" checked={draft.pasteStartsDownload} onChange={(event) => patch({ pasteStartsDownload: event.target.checked })} />
+          </label>
+          <span className="field-hint">{t("pasteStartsDownloadHint")}</span>
+          <label className="switch-row">
+            <span>{t("runInBackground")}</span>
+            <input type="checkbox" checked={draft.runInBackground} onChange={(event) => patch({ runInBackground: event.target.checked })} />
+          </label>
+          <span className="field-hint">{t("runInBackgroundHint")}</span>
+          <label className="switch-row">
+            <span>{t("minimizeToTray")}</span>
+            <input type="checkbox" checked={draft.minimizeToTray} onChange={(event) => patch({ minimizeToTray: event.target.checked })} />
+          </label>
+          <label className="switch-row">
+            <span>{t("notifyOnComplete")}</span>
+            <input type="checkbox" checked={draft.notifyOnComplete} onChange={(event) => patch({ notifyOnComplete: event.target.checked })} />
+          </label>
+          <label className="switch-row">
+            <span>{t("autoCheckUpdates")}</span>
+            <input type="checkbox" checked={draft.autoCheckAppUpdates} onChange={(event) => patch({ autoCheckAppUpdates: event.target.checked })} />
+          </label>
+        </section>
+
+
+        {advanced && (
+          <>
+            <div className="settings-advanced-head">
+              <h2>{t("advancedOptions")}</h2>
+              <p className="muted small">{t("advancedSectionHint")}</p>
+            </div>
+        <section className="card settings-card">
+          <header>
+            <h2>{t("downloadDefaultsTitle")}</h2>
+            <p className="muted small">{t("downloadDefaultsHint")}</p>
           </header>
 
           <label className="field">
@@ -505,7 +608,6 @@ export function SettingsView({
             <span className="field-hint">{t("concurrencySettingsHint")}</span>
           </label>
         </section>
-
         <section className="card settings-card">
           <header>
             <h2>{t("mediaDefaultsTitle")}</h2>
@@ -576,7 +678,6 @@ export function SettingsView({
           </label>
           <span className="field-hint">{t("embedThumbnailHint")}</span>
         </section>
-
         <section className="card settings-card">
           <header>
             <h2>{t("packSectionTitle")}</h2>
@@ -667,7 +768,6 @@ export function SettingsView({
           </label>
           <span className="field-hint">{t("packVerifyHint")}</span>
         </section>
-
         <section className="card settings-card">
           <header>
             <h2>{t("profilesTitle")}</h2>
@@ -787,7 +887,6 @@ export function SettingsView({
             <span className="field-hint">{t("profileApplyHint")}</span>
           </div>
         </section>
-
         <section className="card settings-card">
           <header>
             <h2>{t("networkTitle")}</h2>
@@ -808,40 +907,6 @@ export function SettingsView({
             <span className="field-hint">{t("turtleHint")}</span>
           </label>
         </section>
-
-        <section className="card settings-card">
-          <header>
-            <h2>{t("behaviorTitle")}</h2>
-          </header>
-          <label className="switch-row">
-            <span>{t("smartCategories")}</span>
-            <input type="checkbox" checked={draft.smartCategories} onChange={(event) => patch({ smartCategories: event.target.checked })} />
-          </label>
-          <span className="field-hint">{t("smartCategoriesHint")}</span>
-          <label className="switch-row">
-            <span>{t("runInBackground")}</span>
-            <input type="checkbox" checked={draft.runInBackground} onChange={(event) => patch({ runInBackground: event.target.checked })} />
-          </label>
-          <span className="field-hint">{t("runInBackgroundHint")}</span>
-          <label className="switch-row">
-            <span>{t("minimizeToTray")}</span>
-            <input type="checkbox" checked={draft.minimizeToTray} onChange={(event) => patch({ minimizeToTray: event.target.checked })} />
-          </label>
-          <label className="switch-row">
-            <span>{t("notifyOnComplete")}</span>
-            <input type="checkbox" checked={draft.notifyOnComplete} onChange={(event) => patch({ notifyOnComplete: event.target.checked })} />
-          </label>
-          <label className="switch-row">
-            <span>{t("pasteStartsDownload")}</span>
-            <input type="checkbox" checked={draft.pasteStartsDownload} onChange={(event) => patch({ pasteStartsDownload: event.target.checked })} />
-          </label>
-          <span className="field-hint">{t("pasteStartsDownloadHint")}</span>
-          <label className="switch-row">
-            <span>{t("autoCheckUpdates")}</span>
-            <input type="checkbox" checked={draft.autoCheckAppUpdates} onChange={(event) => patch({ autoCheckAppUpdates: event.target.checked })} />
-          </label>
-        </section>
-
         <section className="card settings-card">
           <header>
             <h2>{t("ytdlpTitle")}</h2>
@@ -897,9 +962,7 @@ export function SettingsView({
           </div>
           <p className="field-hint">{t("managedOnlyNote")}</p>
         </section>
-
         <ExtensionTeaser t={t} onOpen={onOpenExtension} />
-
         <section className="card settings-card">
           <header>
             <h2>{t("appUpdateTitle")}</h2>
@@ -931,6 +994,8 @@ export function SettingsView({
           )}
           <p className="field-hint">{t("aboutHint")}</p>
         </section>
+          </>
+        )}
       </div>
 
       {dirty && (

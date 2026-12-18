@@ -308,6 +308,7 @@ pub fn run() {
             commands::get_settings,
             commands::save_settings,
             commands::runtime_info,
+            commands::disk_usage,
             commands::list_queue,
             commands::list_history,
             commands::search_history,

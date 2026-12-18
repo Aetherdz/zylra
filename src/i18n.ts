@@ -118,6 +118,20 @@ export const en = {
   settingsTitle: "Settings",
   settingsSubtitle:
     "Changes apply to new downloads. Items already in the queue keep the settings they started with.",
+  settingsModeLabel: "Settings mode",
+  settingsModeBasic: "Simple",
+  settingsModeAdvanced: "Advanced",
+  settingsModeBasicHint:
+    "Appearance, download folder and everyday behavior.",
+  settingsModeAdvancedHint:
+    "Formats, quality, network, packaging, site profiles and tools.",
+  appearanceTitle: "Appearance",
+  downloadsTitle: "Downloads",
+  downloadDefaultsHint:
+    "Defaults for every new link. Each link can override them.",
+  advancedSectionHint:
+    "Everything here is optional. Switch back to Simple at any time.",
+  demoModeHint: "Live preview — downloads run in the desktop app.",
   saveSettings: "Save settings",
   settingsSaved: "Settings saved.",
   downloadFolderLabel: "Download folder",
@@ -227,6 +241,11 @@ export const en = {
   resumeAll: 'Resume all',
   totalSpeed: 'Total speed',
   activeDownloads: 'Active',
+  railSpeedLabel: 'Speed',
+  railStorageLabel: 'Storage usage',
+  railOverview: 'At a glance',
+  railCtaTitle: 'Download more. Do more.',
+  railCtaBody: 'Paste a link and Zylra handles the rest.',
   downloadedTotal: 'Downloaded',
   segmentsLabel: 'Connections',  connectionsActive: '{count} active',
   filterAll: 'All',
@@ -720,6 +739,19 @@ const ar: Record<TranslationKey, string> = {
   settingsTitle: "الإعدادات",
   settingsSubtitle:
     "تُطبَّق التغييرات على التنزيلات الجديدة، وتبقى العناصر الموجودة في القائمة بإعداداتها الأصلية.",
+  settingsModeLabel: "وضع الإعدادات",
+  settingsModeBasic: "بسيط",
+  settingsModeAdvanced: "متقدم",
+  settingsModeBasicHint: "المظهر ومجلد التنزيل والسلوك اليومي.",
+  settingsModeAdvancedHint:
+    "الصيغ والجودة والشبكة والتغليف وملفات المواقع والأدوات.",
+  appearanceTitle: "المظهر",
+  downloadsTitle: "التنزيلات",
+  downloadDefaultsHint:
+    "إعدادات افتراضية لكل رابط جديد، ويمكن لكل رابط تجاوزها.",
+  advancedSectionHint:
+    "كل ما هنا اختياري. يمكنك العودة إلى الوضع البسيط في أي وقت.",
+  demoModeHint: "معاينة مباشرة — التنزيلات تعمل في تطبيق سطح المكتب.",
   saveSettings: "حفظ الإعدادات",
   settingsSaved: "تم حفظ الإعدادات.",
   downloadFolderLabel: "مجلد التنزيل",
@@ -829,6 +861,11 @@ const ar: Record<TranslationKey, string> = {
   resumeAll: 'استئناف الكل',
   totalSpeed: 'السرعة الإجمالية',
   activeDownloads: 'نشط',
+  railSpeedLabel: 'السرعة',
+  railStorageLabel: 'استخدام المساحة',
+  railOverview: 'نظرة سريعة',
+  railCtaTitle: 'نزّل أكثر. أنجز أكثر.',
+  railCtaBody: 'ألصق رابطًا في الخانة وزيلرا يتولّى الباقي.',
   downloadedTotal: 'تم تنزيله',
   segmentsLabel: 'الاتصالات',
   connectionsActive: '{count} نشط',

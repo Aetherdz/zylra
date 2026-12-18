@@ -876,6 +876,7 @@ export default function App() {
 
         <div className="sidebar-panel">
           <div className="sidebar-telemetry">
+            <span className="facet-art" aria-hidden="true" />
             <div className="spark-head">
               <span className="eyebrow">{t("totalSpeed")}</span>
               <span className="spark-value mono" dir="ltr">
@@ -887,7 +888,7 @@ export default function App() {
               seed={speedSeed}
               label={t("speedSparkLabel")}
             />
-            <span className="muted small">
+            <span className="telemetry-active">
               {t("activeDownloads")} · {telemetry?.activeCount ?? 0}
             </span>
           </div>

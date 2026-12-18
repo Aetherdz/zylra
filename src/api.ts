@@ -11,6 +11,7 @@ import type {
   DownloadItem,
   DownloadOptions,
   DownloadTelemetry,
+  DiskUsage,
   ExtensionStatus,
   InstallReport,
   HistoryItem,
@@ -43,6 +44,7 @@ export const api = {
   saveSettings: (settings: Settings) =>
     call<Settings>("save_settings", { settings }),
   runtimeInfo: () => call<RuntimeInfo>("runtime_info"),
+  diskUsage: (path: string) => call<DiskUsage>("disk_usage", { path }),
   extensionStatus: (force = false) =>
     call<ExtensionStatus>("extension_status", { force }),
   installExtensionHost: (path?: string) =>

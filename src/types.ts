@@ -360,6 +360,11 @@ export interface RuntimeInfo {
   version: string;
 }
 
+export interface DiskUsage {
+  totalBytes: number;
+  availableBytes: number;
+}
+
 export interface MediaFormatOption {
   formatId: string;
   label: string;

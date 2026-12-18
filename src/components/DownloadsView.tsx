@@ -4,6 +4,7 @@ import { errorDetail, errorFromParts, errorMessage } from "../errors";
 import { sampleFilename, TEMPLATE_STYLES, templateForStyle } from "../filename";
 import { formatBytes, formatPercentOf, formatSpeed } from "../format";
 import { Picker } from "./Picker";
+import { SpeedSparkline } from "./SpeedSparkline";
 import type { TFunction } from "../i18n";
 import type {
   ArchiveFormat,
@@ -14,6 +15,7 @@ import type {
   DownloadMode,
   DownloadOptions,
   DownloadTelemetry,
+  DiskUsage,
   Engine,
   Preset,
   Settings,
@@ -37,6 +39,41 @@ type Notify = (
   text: string,
   action?: { label: string; onClick: () => void },
 ) => void;
+
+// The hosted demo starts with a ready-to-go list so the primary action shows
+// at full strength instead of sitting disabled and washed out.
+const DEMO_URLS = [
+  "https://releases.ubuntu.com/24.04/ubuntu-24.04.iso",
+  "https://www.youtube.com/watch?v=calm-download-manager",
+].join("\n");
+
+// Mirrors the reference preview: about two thirds of a 256 GB volume in use.
+const DEMO_DISK_TOTAL = 256 * 1024 ** 3;
+const DEMO_DISK: DiskUsage = {
+  totalBytes: DEMO_DISK_TOTAL,
+  availableBytes: Math.round(DEMO_DISK_TOTAL * 0.32),
+};
+
+function railSeries(sparklines: Record<number, number[]>): number[] {
+  const rows = Object.values(sparklines).filter((entry) => entry.length > 0);
+  if (!rows.length) return [];
+  const length = Math.min(
+    48,
+    Math.max(...rows.map((entry) => entry.length)),
+  );
+  return Array.from({ length }, (_, index) =>
+    rows.reduce((sum, entry) => {
+      const offset = length - entry.length;
+      const value = index + offset >= 0 ? entry[index + offset] ?? 0 : 0;
+      return sum + value;
+    }, 0),
+  );
+}
+
+function demoPreview(): boolean {
+  if (isTauri || typeof window === "undefined") return false;
+  return new URLSearchParams(window.location.search).has("demo");
+}
 
 const MODES: { value: DownloadMode; key: string; hintKey: string }[] = [
   { value: "auto", key: "modeAuto", hintKey: "modeAutoHint" },
@@ -284,7 +321,8 @@ export function DownloadsView({
   onSaveSettings: (next: Settings) => void | Promise<void>;
   notify: Notify;
 }) {
-  const [urls, setUrls] = useState("");
+  const [urls, setUrls] = useState(() => (demoPreview() ? DEMO_URLS : ""));
+  const [disk, setDisk] = useState<DiskUsage | null>(() => (demoPreview() ? DEMO_DISK : null));
   const [mode, setMode] = useState<DownloadMode>("auto");
   const [engine, setEngine] = useState<Engine>("auto");
   const [preset, setPreset] = useState<Preset>(settings.preset);
@@ -346,6 +384,24 @@ export function DownloadsView({
   useEffect(() => {
     urlsRef.current = urls;
   }, [urls]);
+
+  useEffect(() => {
+    if (demoPreview()) {
+      setDisk(DEMO_DISK);
+      return;
+    }
+    if (!isTauri || !settings.downloadDir) return;
+    let cancelled = false;
+    void api
+      .diskUsage(settings.downloadDir)
+      .then((info) => {
+        if (!cancelled) setDisk(info);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [settings.downloadDir]);
 
   useEffect(() => {
     // Never leave an encryption secret resident after submission or when the
@@ -458,7 +514,8 @@ export function DownloadsView({
         return null;
       }
       if (!isTauri) {
-        notify("error", t("backendUnavailable"));
+        const demo = demoPreview();
+        notify(demo ? "info" : "error", t(demo ? "demoModeHint" : "backendUnavailable"));
         return null;
       }
       setBusy(true);
@@ -862,9 +919,27 @@ export function DownloadsView({
     ],
   );
   const activeMode = MODES.find((entry) => entry.value === mode) ?? MODES[0];
+  const seed = useMemo(() => railSeries(sparklines), [sparklines]);
+  const diskUsed = disk ? Math.max(0, disk.totalBytes - disk.availableBytes) : 0;
+  const diskPercent =
+    disk && disk.totalBytes > 0
+      ? Math.min(100, Math.round((diskUsed / disk.totalBytes) * 100))
+      : 0;
+  const ringRadius = 24;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference * (1 - diskPercent / 100);
+
+  const focusComposer = useCallback(() => {
+    const input = document.getElementById("composer-urls");
+    if (!input) return;
+    input.scrollIntoView({ behavior: "smooth", block: "center" });
+    input.focus({ preventScroll: true });
+  }, []);
 
   return (
     <div className="view downloads-view">
+      <div className="downloads-layout">
+        <div className="downloads-main">
       <section className="composer card">
         <div className="composer-head">
           <div className="composer-heading">
@@ -1860,6 +1935,84 @@ export function DownloadsView({
       </section>
 
       <p className="footnote">{t("dlpNote")}</p>
+        </div>
+
+        <aside className="downloads-rail" aria-label={t("railOverview")}>
+          <section className="rail-card card rail-speed">
+            <span className="rail-label">{t("railSpeedLabel")}</span>
+            <strong className="rail-value" dir="ltr">
+              {formatSpeed(queueTotals.totalSpeedBps)}
+            </strong>
+            <SpeedSparkline
+              value={queueTotals.totalSpeedBps}
+              seed={seed}
+              label={t("speedSparkLabel")}
+            />
+            <span className="rail-meta">
+              {t("activeDownloads")} · {queueTotals.activeCount}
+            </span>
+          </section>
+
+          {disk && (
+            <section className="rail-card card rail-storage">
+              <div className="rail-storage-row">
+                <div className="rail-storage-copy">
+                  <span className="rail-label">{t("railStorageLabel")}</span>
+                  <strong className="rail-storage-value" dir="ltr">
+                    {formatBytes(diskUsed)} / {formatBytes(disk.totalBytes)}
+                  </strong>
+                </div>
+                <div
+                  className="storage-ring"
+                  role="img"
+                  aria-label={`${t("railStorageLabel")}: ${diskPercent}%`}
+                >
+                  <svg viewBox="0 0 64 64" aria-hidden="true">
+                    <circle
+                      className="storage-ring-track"
+                      cx="32"
+                      cy="32"
+                      r={ringRadius}
+                    />
+                    <circle
+                      className="storage-ring-fill"
+                      cx="32"
+                      cy="32"
+                      r={ringRadius}
+                      strokeDasharray={ringCircumference}
+                      strokeDashoffset={ringOffset}
+                    />
+                  </svg>
+                  <span className="storage-ring-value" dir="ltr">
+                    {diskPercent}%
+                  </span>
+                </div>
+              </div>
+              <div className="storage-meter" aria-hidden="true">
+                <span style={{ width: `${diskPercent}%` }} />
+              </div>
+            </section>
+          )}
+
+          <section className="rail-card card rail-cta">
+            <span className="rail-cta-mark" aria-hidden="true">
+              &ldquo;
+            </span>
+            <div>
+              <p className="rail-cta-title">{t("railCtaTitle")}</p>
+              <p className="rail-cta-body">{t("railCtaBody")}</p>
+            </div>
+            <button
+              type="button"
+              className="btn primary small"
+              onClick={focusComposer}
+            >
+              <Icon name="plus" size={14} />
+              {t("addButton")}
+            </button>
+          </section>
+        </aside>
+      </div>
 
       {pendingRemove && (
         <ConfirmDialog

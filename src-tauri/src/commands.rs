@@ -17,8 +17,8 @@ use crate::db;
 use crate::idm_engine::{self, IdmOutcome, IdmRequest};
 use crate::models::{
     AddResult, AddSummary, AppUpdateInfo, AppUpdateInstallResult, ArchiveJob, ArchiveOptions,
-    BinariesReport, DownloadItem, DownloadOptions, HistoryItem, MediaStreamInfo, NewQueueItem,
-    NormalizedOptions, RuntimeInfo, SegmentRecord, Settings, Telemetry, ToolInfo,
+    BinariesReport, DiskUsage, DownloadItem, DownloadOptions, HistoryItem, MediaStreamInfo,
+    NewQueueItem, NormalizedOptions, RuntimeInfo, SegmentRecord, Settings, Telemetry, ToolInfo,
     ToolsBootstrapReport, UpdateCheck, UpdateResult, UrlPreview,
 };
 use crate::router;
@@ -393,6 +393,35 @@ pub fn runtime_info(app: AppHandle, state: State<'_, AppState>) -> Result<Runtim
             .into_owned(),
         default_download_dir: state.default_download_dir.to_string_lossy().into_owned(),
         version: app.package_info().version.to_string(),
+    })
+}
+
+/// Free and total bytes for the volume that holds `path`. The path itself may
+/// not exist yet, so walk up to the nearest existing parent the way the
+/// downloader would create the folder.
+#[tauri::command]
+pub fn disk_usage(path: String) -> Result<DiskUsage, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("the download folder is empty".to_string());
+    }
+    let mut probe = PathBuf::from(trimmed);
+    loop {
+        if probe.exists() {
+            break;
+        }
+        match probe.parent().map(Path::to_path_buf) {
+            Some(parent) if parent != probe => probe = parent,
+            _ => return Err("the download folder does not exist".to_string()),
+        }
+    }
+    let total_bytes = fs2::total_space(&probe).map_err(|error| error.to_string())?;
+    let available_bytes = fs2::available_space(&probe)
+        .map_err(|error| error.to_string())?
+        .min(total_bytes);
+    Ok(DiskUsage {
+        total_bytes,
+        available_bytes,
     })
 }
 
