@@ -496,23 +496,20 @@ button {
   align-items: flex-start;
   gap: 7px;
   min-width: 0;
-  padding: 9px 9px 10px;
-  border: 1px solid var(--border);
+  padding: 10px 10px 11px;
+  border: 0;
   border-radius: 13px;
-  background: var(--surface);
-  box-shadow: var(--shadow-control);
+  background: var(--surface-2);
   color: var(--muted);
   text-align: start;
   transition:
     background 160ms ease,
-    border-color 160ms ease,
     color 160ms ease,
     box-shadow 160ms ease,
     transform 160ms ease;
 }
 .status-chip:hover {
-  background: var(--surface-2);
-  border-color: color-mix(in srgb, var(--accent) 38%, var(--border));
+  background: var(--surface-3);
   color: var(--text);
   transform: translateY(-1px);
 }
@@ -529,7 +526,7 @@ button {
   width: 26px;
   height: 26px;
   border-radius: 8px;
-  background: var(--surface-3);
+  background: color-mix(in srgb, var(--surface) 66%, transparent);
   color: var(--muted);
   transition: background 160ms ease, color 160ms ease;
 }
@@ -561,7 +558,6 @@ button {
 .status-chip.selected,
 .status-chip.selected:hover {
   background: var(--accent);
-  border-color: transparent;
   box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--accent) 70%, transparent);
   color: var(--accent-contrast);
   transform: translateY(-1px);
@@ -731,21 +727,19 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   width: 32px;
   height: 32px;
   padding: 0;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: 10px;
   background: var(--surface);
   color: var(--muted);
   box-shadow: var(--shadow-control);
-  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+  transition: background 150ms ease, color 150ms ease, box-shadow 150ms ease;
 }
 .segmented-mini button:hover {
   color: var(--text);
-  border-color: var(--border-strong);
   background: var(--surface-2);
 }
 .segmented-mini button.active {
   background: var(--accent);
-  border-color: var(--accent);
   color: var(--accent-contrast);
 }
 .segmented-mini button.active:hover {
@@ -759,11 +753,10 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
 .segmented-mini.lang {
   margin-inline-start: auto;
   gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--border);
+  padding: 3px;
+  border: 0;
   border-radius: var(--radius-pill);
-  background: var(--surface);
-  box-shadow: var(--shadow-control);
+  background: var(--surface-3);
 }
 .segmented-mini.lang button {
   width: auto;
@@ -778,7 +771,7 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   font-weight: 700;
 }
 .segmented-mini.lang button:hover {
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--surface) 58%, transparent);
 }
 .segmented-mini.lang button.active {
   background: var(--accent);
@@ -816,11 +809,11 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   gap: 9px;
   padding: 9px 12px;
   border-radius: var(--radius-sm);
-  border: 1px solid transparent;
+  border: 0;
   background: transparent;
   color: var(--muted);
   font-weight: 600;
-  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+  transition: background 150ms ease, color 150ms ease;
 }
 .turtle-button:hover {
   color: var(--text);
@@ -828,7 +821,6 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
 }
 .turtle-button.on {
   color: var(--accent-contrast);
-  border-color: var(--accent);
   background: var(--accent);
 }
 
@@ -860,6 +852,7 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
 .theme-switch button:hover,
 .language-toggle button:hover {
   color: var(--text-soft);
+  background: color-mix(in srgb, var(--surface) 56%, transparent);
 }
 .theme-switch button.active,
 .language-toggle button.active {
@@ -914,16 +907,16 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   display: grid;
   place-items: center;
   border-radius: 10px;
-  border: 1px solid var(--border);
+  border: 0;
   background: var(--surface);
   color: var(--muted);
   font-size: 18px;
   line-height: 1;
-  transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
+  box-shadow: var(--shadow-control);
+  transition: color 150ms ease, background 150ms ease, box-shadow 150ms ease;
 }
 .icon-button:hover {
   color: var(--text);
-  border-color: var(--border-strong);
   background: var(--surface-2);
 }
 .icon-button:focus-visible {
@@ -985,7 +978,7 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   height: var(--btn-h);
   padding: 0 14px;
   border-radius: 9px;
-  border: 1px solid transparent;
+  border: 0;
   background: transparent;
   color: var(--text-soft);
   font-weight: 600;
@@ -994,7 +987,6 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   white-space: nowrap;
   transition:
     background 150ms ease,
-    border-color 150ms ease,
     color 150ms ease,
     box-shadow 150ms ease,
     transform 100ms ease;
@@ -1021,28 +1013,27 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   background: var(--accent-strong);
 }
 .btn.ghost {
-  background: var(--surface);
-  border-color: var(--border);
+  background: var(--surface-2);
   color: var(--text-soft);
 }
 .btn.ghost:hover:not(:disabled) {
-  background: var(--surface-2);
-  border-color: var(--border-strong);
+  background: var(--surface-3);
   color: var(--text);
 }
 .btn.subtle {
-  background: transparent;
-  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
   color: var(--muted);
 }
 .btn.subtle:hover:not(:disabled) {
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--text) 9%, transparent);
   color: var(--text);
 }
 .btn.danger {
-  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
-  border-color: color-mix(in srgb, var(--danger) 36%, var(--surface));
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface));
   color: var(--danger);
+}
+.btn.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 22%, var(--surface));
 }
 .btn.small {
   --btn-h: 30px;
@@ -1473,8 +1464,8 @@ select.text-input {
   padding: 3px;
   gap: 2px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface-2);
+  border: 0;
+  background: var(--surface-3);
 }
 .segmented button {
   border: 0;
@@ -1488,6 +1479,7 @@ select.text-input {
 }
 .segmented button:hover {
   color: var(--text-soft);
+  background: color-mix(in srgb, var(--surface) 56%, transparent);
 }
 .segmented button:disabled {
   opacity: 0.45;
@@ -1945,7 +1937,10 @@ html[dir="rtl"] .rail-cta::after {
 }
 .filter-tabs {
   display: inline-flex;
-  gap: 4px;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
 }
 .filter-tabs button {
   border: 0;
@@ -1953,13 +1948,13 @@ html[dir="rtl"] .rail-cta::after {
   color: var(--muted);
   font-size: 12px;
   font-weight: 650;
-  padding: 6px 12px;
+  padding: 5px 12px;
   border-radius: var(--radius-pill);
   transition: background 150ms ease, color 150ms ease;
 }
 .filter-tabs button:hover {
   color: var(--text);
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--surface) 56%, transparent);
 }
 .filter-tabs button.active {
   background: var(--accent);
@@ -2956,7 +2951,7 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   height: 36px;
   flex: none;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
+  border: 0;
   background: var(--surface-2);
   color: var(--text);
 }
@@ -3050,12 +3045,12 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   min-width: 104px;
   padding: 8px 12px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--input-bg);
+  border: 0;
+  background: var(--surface-2);
   color: var(--text-soft);
   font-size: 12.5px;
   font-weight: 650;
-  transition: border-color 150ms ease, color 150ms ease;
+  transition: background 150ms ease, color 150ms ease, box-shadow 150ms ease;
 }
 .picker-trigger svg {
   margin-inline-start: auto;
@@ -3064,11 +3059,11 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
 }
 .picker-trigger:hover {
   color: var(--text);
-  border-color: var(--border-strong);
+  background: var(--surface-3);
 }
 .picker-trigger.open {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  background: var(--surface-3);
+  box-shadow: 0 0 0 2px var(--accent-line);
 }
 .picker-trigger.open svg {
   transform: rotate(180deg);
