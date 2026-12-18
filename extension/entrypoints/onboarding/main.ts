@@ -24,8 +24,10 @@ async function retry() {
   line.textContent = t('connecting');
   try {
     const result = await status();
-    if (result.connected) {
+    if (result.appRunning) {
       line.textContent = `${t('online')} · v${result.appVersion}`;
+    } else if (result.appStarting) {
+      line.textContent = t('starting');
     } else {
       line.classList.add('bad');
       line.textContent = result.lastError || t('offline');
@@ -45,7 +47,7 @@ function paint() {
   byId('retry').textContent = t('retry');
   byId('options').textContent = t('openOptions');
   byId('download').textContent = t('downloadApp');
-  byId('foot').textContent = t('analyzingHint');
+  byId('foot').textContent = t('onboardingFoot');
 }
 
 async function init() {

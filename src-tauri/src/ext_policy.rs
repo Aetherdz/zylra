@@ -4,7 +4,8 @@
 //! off-store `.crx` unless a policy force-installs it. This module writes that
 //! policy — `ExtensionSettings` with the pinned id, the signed CRX update URL
 //! and `toolbar_pin: force_pinned`, so the icon is already in the toolbar —
-//! for every Chromium browser it can find, then opens the browser.
+//! for exactly one selected Chromium browser (Chrome by default, Brave when
+//! Chrome is missing, or the user's explicit choice) and opens only that one.
 //!
 //! On Linux the policy directories belong to root, so the write is elevated
 //! through `pkexec` in a single prompt. On Windows the same settings are
@@ -21,7 +22,7 @@ use crate::ext_install::CHROME_EXTENSION_ID;
 /// Where the signed CRX and its update manifest are published.
 pub const UPDATE_URL: &str = "https://zylra.aetherdz.cv/extension/updates.xml";
 
-#[cfg_attr(target_os = "windows", allow(dead_code))]
+#[cfg_attr(any(target_os = "windows", target_os = "macos"), allow(dead_code))]
 const POLICY_FILE: &str = "zylra-extension.json";
 #[cfg(target_os = "macos")]
 const PROFILE_ID: &str = "app.zylra.extension";
@@ -104,6 +105,7 @@ pub fn latest_version() -> &'static str {
 }
 
 /// Chromium builds each expose their extensions manager on their own scheme.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn extensions_page_url(label: &str) -> &'static str {
     match label {
         "Microsoft Edge" => "edge://extensions/",
@@ -273,145 +275,106 @@ fn known_launcher(path: &Path) -> bool {
     known_launchers().iter().any(|candidate| candidate == path)
 }
 
-/// The browser this desktop opens links with. Rotating through every browser
-/// on the machine is wrong: a person expects the one they actually use.
-#[cfg(target_os = "linux")]
-fn default_browser_label() -> Option<String> {
-    let output = Command::new("xdg-settings")
-        .args(["get", "default-web-browser"])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    if output.status.success() {
-        if let Some(label) = label_for_desktop_id(&String::from_utf8_lossy(&output.stdout)) {
-            return Some(label.to_string());
+/// Order in which an automatic install picks a browser: Chrome first, Brave
+/// only when Chrome is missing, then the remaining Chromium builds.
+fn browser_priority(label: &str) -> u8 {
+    match label {
+        "Google Chrome" => 0,
+        "Google Chrome for Testing" => 1,
+        "Brave" => 2,
+        "Chromium" => 3,
+        "Microsoft Edge" => 4,
+        "Vivaldi" => 5,
+        _ => 9,
+    }
+}
+
+fn label_matches(requested: &str, label: &str) -> bool {
+    let requested = requested.trim().to_lowercase();
+    let label = label.to_lowercase();
+    if requested == label {
+        return true;
+    }
+    match requested.as_str() {
+        "chrome" | "google chrome" => {
+            label == "google chrome" || label == "google chrome for testing"
         }
+        "brave" | "brave-browser" => label == "brave",
+        "edge" => label == "microsoft edge",
+        "chromium" => label == "chromium",
+        "vivaldi" => label == "vivaldi",
+        _ => false,
     }
-    let output = Command::new("gio")
-        .args(["mime", "x-scheme-handler/https"])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    if output.status.success() {
-        if let Some(label) = label_for_desktop_id(&String::from_utf8_lossy(&output.stdout)) {
-            return Some(label.to_string());
+}
+
+/// Picks exactly one browser for an install. An explicit choice wins when it
+/// is installed; otherwise Chrome, then Brave, then any other Chromium build.
+fn choose_label(labels: &[String], requested: Option<&str>) -> Result<String, String> {
+    if labels.is_empty() {
+        return Err("No Chromium browser was found. Install Chrome, Brave, Edge, Chromium or Vivaldi, then try again.".to_string());
+    }
+    if let Some(requested) = requested.map(str::trim).filter(|value| !value.is_empty()) {
+        if let Some(label) = labels.iter().find(|label| label_matches(requested, label)) {
+            return Ok(label.clone());
         }
+        return Err(format!(
+            "{requested} is not installed on this computer. Install it, or choose one of the detected browsers."
+        ));
     }
-    None
+    labels
+        .iter()
+        .min_by_key(|label| (browser_priority(label.as_str()), label.as_str()))
+        .cloned()
+        .ok_or_else(|| "No supported browser was found.".to_string())
 }
 
-#[cfg(target_os = "windows")]
-fn default_browser_label() -> Option<String> {
-    use std::os::windows::process::CommandExt;
-    let mut command = Command::new("reg");
-    command
-        .args([
-            "query",
-            r"HKCU\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice",
-            "/v",
-            "ProgId",
-        ])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        // No console window may flash while the app is in the foreground.
-        .creation_flags(0x0800_0000);
-    let output = command.output().ok()?;
-    let text = String::from_utf8_lossy(&output.stdout).to_lowercase();
-    if text.contains("chromehtml") {
-        return Some("Google Chrome".to_string());
-    }
-    if text.contains("msedgehtm") {
-        return Some("Microsoft Edge".to_string());
-    }
-    if text.contains("bravehtml") {
-        return Some("Brave".to_string());
-    }
-    if text.contains("vivaldihtm") {
-        return Some("Vivaldi".to_string());
-    }
-    None
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
-fn default_browser_label() -> Option<String> {
-    None
-}
-
-#[cfg(target_os = "linux")]
-fn label_for_desktop_id(text: &str) -> Option<&'static str> {
-    let lower = text.to_lowercase();
-    // `xdg-settings` prints the id alone; `gio` wraps it in a sentence.
-    let id = lower
-        .split(|ch: char| {
-            ch.is_whitespace() || ch == ':' || ch == '"' || ch == '\u{201c}' || ch == '\u{201d}'
-        })
-        .find(|token| token.ends_with(".desktop"))
-        .unwrap_or_else(|| lower.trim());
-    if id.starts_with("google-chrome") {
-        Some("Google Chrome")
-    } else if id.starts_with("chromium") {
-        Some("Chromium")
-    } else if id.starts_with("microsoft-edge") {
-        Some("Microsoft Edge")
-    } else if id.starts_with("brave") {
-        Some("Brave")
-    } else if id.starts_with("vivaldi") {
-        Some("Vivaldi")
-    } else {
-        None
-    }
+/// Browsers a person can pick from, default choice first.
+fn ordered_labels(labels: &[String]) -> Vec<String> {
+    let mut ordered = labels.to_vec();
+    ordered.sort_by(|left, right| {
+        (browser_priority(left.as_str()), left.as_str())
+            .cmp(&(browser_priority(right.as_str()), right.as_str()))
+    });
+    ordered
 }
 
 /// Which browser the install should watch for the extension appearing.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 enum Opened {
     Launched(String),
     AlreadyRunning(String),
     None,
 }
 
-/// Starts the browser that was just configured: the desktop default when it is
-/// one of them, otherwise the only/first policy that was written. A browser
-/// that is already open is left alone unless `open_page` is set (an old
-/// extension copy was removed): then its extensions page is opened in the
-/// running browser so the fresh install is visible. Chromium watches its policy
-/// directory and installs the extension while it runs, so no restart is needed.
-fn open_preferred(report: &mut PolicyReport, open_page: bool) -> Opened {
-    let installed: Vec<&BrowserInstall> = report
-        .browsers
-        .iter()
-        .filter(|entry| entry.status == InstallState::Installed && entry.launcher.is_some())
-        .collect();
-    let preferred = default_browser_label();
-    let Some(chosen) = preferred
-        .as_deref()
-        .and_then(|label| installed.iter().copied().find(|entry| entry.label == label))
-        .or_else(|| installed.first().copied())
-    else {
-        return Opened::None;
-    };
-    let Some(launcher) = chosen.launcher.as_deref() else {
-        return Opened::None;
-    };
-    let label = chosen.label.clone();
-    let page = open_page.then(|| extensions_page_url(&label));
+/// Starts only the browser that was configured. A browser that is already open
+/// is left alone unless `open_page` is set (an old extension copy was removed):
+/// then its extensions page is opened in the running browser so the fresh
+/// install is visible. Chromium watches its policy directory and installs the
+/// extension while it runs, so no restart and no second browser is needed.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn open_selected(
+    report: &mut PolicyReport,
+    label: &str,
+    launcher: &str,
+    open_page: bool,
+) -> Opened {
+    let page = open_page.then(|| extensions_page_url(label));
     if is_running(&running_commands(), program_name(launcher)) {
         if let Some(page) = page {
             match spawn_with_page(launcher, Some(page)) {
-                Ok(()) => report.page_opened = Some(label.clone()),
+                Ok(()) => report.page_opened = Some(label.to_string()),
                 Err(error) => report.warnings.push(error),
             }
         }
-        return Opened::AlreadyRunning(label);
+        return Opened::AlreadyRunning(label.to_string());
     }
     match spawn_with_page(launcher, page) {
         Ok(()) => {
-            report.launched = Some(label.clone());
+            report.launched = Some(label.to_string());
             if page.is_some() {
-                report.page_opened = Some(label.clone());
+                report.page_opened = Some(label.to_string());
             }
-            Opened::Launched(label)
+            Opened::Launched(label.to_string())
         }
         Err(error) => {
             report.warnings.push(error);
@@ -421,6 +384,7 @@ fn open_preferred(report: &mut PolicyReport, open_page: bool) -> Opened {
 }
 
 /// Command name of a launcher that may be a bare name or an absolute path.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn program_name(launcher: &str) -> &str {
     Path::new(launcher)
         .file_name()
@@ -439,8 +403,8 @@ struct Candidate {
     label: &'static str,
     launcher: &'static str,
     binary: PathBuf,
-    /// Directories this browser is known to read policies from. Replaced by the
-    /// browser's own answer when `probe_policy_dir` succeeds.
+    /// Directories this browser reads policies from. Known per product, so a
+    /// normal install never has to launch a headless browser to discover them.
     fallback_dirs: Vec<PathBuf>,
     /// Profile folders under `XDG_CONFIG_HOME` that hold `Extensions/<id>`.
     profile_names: Vec<&'static str>,
@@ -463,6 +427,19 @@ impl Candidate {
                 .filter(|path| path.is_dir())
                 .cloned(),
         );
+        roots
+    }
+
+    /// Paths to poll for the extension while the browser starts. A profile
+    /// folder may be created only by the launch itself, so these are not
+    /// filtered by existence.
+    fn watch_roots(&self, base: &Path) -> Vec<PathBuf> {
+        let mut roots: Vec<PathBuf> = self
+            .profile_names
+            .iter()
+            .map(|name| base.join(name))
+            .collect();
+        roots.extend(self.extra_roots.iter().cloned());
         roots
     }
 }
@@ -657,6 +634,16 @@ fn candidates(home: &Path, base: &Path) -> Vec<Candidate> {
     found
 }
 
+/// Labels of Chromium browsers installed on this machine, default first.
+#[cfg(target_os = "linux")]
+pub fn detected_labels() -> Vec<String> {
+    let labels: Vec<String> = candidates(&home_dir(), &config_base())
+        .into_iter()
+        .map(|candidate| candidate.label.to_string())
+        .collect();
+    ordered_labels(&labels)
+}
+
 #[cfg(target_os = "linux")]
 fn known_launchers() -> Vec<PathBuf> {
     candidates(&home_dir(), &config_base())
@@ -678,11 +665,10 @@ fn launcher_for(label: &str) -> Option<&'static str> {
     }
 }
 
-/// Reads the managed-policy directory out of a browser's own verbose log. The
-/// path differs per product (Chrome for Testing, Chromium, snap builds,
-/// Flatpak), and guessing it wrong is why a policy write can look successful
-/// while the browser ignores it.
-#[cfg(any(target_os = "linux", test))]
+/// Reads the managed-policy directory out of a browser's own verbose log.
+/// Kept for the opt-in end-to-end test and diagnostics; normal installs use
+/// the known per-product directories and never probe a browser.
+#[cfg(test)]
 fn parse_policy_dir(text: &str) -> Option<PathBuf> {
     for line in text.lines() {
         let rest = if let Some(index) = line.find("no policy file was found at: ") {
@@ -718,7 +704,7 @@ fn parse_policy_dir(text: &str) -> Option<PathBuf> {
 
 /// Asks one browser binary where it reads managed policies from. Runs headless
 /// with a throwaway profile, exits on its own, and cleans up after itself.
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", test))]
 fn probe_policy_dir(binary: &Path, scratch: &Path, stem: &str) -> Option<PathBuf> {
     let dir = scratch.join(stem);
     let log_path = scratch.join(format!("{stem}.log"));
@@ -761,48 +747,6 @@ fn probe_policy_dir(binary: &Path, scratch: &Path, stem: &str) -> Option<PathBuf
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_file(&log_path);
     parse_policy_dir(&text)
-}
-
-/// One policy directory per detected browser, probed in small parallel groups.
-#[cfg(target_os = "linux")]
-fn discover_dirs(browsers: &[Candidate], app_data_dir: &Path) -> Vec<Vec<PathBuf>> {
-    let scratch = app_data_dir.join("policy-probe");
-    let _ = std::fs::create_dir_all(&scratch);
-    let mut probed: Vec<Option<PathBuf>> = vec![None; browsers.len()];
-    for (chunk_index, chunk) in browsers.chunks(2).enumerate() {
-        let base_index = chunk_index * 2;
-        std::thread::scope(|scope| {
-            let handles: Vec<_> = chunk
-                .iter()
-                .enumerate()
-                .map(|(offset, candidate)| {
-                    let binary = candidate.binary.clone();
-                    let scratch = scratch.clone();
-                    let stem = format!("{}-{}", base_index + offset, candidate.launcher);
-                    scope.spawn(move || {
-                        (
-                            base_index + offset,
-                            probe_policy_dir(&binary, &scratch, &stem),
-                        )
-                    })
-                })
-                .collect();
-            for handle in handles {
-                if let Ok((index, dir)) = handle.join() {
-                    probed[index] = dir;
-                }
-            }
-        });
-    }
-    let _ = std::fs::remove_dir_all(&scratch);
-    browsers
-        .iter()
-        .zip(probed)
-        .map(|(candidate, dir)| match dir {
-            Some(dir) => vec![dir],
-            None => candidate.fallback_dirs.clone(),
-        })
-        .collect()
 }
 
 /// Highest extension version installed under any of `roots`.
@@ -909,6 +853,7 @@ fn purge_stale_for(updates: &mut Vec<BrowserUpdate>, label: &str, roots: &[PathB
 /// Polls each browser's profile until the extension shows up, or the budget
 /// runs out. The filesystem is the only place that proves the browser obeyed
 /// the policy.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn wait_for_extension(
     targets: &[(String, Vec<PathBuf>)],
     budget: std::time::Duration,
@@ -935,7 +880,7 @@ fn wait_for_extension(
 /// How Chrome recorded an extension in its profile: 4 is unpacked, 8 is
 /// command line, 9 is policy. An old unpacked copy with our pinned id shadows
 /// the policy build, which looks exactly like "nothing happened".
-#[cfg_attr(target_os = "windows", allow(dead_code))]
+#[cfg_attr(any(target_os = "windows", target_os = "macos"), allow(dead_code))]
 fn extension_location(roots: &[PathBuf], id: &str) -> Option<i64> {
     for root in roots {
         let Ok(profiles) = std::fs::read_dir(root) else {
@@ -1043,85 +988,85 @@ fn write_elevated(
 }
 
 #[cfg(target_os = "linux")]
-fn install(app_data_dir: &Path, body: &str) -> Result<PolicyReport, String> {
+fn install(
+    app_data_dir: &Path,
+    body: &str,
+    requested: Option<&str>,
+) -> Result<PolicyReport, String> {
     let home = home_dir();
     let base = config_base();
     let browsers = candidates(&home, &base);
+    let labels: Vec<String> = browsers
+        .iter()
+        .map(|candidate| candidate.label.to_string())
+        .collect();
+    let selected = choose_label(&labels, requested)?;
+    let candidate = browsers
+        .into_iter()
+        .find(|candidate| candidate.label == selected)
+        .ok_or_else(|| "browser selection failed".to_string())?;
     let mut report = PolicyReport::default();
 
-    if browsers.is_empty() {
-        report.warnings.push(
-            "No Chromium browser was found. Install Chrome, Chromium, Edge, Brave or Vivaldi, then run this again."
-                .to_string(),
-        );
-        return Ok(report);
-    }
-
-    let dirs = discover_dirs(&browsers, app_data_dir);
-    let mut written: Vec<(&Candidate, PathBuf)> = Vec::new();
-    let mut pending: Vec<(&Candidate, PathBuf)> = Vec::new();
-    for (candidate, targets) in browsers.iter().zip(dirs) {
-        for dir in targets {
-            match write_direct(&dir, body) {
-                Ok(_) => written.push((candidate, dir)),
-                Err(_) => pending.push((candidate, dir)),
+    // Only the selected browser's known policy directories are used. No
+    // headless browser is started to discover them, and no other browser's
+    // policy is written.
+    let dirs = candidate.fallback_dirs.clone();
+    let mut written_dir: Option<PathBuf> = None;
+    let mut pending: Vec<PathBuf> = Vec::new();
+    for dir in &dirs {
+        match write_direct(dir, body) {
+            Ok(_) => {
+                if written_dir.is_none() {
+                    written_dir = Some(dir.clone());
+                }
             }
+            Err(_) => pending.push(dir.clone()),
         }
     }
 
+    let mut failure = String::new();
     if !pending.is_empty() {
         let targets: Vec<(&str, &Path)> = pending
             .iter()
-            .map(|(candidate, dir)| (candidate.label, dir.as_path()))
+            .map(|dir| (candidate.label, dir.as_path()))
             .collect();
         match write_elevated(app_data_dir, &targets, body) {
             Ok(()) => {
                 report.elevated = true;
-                written.extend(
-                    pending
-                        .iter()
-                        .map(|(candidate, dir)| (*candidate, dir.clone())),
-                );
-            }
-            Err(error) => {
-                for (candidate, dir) in &pending {
-                    report.browsers.push(BrowserInstall {
-                        label: candidate.label.to_string(),
-                        policy_path: dir.display().to_string(),
-                        status: InstallState::Failed,
-                        detail: error.clone(),
-                        launcher: Some(candidate.binary.display().to_string()),
-                        version: None,
-                    });
+                if written_dir.is_none() {
+                    written_dir = pending.first().cloned();
                 }
             }
+            Err(error) => failure = error,
         }
     }
 
-    let mut seen = std::collections::HashSet::new();
-    for (candidate, dir) in &written {
-        let path = dir.display().to_string();
-        if !seen.insert(path.clone()) {
-            continue;
-        }
+    if let Some(dir) = written_dir {
         report.browsers.push(BrowserInstall {
             label: candidate.label.to_string(),
-            policy_path: path,
+            policy_path: dir.display().to_string(),
             status: InstallState::Installed,
             detail: String::new(),
             launcher: Some(candidate.binary.display().to_string()),
             version: None,
         });
-    }
-
-    let latest = latest_version();
-    for (candidate, _) in &written {
-        purge_stale_for(
-            &mut report.updated,
-            candidate.label,
-            &candidate.roots(&base),
-            latest,
-        );
+    } else {
+        let path = dirs
+            .first()
+            .map(|dir| dir.display().to_string())
+            .unwrap_or_default();
+        report.browsers.push(BrowserInstall {
+            label: candidate.label.to_string(),
+            policy_path: path,
+            status: InstallState::Failed,
+            detail: if failure.is_empty() {
+                "the policy file could not be written".to_string()
+            } else {
+                failure
+            },
+            launcher: Some(candidate.binary.display().to_string()),
+            version: None,
+        });
     }
 
     if report
@@ -1129,46 +1074,34 @@ fn install(app_data_dir: &Path, body: &str) -> Result<PolicyReport, String> {
         .iter()
         .any(|entry| entry.status == InstallState::Installed)
     {
+        let latest = latest_version();
+        purge_stale_for(
+            &mut report.updated,
+            candidate.label,
+            &candidate.roots(&base),
+            latest,
+        );
         let updated_any = !report.updated.is_empty();
-        let opened = open_preferred(&mut report, updated_any);
-        let watch_label = match &opened {
-            Opened::Launched(label) | Opened::AlreadyRunning(label) => Some(label.clone()),
-            Opened::None => None,
-        };
-
-        let mut watch: Vec<&Candidate> = Vec::new();
-        for (candidate, _) in &written {
-            let selected = watch_label
-                .as_deref()
-                .map(|label| label == candidate.label)
-                .unwrap_or(false);
-            if selected || watch_label.is_none() {
-                watch.push(candidate);
-            }
-        }
-        watch.retain(|candidate| {
-            !candidate.profile_names.is_empty() || !candidate.extra_roots.is_empty()
-        });
+        let launcher = candidate.binary.display().to_string();
+        let opened = open_selected(&mut report, candidate.label, &launcher, updated_any);
 
         // The browser profile is the only honest proof: the policy file alone
         // says we wrote something, not that the browser read it.
-        let targets: Vec<(String, Vec<PathBuf>)> = watch
-            .iter()
-            .map(|candidate| (candidate.label.to_string(), candidate.roots(&base)))
-            .collect();
+        let targets = vec![(candidate.label.to_string(), candidate.watch_roots(&base))];
         let applied = wait_for_extension(&targets, std::time::Duration::from_secs(8));
-
-        for entry in report.browsers.iter_mut() {
-            if let Some(version) = applied.get(entry.label.as_str()) {
+        if let Some(version) = applied.get(candidate.label) {
+            if let Some(entry) = report.browsers.first_mut() {
                 entry.version = Some(version.clone());
             }
         }
 
-        if !watch.is_empty() && !report.browsers.iter().any(|entry| entry.version.is_some()) {
-            let unpacked = watch.iter().find(|candidate| {
-                extension_location(&candidate.roots(&base), CHROME_EXTENSION_ID) == Some(4)
-            });
-            if let Some(candidate) = unpacked {
+        if report
+            .browsers
+            .first()
+            .and_then(|entry| entry.version.as_ref())
+            .is_none()
+        {
+            if extension_location(&candidate.roots(&base), CHROME_EXTENSION_ID) == Some(4) {
                 report.warnings.push(format!(
                     "An unpacked copy of the extension is loaded in {}. Remove it from chrome://extensions, then add it again so the signed build can take over.",
                     candidate.label
@@ -1278,106 +1211,134 @@ fn profile_roots_for(label: &str) -> Vec<PathBuf> {
 }
 
 #[cfg(target_os = "windows")]
-fn install(_app_data_dir: &Path, _body: &str) -> Result<PolicyReport, String> {
-    let mut report = PolicyReport::default();
-    for (label, key, exe) in WINDOWS_BROWSERS {
-        let installed = (!exe.is_empty() && Path::new(exe).is_file())
-            || std::env::var_os("LOCALAPPDATA")
-                .map(|base| PathBuf::from(base).join(label).is_dir())
-                .unwrap_or(false);
-        if !installed {
-            continue;
-        }
-        let root = format!(r"HKCU\{key}\{CHROME_EXTENSION_ID}");
-        let mut ok = true;
-        for (name, value) in [
-            ("installation_mode", "force_installed"),
-            ("update_url", UPDATE_URL),
-            ("toolbar_pin", "force_pinned"),
-        ] {
-            let mut command = Command::new("reg");
-            command
-                .args(["add", &root, "/v", name, "/t", "REG_SZ", "/d", value, "/f"])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
-            {
-                use std::os::windows::process::CommandExt;
-                command.creation_flags(0x0800_0000);
-            }
-            ok &= command
-                .status()
-                .map(|status| status.success())
-                .unwrap_or(false);
-        }
-        report.browsers.push(BrowserInstall {
-            label: label.to_string(),
-            policy_path: root,
-            status: if ok {
-                InstallState::Installed
-            } else {
-                InstallState::Failed
-            },
-            detail: if ok {
-                String::new()
-            } else {
-                "the registry key could not be written".to_string()
-            },
-            launcher: (!exe.is_empty()).then(|| exe.to_string()),
-            version: None,
-        });
+fn windows_browser_installed(label: &str, exe: &str) -> bool {
+    if !exe.is_empty() && Path::new(exe).is_file() {
+        return true;
     }
+    let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) else {
+        return false;
+    };
+    let (relative_exe, relative_data) = match label {
+        "Google Chrome" => (
+            r"Google\Chrome\Application\chrome.exe",
+            r"Google\Chrome\User Data",
+        ),
+        "Microsoft Edge" => (
+            r"Microsoft\Edge\Application\msedge.exe",
+            r"Microsoft\Edge\User Data",
+        ),
+        "Brave" => (
+            r"BraveSoftware\Brave-Browser\Application\brave.exe",
+            r"BraveSoftware\Brave-Browser\User Data",
+        ),
+        "Vivaldi" => (r"Vivaldi\Application\vivaldi.exe", r"Vivaldi\User Data"),
+        "Chromium" => (r"Chromium\Application\chrome.exe", r"Chromium\User Data"),
+        _ => return false,
+    };
+    local.join(relative_exe).is_file() || local.join(relative_data).is_dir()
+}
 
-    if report.browsers.is_empty() {
-        report
-            .warnings
-            .push("No Chromium browser was found in the usual install folders.".to_string());
-        return Ok(report);
-    }
-
-    let latest = latest_version();
-    for entry in report
-        .browsers
+#[cfg(target_os = "windows")]
+pub fn detected_labels() -> Vec<String> {
+    let labels: Vec<String> = WINDOWS_BROWSERS
         .iter()
-        .filter(|entry| entry.status == InstallState::Installed)
-    {
+        .filter(|(label, _, exe)| windows_browser_installed(label, exe))
+        .map(|(label, _, _)| (*label).to_string())
+        .collect();
+    ordered_labels(&labels)
+}
+
+#[cfg(target_os = "windows")]
+fn install(
+    _app_data_dir: &Path,
+    _body: &str,
+    requested: Option<&str>,
+) -> Result<PolicyReport, String> {
+    let labels: Vec<String> = WINDOWS_BROWSERS
+        .iter()
+        .filter(|(label, _, exe)| windows_browser_installed(label, exe))
+        .map(|(label, _, _)| (*label).to_string())
+        .collect();
+    let selected = choose_label(&labels, requested)?;
+    let (label, key, exe) = WINDOWS_BROWSERS
+        .iter()
+        .find(|(label, _, _)| *label == selected)
+        .copied()
+        .ok_or_else(|| "browser selection failed".to_string())?;
+    let mut report = PolicyReport::default();
+
+    let root = format!(r"HKCU\{key}\{CHROME_EXTENSION_ID}");
+    let mut ok = true;
+    for (name, value) in [
+        ("installation_mode", "force_installed"),
+        ("update_url", UPDATE_URL),
+        ("toolbar_pin", "force_pinned"),
+    ] {
+        let mut command = Command::new("reg");
+        command
+            .args(["add", &root, "/v", name, "/t", "REG_SZ", "/d", value, "/f"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000);
+        }
+        ok &= command
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false);
+    }
+    report.browsers.push(BrowserInstall {
+        label: label.to_string(),
+        policy_path: root,
+        status: if ok {
+            InstallState::Installed
+        } else {
+            InstallState::Failed
+        },
+        detail: if ok {
+            String::new()
+        } else {
+            "the registry key could not be written".to_string()
+        },
+        launcher: (!exe.is_empty()).then(|| exe.to_string()),
+        version: None,
+    });
+
+    if ok {
+        let latest = latest_version();
         purge_stale_for(
             &mut report.updated,
-            &entry.label,
-            &profile_roots_for(&entry.label),
+            label,
+            &profile_roots_for(label),
             latest,
         );
-    }
-
-    if report
-        .browsers
-        .iter()
-        .any(|entry| entry.status == InstallState::Installed)
-    {
         let updated_any = !report.updated.is_empty();
-        let opened = open_preferred(&mut report, updated_any);
-        let watch: Vec<(String, Vec<PathBuf>)> = match &opened {
-            Opened::Launched(label) | Opened::AlreadyRunning(label) => {
-                vec![(label.clone(), profile_roots_for(label))]
-            }
-            Opened::None => report
-                .browsers
-                .iter()
-                .filter(|entry| entry.status == InstallState::Installed)
-                .map(|entry| (entry.label.clone(), profile_roots_for(&entry.label)))
-                .collect(),
+        let opened = if !exe.is_empty() {
+            open_selected(&mut report, label, exe, updated_any)
+        } else {
+            Opened::None
         };
-        let watch: Vec<(String, Vec<PathBuf>)> = watch
-            .into_iter()
-            .filter(|(_, roots)| !roots.is_empty())
-            .collect();
+        let roots = profile_roots_for(label);
+        let watch: Vec<(String, Vec<PathBuf>)> = if roots.is_empty() {
+            Vec::new()
+        } else {
+            vec![(label.to_string(), roots)]
+        };
         let applied = wait_for_extension(&watch, std::time::Duration::from_secs(8));
-        for entry in report.browsers.iter_mut() {
-            if let Some(version) = applied.get(&entry.label) {
+        if let Some(version) = applied.get(label) {
+            if let Some(entry) = report.browsers.first_mut() {
                 entry.version = Some(version.clone());
             }
         }
-        if !watch.is_empty() && !report.browsers.iter().any(|entry| entry.version.is_some()) {
+        if !watch.is_empty()
+            && report
+                .browsers
+                .first()
+                .and_then(|entry| entry.version.as_ref())
+                .is_none()
+        {
             report.warnings.push(match &opened {
                 Opened::AlreadyRunning(label) => format!(
                     "{label} is open but has not loaded the extension yet. Check chrome://extensions, then restart {label} once."
@@ -1474,63 +1435,72 @@ fn payload(domain: &str, settings: &str) -> String {
 }
 
 #[cfg(target_os = "macos")]
-fn install(app_data_dir: &Path, _body: &str) -> Result<PolicyReport, String> {
-    use std::fmt::Write as _;
+const MAC_BROWSERS: [(&str, &str, &str); 4] = [
+    (
+        "Google Chrome",
+        "com.google.Chrome",
+        "/Applications/Google Chrome.app",
+    ),
+    (
+        "Microsoft Edge",
+        "com.microsoft.Edge",
+        "/Applications/Microsoft Edge.app",
+    ),
+    (
+        "Brave",
+        "com.brave.Browser",
+        "/Applications/Brave Browser.app",
+    ),
+    (
+        "Vivaldi",
+        "com.vivaldi.Vivaldi",
+        "/Applications/Vivaldi.app",
+    ),
+];
 
+#[cfg(target_os = "macos")]
+pub fn detected_labels() -> Vec<String> {
+    let labels: Vec<String> = MAC_BROWSERS
+        .iter()
+        .filter(|(_, _, app)| Path::new(app).exists())
+        .map(|(label, _, _)| (*label).to_string())
+        .collect();
+    ordered_labels(&labels)
+}
+
+#[cfg(target_os = "macos")]
+fn install(
+    app_data_dir: &Path,
+    _body: &str,
+    requested: Option<&str>,
+) -> Result<PolicyReport, String> {
     let mut report = PolicyReport::default();
-    let browsers = [
-        (
-            "Google Chrome",
-            "com.google.Chrome",
-            "/Applications/Google Chrome.app",
-        ),
-        (
-            "Microsoft Edge",
-            "com.microsoft.Edge",
-            "/Applications/Microsoft Edge.app",
-        ),
-        (
-            "Brave",
-            "com.brave.Browser",
-            "/Applications/Brave Browser.app",
-        ),
-        (
-            "Vivaldi",
-            "com.vivaldi.Vivaldi",
-            "/Applications/Vivaldi.app",
-        ),
-    ];
+    let labels: Vec<String> = MAC_BROWSERS
+        .iter()
+        .filter(|(_, _, app)| Path::new(app).exists())
+        .map(|(label, _, _)| (*label).to_string())
+        .collect();
+    let selected = choose_label(&labels, requested)?;
+    let (label, domain, _app) = MAC_BROWSERS
+        .iter()
+        .find(|(label, _, _)| *label == selected)
+        .copied()
+        .ok_or_else(|| "browser selection failed".to_string())?;
 
     let settings = format!(
         "<dict><key>ExtensionSettings</key><dict><key>{CHROME_EXTENSION_ID}</key><dict><key>installation_mode</key><string>force_installed</string><key>update_url</key><string>{UPDATE_URL}</string><key>toolbar_pin</key><string>force_pinned</string></dict></dict></dict>"
     );
-
-    let mut payloads = String::new();
     let latest = latest_version();
-    for (label, domain, app) in browsers {
-        if !Path::new(app).exists() {
-            continue;
-        }
-        let roots = profile_roots_for(label);
-        purge_stale_for(&mut report.updated, label, &roots, latest);
-        let _ = write!(payloads, "{}", payload(domain, &settings));
-        report.browsers.push(BrowserInstall {
-            label: label.to_string(),
-            policy_path: format!("/Library/Managed Preferences/{domain}"),
-            status: InstallState::Pending,
-            detail: "Approve the profile in System Settings, then reopen the browser.".to_string(),
-            launcher: launcher_for(label).map(str::to_string),
-            version: installed_in(&roots, CHROME_EXTENSION_ID),
-        });
-    }
-
-    if report.browsers.is_empty() {
-        report.warnings.push(
-            "No supported browser was found in /Applications. Install Chrome, Edge or Brave first."
-                .to_string(),
-        );
-        return Ok(report);
-    }
+    let roots = profile_roots_for(label);
+    purge_stale_for(&mut report.updated, label, &roots, latest);
+    report.browsers.push(BrowserInstall {
+        label: label.to_string(),
+        policy_path: format!("/Library/Managed Preferences/{domain}"),
+        status: InstallState::Pending,
+        detail: "Approve the profile in System Settings, then reopen the browser.".to_string(),
+        launcher: launcher_for(label).map(str::to_string),
+        version: installed_in(&roots, CHROME_EXTENSION_ID),
+    });
 
     let file = app_data_dir.join("zylra-extension.mobileconfig");
     let profile = format!(
@@ -1544,14 +1514,15 @@ fn install(app_data_dir: &Path, _body: &str) -> Result<PolicyReport, String> {
   <key>PayloadVersion</key><integer>1</integer>
   <key>PayloadDisplayName</key><string>Zylra browser extension</string>
   <key>PayloadOrganization</key><string>Zylra</string>
-  <key>PayloadDescription</key><string>Installs and pins the Zylra extension in Chrome, Edge, Brave and Vivaldi.</string>
+  <key>PayloadDescription</key><string>Installs and pins the Zylra extension in {label}.</string>
   <key>PayloadContent</key>
   <array>
-{payloads}  </array>
+{payload}  </array>
 </dict>
 </plist>
 "#,
-        uuid = uuid()
+        uuid = uuid(),
+        payload = payload(domain, &settings)
     );
 
     std::fs::write(&file, profile).map_err(|error| format!("cannot write the profile: {error}"))?;
@@ -1667,9 +1638,21 @@ pub fn installed_versions(force: bool) -> Vec<BrowserExtension> {
     fresh
 }
 
+/// Resolves the single browser an install should target: the explicit choice
+/// when installed, otherwise Chrome, then Brave, then another Chromium build.
+/// Both the native-host registration and the policy write use this label so
+/// they never configure different browsers.
+pub fn select_browser(requested: Option<&str>) -> Result<String, String> {
+    let labels = detected_labels();
+    choose_label(&labels, requested)
+}
+
 /// Entry point used by the command.
-pub fn install_policy(app_data_dir: &Path) -> Result<PolicyReport, String> {
-    let report = install(app_data_dir, &policy_json());
+pub fn install_policy(
+    app_data_dir: &Path,
+    requested: Option<&str>,
+) -> Result<PolicyReport, String> {
+    let report = install(app_data_dir, &policy_json(), requested);
     // The profile scan is cached for 15 s; the install just changed it.
     invalidate_installed_cache();
     report
@@ -1874,5 +1857,39 @@ mod tests {
         let _ = std::fs::remove_dir_all(&scratch);
         let version = found.get("Test").expect("extension installed from policy");
         assert!(!version.is_empty());
+    }
+
+    fn labels(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| (*value).to_string()).collect()
+    }
+
+    #[test]
+    fn automatic_selection_prefers_chrome_then_brave() {
+        let all = labels(&["Vivaldi", "Microsoft Edge", "Brave", "Google Chrome"]);
+        assert_eq!(choose_label(&all, None).unwrap(), "Google Chrome");
+
+        let without_chrome = labels(&["Vivaldi", "Chromium", "Brave"]);
+        assert_eq!(choose_label(&without_chrome, None).unwrap(), "Brave");
+
+        let only_others = labels(&["Vivaldi", "Chromium", "Microsoft Edge"]);
+        assert_eq!(choose_label(&only_others, None).unwrap(), "Chromium");
+    }
+
+    #[test]
+    fn explicit_browser_choice_wins_and_is_validated() {
+        let all = labels(&["Google Chrome", "Brave", "Microsoft Edge"]);
+        assert_eq!(choose_label(&all, Some("Brave")).unwrap(), "Brave");
+        assert_eq!(choose_label(&all, Some("edge")).unwrap(), "Microsoft Edge");
+        assert_eq!(choose_label(&all, Some("chrome")).unwrap(), "Google Chrome");
+
+        let error = choose_label(&all, Some("Vivaldi")).unwrap_err();
+        assert!(error.contains("Vivaldi"));
+        assert!(choose_label(&[], None).is_err());
+    }
+
+    #[test]
+    fn detected_labels_are_ordered_with_the_default_first() {
+        let ordered = ordered_labels(&labels(&["Vivaldi", "Brave", "Google Chrome"]));
+        assert_eq!(ordered, labels(&["Google Chrome", "Brave", "Vivaldi"]));
     }
 }

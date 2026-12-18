@@ -47,6 +47,7 @@ export function ExtensionView({
   const [manualPath, setManualPath] = useState("");
   const [setup, setSetup] = useState<BrowserSetupReport | null>(null);
   const [adding, setAdding] = useState(false);
+  const [browserChoice, setBrowserChoice] = useState("");
 
   // Background polls pass force=false and spawn no process (D12); only the
   // manual "Check again" button rescans the process list and shows Loading.
@@ -95,7 +96,7 @@ export function ExtensionView({
   const addToBrowser = useCallback(async () => {
     setAdding(true);
     try {
-      const result = await api.installBrowserExtension();
+      const result = await api.installBrowserExtension(browserChoice || undefined);
       setSetup(result);
       const written = result.policy.browsers.filter(
         (entry) => entry.status === "installed",
@@ -130,7 +131,7 @@ export function ExtensionView({
     } finally {
       setAdding(false);
     }
-  }, [notify, refresh, t]);
+  }, [browserChoice, notify, refresh, t]);
 
   const connected = status?.connected ?? false;
   const installed = status?.hostInstalled ?? false;
@@ -149,6 +150,11 @@ export function ExtensionView({
     [notify, t],
   );
   const clients = status?.clients ?? 0;
+  const availableBrowsers = status?.availableBrowsers ?? [];
+  const defaultBrowser = status?.defaultBrowser ?? availableBrowsers[0] ?? "";
+  const activeBrowserChoice = availableBrowsers.includes(browserChoice)
+    ? browserChoice
+    : "";
   const installedList = status?.installed ?? [];
   const installedDetail = installedList
     .map((entry) => `${entry.label} ${entry.version}`)
@@ -192,6 +198,26 @@ export function ExtensionView({
           </div>
         </div>
         <div className="extension-hero-actions">
+          {availableBrowsers.length > 1 && (
+            <select
+              className="text-input extension-browser-select"
+              aria-label={t("extensionBrowserPick")}
+              value={activeBrowserChoice}
+              onChange={(event) => setBrowserChoice(event.target.value)}
+              disabled={adding || installing}
+            >
+              <option value="">
+                {defaultBrowser
+                  ? t("extensionBrowserAuto", { browser: defaultBrowser })
+                  : t("extensionBrowserAutoNone")}
+              </option>
+              {availableBrowsers.map((browser) => (
+                <option key={browser} value={browser}>
+                  {browser}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             type="button"
             className="btn primary small"

@@ -710,7 +710,7 @@ fn add_urls_inner(
                 url_text.clone(),
                 String::new(),
                 String::new(),
-                String::new(),
+                db::PLAYLIST_PENDING_ID.to_string(),
                 &engine,
                 category,
                 &batch_id,
@@ -887,69 +887,128 @@ fn requeue_from_row(
 }
 
 fn spawn_playlist_expansion(app: AppHandle, state: AppState, id: i64, url: String) {
-    tauri::async_runtime::spawn(async move {
-        let app_data_dir = state.app_data_dir.clone();
-        let probe_url = url.clone();
-        let (playlist_title, entries) = tauri::async_runtime::spawn_blocking(move || {
-            ytdlp::resolve_ytdlp(&app_data_dir)
-                .map(|binary| ytdlp::probe_playlist_with_title(&binary, &probe_url))
-                .unwrap_or_default()
-        })
-        .await
-        .unwrap_or_default();
-
-        let row = match state.db.get_queue_row(id) {
-            Ok(Some(row)) => row,
-            _ => return,
+    // Only one expansion may run for a placeholder. A quick pause/resume can
+    // queue the same row again while the previous probe is still in flight.
+    {
+        let Ok(mut active) = state.playlist_expansions.lock() else {
+            return;
         };
-        if row.status != "expanding" {
-            emit_queue(&app);
+        if !active.insert(id) {
             return;
         }
-
-        if entries.len() > 1 {
-            let mut inserted = 0_usize;
-            for entry in entries {
-                let entry_url = entry.url.clone();
-                if state
-                    .db
-                    .find_duplicate_url(&entry_url)
-                    .ok()
-                    .flatten()
-                    .is_some()
-                {
-                    continue;
-                }
-                let item = requeue_from_row(
-                    &row,
-                    entry.url,
-                    entry.title,
-                    entry.extractor,
-                    entry.video_id,
-                    playlist_title.clone(),
-                );
-                if state.db.insert_queue(&item).is_ok() {
-                    inserted += 1;
-                }
+    }
+    tauri::async_runtime::spawn(async move {
+        loop {
+            expand_playlist(&app, &state, id, url.clone()).await;
+            // A pause/resume can re-arm the placeholder while this probe is
+            // running. Finish that request before releasing the guard so the
+            // row can never be left in `expanding` with no task behind it.
+            let rearmed = state
+                .db
+                .get_queue_row(id)
+                .ok()
+                .flatten()
+                .is_some_and(|row| {
+                    row.status == "expanding" && row.video_id == db::PLAYLIST_PENDING_ID
+                });
+            if !rearmed {
+                break;
             }
-            if inserted > 0 {
-                let _ = state.db.delete_queue(id);
-            } else {
-                let _ = state.db.mark_queued(id);
-            }
-            if inserted > 0 {
-                if let Err(error) =
-                    crate::archive::on_playlist_expanded(&app, &state, &row, inserted)
-                {
-                    eprintln!("archive expansion update failed for queue item {id}: {error}");
-                }
-            }
-        } else {
-            let _ = state.db.mark_queued(id);
+        }
+        if let Ok(mut active) = state.playlist_expansions.lock() {
+            active.remove(&id);
         }
         emit_queue(&app);
         state.scheduler.notify_one();
     });
+}
+
+async fn expand_playlist(app: &AppHandle, state: &AppState, id: i64, url: String) {
+    let app_data_dir = state.app_data_dir.clone();
+    let probe_url = url.clone();
+    let (playlist_title, entries) = tauri::async_runtime::spawn_blocking(move || {
+        ytdlp::resolve_ytdlp(&app_data_dir)
+            .map(|binary| ytdlp::probe_playlist_with_title(&binary, &probe_url))
+            .unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default();
+
+    let row = match state.db.get_queue_row(id) {
+        Ok(Some(row)) => row,
+        _ => return,
+    };
+    // A pause leaves the placeholder paused with its marker intact so the
+    // scheduler re-runs expansion on resume instead of downloading the whole
+    // playlist in one yt-dlp process.
+    if row.status != "expanding" || row.video_id != db::PLAYLIST_PENDING_ID {
+        return;
+    }
+
+    if entries.len() > 1 {
+        let total_entries = entries.len();
+        let mut inserted = 0_usize;
+        let mut duplicates = 0_usize;
+        let mut last_error: Option<String> = None;
+        for entry in entries {
+            let entry_url = entry.url.clone();
+            if state
+                .db
+                .find_duplicate_url(&entry_url)
+                .ok()
+                .flatten()
+                .is_some()
+            {
+                duplicates += 1;
+                continue;
+            }
+            let item = requeue_from_row(
+                &row,
+                entry.url,
+                entry.title,
+                entry.extractor,
+                entry.video_id,
+                playlist_title.clone(),
+            );
+            match state.db.insert_queue(&item) {
+                Ok(_) => inserted += 1,
+                Err(error) if error.contains("UNIQUE constraint failed") => duplicates += 1,
+                Err(error) => last_error = Some(error),
+            }
+        }
+        if inserted > 0 {
+            let _ = state.db.delete_queue(id);
+            if let Err(error) = crate::archive::on_playlist_expanded(app, state, &row, inserted) {
+                eprintln!("archive expansion update failed for queue item {id}: {error}");
+            }
+        } else if let Some(error) = last_error {
+            let _ = state
+                .db
+                .mark_error(id, &format!("could not add playlist items: {error}"));
+        } else {
+            // Every entry is already queued or in history. Remove the
+            // placeholder instead of leaving it queued, which would make
+            // yt-dlp download the entire playlist again with --yes-playlist.
+            let _ = state.db.delete_queue(id);
+            if duplicates == total_entries {
+                let _ = app.emit(
+                    "playlist-duplicates",
+                    serde_json::json!({ "count": duplicates }),
+                );
+            }
+        }
+    } else {
+        // Single videos (or a failed enumeration) continue as one ordinary row.
+        // Clear the marker first so the scheduler never loops back into
+        // expansion for this item.
+        if let Err(error) = state.db.clear_playlist_pending(id) {
+            let _ = state
+                .db
+                .mark_error(id, &format!("cannot prepare playlist item: {error}"));
+            return;
+        }
+        let _ = state.db.mark_queued(id);
+    }
 }
 
 #[tauri::command]
@@ -1050,9 +1109,13 @@ pub fn pause_download(app: AppHandle, state: State<'_, AppState>, id: i64) -> Re
         .ok_or_else(|| "download not found".to_string())?;
     match row.status.as_str() {
         status if db::pausable(status) => {
+            // Mark paused before signaling the worker. Both the yt-dlp and IDM
+            // workers re-check the stored status before they start writing, so
+            // a pause that lands while the process is still starting cannot be
+            // lost and leave an orphan download running in the background.
+            state.db.mark_paused(id)?;
             cancel_idm(&state, id);
             kill_child(&state, id);
-            state.db.mark_paused(id)?;
             emit_queue(&app);
             Ok(())
         }
@@ -1089,6 +1152,7 @@ pub fn retry_download(app: AppHandle, state: State<'_, AppState>, id: i64) -> Re
         .ok_or_else(|| "download not found".to_string())?;
     if row.status == "error" || row.status == "canceled" {
         state.db.mark_retry(id)?;
+        state.scheduler.notify_one();
         emit_queue(&app);
         Ok(())
     } else {
@@ -1201,9 +1265,9 @@ pub fn pause_all_internal(app: &AppHandle, state: &AppState) -> Result<usize, St
     let mut paused = 0;
     for item in items {
         if db::pausable(&item.status) {
+            state.db.mark_paused(item.id)?;
             cancel_idm(state, item.id);
             kill_child(state, item.id);
-            state.db.mark_paused(item.id)?;
             paused += 1;
         }
     }
@@ -1220,7 +1284,10 @@ pub fn resume_all_internal(app: &AppHandle, state: &AppState) -> Result<usize, S
     let items = state.db.list_queue()?;
     let mut resumed = 0;
     for item in items {
-        if db::resume_target(&item.status).is_some() {
+        // "Resume all" only brings paused transfers back. Failed and canceled
+        // rows stay visible as errors until the user retries them explicitly,
+        // so a bulk resume never silently restarts a known-bad download.
+        if item.status == "paused" {
             state.db.mark_queued(item.id)?;
             resumed += 1;
         }
@@ -1578,6 +1645,19 @@ pub fn start_scheduler(app: AppHandle, state: AppState) {
                 if running_snapshot.contains(&id) {
                     continue;
                 }
+                let Some(row) = state.db.get_queue_row(id).ok().flatten() else {
+                    continue;
+                };
+                if row.video_id == db::PLAYLIST_PENDING_ID {
+                    // A placeholder restored from a previous run or resumed
+                    // after a pause must expand again; sending it to yt-dlp
+                    // would download the whole playlist as a single item.
+                    if state.db.mark_expanding(id).is_ok() {
+                        emit_queue(&app);
+                        spawn_playlist_expansion(app.clone(), state.clone(), id, row.url);
+                    }
+                    continue;
+                }
                 if state.db.mark_downloading(id).is_err() {
                     continue;
                 }
@@ -1600,11 +1680,14 @@ pub fn start_scheduler(app: AppHandle, state: AppState) {
                     // Archiving starts only once the whole batch settled; the
                     // check is a no-op for items that are not packaging.
                     crate::archive::on_download_finished(&app, &state, id);
-                    if let Ok(mut running) = state.running.lock() {
-                        running.remove(&id);
-                    }
+                    // Clear the cancel flag before releasing the running slot;
+                    // releasing it first would let the scheduler start a
+                    // resumed job whose fresh cancel flag we then delete.
                     if let Ok(mut cancels) = state.idm_cancels.lock() {
                         cancels.remove(&id);
+                    }
+                    if let Ok(mut running) = state.running.lock() {
+                        running.remove(&id);
                     }
                     emit_queue(&app);
                     state.scheduler.notify_one();
@@ -1684,9 +1767,29 @@ async fn run_idm(
         Some(settings.proxy.as_str())
     };
     let client = idm_engine::build_client_with_proxy(proxy)?;
+    // Register the cancel flag before the network probe. A pause or removal
+    // that lands while the probe is still in flight must be remembered so the
+    // download never starts afterwards for a paused or deleted row.
+    let cancel = Arc::new(AtomicBool::new(false));
+    if let Ok(mut cancels) = state.idm_cancels.lock() {
+        cancels.insert(id, cancel.clone());
+    }
     // The preview already asked once; reuse it so the first byte does not wait
     // behind metadata the app already knows.
     let probe = idm_engine::probe_or_start(&client, &row.url).await;
+    let still_wanted = !cancel.load(Ordering::Relaxed)
+        && state
+            .db
+            .get_queue_row(id)
+            .ok()
+            .flatten()
+            .is_some_and(|current| current.status == "downloading");
+    if !still_wanted {
+        if let Ok(mut cancels) = state.idm_cancels.lock() {
+            cancels.remove(&id);
+        }
+        return Ok(());
+    }
 
     let file_name = if row.template.contains("%(") {
         probe.file_name.clone()
@@ -1727,11 +1830,6 @@ async fn run_idm(
         state.db.clear_segments(id)?;
         idm_engine::cleanup_segment_parts(&dest, &resume).await;
         resume.clear();
-    }
-
-    let cancel = Arc::new(AtomicBool::new(false));
-    if let Ok(mut cancels) = state.idm_cancels.lock() {
-        cancels.insert(id, cancel.clone());
     }
 
     let expected = if row.expected_sha256.trim().is_empty() {
@@ -1881,8 +1979,8 @@ fn looks_final_media(path: &Path) -> bool {
     )
 }
 
-fn salvage_completed_file(row: &crate::models::QueueRow, saw_final: bool) -> Option<PathBuf> {
-    if !saw_final {
+fn salvage_completed_file(row: &crate::models::QueueRow, produced_final: bool) -> Option<PathBuf> {
+    if !produced_final {
         let finished = row.total_bytes > 0 && row.downloaded_bytes >= row.total_bytes;
         if !finished {
             return None;
@@ -1992,14 +2090,32 @@ fn run_ytdlp_with_cache(
             .map_err(|_| "child process lock poisoned".to_string())?;
         children.insert(id, child_handle.clone());
     }
+    // Close the race where a pause or removal lands between the initial status
+    // check and the child becoming visible to `kill_child`.
+    let still_active = state
+        .db
+        .get_queue_row(id)
+        .ok()
+        .flatten()
+        .is_some_and(|current| current.status == "downloading");
+    if !still_active {
+        kill_child(state, id);
+        if let Ok(mut children) = state.children.lock() {
+            children.remove(&id);
+        }
+        return Ok(());
+    }
 
     let db = state.db.clone();
     let app_for_stdout = app.clone();
     let saw_final = Arc::new(AtomicBool::new(false));
     let saw_final_writer = saw_final.clone();
+    let saw_postprocess = Arc::new(AtomicBool::new(false));
+    let saw_postprocess_writer = saw_postprocess.clone();
     let stdout_thread = thread::spawn(move || {
         let reader = BufReader::new(stdout);
         let mut last_emit = Instant::now() - Duration::from_secs(1);
+        let mut aggregator = ytdlp::ProgressAggregator::new();
         for line in reader.lines().map_while(Result::ok) {
             if let Some(metadata) = ytdlp::parse_metadata_line(&line) {
                 let _ = db.update_metadata_extended(
@@ -2011,8 +2127,20 @@ fn run_ytdlp_with_cache(
                 );
                 continue;
             }
+            if let Some(plan) = ytdlp::parse_plan_line(&line) {
+                aggregator.set_plan(plan);
+                continue;
+            }
             if let Some(path) = ytdlp::parse_file_line(&line) {
                 saw_final_writer.store(true, Ordering::Relaxed);
+                let _ = db.set_file_path(id, &path);
+                continue;
+            }
+            if let Some(path) = ytdlp::parse_postprocess_file_line(&line) {
+                // Post-processing produced the final media path. Keep it even
+                // when a later step (cover embedding) aborts the process; it is
+                // only reported complete after salvage verifies the bytes.
+                saw_postprocess_writer.store(true, Ordering::Relaxed);
                 let _ = db.set_file_path(id, &path);
                 continue;
             }
@@ -2023,6 +2151,7 @@ fn run_ytdlp_with_cache(
             if let Some(progress) =
                 ytdlp::parse_progress_marker(&line).or_else(|| ytdlp::parse_progress_line(&line))
             {
+                let progress = aggregator.push(progress);
                 let _ = db.update_progress(id, &progress);
                 if last_emit.elapsed() >= Duration::from_millis(350) {
                     let _ = app_for_stdout.emit("queue-changed", ());
@@ -2101,7 +2230,10 @@ fn run_ytdlp_with_cache(
         emit_history(app);
         schedule_thumbnail_enrichment(app, state, id, &history_row.file_path);
         notify_complete(app, state, &history_row.title);
-    } else if let Some(path) = salvage_completed_file(&current, saw_final.load(Ordering::Relaxed)) {
+    } else if let Some(path) = salvage_completed_file(
+        &current,
+        saw_final.load(Ordering::Relaxed) || saw_postprocess.load(Ordering::Relaxed),
+    ) {
         // The media finished; only a post-processing step failed.
         let path_text = path.to_string_lossy().into_owned();
         if let Err(error) = finalize_muted_download(state, &current, &path_text) {
@@ -2211,12 +2343,16 @@ pub fn extension_status(
     // Background polls pass force=false and spawn no process (D12); only the
     // manual "Check again" sets force=true to rescan the process list.
     let installed = crate::ext_policy::installed_versions(force.unwrap_or(false));
+    let available_browsers = crate::ext_policy::detected_labels();
+    let default_browser = available_browsers.first().cloned();
     let host_source = crate::ext_install::find_host_source(&state.app_data_dir)
         .map(|path| path.to_string_lossy().to_string());
     Ok(serde_json::json!({
         "connected": clients > 0,
         "clients": clients,
         "installed": installed,
+        "availableBrowsers": available_browsers,
+        "defaultBrowser": default_browser,
         "socket": crate::ext_bridge::socket_description(&state.app_data_dir),
         "appDataDir": state.app_data_dir.to_string_lossy(),
         "extensionId": crate::ext_install::CHROME_EXTENSION_ID,
@@ -2260,27 +2396,43 @@ pub struct BrowserSetupReport {
     pub policy: crate::ext_policy::PolicyReport,
 }
 
-/// Installs the bridge and the extension, then opens the browser.
+/// Installs the bridge and the extension, then opens exactly one browser.
 ///
 /// Chrome and Edge refuse an off-store CRX unless a policy force-installs it,
-/// so this writes that policy (with `toolbar_pin: force_pinned`) for every
-/// Chromium browser it can find. Linux escalates once through pkexec; Windows
-/// writes HKCU; macOS opens a configuration profile for approval.
+/// so this writes that policy (with `toolbar_pin: force_pinned`) for the one
+/// selected browser: Chrome by default, Brave when Chrome is missing, or the
+/// user's explicit choice. No other browser is configured or started. Linux
+/// escalates once through pkexec; Windows writes HKCU; macOS opens a single
+/// configuration profile for approval.
 #[tauri::command]
 pub async fn install_browser_extension(
     state: State<'_, AppState>,
+    browser: Option<String>,
 ) -> Result<BrowserSetupReport, String> {
     let app_data_dir = state.app_data_dir.clone();
+    let browser = browser
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
     tauri::async_runtime::spawn_blocking(move || {
-        let (host, host_error) = match crate::ext_install::install(&app_data_dir, None) {
-            Ok(report) => (Some(report), None),
-            Err(error) => (None, Some(error)),
+        // Resolve the one browser before touching the machine so the host
+        // manifest and the extension policy always target the same product.
+        let selected = crate::ext_policy::select_browser(browser.as_deref());
+        let (host, host_error) = match selected.as_deref() {
+            Ok(label) => match crate::ext_install::install_for(&app_data_dir, None, Some(label)) {
+                Ok(report) => (Some(report), None),
+                Err(error) => (None, Some(error)),
+            },
+            Err(error) => (None, Some(error.clone())),
         };
-        let policy = crate::ext_policy::install_policy(&app_data_dir).unwrap_or_else(|error| {
-            crate::ext_policy::PolicyReport {
-                warnings: vec![error],
-                ..Default::default()
-            }
+        let policy = match selected.as_deref() {
+            Ok(label) => crate::ext_policy::install_policy(&app_data_dir, Some(label)),
+            Err(error) => Err(error.clone()),
+        }
+        .unwrap_or_else(|error| crate::ext_policy::PolicyReport {
+            warnings: vec![error],
+            ..Default::default()
         });
         BrowserSetupReport {
             host,

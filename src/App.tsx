@@ -6,6 +6,7 @@ import {
   listenArchiveChanged,
   listenArchiveProgress,
   listenHistoryChanged,
+  listenPlaylistDuplicates,
   listenQueueChanged,
   listenToolsUpdated,
 } from "./api";
@@ -520,6 +521,7 @@ export default function App() {
     let unlistenTools: (() => void) | undefined;
     let unlistenArchive: (() => void) | undefined;
     let unlistenArchiveProgress: (() => void) | undefined;
+    let unlistenPlaylistDuplicates: (() => void) | undefined;
     let disposed = false;
     void listenQueueChanged(() => {
       // Queue mutations only affect the queue and totals; refetching the whole
@@ -538,6 +540,29 @@ export default function App() {
     });
     void listenDownloadProgress((payload) => {
       setProgress((current) => ({ ...current, [payload.id]: payload }));
+      setTelemetry((current) => {
+        if (!current) return current;
+        let found = false;
+        const items = current.items.map((item) => {
+          if (item.id !== payload.id) return item;
+          found = true;
+          return {
+            ...item,
+            speedBps: payload.speedBps,
+            downloadedBytes: payload.downloadedBytes,
+            totalBytes: payload.totalBytes,
+            connections: payload.connectionsActive,
+          };
+        });
+        if (!found) return current;
+        return {
+          ...current,
+          items,
+          totalSpeedBps: items.reduce((sum, item) => sum + item.speedBps, 0),
+          downloadedBytes: items.reduce((sum, item) => sum + item.downloadedBytes, 0),
+          totalBytes: items.reduce((sum, item) => sum + item.totalBytes, 0),
+        };
+      });
       setSparklines((current) => {
         const series = current[payload.id] ?? [];
         return {
@@ -576,6 +601,15 @@ export default function App() {
       if (disposed) fn();
       else unlistenArchiveProgress = fn;
     });
+    void listenPlaylistDuplicates((payload) => {
+      notify(
+        "info",
+        makeT(language)("playlistAllDuplicates", { count: payload.count }),
+      );
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlistenPlaylistDuplicates = fn;
+    });
     return () => {
       disposed = true;
       unlistenQueue?.();
@@ -584,6 +618,7 @@ export default function App() {
       unlistenTools?.();
       unlistenArchive?.();
       unlistenArchiveProgress?.();
+      unlistenPlaylistDuplicates?.();
     };
   }, [refreshQueue, refreshHistory, refreshTelemetry, refreshArchives, language, notify]);
 

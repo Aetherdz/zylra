@@ -301,6 +301,10 @@ export interface ExtensionStatus {
   connected: boolean;
   clients: number;
   installed: BrowserExtension[];
+  /** Chromium browsers found on this computer, default choice first. */
+  availableBrowsers?: string[];
+  /** Browser an automatic install would pick. */
+  defaultBrowser?: string | null;
   socket: string;
   appDataDir: string;
   extensionId: string;

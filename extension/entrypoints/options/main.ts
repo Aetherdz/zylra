@@ -82,6 +82,7 @@ async function load() {
 let startingTimer: number | null = null;
 let startingSince = 0;
 let checking = false;
+let lastStatus: StatusPayload | null = null;
 
 function stopStartingPoll() {
   if (startingTimer !== null) {
@@ -91,17 +92,18 @@ function stopStartingPoll() {
 }
 
 function applyStatus(status: StatusPayload) {
+  lastStatus = status;
   const host = byId('diag-host');
   const app = byId('diag-app');
   const protocol = byId('diag-protocol');
   const error = byId('diag-error');
-  host.textContent = status.hostVersion || (status.hostMissing ? 'not installed' : '—');
+  host.textContent = status.hostVersion || (status.hostMissing ? t('notInstalled') : '—');
   app.textContent = status.appRunning
     ? status.appVersion || '—'
     : status.appStarting
       ? t('starting')
       : status.connected || status.hostPresent
-        ? 'not running'
+        ? t('notRunning')
         : '—';
   protocol.textContent = status.protocol ? `${status.protocol.min} – ${status.protocol.max}` : '—';
   error.textContent = status.lastError || '—';
@@ -154,7 +156,7 @@ notify.addEventListener('change', () => void save());
 language.addEventListener('change', () => void save());
 
 async function save() {
-  await saveSettings({
+  const next = await saveSettings({
     defaultPreset: presetSelect.value as Preset,
     defaultPlaylist: playlistSelect.value === 'all' ? 'all' : 'item',
     notifyOnComplete: notify.checked,
@@ -163,6 +165,12 @@ async function save() {
   await initI18n();
   applyDirection();
   applyText();
+  // Re-render the preset labels in the new language and keep the saved choice.
+  fillPresets();
+  presetSelect.value = next.defaultPreset;
+  playlistSelect.value = next.defaultPlaylist;
+  language.value = next.language;
+  if (lastStatus) applyStatus(lastStatus);
   saved.textContent = t('saved');
   saved.classList.add('show');
   setTimeout(() => saved.classList.remove('show'), 1600);

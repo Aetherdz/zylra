@@ -295,6 +295,7 @@ fn firefox_manifest(host_path: &str) -> serde_json::Value {
 
 /// One browser the host can be registered with.
 #[cfg(unix)]
+#[derive(Clone)]
 struct BrowserTarget {
     label: &'static str,
     /// `NativeMessagingHosts` for Chromium, `native-messaging-hosts` for Gecko.
@@ -327,6 +328,7 @@ fn chromium_profiles() -> &'static [(&'static str, &'static str)] {
         &[
             ("Google Chrome", "google-chrome"),
             ("Google Chrome Beta", "google-chrome-beta"),
+            ("Google Chrome for Testing", "google-chrome-for-testing"),
             ("Chromium", "chromium"),
             ("Microsoft Edge", "microsoft-edge"),
             ("Microsoft Edge Beta", "microsoft-edge-beta"),
@@ -424,20 +426,92 @@ fn browser_targets() -> Vec<BrowserTarget> {
     targets
 }
 
+/// True when a detected ext_policy browser label maps to one of the native
+/// host manifest targets. Aliases keep CLI choices readable.
+#[cfg_attr(not(unix), allow(dead_code))]
+fn browser_matches_target(browser: &str, label: &str) -> bool {
+    let browser = browser.trim().to_lowercase();
+    let label = label.trim().to_lowercase();
+    if browser == label {
+        return true;
+    }
+    match browser.as_str() {
+        "chrome" | "google chrome" => matches!(
+            label.as_str(),
+            "google chrome"
+                | "google chrome beta"
+                | "google chrome for testing"
+                | "google chrome unstable"
+        ),
+        "google chrome for testing" | "chrome for testing" => label == "google chrome for testing",
+        "brave" | "brave-browser" => matches!(
+            label.as_str(),
+            "brave" | "brave beta" | "brave (snap)" | "brave beta (snap)"
+        ),
+        "chromium" => matches!(label.as_str(), "chromium" | "chromium (snap)"),
+        "edge" | "microsoft edge" => {
+            matches!(label.as_str(), "microsoft edge" | "microsoft edge beta")
+        }
+        "vivaldi" => label == "vivaldi",
+        "firefox" => label.starts_with("firefox"),
+        "opera" => label == "opera" || label == "opera beta" || label == "opera (snap)",
+        _ => false,
+    }
+}
+
+/// The primary profile a browser reads even before its first launch. Other
+/// variants (Beta, Snap, Chrome for Testing) are only registered when their
+/// profile folder already exists.
+#[cfg_attr(not(unix), allow(dead_code))]
+fn is_primary_target(browser: &str, label: &str) -> bool {
+    let browser = browser.trim().to_lowercase();
+    let label = label.trim().to_lowercase();
+    match browser.as_str() {
+        "chrome" | "google chrome" => label == "google chrome",
+        "brave" | "brave-browser" => label == "brave",
+        "edge" | "microsoft edge" => label == "microsoft edge",
+        "firefox" => label == "firefox",
+        "opera" => label == "opera",
+        _ => browser == label,
+    }
+}
+
+/// Keeps only the selected browser's targets in single-browser mode. In the
+/// bridge-only mode every existing profile is registered as before.
 #[cfg(unix)]
-fn register_unix(host_path: &str) -> (Vec<String>, Vec<String>, bool) {
+fn filter_unix_targets(targets: Vec<BrowserTarget>, browser: Option<&str>) -> Vec<BrowserTarget> {
+    let Some(browser) = browser.map(str::trim).filter(|value| !value.is_empty()) else {
+        return targets
+            .into_iter()
+            .filter(|target| target.present)
+            .collect();
+    };
+    targets
+        .into_iter()
+        .filter(|target| {
+            browser_matches_target(browser, target.label)
+                && (target.present || is_primary_target(browser, target.label))
+        })
+        .collect()
+}
+
+#[cfg(unix)]
+fn register_unix(host_path: &str, browser: Option<&str>) -> (Vec<String>, Vec<String>, bool) {
     let mut targets = Vec::new();
     let mut warnings = Vec::new();
     let mut any_chromium = false;
-    let mut detected = false;
 
-    for target in browser_targets() {
-        if target.present {
-            detected = true;
-        }
-        if !target.present {
-            continue;
-        }
+    let all_targets = browser_targets();
+    let detected = all_targets.iter().any(|target| target.present);
+    let selected = browser.map(str::trim).filter(|value| !value.is_empty());
+    let candidates = filter_unix_targets(all_targets, browser);
+    if selected.is_some() && candidates.is_empty() {
+        warnings.push(format!(
+            "No supported native-messaging location was found for {}.",
+            selected.unwrap_or_default()
+        ));
+    }
+    for target in candidates {
         if !target.gecko {
             any_chromium = true;
         }
@@ -457,7 +531,7 @@ fn register_unix(host_path: &str) -> (Vec<String>, Vec<String>, bool) {
         }
     }
 
-    if !any_chromium {
+    if selected.is_none() && !any_chromium {
         // Nothing installed yet: register the two most likely locations so a
         // later browser install needs no extra step.
         let base = config_base();
@@ -733,9 +807,14 @@ fn prepare_windows_manifests(
 }
 
 #[cfg(windows)]
-fn register_windows(app_data_dir: &Path, host_path: &str) -> (Vec<String>, Vec<String>, bool) {
+fn register_windows(
+    app_data_dir: &Path,
+    host_path: &str,
+    browser: Option<&str>,
+) -> (Vec<String>, Vec<String>, bool) {
     let mut targets = Vec::new();
     let mut warnings = Vec::new();
+    let selected = browser.map(str::trim).filter(|value| !value.is_empty());
 
     let manifest_dir = app_data_dir.join("native-messaging");
     let (chromium_manifest_path, firefox_manifest_path) =
@@ -771,6 +850,11 @@ fn register_windows(app_data_dir: &Path, host_path: &str) -> (Vec<String>, Vec<S
     // Opera has no key here: its documented Windows native-messaging location
     // could not be confirmed, so it stays on the manual zip path (D15).
     for (label, key, is_firefox) in keys {
+        if let Some(browser) = selected {
+            if !browser_matches_target(browser, label) {
+                continue;
+            }
+        }
         let manifest = if is_firefox {
             match &firefox_manifest_path {
                 Ok(path) => path,
@@ -827,6 +911,16 @@ fn windows_browser_detected(_app_data_dir: &Path) -> bool {
 /// Copies the host into `<app-data>/bin` and registers it with every browser
 /// profile owned by the current user.
 pub fn install(app_data_dir: &Path, override_path: Option<&Path>) -> Result<InstallReport, String> {
+    install_for(app_data_dir, override_path, None)
+}
+
+/// Same as [`install`] but, when `browser` is set, registers only that browser
+/// (and writes its profile manifest even before the browser's first launch).
+pub fn install_for(
+    app_data_dir: &Path,
+    override_path: Option<&Path>,
+    browser: Option<&str>,
+) -> Result<InstallReport, String> {
     let source = match override_path {
         Some(path) => {
             let path = path.to_path_buf();
@@ -869,9 +963,9 @@ pub fn install(app_data_dir: &Path, override_path: Option<&Path>) -> Result<Inst
     let host_path = plain_path(&resolved).to_string_lossy().to_string();
 
     #[cfg(unix)]
-    let (targets, mut warnings, detected) = register_unix(&host_path);
+    let (targets, mut warnings, detected) = register_unix(&host_path, browser);
     #[cfg(windows)]
-    let (targets, mut warnings, detected) = register_windows(app_data_dir, &host_path);
+    let (targets, mut warnings, detected) = register_windows(app_data_dir, &host_path, browser);
 
     if host_path.chars().count() > MAX_PLAIN_PATH {
         warnings.push(format!(
@@ -1055,6 +1149,43 @@ mod tests {
             r"\\server\share\host.exe"
         );
         assert_eq!(plain_text("/usr/bin/zylra-host"), "/usr/bin/zylra-host");
+    }
+
+    #[test]
+    fn single_browser_filter_registers_only_the_chosen_product() {
+        let target = |label: &'static str, root: &str, present: bool| BrowserTarget {
+            label,
+            root: PathBuf::from(root),
+            gecko: false,
+            present,
+        };
+        let all = vec![
+            target("Google Chrome", "/tmp/chrome", false),
+            target("Google Chrome Beta", "/tmp/chrome-beta", true),
+            target("Brave", "/tmp/brave", false),
+            target("Firefox", "/tmp/firefox", true),
+        ];
+
+        let brave = filter_unix_targets(all.clone(), Some("Brave"));
+        assert_eq!(
+            brave.iter().map(|entry| entry.label).collect::<Vec<_>>(),
+            vec!["Brave"]
+        );
+
+        let chrome = filter_unix_targets(all.clone(), Some("Google Chrome"));
+        assert_eq!(
+            chrome.iter().map(|entry| entry.label).collect::<Vec<_>>(),
+            vec!["Google Chrome", "Google Chrome Beta"]
+        );
+
+        let every = filter_unix_targets(all, None);
+        assert_eq!(
+            every.iter().map(|entry| entry.label).collect::<Vec<_>>(),
+            vec!["Google Chrome Beta", "Firefox"]
+        );
+
+        assert!(browser_matches_target("brave-browser", "Brave"));
+        assert!(!browser_matches_target("Brave", "Google Chrome"));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import { applyDirection, errorText, initI18n, t } from '../../lib/i18n';
 import { PRESET_OPTIONS, getSettings, isPreset } from '../../lib/settings';
+import { isDownloadableUrl, resolveChoice } from '../../lib/download';
 import { humanBytes, humanDuration, shortError } from '../../lib/format';
 import type {
   BackgroundEvent,
@@ -26,7 +27,9 @@ function el<T extends HTMLElement>(id: string): T {
 }
 
 const dom = {
+  statusPill: el<HTMLElement>('status-pill'),
   statusDot: el<HTMLSpanElement>('status-dot'),
+  statusLabel: el<HTMLElement>('status-label'),
   notice: el<HTMLElement>('notice'),
   noticeTitle: el<HTMLElement>('notice-title'),
   noticeBody: el<HTMLElement>('notice-body'),
@@ -38,8 +41,12 @@ const dom = {
   thumb: el<HTMLImageElement>('thumb'),
   title: el<HTMLElement>('title'),
   subtitle: el<HTMLElement>('subtitle'),
+  qualityLabel: el<HTMLElement>('quality-label'),
+  audioLabel: el<HTMLElement>('audio-label'),
   quality: el<HTMLSelectElement>('quality'),
+  audio: el<HTMLSelectElement>('audio'),
   playlistField: el<HTMLElement>('playlist-field'),
+  playlistLabel: el<HTMLElement>('playlist-label'),
   download: el<HTMLButtonElement>('btn-download'),
   hint: el<HTMLElement>('hint'),
   skeleton: el<HTMLElement>('skeleton'),
@@ -67,6 +74,7 @@ let probing = false;
 let startPollTimer: number | null = null;
 let startPollSince = 0;
 let jobsPollTimer: number | null = null;
+let enqueueing = false;
 
 type NoticeKind =
   | 'starting'
@@ -146,7 +154,11 @@ function setBusy(busy: boolean) {
 
 function setOnline(online: boolean) {
   dom.statusDot.classList.toggle('online', online);
-  dom.statusDot.title = online ? t('online') : t('offline');
+  dom.statusPill.classList.toggle('online', online);
+  const label = online ? t('online') : t('offline');
+  dom.statusDot.title = label;
+  dom.statusPill.title = label;
+  dom.statusLabel.textContent = label;
 }
 
 function showNotice(options: {
@@ -359,7 +371,11 @@ function applyStaticText() {
   dom.openApp.title = t('openApp');
   dom.retry.textContent = t('retry');
   dom.download.textContent = t('download');
-  dom.hint.textContent = t('analyzingHint');
+  dom.download.title = t('download');
+  dom.qualityLabel.textContent = t('quality');
+  dom.audioLabel.textContent = t('audioTrack');
+  dom.audio.title = t('audioTrack');
+  dom.quality.title = t('quality');
   dom.foot.textContent = `${t('appName')} · ${browser.runtime.getManifest().version}`;
   for (const input of dom.playlistField.querySelectorAll<HTMLInputElement>('input[name="playlist"]')) {
     const span = input.nextElementSibling as HTMLElement | null;
@@ -376,7 +392,14 @@ function formatLabel(format: ProbeFormat): string {
   return parts.join(' · ');
 }
 
-function fillQuality(probe: ProbeResult) {
+const VIDEO_PRESETS = PRESET_OPTIONS.filter(
+  (preset) => preset.value !== 'audio_mp3' && preset.value !== 'audio_flac',
+);
+const AUDIO_PRESETS = PRESET_OPTIONS.filter(
+  (preset) => preset.value === 'audio_mp3' || preset.value === 'audio_flac',
+);
+
+function fillQuality(formats: ProbeFormat[]) {
   dom.quality.innerHTML = '';
   const auto = document.createElement('option');
   auto.value = 'auto';
@@ -385,7 +408,7 @@ function fillQuality(probe: ProbeResult) {
 
   const presets = document.createElement('optgroup');
   presets.label = t('quality');
-  for (const preset of PRESET_OPTIONS) {
+  for (const preset of VIDEO_PRESETS) {
     const option = document.createElement('option');
     option.value = preset.value;
     option.textContent = t(preset.labelKey);
@@ -393,7 +416,9 @@ function fillQuality(probe: ProbeResult) {
   }
   dom.quality.append(presets);
 
-  const videos = probe.formats.filter((format) => format.kind === 'video');
+  // Popup's explicit choices are adaptive video streams. The backend pairs
+  // each one with the best/selected audio, so the result is never silent.
+  const videos = formats.filter((format) => format.kind === 'video');
   if (videos.length > 0) {
     const group = document.createElement('optgroup');
     group.label = t('selectQuality');
@@ -405,6 +430,37 @@ function fillQuality(probe: ProbeResult) {
     }
     dom.quality.append(group);
   }
+
+  const audioGroup = document.createElement('optgroup');
+  audioGroup.label = t('audioOnly');
+  for (const preset of AUDIO_PRESETS) {
+    const option = document.createElement('option');
+    option.value = preset.value;
+    option.textContent = t(preset.labelKey);
+    audioGroup.append(option);
+  }
+  dom.quality.append(audioGroup);
+}
+
+function fillAudio(formats: ProbeFormat[]) {
+  dom.audio.innerHTML = '';
+  const auto = document.createElement('option');
+  auto.value = 'auto';
+  auto.textContent = t('audioAuto');
+  dom.audio.append(auto);
+
+  const audios = formats.filter((format) => format.kind === 'audio');
+  if (audios.length > 0) {
+    const group = document.createElement('optgroup');
+    group.label = t('audioTrack');
+    for (const format of audios) {
+      const option = document.createElement('option');
+      option.value = format.formatId;
+      option.textContent = formatLabel(format);
+      group.append(option);
+    }
+    dom.audio.append(group);
+  }
 }
 
 function showTarget(probe: ProbeResult) {
@@ -413,6 +469,8 @@ function showTarget(probe: ProbeResult) {
   dom.skeleton.classList.add('hidden');
   dom.target.classList.remove('hidden');
   dom.title.textContent = probe.title || probe.url;
+  dom.title.title = probe.title || probe.url;
+  dom.title.dir = 'auto';
   const bits: string[] = [];
   if (probe.extractor) bits.push(probe.extractor);
   if (probe.duration) bits.push(`${t('duration')} ${humanDuration(probe.duration)}`);
@@ -428,7 +486,20 @@ function showTarget(probe: ProbeResult) {
   }
 
   dom.playlistField.classList.toggle('hidden', !pageIsPlaylist);
-  fillQuality(probe);
+  // Keep whatever the user already chose while the probe was running, as long
+  // as that option is still offered; otherwise fall back to automatic.
+  const previousQuality = dom.quality.value;
+  const previousAudio = dom.audio.value;
+  fillQuality(probe.formats);
+  fillAudio(probe.formats);
+  if ([...dom.quality.options].some((option) => option.value === previousQuality)) {
+    dom.quality.value = previousQuality;
+  }
+  if ([...dom.audio.options].some((option) => option.value === previousAudio)) {
+    dom.audio.value = previousAudio;
+  }
+  dom.hint.classList.remove('warn');
+  dom.hint.textContent = t('analyzingHint');
 }
 
 function showPendingTitle(title: string) {
@@ -436,16 +507,16 @@ function showPendingTitle(title: string) {
   dom.skeleton.classList.add('hidden');
   dom.target.classList.remove('hidden');
   dom.title.textContent = title;
-  dom.subtitle.textContent = t('analyzingHint');
+  dom.title.title = title;
+  dom.subtitle.textContent = t('analyzing');
   dom.thumb.classList.add('hidden');
-  dom.playlistField.classList.add('hidden');
-  // Keep "Auto" selectable while the formats load, so an early click uses the
-  // saved default preset instead of an empty value.
-  dom.quality.innerHTML = '';
-  const auto = document.createElement('option');
-  auto.value = 'auto';
-  auto.textContent = t('presetAuto');
-  dom.quality.append(auto);
+  dom.playlistField.classList.toggle('hidden', !pageIsPlaylist);
+  // Keep "Auto" and the presets selectable while the formats load, so an early
+  // click uses the saved default preset instead of an empty value.
+  fillQuality([]);
+  fillAudio([]);
+  dom.hint.classList.remove('warn');
+  dom.hint.textContent = t('probingFormats');
 }
 
 function showSkeleton() {
@@ -462,6 +533,7 @@ function statusText(job: Job): string {
   if (job.state === 'error') return errorText(job.errorCode, job.error, 90);
   if (job.state === 'paused') return t('paused');
   if (job.state === 'queued') return t('queued');
+  if (job.state === 'expanding') return t('extracting');
   return job.state;
 }
 
@@ -482,9 +554,14 @@ function renderJobs() {
     title.className = 'job-title';
     title.textContent = job.title || job.url;
     title.title = job.title || job.url;
+    title.dir = 'auto';
     const pct = document.createElement('span');
     pct.className = 'job-pct';
-    pct.textContent = job.state === 'downloading' ? `${Math.floor(job.percent)}%` : statusText(job);
+    if (job.state === 'error') {
+      pct.textContent = t('failed');
+    } else {
+      pct.textContent = `${Math.floor(job.percent)}%`;
+    }
     top.append(title, pct);
 
     const track = document.createElement('div');
@@ -497,7 +574,15 @@ function renderJobs() {
     const foot = document.createElement('div');
     foot.className = 'job-foot';
     const status = document.createElement('span');
-    status.textContent = job.state === 'downloading' ? statusText(job) : '';
+    if (job.state === 'downloading') {
+      status.textContent = statusText(job);
+      status.dir = 'ltr';
+    } else if (job.state === 'error') {
+      status.textContent = errorText(job.errorCode, job.error, 160);
+      status.dir = 'auto';
+    } else {
+      status.textContent = statusText(job);
+    }
     const actions = document.createElement('div');
     actions.className = 'job-actions';
 
@@ -569,6 +654,7 @@ async function renderRecent() {
     name.className = 'name';
     name.textContent = entry.title || entry.path;
     name.title = entry.path;
+    name.dir = 'auto';
     const button = document.createElement('button');
     button.className = 'mini';
     button.type = 'button';
@@ -591,7 +677,7 @@ async function currentTab(): Promise<{ url: string; title: string }> {
 }
 
 function isHttp(url: string): boolean {
-  return /^https?:\/\//i.test(url);
+  return isDownloadableUrl(url);
 }
 
 /**
@@ -617,18 +703,15 @@ async function analyze(url: string) {
     probing = false;
     showTarget(cached);
     setOnline(true);
-    dom.download.disabled = false;
+    if (!enqueueing) dom.download.disabled = false;
     return;
   }
   // The tab already knows its title. Showing it immediately means the popup
   // never looks stuck while yt-dlp resolves the formats behind it, and the
-  // download button stays usable: the engine extracts what it needs anyway.
-  if (pageTitle) {
-    showPendingTitle(pageTitle);
-  } else {
-    showSkeleton();
-  }
-  dom.download.disabled = false;
+  // download button stays usable: one click sends the page with the current
+  // choices, and the engine extracts what it needs anyway.
+  showPendingTitle(pageTitle || url);
+  if (!enqueueing) dom.download.disabled = false;
   setBusy(true);
   try {
     const result = await bg<ProbeResult>('probe', { url });
@@ -640,8 +723,9 @@ async function analyze(url: string) {
       // Connection state notice replaces the target for now.
     } else {
       // The host answered but the page did not parse. Losing the cover image or
-      // the format list must not block the download, so keep a usable target
-      // with preset qualities and let the user send it anyway.
+      // the format list must not block the download, so keep the target and
+      // the primary button usable, with one short inline warning instead of a
+      // notice that hides the download action.
       showTarget({
         url,
         engine: 'ytdlp',
@@ -651,18 +735,15 @@ async function analyze(url: string) {
         duration: '',
         formats: [],
       });
-      showNotice({
-        title: t('probeDegradedTitle'),
-        body: t('probeDegradedBody'),
-        retry: true,
-        kind: 'probe',
-      });
+      dom.hint.classList.add('warn');
+      dom.hint.textContent = `${t('probeDegradedTitle')} ${t('probeDegradedBody')}`;
       setOnline(true);
     }
   } finally {
     probing = false;
     setBusy(false);
-    dom.download.disabled = false;
+    // An enqueue started while the probe was running owns the button state.
+    if (!enqueueing) dom.download.disabled = false;
   }
 }
 
@@ -672,21 +753,22 @@ function currentPlaylist(): 'item' | 'all' {
 }
 
 async function download() {
-  if (!pageUrl) return;
-  const settings = await getSettings();
-  const chosen = dom.quality.value;
-  const explicitFormat = chosen === 'auto' || isPreset(chosen) ? undefined : chosen;
-  const preset = chosen === 'auto' ? settings.defaultPreset : isPreset(chosen) ? chosen : 'best';
+  if (!pageUrl || enqueueing) return;
+  enqueueing = true;
   dom.download.disabled = true;
   try {
-    const result = await bg<{ jobId: number; duplicate?: boolean }>('enqueue', {
+    const settings = await getSettings();
+    const choice = resolveChoice(dom.quality.value, dom.audio.value, settings.defaultPreset);
+    const payload: Record<string, unknown> = {
       url: pageUrl,
       pageUrl,
-      preset,
-      formatId: explicitFormat,
+      preset: choice.preset,
       playlist: pageIsPlaylist ? currentPlaylist() : settings.defaultPlaylist,
       title: probeResult?.title || pageTitle,
-    });
+    };
+    if (choice.formatId) payload.formatId = choice.formatId;
+    if (choice.audioFormatId) payload.audioFormatId = choice.audioFormatId;
+    const result = await bg<{ jobId: number; duplicate?: boolean }>('enqueue', payload);
     toast(result.duplicate ? t('duplicate') : t('started'));
     await refreshJobs();
   } catch (error) {
@@ -694,6 +776,7 @@ async function download() {
       toast(shortError(error instanceof Error ? error.message : String(error)));
     }
   } finally {
+    enqueueing = false;
     dom.download.disabled = false;
   }
 }

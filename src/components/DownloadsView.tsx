@@ -854,8 +854,17 @@ export function DownloadsView({
     totalBytes: 0,
     items: [],
   };
+  // `progress` only carries live IDM events. A finished or retried item can
+  // keep an old entry in that map, so never let it override the database
+  // snapshot for yt-dlp or non-active rows.
+  const liveFor = (id: number) => {
+    const item = items.find((candidate) => candidate.id === id);
+    return item?.engine === "idm" && item.status === "downloading"
+      ? progress[id]
+      : undefined;
+  };
   const activeConnections = queueTotals.items.reduce((sum, item) => {
-    const live = progress[item.id]?.connectionsActive;
+    const live = liveFor(item.id)?.connectionsActive;
     const count = typeof live === "number" ? live : item.connections;
     return sum + Math.max(0, count);
   }, 0);
@@ -1590,7 +1599,10 @@ export function DownloadsView({
               </li>
             ))}
             {filtered.map((item) => {
-              const live = progress[item.id];
+              const live =
+                item.engine === "idm" && item.status === "downloading"
+                  ? progress[item.id]
+                  : undefined;
               const downloaded = live?.downloadedBytes ?? item.downloadedBytes;
               const total = live?.totalBytes || item.totalBytes;
               const percent = total ? formatPercentOf(downloaded, total) : item.progress;
@@ -2034,7 +2046,7 @@ export function DownloadsView({
                 aria-label={`${t("railConnectionsLabel")}: ${activeConnections}`}
               >
                 {queueTotals.items.map((item) => {
-                  const live = progress[item.id]?.connectionsActive;
+                  const live = liveFor(item.id)?.connectionsActive;
                   const count = Math.max(
                     0,
                     typeof live === "number" ? live : item.connections,

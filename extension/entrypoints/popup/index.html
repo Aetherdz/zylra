@@ -13,7 +13,10 @@
         <span class="brand-name">Zylra</span>
       </div>
       <div class="bar-actions">
-        <span id="status-dot" class="dot" title=""></span>
+        <span id="status-pill" class="status-pill">
+          <span id="status-dot" class="dot" title=""></span>
+          <span id="status-label" class="status-label"></span>
+        </span>
         <button id="btn-open-app" class="ghost" type="button" title="Open Zylra">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h11M11 7l5 5-5 5" /><path d="M18 5h2v14h-2" opacity=".45" /></svg>
         </button>
@@ -44,13 +47,19 @@
         </div>
 
         <div id="controls" class="controls">
-          <div class="field">
-            <label class="label" for="quality"></label>
-            <select id="quality"></select>
+          <div class="format-grid">
+            <div class="field">
+              <label id="quality-label" class="label" for="quality"></label>
+              <select id="quality"></select>
+            </div>
+            <div class="field">
+              <label id="audio-label" class="label" for="audio"></label>
+              <select id="audio"></select>
+            </div>
           </div>
           <div id="playlist-field" class="field hidden">
-            <span class="label"></span>
-            <div class="segmented" role="radiogroup">
+            <span id="playlist-label" class="label"></span>
+            <div class="segmented" role="radiogroup" aria-labelledby="playlist-label">
               <label><input type="radio" name="playlist" value="item" checked /><span></span></label>
               <label><input type="radio" name="playlist" value="all" /><span></span></label>
             </div>

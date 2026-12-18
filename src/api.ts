@@ -49,8 +49,10 @@ export const api = {
     call<ExtensionStatus>("extension_status", { force }),
   installExtensionHost: (path?: string) =>
     call<InstallReport>("install_extension_host", { path: path ?? null }),
-  installBrowserExtension: () =>
-    call<BrowserSetupReport>("install_browser_extension"),
+  installBrowserExtension: (browser?: string) =>
+    call<BrowserSetupReport>("install_browser_extension", {
+      browser: browser ?? null,
+    }),
   launchBrowser: (launcher: string) =>
     call<void>("launch_browser", { launcher }),
   listQueue: () => call<DownloadItem[]>("list_queue"),
@@ -165,6 +167,15 @@ export async function listenToolsUpdated(
 ): Promise<UnlistenFn> {
   if (!isTauri) return () => undefined;
   return listen<ToolsBootstrapReport>("tools-updated", (event) =>
+    handler(event.payload),
+  );
+}
+
+export async function listenPlaylistDuplicates(
+  handler: (payload: { count: number }) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return () => undefined;
+  return listen<{ count: number }>("playlist-duplicates", (event) =>
     handler(event.payload),
   );
 }

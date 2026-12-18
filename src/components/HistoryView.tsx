@@ -130,7 +130,7 @@ export function HistoryView({
                 )}
               </div>
               <div className="history-main">
-                <strong>{item.title || item.url}</strong>
+                <strong title={item.title || item.url}>{item.title || item.url}</strong>
                 <span className="muted small">
                   {item.extractor || "—"} · {formatDate(item.completedAt, language)}
                 </span>

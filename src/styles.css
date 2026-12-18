@@ -2307,6 +2307,7 @@ html[dir="rtl"] .rail-cta::after {
   gap: 12px;
 }
 .download-titles {
+  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -2315,9 +2316,12 @@ html[dir="rtl"] .rail-cta::after {
 .download-titles strong {
   font-size: 14px;
   font-weight: 650;
-  white-space: nowrap;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 .download-titles span {
   white-space: nowrap;
@@ -2499,6 +2503,28 @@ html[dir="rtl"] .preparing-bar::after {
   padding-top: 2px;
 }
 
+@media (max-width: 640px) {
+  .download-card {
+    gap: 12px;
+    padding: 14px;
+  }
+  .download-thumb {
+    width: 56px;
+    height: 56px;
+    border-radius: 12px;
+  }
+  .download-top {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+  .download-titles {
+    flex: 1 1 100%;
+  }
+  .download-meta {
+    justify-content: flex-start;
+  }
+}
+
 .more-menu {
   position: relative;
   display: inline-flex;
@@ -2646,20 +2672,23 @@ html[dir="rtl"] .preparing-bar::after {
   gap: 8px;
 }
 .history-card {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "thumb main actions";
   align-items: center;
-  justify-content: flex-start;
-  gap: 14px;
+  gap: 12px 14px;
   padding: 14px 16px;
 }
 .history-main {
   display: flex;
+  grid-area: main;
   flex: 1;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 .history-thumb {
+  grid-area: thumb;
   flex: none;
   width: 96px;
   height: 58px;
@@ -2691,9 +2720,8 @@ html[dir="rtl"] .preparing-bar::after {
 }
 .history-main strong {
   font-weight: 650;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 .path-chip {
   font-family: var(--font-mono);
@@ -2712,8 +2740,33 @@ html[dir="rtl"] .preparing-bar::after {
 }
 .history-actions {
   display: flex;
+  grid-area: actions;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 6px;
-  flex: none;
+}
+@media (max-width: 1180px) {
+  .history-card {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "thumb main"
+      "actions actions";
+    align-items: start;
+  }
+  .history-thumb {
+    align-self: center;
+  }
+}
+@media (max-width: 640px) {
+  .history-card {
+    gap: 10px 12px;
+    padding: 12px;
+  }
+  .path-chip {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 /* ---------- Settings ---------- */
@@ -3298,13 +3351,6 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   }
   .app-main {
     padding: 0 18px 32px;
-  }
-  .download-card {
-    flex-direction: column;
-  }
-  .download-thumb {
-    width: 100%;
-    height: 120px;
   }
 }
 
@@ -4125,8 +4171,17 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
 }
 .extension-hero-actions {
   display: flex;
+  align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  max-width: 100%;
+}
+.extension-browser-select {
+  width: auto;
+  max-width: 230px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  text-overflow: ellipsis;
 }
 .status-dot {
   width: 9px;

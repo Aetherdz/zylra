@@ -46,6 +46,7 @@ pub struct AppState {
     pub archive_notify: Arc<tokio::sync::Notify>,
     pub archive_busy: Arc<AtomicBool>,
     pub archive_cancels: Arc<Mutex<HashMap<i64, Arc<AtomicBool>>>>,
+    pub playlist_expansions: Arc<Mutex<HashSet<i64>>>,
 }
 
 impl AppState {
@@ -83,6 +84,7 @@ impl AppState {
             archive_notify: Arc::new(tokio::sync::Notify::new()),
             archive_busy: Arc::new(AtomicBool::new(false)),
             archive_cancels: Arc::new(Mutex::new(HashMap::new())),
+            playlist_expansions: Arc::new(Mutex::new(HashSet::new())),
         })
     }
 }

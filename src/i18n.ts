@@ -69,6 +69,7 @@ export const en = {
   addSummaryAdded: "Added: {count}",
   addSummaryDuplicates: "Duplicates: {count}",
   addSummaryInvalid: "Invalid: {count}",
+  playlistAllDuplicates: "All {count} playlist items are already in your queue or history.",
   resultAdded: "Added",
   resultDuplicate: "Duplicate",
   resultInvalid: "Invalid",
@@ -377,7 +378,10 @@ export const en = {
   extensionBrowserFailed: 'Not written',
   extensionBrowserOpen: 'Open {browser}',
   extensionBrowserHint:
-    'Writes the system policy, then opens the browser. A browser that is already open picks the policy up on its own within a second.',
+    'Configures the selected browser only and opens it: Chrome by default, Brave when Chrome is missing. A browser that is already open picks the policy up on its own within a second.',
+  extensionBrowserPick: 'Browser to install into',
+  extensionBrowserAuto: 'Automatic ({browser})',
+  extensionBrowserAutoNone: 'Automatic',
   extensionBrowserNone:
     'No Chromium browser was found. Install Chrome, Edge, Brave or Chromium, then try again.',
   extensionBrowserElevated: 'Your password was requested once for the system policy.',
@@ -695,6 +699,7 @@ const ar: Record<TranslationKey, string> = {
   addSummaryAdded: "أُضيف: {count}",
   addSummaryDuplicates: "مكرر: {count}",
   addSummaryInvalid: "غير صالح: {count}",
+  playlistAllDuplicates: "كل العناصر ({count}) في قائمة التشغيل موجودة مسبقًا في قائمة الانتظار أو السجل.",
   resultAdded: "أُضيف",
   resultDuplicate: "مكرر",
   resultInvalid: "غير صالح",
@@ -1002,7 +1007,10 @@ const ar: Record<TranslationKey, string> = {
   extensionBrowserFailed: 'لم تُكتب',
   extensionBrowserOpen: 'افتح {browser}',
   extensionBrowserHint:
-    'تكتب سياسة النظام ثم تفتح المتصفح. المتصفح المفتوح يقرأ السياسة تلقائياً خلال ثانية.',
+    'تكتب السياسة للمتصفح المختار فقط ثم تفتحه: كروم افتراضياً، وبرايف عند غياب كروم. المتصفح المفتوح يقرأ السياسة تلقائياً خلال ثانية.',
+  extensionBrowserPick: 'المتصفح الذي ستُثبّت فيه الإضافة',
+  extensionBrowserAuto: 'تلقائي ({browser})',
+  extensionBrowserAutoNone: 'تلقائي',
   extensionBrowserNone:
     'لم يُعثر على متصفح كروميوم. ثبّت كروم أو إيدج أو برايف أو كروميوم ثم أعد المحاولة.',
   extensionBrowserElevated: 'طُلبت كلمة المرور مرة واحدة لكتابة سياسة النظام.',

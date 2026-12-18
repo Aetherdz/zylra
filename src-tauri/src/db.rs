@@ -28,6 +28,12 @@ pub fn resume_target(status: &str) -> Option<&'static str> {
     }
 }
 
+/// Marker stored in `video_id` (with an empty extractor) for queue rows that
+/// are still playlist placeholders waiting to be enumerated. Both process
+/// startup recovery and the scheduler use it to route the row back through
+/// playlist expansion instead of downloading the whole playlist as one file.
+pub const PLAYLIST_PENDING_ID: &str = "__zylra_playlist_pending__";
+
 /// Statuses that can be paused from the UI.
 pub fn pausable(status: &str) -> bool {
     matches!(status, "queued" | "downloading" | "expanding" | "scheduled")
@@ -776,6 +782,17 @@ impl Db {
         Ok(())
     }
 
+    /// Clears the placeholder marker once expansion resolves to a single item.
+    pub fn clear_playlist_pending(&self, id: i64) -> Result<(), String> {
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE queue SET video_id = '' WHERE id = ?1 AND video_id = ?2",
+            params![id, PLAYLIST_PENDING_ID],
+        )
+        .map_err(|error| format!("cannot clear playlist placeholder: {error}"))?;
+        Ok(())
+    }
+
     /// Every row that belongs to a packaging scope (`batch_id` or `group_id`),
     /// with the full column set so the packer can compute names and paths.
     pub fn list_scope_rows(&self, column: &str, value: &str) -> Result<Vec<QueueRow>, String> {
@@ -1154,7 +1171,7 @@ impl Db {
         conn.execute(
             "UPDATE queue SET status = CASE WHEN not_before > ?2 THEN 'scheduled' ELSE 'queued' END,
                     error = '', speed = '', eta = '', progress = 0, fragment_index = NULL,
-                    fragment_count = NULL, downloaded_bytes = 0, speed_bps = 0,
+                    fragment_count = NULL, downloaded_bytes = 0, total_bytes = 0, speed_bps = 0,
                     retry_count = retry_count + 1, updated_at = ?2
              WHERE id = ?1",
             params![id, now_secs()],
@@ -1874,6 +1891,72 @@ mod tests {
         assert_eq!(resume_target("downloading"), None);
         assert_eq!(resume_target("queued"), None);
         assert_eq!(resume_target("completed"), None);
+    }
+
+    #[test]
+    fn playlist_placeholder_marker_clears_once_resolved() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        let mut first = sample_item("https://example.com/list-1");
+        first.extractor.clear();
+        first.video_id = PLAYLIST_PENDING_ID.to_string();
+        let mut second = first.clone();
+        second.url = "https://example.com/list-2".to_string();
+        // The marker lives in video_id with an empty extractor, so multiple
+        // playlist placeholders can exist without tripping the identity index.
+        let first_id = db.insert_queue(&first).unwrap();
+        let second_id = db.insert_queue(&second).unwrap();
+        assert_ne!(first_id, second_id);
+        assert_eq!(
+            db.get_queue_row(first_id).unwrap().unwrap().video_id,
+            PLAYLIST_PENDING_ID
+        );
+
+        db.clear_playlist_pending(first_id).unwrap();
+        assert!(db
+            .get_queue_row(first_id)
+            .unwrap()
+            .unwrap()
+            .video_id
+            .is_empty());
+        assert_eq!(
+            db.get_queue_row(second_id).unwrap().unwrap().video_id,
+            PLAYLIST_PENDING_ID
+        );
+    }
+
+    #[test]
+    fn retry_resets_progress_and_keeps_destination() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        let id = db
+            .insert_queue(&sample_item("https://example.com/retry"))
+            .unwrap();
+        db.mark_downloading(id).unwrap();
+        db.set_file_path(id, "/tmp/zylra-downloads/retry.mp4")
+            .unwrap();
+        db.update_idm_progress(id, 640, 1000, 2048, 4).unwrap();
+        db.replace_segments(
+            id,
+            &[SegmentRecord {
+                index: 0,
+                start: 0,
+                end: 999,
+                downloaded: 640,
+            }],
+        )
+        .unwrap();
+        db.mark_error(id, "network dropped").unwrap();
+
+        db.mark_retry(id).unwrap();
+        let row = db.get_queue_row(id).unwrap().unwrap();
+        assert_eq!(row.status, "queued");
+        assert_eq!(row.progress, 0.0);
+        assert_eq!(row.downloaded_bytes, 0);
+        assert_eq!(row.total_bytes, 0);
+        assert_eq!(row.file_path, "/tmp/zylra-downloads/retry.mp4");
+        assert_eq!(row.retry_count, 1);
+        assert!(db.load_segments(id).unwrap().is_empty());
     }
 
     #[test]

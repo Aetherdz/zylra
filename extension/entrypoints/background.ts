@@ -2,6 +2,7 @@ import { defineBackground } from 'wxt/utils/define-background';
 import { browser } from 'wxt/browser';
 import { errorText, t, initI18n } from '../lib/i18n';
 import { getSettings } from '../lib/settings';
+import { isDownloadableUrl, pickUrl } from '../lib/download';
 import {
   AppUnavailableError,
   HostForbiddenError,
@@ -29,26 +30,12 @@ const MENU_ROOT = 'zylra-root';
 const PRESETS = [
   { id: 'zylra-best', preset: 'best', labelKey: 'best' },
   { id: 'zylra-1080', preset: '1080p', labelKey: 'quality' },
-  { id: 'zylra-audio', preset: 'audio', labelKey: 'audioOnly' },
+  { id: 'zylra-audio', preset: 'audio_mp3', labelKey: 'audioOnly' },
 ] as const;
 
 const RECENT_KEY = 'recent';
 const RECENT_LIMIT = 8;
 const STATUS_KEY = 'status';
-
-function isDownloadable(url: string | undefined): url is string {
-  return !!url && /^https?:\/\//i.test(url);
-}
-
-function pickUrl(info: { linkUrl?: string; srcUrl?: string; pageUrl?: string }): string | null {
-  const candidates = [info.linkUrl, info.srcUrl, info.pageUrl];
-  for (const candidate of candidates) {
-    if (isDownloadable(candidate)) return candidate;
-  }
-  // blob:/data: media elements (MSE players) are not fetchable by the engine.
-  if (isDownloadable(info.pageUrl)) return info.pageUrl;
-  return null;
-}
 
 async function buildMenus() {
   await initI18n();
@@ -65,7 +52,7 @@ async function buildMenus() {
       title:
         item.preset === '1080p'
           ? `${t('quality')} · 1080p`
-          : item.preset === 'audio'
+          : item.preset.startsWith('audio')
             ? t('audioOnly')
             : t('best'),
       contexts: ['page', 'link', 'video', 'audio', 'frame'],
@@ -281,9 +268,16 @@ export default defineBackground(() => {
     if (command !== 'analyze-page') return;
     void (async () => {
       const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-      if (!tab?.url || !isDownloadable(tab.url)) return;
+      if (!tab?.url || !isDownloadableUrl(tab.url)) return;
       try {
-        await enqueue({ url: tab.url, pageUrl: tab.url, preset: (await getSettings()).defaultPreset });
+        const settings = await getSettings();
+        await enqueue({
+          url: tab.url,
+          pageUrl: tab.url,
+          preset: settings.defaultPreset,
+          playlist: settings.defaultPlaylist,
+          title: (tab.title ?? '').trim(),
+        });
       } catch {
         // The popup shows the real error state on click.
       }

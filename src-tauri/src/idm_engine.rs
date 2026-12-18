@@ -823,6 +823,11 @@ async fn single_stream(
     progress: Arc<dyn Fn(IdmProgress) + Send + Sync>,
 ) -> Result<IdmOutcome, String> {
     let dest = req.dest.clone();
+    if req.cancel.load(Ordering::Relaxed) {
+        return Ok(IdmOutcome::Paused {
+            segments: req.resume.clone(),
+        });
+    }
     let part = single_part_path(&dest);
     let rate = RateLimiter::new(req.rate.clone());
     let mut existing = part_size(&part).await;
@@ -1003,6 +1008,11 @@ where
     F: Fn(IdmProgress) + Send + Sync + 'static,
 {
     let progress: Arc<dyn Fn(IdmProgress) + Send + Sync> = Arc::new(progress);
+    if req.cancel.load(Ordering::Relaxed) {
+        return Ok(IdmOutcome::Paused {
+            segments: req.resume.clone(),
+        });
+    }
     let proxy = if req.proxy.trim().is_empty() {
         None
     } else {
@@ -1463,19 +1473,24 @@ mod tests {
         let dest = dir.join("payload.bin");
         let client = build_client().unwrap();
         let probe = probe_direct_url(&client, &url).await.unwrap();
-        let cancel = Arc::new(AtomicBool::new(true));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_on_progress = cancel.clone();
         let outcome = download(
             IdmRequest {
                 dest: dest.clone(),
                 probe,
                 connections: 4,
-                rate: rate_handle(None),
+                rate: rate_handle(Some(1024 * 1024)),
                 proxy: String::new(),
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel,
             },
-            |_| {},
+            move |progress| {
+                if progress.downloaded_bytes > 0 {
+                    cancel_on_progress.store(true, Ordering::Relaxed);
+                }
+            },
         )
         .await
         .unwrap();
@@ -1485,6 +1500,42 @@ mod tests {
             }
             other => panic!("unexpected outcome: {other:?}"),
         }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn cancelled_before_start_returns_without_downloading() {
+        let body: Vec<u8> = (0..(2 * 1024 * 1024))
+            .map(|index| (index % 241) as u8)
+            .collect();
+        let (url, _accepts) = serve_ranges(body, 8);
+        let dir = std::env::temp_dir().join(format!("zylra-idm-pre-cancel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("payload.bin");
+        let client = build_client().unwrap();
+        let probe = probe_direct_url(&client, &url).await.unwrap();
+        let outcome = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe,
+                connections: 4,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(true)),
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Paused { segments } => assert!(segments.is_empty()),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert!(!dest.exists());
+        assert!(!segment_store_path(&dest).exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 

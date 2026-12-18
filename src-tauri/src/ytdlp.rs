@@ -32,6 +32,363 @@ pub struct ProgressUpdate {
     pub speed_bps: u64,
     pub downloaded_bytes: Option<u64>,
     pub total_bytes: Option<u64>,
+    pub total_bytes_estimate: Option<u64>,
+    pub format_id: Option<String>,
+    pub status: Option<String>,
+}
+
+/// One stream yt-dlp plans to download for a merged video+audio result.
+/// `total_exact` distinguishes a known `filesize` from `filesize_approx`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanStream {
+    pub format_id: String,
+    pub total_bytes: Option<u64>,
+    pub total_exact: bool,
+}
+
+/// The formats yt-dlp selected before the first byte, printed via `before_dl`.
+/// Knowing every stream up front keeps the CLI's per-stream progress resets
+/// (video 100% -> audio 0%) from making the app's total size jump backwards.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadPlan {
+    pub streams: Vec<PlanStream>,
+    pub total_bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TotalSource {
+    None,
+    PlanExact,
+    PlanApprox,
+    EventExact,
+    FragmentEstimate,
+}
+
+#[derive(Debug, Clone)]
+struct StreamState {
+    format_id: String,
+    downloaded: u64,
+    total: Option<u64>,
+    total_source: TotalSource,
+    finished: bool,
+    fragment_count: Option<u32>,
+    last_fragment_index: u32,
+    fragment_boundary_bytes: u64,
+}
+
+impl StreamState {
+    fn new(format_id: String, total_bytes: Option<u64>, total_exact: bool) -> Self {
+        let (total, total_source) = match total_bytes.filter(|value| *value > 0) {
+            Some(bytes) => (
+                Some(bytes),
+                if total_exact {
+                    TotalSource::PlanExact
+                } else {
+                    TotalSource::PlanApprox
+                },
+            ),
+            None => (None, TotalSource::None),
+        };
+        Self {
+            format_id,
+            downloaded: 0,
+            total,
+            total_source,
+            finished: false,
+            fragment_count: None,
+            last_fragment_index: 0,
+            fragment_boundary_bytes: 0,
+        }
+    }
+}
+
+/// Folds yt-dlp's per-stream, per-fragment progress into one stable card:
+/// - merged streams are summed so `downloaded` never resets to zero;
+/// - fragmented downloads use the average size of completed fragments instead
+///   of yt-dlp's noisy running `total_bytes_estimate`;
+/// - totals and percentages never move backwards, even across retries.
+#[derive(Debug, Default)]
+pub struct ProgressAggregator {
+    streams: Vec<StreamState>,
+    active: Option<usize>,
+    planned_total: Option<u64>,
+    last_percent: f64,
+    saw_bytes: bool,
+}
+
+impl ProgressAggregator {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn set_plan(&mut self, plan: DownloadPlan) {
+        self.streams = plan
+            .streams
+            .into_iter()
+            .filter(|stream| !stream.format_id.is_empty())
+            .map(|stream| {
+                StreamState::new(stream.format_id, stream.total_bytes, stream.total_exact)
+            })
+            .collect();
+        self.planned_total = plan.total_bytes.filter(|value| *value > 0);
+        self.active = None;
+        self.last_percent = 0.0;
+        self.saw_bytes = false;
+    }
+
+    fn ensure_stream(&mut self, format_id: &str, composite: bool) -> usize {
+        if let Some(index) = self
+            .streams
+            .iter()
+            .position(|stream| stream.format_id == format_id)
+        {
+            return index;
+        }
+        let untouched = self
+            .streams
+            .iter()
+            .all(|stream| stream.downloaded == 0 && !stream.finished);
+        if composite || self.streams.is_empty() || untouched {
+            // FFmpeg-driven downloads (trimmed sections, merged live streams)
+            // report one combined format id and one output size. If the
+            // extractor switched format selection the first progress line is
+            // authoritative, not the stale plan.
+            self.streams.clear();
+            self.streams
+                .push(StreamState::new(format_id.to_string(), None, false));
+            self.active = Some(0);
+            self.planned_total = None;
+            self.last_percent = 0.0;
+            self.saw_bytes = false;
+            return 0;
+        }
+        self.streams
+            .push(StreamState::new(format_id.to_string(), None, false));
+        self.streams.len() - 1
+    }
+
+    pub fn push(&mut self, update: ProgressUpdate) -> ProgressUpdate {
+        let composite = update
+            .format_id
+            .as_deref()
+            .is_some_and(|format_id| format_id.contains('+'));
+        let index = match update.format_id.as_deref().filter(|id| !id.is_empty()) {
+            Some(format_id) => self.ensure_stream(format_id, composite),
+            None => match self.active {
+                Some(index) => index,
+                None => {
+                    if self.streams.is_empty() {
+                        self.streams
+                            .push(StreamState::new(String::new(), None, false));
+                    }
+                    0
+                }
+            },
+        };
+
+        if let Some(previous) = self.active {
+            if previous != index {
+                let stream = &mut self.streams[previous];
+                // Sequential downloads only advance to the next stream once
+                // the previous one completed, even if its final hook was lost.
+                if !stream.finished {
+                    stream.finished = true;
+                    if let Some(total) = stream.total {
+                        stream.downloaded = stream.downloaded.max(total);
+                    }
+                }
+            }
+        }
+        self.active = Some(index);
+
+        let status = update
+            .status
+            .as_deref()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        let finished = status == "finished";
+        let event_had_bytes = update.downloaded_bytes.is_some() || update.total_bytes.is_some();
+
+        {
+            let stream = &mut self.streams[index];
+            if finished {
+                let size = update
+                    .downloaded_bytes
+                    .or(update.total_bytes)
+                    .or(stream.total)
+                    .unwrap_or(stream.downloaded)
+                    .max(stream.downloaded);
+                stream.downloaded = size;
+                stream.total = Some(size);
+                stream.total_source = TotalSource::EventExact;
+                stream.finished = true;
+            } else {
+                if let Some(downloaded) = update.downloaded_bytes {
+                    // A retry can rewind yt-dlp's counter; keep the card
+                    // monotonic instead of flashing back to zero.
+                    stream.downloaded = stream.downloaded.max(downloaded);
+                }
+                if let Some(fragment_count) = update.fragment_count.filter(|count| *count > 0) {
+                    stream.fragment_count = Some(fragment_count);
+                }
+                if let Some(total) = update.total_bytes.filter(|value| *value > 0) {
+                    match stream.total_source {
+                        TotalSource::PlanExact | TotalSource::EventExact => {
+                            let next = stream.total.unwrap_or(0).max(total).max(stream.downloaded);
+                            stream.total = Some(next);
+                        }
+                        _ => {
+                            stream.total = Some(total.max(stream.downloaded));
+                            stream.total_source = TotalSource::EventExact;
+                        }
+                    }
+                } else if matches!(
+                    stream.total_source,
+                    TotalSource::None | TotalSource::FragmentEstimate
+                ) {
+                    if let (Some(fragment_count), Some(fragment_index)) =
+                        (stream.fragment_count, update.fragment_index)
+                    {
+                        if fragment_index > stream.last_fragment_index {
+                            stream.last_fragment_index = fragment_index;
+                            stream.fragment_boundary_bytes = stream.downloaded;
+                        }
+                        if stream.last_fragment_index > 0 && stream.fragment_boundary_bytes > 0 {
+                            let estimate = ((stream.fragment_boundary_bytes as u128
+                                * fragment_count as u128)
+                                / stream.last_fragment_index as u128)
+                                as u64;
+                            let estimate = estimate.max(stream.downloaded).max(1);
+                            let replace = match stream.total {
+                                None => true,
+                                Some(previous) if stream.downloaded > previous => true,
+                                Some(previous) => {
+                                    let difference = estimate.abs_diff(previous);
+                                    difference.saturating_mul(10) > previous
+                                }
+                            };
+                            if replace {
+                                stream.total = Some(estimate);
+                                stream.total_source = TotalSource::FragmentEstimate;
+                            }
+                        }
+                    }
+                }
+                if let Some(total) = stream.total {
+                    if total < stream.downloaded {
+                        stream.total = Some(stream.downloaded);
+                    }
+                }
+            }
+        }
+
+        if event_had_bytes
+            || (finished
+                && self
+                    .streams
+                    .iter()
+                    .any(|stream| stream.total.is_some() || stream.downloaded > 0))
+        {
+            self.saw_bytes = true;
+        }
+
+        let downloaded_sum: u64 = self.streams.iter().map(|stream| stream.downloaded).sum();
+        let all_known =
+            !self.streams.is_empty() && self.streams.iter().all(|stream| stream.total.is_some());
+        let mut total_sum = if all_known {
+            Some(
+                self.streams
+                    .iter()
+                    .filter_map(|stream| stream.total)
+                    .sum::<u64>(),
+            )
+        } else {
+            self.planned_total
+        };
+        if let Some(total) = total_sum {
+            total_sum = Some(total.max(downloaded_sum));
+        }
+
+        let byte_percent = total_sum
+            .filter(|total| *total > 0)
+            .map(|total| (downloaded_sum as f64 / total as f64 * 100.0).clamp(0.0, 100.0));
+        let fallback_percent = if self.streams.len() > 1 {
+            let fraction: f64 = self
+                .streams
+                .iter()
+                .enumerate()
+                .map(|(stream_index, stream)| {
+                    if stream.finished {
+                        1.0
+                    } else if Some(stream_index) == self.active {
+                        if let Some(total) = stream.total.filter(|total| *total > 0) {
+                            (stream.downloaded as f64 / total as f64).clamp(0.0, 1.0)
+                        } else {
+                            (update.percent / 100.0).clamp(0.0, 1.0)
+                        }
+                    } else {
+                        0.0
+                    }
+                })
+                .sum();
+            (fraction / self.streams.len() as f64 * 100.0).clamp(0.0, 100.0)
+        } else {
+            update.percent.clamp(0.0, 100.0)
+        };
+        let percent = byte_percent
+            .unwrap_or(fallback_percent)
+            .max(self.last_percent)
+            .clamp(0.0, 100.0);
+        self.last_percent = percent;
+
+        let eta = if finished {
+            None
+        } else if let Some(total) = total_sum.filter(|total| *total > downloaded_sum) {
+            if update.speed_bps > 0 {
+                let seconds =
+                    ((total - downloaded_sum) as f64 / update.speed_bps as f64).ceil() as u64;
+                Some(format_eta_seconds(seconds))
+            } else {
+                update.eta.clone()
+            }
+        } else if total_sum.is_some() && downloaded_sum >= total_sum.unwrap_or(0) {
+            None
+        } else {
+            update.eta.clone()
+        };
+
+        let (downloaded_bytes, total_bytes) = if self.saw_bytes {
+            (Some(downloaded_sum), total_sum)
+        } else {
+            (None, None)
+        };
+
+        ProgressUpdate {
+            percent,
+            speed: update.speed,
+            eta,
+            fragment_index: update.fragment_index,
+            fragment_count: update.fragment_count,
+            speed_bps: update.speed_bps,
+            downloaded_bytes,
+            total_bytes,
+            total_bytes_estimate: update.total_bytes_estimate,
+            format_id: update.format_id,
+            status: update.status,
+        }
+    }
+}
+
+fn format_eta_seconds(seconds: u64) -> String {
+    let hours = seconds / 3600;
+    let minutes = (seconds % 3600) / 60;
+    let secs = seconds % 60;
+    if hours > 0 {
+        format!("{hours:02}:{minutes:02}:{secs:02}")
+    } else {
+        format!("{minutes:02}:{secs:02}")
+    }
 }
 
 pub fn hidden_command(path: &Path) -> Command {
@@ -135,6 +492,43 @@ pub fn resolve_ytdlp(app_data_dir: &Path) -> Option<PathBuf> {
 
 pub fn resolve_ffmpeg(app_data_dir: &Path) -> Option<PathBuf> {
     resolve_tool(app_data_dir, "ffmpeg")
+}
+
+/// Cover embedding is a yt-dlp post-processor that needs both ffmpeg and
+/// ffprobe. When only ffmpeg is installed, asking for a cover makes yt-dlp
+/// exit with an error *after* the merged media is already complete. Probe the
+/// tools first and skip the optional cover instead.
+pub fn ffprobe_available(app_data_dir: Option<&Path>) -> bool {
+    let Some(dir) = app_data_dir else {
+        return true;
+    };
+    if let Some(ffmpeg) = resolve_ffmpeg(dir) {
+        if ffmpeg == managed_ffmpeg_path(dir) {
+            let sibling = if cfg!(windows) {
+                "ffprobe.exe"
+            } else {
+                "ffprobe"
+            };
+            return ffmpeg
+                .parent()
+                .map(|parent| is_executable(&parent.join(sibling)))
+                .unwrap_or(false);
+        }
+        if ffmpeg
+            .parent()
+            .map(|parent| {
+                is_executable(&parent.join(if cfg!(windows) {
+                    "ffprobe.exe"
+                } else {
+                    "ffprobe"
+                }))
+            })
+            .unwrap_or(false)
+        {
+            return true;
+        }
+    }
+    find_in_path("ffprobe").is_some()
 }
 
 /// Containers ffmpeg can grab a still frame from for a post-download preview.
@@ -858,7 +1252,106 @@ pub fn parse_file_line(line: &str) -> Option<String> {
     }
 }
 
-pub const PROGRESS_TEMPLATE: &str = "download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s";
+/// Final media path reported by a yt-dlp post-processor. When a later
+/// post-processing step fails (for example cover embedding without ffprobe)
+/// yt-dlp never prints `after_move:ZYLRAFILE`, but the merged or extracted file
+/// is already on disk and must be kept instead of re-downloaded.
+pub fn parse_postprocess_file_line(line: &str) -> Option<String> {
+    let trimmed = line.trim();
+    if let Some(rest) = trimmed.strip_prefix("[Merger] Merging formats into \"") {
+        if let Some(path) = rest.strip_suffix('"').map(str::trim) {
+            if !path.is_empty() {
+                return Some(path.to_string());
+            }
+        }
+    }
+    for marker in [
+        "[ExtractAudio] Destination: ",
+        "[VideoRemuxer] Destination: ",
+        "[VideoConvertor] Destination: ",
+    ] {
+        if let Some(path) = trimmed.strip_prefix(marker).map(str::trim) {
+            if !path.is_empty() {
+                return Some(path.to_string());
+            }
+        }
+    }
+    None
+}
+
+pub const PROGRESS_TEMPLATE: &str = "download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s";
+
+/// Printed once per item right before the first byte. Up to four requested
+/// streams cover video+audio merges (presets and explicit format picks); the
+/// final three fields describe a single-format download.
+pub const PLAN_TEMPLATE: &str = "before_dl:ZYLRAPLAN:%(requested_formats.0.format_id)s|%(requested_formats.0.filesize)s|%(requested_formats.0.filesize_approx)s|%(requested_formats.1.format_id)s|%(requested_formats.1.filesize)s|%(requested_formats.1.filesize_approx)s|%(requested_formats.2.format_id)s|%(requested_formats.2.filesize)s|%(requested_formats.2.filesize_approx)s|%(requested_formats.3.format_id)s|%(requested_formats.3.filesize)s|%(requested_formats.3.filesize_approx)s|%(format_id)s|%(filesize)s|%(filesize_approx)s";
+
+pub fn parse_plan_line(line: &str) -> Option<DownloadPlan> {
+    let trimmed = line.trim();
+    let trimmed = trimmed
+        .strip_prefix("[download]")
+        .map(str::trim_start)
+        .unwrap_or(trimmed);
+    let rest = trimmed.strip_prefix("ZYLRAPLAN:")?;
+    let parts: Vec<&str> = rest.split('|').collect();
+    if parts.len() < 3 {
+        return None;
+    }
+    let mut streams = Vec::new();
+    let requested_fields = parts.len() - 3;
+    let requested_count = requested_fields / 3;
+    for index in 0..requested_count {
+        let base = index * 3;
+        let Some(format_id) = clean_progress_field(parts[base]) else {
+            continue;
+        };
+        let exact = parse_optional_bytes(parts[base + 1]);
+        let approximate = parse_optional_bytes(parts[base + 2]);
+        let (total_bytes, total_exact) = match exact {
+            Some(bytes) => (Some(bytes), true),
+            None => (approximate, false),
+        };
+        streams.push(PlanStream {
+            format_id,
+            total_bytes,
+            total_exact,
+        });
+    }
+    let top = &parts[parts.len() - 3..];
+    let top_format = clean_progress_field(top[0]);
+    let top_exact = parse_optional_bytes(top[1]);
+    let top_approx = parse_optional_bytes(top[2]);
+    let (top_size, top_size_exact) = match top_exact {
+        Some(bytes) => (Some(bytes), true),
+        None => (top_approx, false),
+    };
+    if streams.is_empty() {
+        if let Some(format_id) = top_format {
+            streams.push(PlanStream {
+                format_id,
+                total_bytes: top_size,
+                total_exact: top_size_exact,
+            });
+        }
+    }
+    if streams.is_empty() {
+        return None;
+    }
+    let total_bytes = if streams.iter().all(|stream| stream.total_bytes.is_some()) {
+        Some(
+            streams
+                .iter()
+                .filter_map(|stream| stream.total_bytes)
+                .sum::<u64>(),
+        )
+    } else {
+        top_size
+    };
+    Some(DownloadPlan {
+        streams,
+        total_bytes,
+    })
+}
 
 fn clean_progress_field(raw: &str) -> Option<String> {
     let value = raw.trim();
@@ -932,8 +1425,11 @@ pub fn parse_progress_marker(line: &str) -> Option<ProgressUpdate> {
         .and_then(|value| value.trim().parse::<u32>().ok());
     let speed_bps = speed.as_deref().map(parse_speed_bps).unwrap_or(0);
     let downloaded_bytes = parse_optional_bytes(parts.next().unwrap_or(""));
-    let total_bytes = parse_optional_bytes(parts.next().unwrap_or(""))
-        .or_else(|| parse_optional_bytes(parts.next().unwrap_or("")));
+    let total_bytes = parse_optional_bytes(parts.next().unwrap_or(""));
+    let total_bytes_estimate = parse_optional_bytes(parts.next().unwrap_or(""));
+    let status =
+        clean_progress_field(parts.next().unwrap_or("")).map(|value| value.to_ascii_lowercase());
+    let format_id = clean_progress_field(parts.next().unwrap_or(""));
     Some(ProgressUpdate {
         percent: percent.clamp(0.0, 100.0),
         speed,
@@ -943,6 +1439,9 @@ pub fn parse_progress_marker(line: &str) -> Option<ProgressUpdate> {
         speed_bps,
         downloaded_bytes,
         total_bytes,
+        total_bytes_estimate,
+        format_id,
+        status,
     })
 }
 
@@ -1013,6 +1512,9 @@ pub fn parse_progress_line(line: &str) -> Option<ProgressUpdate> {
         speed_bps,
         downloaded_bytes: None,
         total_bytes: None,
+        total_bytes_estimate: None,
+        format_id: None,
+        status: None,
     })
 }
 
@@ -1057,6 +1559,8 @@ pub fn build_download_args_with_tools(
         "--print".to_string(),
         "before_dl:ZYLRAMETA:%(extractor)s\t%(id)s\t%(title)s\t%(thumbnail)s".to_string(),
         "--print".to_string(),
+        PLAN_TEMPLATE.to_string(),
+        "--print".to_string(),
         "after_move:ZYLRAFILE:%(filepath)s".to_string(),
         "--no-simulate".to_string(),
         // The probe already resolved the formats; skip the extra availability
@@ -1089,15 +1593,20 @@ pub fn build_download_args_with_tools(
 
     if explicit_video && !force_audio {
         args.push("-f".to_string());
-        if mute {
-            // A muted download needs no companion audio stream; combined-only
-            // sources fall back to the file itself and are stripped afterwards.
-            args.push(video_fmt.to_string());
+        let selector = if mute {
+            // A muted download needs no companion audio stream; if the chosen
+            // video stream disappears, fall back to the best single format and
+            // strip its audio afterwards.
+            format!("{video_fmt}/b")
         } else if !audio_fmt.is_empty() && !is_audio_extract {
-            args.push(format!("{video_fmt}+{audio_fmt}/{video_fmt}"));
+            // Never fall back to the video-only stream alone: that yields a
+            // silent file. The fallback pairs the chosen video with the best
+            // audio stream before trying the best combined format.
+            format!("{video_fmt}+{audio_fmt}/{video_fmt}+ba/b")
         } else {
-            args.push(format!("{video_fmt}+ba/{video_fmt}/b"));
-        }
+            format!("{video_fmt}+ba/b")
+        };
+        args.push(selector);
     } else if !mute && (force_audio || video_fmt == "audio_only" || is_audio_extract) {
         let target = if is_audio_extract {
             audio_fmt.to_ascii_lowercase()
@@ -1105,7 +1614,11 @@ pub fn build_download_args_with_tools(
             "mp3".to_string()
         };
         args.push("-f".to_string());
-        args.push("ba/b".to_string());
+        if !audio_fmt.is_empty() && !is_audio_extract {
+            args.push(format!("{audio_fmt}/ba/b"));
+        } else {
+            args.push("ba/b".to_string());
+        }
         args.push("-x".to_string());
         args.push("--audio-format".to_string());
         args.push(target.clone());
@@ -1216,7 +1729,7 @@ pub fn build_download_args_with_tools(
     } else {
         container != "webm"
     };
-    if item.embed_thumbnail && cover_allowed {
+    if item.embed_thumbnail && cover_allowed && ffprobe_available(app_data_dir) {
         args.push("--embed-thumbnail".to_string());
         args.push("--convert-thumbnails".to_string());
         args.push("jpg".to_string());
@@ -1342,6 +1855,209 @@ mod tests {
 
         let completed = parse_progress_line("[download] 100% of 10.00MiB in 00:10").unwrap();
         assert_eq!(completed.percent, 100.0);
+    }
+
+    #[test]
+    fn progress_marker_includes_status_and_format() {
+        let parsed = parse_progress_marker(
+            "ZYLRAPROG: 58.1%| 7.54MiB/s|00:00|NA|NA|130048|223779|NA|downloading|395",
+        )
+        .unwrap();
+        assert_eq!(parsed.downloaded_bytes, Some(130_048));
+        assert_eq!(parsed.total_bytes, Some(223_779));
+        assert_eq!(parsed.status.as_deref(), Some("downloading"));
+        assert_eq!(parsed.format_id.as_deref(), Some("395"));
+
+        let estimated = parse_progress_marker(
+            "ZYLRAPROG: 5.8%|0.00B/s|Unknown|0|10|31744|NA|548400.0|downloading|0",
+        )
+        .unwrap();
+        assert_eq!(estimated.downloaded_bytes, Some(31_744));
+        assert_eq!(estimated.total_bytes, None);
+        assert_eq!(estimated.total_bytes_estimate, Some(548_400));
+        assert_eq!(estimated.fragment_index, Some(0));
+        assert_eq!(estimated.fragment_count, Some(10));
+    }
+
+    #[test]
+    fn plan_line_parses_merged_and_single_formats() {
+        let plan = parse_plan_line(
+            "ZYLRAPLAN:395|223779|223778|251|252182|252180|NA|NA|NA|NA|NA|NA|395+251|NA|475961",
+        )
+        .unwrap();
+        assert_eq!(plan.streams.len(), 2);
+        assert_eq!(plan.streams[0].format_id, "395");
+        assert_eq!(plan.streams[0].total_bytes, Some(223_779));
+        assert!(plan.streams[0].total_exact);
+        assert_eq!(plan.streams[1].format_id, "251");
+        assert_eq!(plan.streams[1].total_bytes, Some(252_182));
+        assert_eq!(plan.total_bytes, Some(223_779 + 252_182));
+
+        let single =
+            parse_plan_line("ZYLRAPLAN:NA|NA|NA|NA|NA|NA|NA|NA|NA|NA|NA|NA|395|NA|223780").unwrap();
+        assert_eq!(single.streams.len(), 1);
+        assert_eq!(single.streams[0].format_id, "395");
+        assert_eq!(single.streams[0].total_bytes, Some(223_780));
+        assert!(!single.streams[0].total_exact);
+        assert_eq!(single.total_bytes, Some(223_780));
+
+        // One missing stream size falls back to the merged approximation.
+        let partial =
+            parse_plan_line("ZYLRAPLAN:137|1000|NA|140|NA|NA|NA|NA|NA|NA|NA|NA|137+140|NA|1200")
+                .unwrap();
+        assert_eq!(partial.streams.len(), 2);
+        assert_eq!(partial.streams[0].total_bytes, Some(1000));
+        assert_eq!(partial.streams[1].total_bytes, None);
+        assert_eq!(partial.total_bytes, Some(1200));
+
+        assert!(parse_plan_line("ZYLRAPLAN:NA|NA|NA").is_none());
+        assert!(parse_plan_line("nope").is_none());
+    }
+
+    fn marker(line: &str) -> ProgressUpdate {
+        parse_progress_marker(line).unwrap()
+    }
+
+    #[test]
+    fn aggregator_keeps_merged_stream_totals_monotonic() {
+        let mut aggregator = ProgressAggregator::new();
+        aggregator.set_plan(
+            parse_plan_line(
+                "ZYLRAPLAN:395|223779|223778|251|252182|252180|NA|NA|NA|NA|NA|NA|395+251|NA|475961",
+            )
+            .unwrap(),
+        );
+        let lines = [
+            "ZYLRAPROG:  0.5%|   1.00MiB/s|00:01|NA|NA|1024|223779|NA|downloading|395",
+            "ZYLRAPROG:100.0%|  10.00MiB/s|00:00|NA|NA|223779|223779|NA|downloading|395",
+            "ZYLRAPROG:100.0%|   4.00MiB/s|NA|NA|NA|223779|223779|NA|finished|395",
+            "ZYLRAPROG:  0.4%|   1.00MiB/s|00:01|NA|NA|1024|252182|NA|downloading|251",
+            "ZYLRAPROG: 50.0%|   1.00MiB/s|00:01|NA|NA|126091|252182|NA|downloading|251",
+            "ZYLRAPROG:100.0%|   4.00MiB/s|NA|NA|NA|252182|252182|NA|finished|251",
+        ];
+        let mut previous_downloaded = 0;
+        let mut previous_percent = 0.0;
+        let mut last = None;
+        for line in lines {
+            let update = aggregator.push(marker(line));
+            let downloaded = update.downloaded_bytes.unwrap();
+            let total = update.total_bytes.unwrap();
+            assert_eq!(total, 223_779 + 252_182);
+            assert!(
+                downloaded >= previous_downloaded,
+                "{downloaded} < {previous_downloaded}"
+            );
+            assert!(update.percent >= previous_percent);
+            previous_downloaded = downloaded;
+            previous_percent = update.percent;
+            last = Some(update);
+        }
+        let last = last.unwrap();
+        assert_eq!(last.downloaded_bytes, Some(223_779 + 252_182));
+        assert_eq!(last.percent, 100.0);
+        assert_eq!(last.eta, None);
+    }
+
+    #[test]
+    fn aggregator_stabilises_fragment_estimates() {
+        let mut aggregator = ProgressAggregator::new();
+        aggregator.set_plan(
+            parse_plan_line("ZYLRAPLAN:NA|NA|NA|NA|NA|NA|NA|NA|NA|NA|NA|NA|0|NA|NA").unwrap(),
+        );
+        let lines = [
+            "ZYLRAPROG:  0.3%|     0.00B/s|Unknown|0|10|1024|NA|394800.0|downloading|0",
+            "ZYLRAPROG:  5.8%|     0.00B/s|Unknown|0|10|31744|NA|548400.0|downloading|0",
+            "ZYLRAPROG:  5.5%|     0.00B/s|Unknown|0|10|39480|NA|712240.0|downloading|0",
+            "ZYLRAPROG:  5.0%|     0.00B/s|Unknown|1|10|39480|NA|789600.0|downloading|0",
+            "ZYLRAPROG: 10.5%|     0.00B/s|Unknown|1|10|40504|NA|385400.0|downloading|0",
+            "ZYLRAPROG: 13.4%|     0.00B/s|Unknown|2|10|77080|NA|573400.0|downloading|0",
+            "ZYLRAPROG: 84.4%|   1.42MiB/s|Unknown|8|10|341004|NA|404137.7|downloading|0",
+            "ZYLRAPROG: 90.9%|   1.42MiB/s|Unknown|10|10|387280|NA|426196.0|downloading|0",
+            "ZYLRAPROG:100.0%|2.04MiB/s|NA|NA|NA|387280|387280|NA|finished|0",
+        ];
+        let mut previous_percent = 0.0;
+        let mut total_after_estimate = None;
+        let mut last = None;
+        for line in lines {
+            let update = aggregator.push(marker(line));
+            assert!(update.percent >= previous_percent);
+            previous_percent = update.percent;
+            if let Some(total) = update.total_bytes {
+                if total_after_estimate.is_none() && update.percent < 100.0 {
+                    total_after_estimate = Some(total);
+                }
+                // While downloading, the estimate stays locked instead of
+                // following yt-dlp's swings between 385 KB and 789 KB.
+                if update.percent < 100.0 {
+                    assert_eq!(Some(total), total_after_estimate);
+                }
+            }
+            last = Some(update);
+        }
+        let last = last.unwrap();
+        assert_eq!(total_after_estimate, Some(394_800));
+        assert_eq!(last.total_bytes, Some(387_280));
+        assert_eq!(last.downloaded_bytes, Some(387_280));
+        assert_eq!(last.percent, 100.0);
+    }
+
+    #[test]
+    fn aggregator_clamps_retry_rewinds_and_handles_unknown_total() {
+        let mut aggregator = ProgressAggregator::new();
+        aggregator.set_plan(
+            parse_plan_line("ZYLRAPLAN:NA|NA|NA|NA|NA|NA|NA|NA|NA|NA|NA|NA|mp4|NA|NA").unwrap(),
+        );
+        let mut previous_downloaded = 0;
+        for line in [
+            "ZYLRAPROG:  0.0%|1.00MiB/s|Unknown|NA|NA|1024|NA|NA|downloading|mp4",
+            "ZYLRAPROG:  0.0%|1.00MiB/s|Unknown|NA|NA|130048|NA|NA|downloading|mp4",
+            "ZYLRAPROG:  0.0%|1.00MiB/s|Unknown|NA|NA|2048|NA|NA|downloading|mp4",
+            "ZYLRAPROG:  0.0%|1.00MiB/s|Unknown|NA|NA|523264|NA|NA|downloading|mp4",
+        ] {
+            let update = aggregator.push(marker(line));
+            let downloaded = update.downloaded_bytes.unwrap();
+            assert_eq!(update.total_bytes, None);
+            assert!(downloaded >= previous_downloaded);
+            previous_downloaded = downloaded;
+        }
+        let finished = aggregator.push(marker(
+            "ZYLRAPROG:100.0%|1.00MiB/s|NA|NA|NA|983040|983040|NA|finished|mp4",
+        ));
+        assert_eq!(finished.downloaded_bytes, Some(983_040));
+        assert_eq!(finished.total_bytes, Some(983_040));
+        assert_eq!(finished.percent, 100.0);
+    }
+
+    #[test]
+    fn aggregator_resets_for_next_playlist_entry() {
+        let mut aggregator = ProgressAggregator::new();
+        aggregator.set_plan(
+            parse_plan_line("ZYLRAPLAN:NA|NA|NA|NA|NA|NA|NA|NA|NA|NA|NA|NA|18|1000|NA").unwrap(),
+        );
+        let first = aggregator.push(marker(
+            "ZYLRAPROG:100.0%|1.00MiB/s|NA|NA|NA|1000|1000|NA|finished|18",
+        ));
+        assert_eq!(first.percent, 100.0);
+
+        aggregator.set_plan(
+            parse_plan_line("ZYLRAPLAN:NA|NA|NA|NA|NA|NA|NA|NA|NA|NA|NA|NA|18|2000|NA").unwrap(),
+        );
+        let second = aggregator.push(marker(
+            "ZYLRAPROG:  5.0%|1.00MiB/s|00:02|NA|NA|100|2000|NA|downloading|18",
+        ));
+        assert_eq!(second.downloaded_bytes, Some(100));
+        assert_eq!(second.total_bytes, Some(2000));
+        assert_eq!(second.percent, 5.0);
+    }
+
+    #[test]
+    fn aggregator_accepts_legacy_markers_without_plan() {
+        let mut aggregator = ProgressAggregator::new();
+        let first = aggregator
+            .push(parse_progress_marker("ZYLRAPROG: 42.5%| 3.20MiB/s|00:07|4|30").unwrap());
+        assert_eq!(first.percent, 42.5);
+        assert_eq!(first.downloaded_bytes, None);
+        assert_eq!(first.total_bytes, None);
     }
 
     #[test]
@@ -1530,7 +2246,7 @@ mod tests {
         };
         let args = build_download_args(&item, Path::new("/tmp/out.mp4")).unwrap();
         let idx = args.iter().position(|a| a == "-f").unwrap();
-        assert_eq!(args[idx + 1], "137+251/137");
+        assert_eq!(args[idx + 1], "137+251/137+ba/b");
 
         item.video_format_id = "audio_only".to_string();
         item.audio_format_id = "opus".to_string();
@@ -1701,7 +2417,7 @@ mod tests {
         item.video_codec = "h264".to_string();
         item.video_container = "mp4".to_string();
         let args = build_download_args(&item, Path::new("/tmp/out.%(ext)s")).unwrap();
-        assert_eq!(flag_value(&args, "-f"), Some("137+ba/137/b"));
+        assert_eq!(flag_value(&args, "-f"), Some("137+ba/b"));
         assert!(!args.contains(&"-S".to_string()));
         assert_eq!(flag_value(&args, "--remux-video"), Some("mp4"));
     }
@@ -1755,7 +2471,7 @@ mod tests {
         item.video_format_id = "137".to_string();
         item.audio_format_id = "251".to_string();
         let args = build_download_args(&item, Path::new("/tmp/out.%(ext)s")).unwrap();
-        assert_eq!(flag_value(&args, "-f"), Some("137"));
+        assert_eq!(flag_value(&args, "-f"), Some("137/b"));
     }
 
     #[test]
@@ -1765,5 +2481,87 @@ mod tests {
         let (code, detail) = crate::errors::parse(&error).expect("tagged error");
         assert_eq!(code, "download.postprocess_failed");
         assert!(detail.contains("missing"));
+    }
+
+    #[test]
+    fn postprocess_output_lines_report_final_media() {
+        assert_eq!(
+            parse_postprocess_file_line("[Merger] Merging formats into \"/tmp/Video [abc].mp4\""),
+            Some("/tmp/Video [abc].mp4".to_string())
+        );
+        assert_eq!(
+            parse_postprocess_file_line("[ExtractAudio] Destination: /tmp/Song [abc].mp3"),
+            Some("/tmp/Song [abc].mp3".to_string())
+        );
+        assert_eq!(parse_postprocess_file_line("[Merger] something else"), None);
+    }
+
+    #[test]
+    fn explicit_video_never_falls_back_to_a_silent_stream() {
+        let mut item = preference_item();
+        item.video_format_id = "137".to_string();
+        let args = build_download_args(&item, Path::new("/tmp/out.%(ext)s")).unwrap();
+        assert_eq!(flag_value(&args, "-f"), Some("137+ba/b"));
+
+        item.audio_format_id = "251".to_string();
+        let args = build_download_args(&item, Path::new("/tmp/out.%(ext)s")).unwrap();
+        assert_eq!(flag_value(&args, "-f"), Some("137+251/137+ba/b"));
+
+        item.preset = "1080p".to_string();
+        item.video_format_id.clear();
+        item.audio_format_id = "251".to_string();
+        let args = build_download_args(&item, Path::new("/tmp/out.%(ext)s")).unwrap();
+        assert_eq!(
+            flag_value(&args, "-f"),
+            Some("bv*[height<=1080]+251/bv*[height<=1080]+ba/b[height<=1080]/b")
+        );
+    }
+
+    #[test]
+    fn audio_only_mode_honours_a_raw_audio_stream() {
+        let mut item = preference_item();
+        item.video_format_id = "audio_only".to_string();
+        item.audio_format_id = "251".to_string();
+        let args = build_download_args(&item, Path::new("/tmp/out.%(ext)s")).unwrap();
+        assert_eq!(flag_value(&args, "-f"), Some("251/ba/b"));
+        assert!(args.contains(&"-x".to_string()));
+        assert_eq!(flag_value(&args, "--audio-format"), Some("mp3"));
+
+        item.video_format_id.clear();
+        item.preset = "audio_mp3".to_string();
+        let args = build_download_args(&item, Path::new("/tmp/out.%(ext)s")).unwrap();
+        assert_eq!(flag_value(&args, "-f"), Some("251/ba/b"));
+        assert_eq!(flag_value(&args, "--audio-format"), Some("mp3"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cover_embedding_requires_ffprobe_next_to_managed_ffmpeg() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("zylra-ffprobe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let ffmpeg = bin.join("ffmpeg");
+        std::fs::write(&ffmpeg, b"#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&ffmpeg, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(!ffprobe_available(Some(&dir)));
+
+        let mut item = preference_item();
+        item.embed_thumbnail = true;
+        item.video_codec = "h264".to_string();
+        item.video_container = "mp4".to_string();
+        let args = build_download_args_with_tools(&item, Path::new("/tmp/out.%(ext)s"), Some(&dir))
+            .unwrap();
+        assert!(!args.contains(&"--embed-thumbnail".to_string()));
+
+        let ffprobe = bin.join("ffprobe");
+        std::fs::write(&ffprobe, b"#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&ffprobe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(ffprobe_available(Some(&dir)));
+        let args = build_download_args_with_tools(&item, Path::new("/tmp/out.%(ext)s"), Some(&dir))
+            .unwrap();
+        assert!(args.contains(&"--embed-thumbnail".to_string()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
