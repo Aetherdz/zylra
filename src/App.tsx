@@ -999,15 +999,6 @@ export default function App() {
             <p className="muted small">{tabMeta[tab].subtitle}</p>
           </div>
           <div className="topbar-actions">
-            <div className="mini-telemetry">
-              <span dir="ltr">{formatSpeed(telemetry?.totalSpeedBps ?? 0)}</span>
-              <small>
-                {t("downloadedTotal")}{" "}
-                <bdi dir="ltr">
-                  {formatBytesShort(telemetry?.downloadedBytes ?? 0)}
-                </bdi>
-              </small>
-            </div>
             <button
               type="button"
               className="icon-button"
@@ -1136,16 +1127,4 @@ export default function App() {
       )}
     </div>
   );
-}
-
-function formatBytesShort(bytes: number): string {
-  if (!bytes) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${value.toFixed(value >= 100 ? 0 : 1)} ${units[unit]}`;
 }
