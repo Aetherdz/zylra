@@ -208,7 +208,7 @@ impl Settings {
             proxy: String::new(),
             rate_limit: String::new(),
             theme: "light".to_string(),
-            accent: "hum".to_string(),
+            accent: "amber".to_string(),
             max_concurrent_downloads: 3,
             idm_connections: 12,
             smart_categories: true,

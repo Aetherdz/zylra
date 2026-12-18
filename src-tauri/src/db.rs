@@ -144,7 +144,7 @@ const QUEUE_COLUMNS_V2: &[(&str, &str)] = &[
 
 const SETTINGS_COLUMNS_V2: &[(&str, &str)] = &[
     ("theme", "TEXT NOT NULL DEFAULT 'light'"),
-    ("accent", "TEXT NOT NULL DEFAULT 'hum'"),
+    ("accent", "TEXT NOT NULL DEFAULT 'amber'"),
     ("max_concurrent_downloads", "INTEGER NOT NULL DEFAULT 3"),
     ("idm_connections", "INTEGER NOT NULL DEFAULT 8"),
     ("smart_categories", "INTEGER NOT NULL DEFAULT 1"),
@@ -394,6 +394,18 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         )
         .map_err(|error| format!("cannot adopt filename style: {error}"))?;
         conn.pragma_update(None, "user_version", 9_i64)
+            .map_err(|error| format!("cannot record database schema version: {error}"))?;
+    }
+
+    if current < 10 {
+        // Palette v2: Amber replaces Hum as the default. Installations still
+        // on the old default move once; other chosen palettes stay put.
+        conn.execute(
+            "UPDATE settings SET accent = 'amber' WHERE id = 1 AND accent = 'hum'",
+            [],
+        )
+        .map_err(|error| format!("cannot apply amber palette migration: {error}"))?;
+        conn.pragma_update(None, "user_version", 10_i64)
             .map_err(|error| format!("cannot record database schema version: {error}"))?;
     }
 
@@ -1901,7 +1913,7 @@ mod tests {
         db.init("/tmp/zylra-downloads").unwrap();
         let mut settings = db.get_settings().unwrap();
         assert_eq!(settings.download_dir, "/tmp/zylra-downloads");
-        assert_eq!(settings.accent, "hum");
+        assert_eq!(settings.accent, "amber");
         settings.language = "ar".to_string();
         settings.concurrent_fragments = 8;
         settings.accent = "tenth".to_string();
@@ -1917,7 +1929,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_reaches_v9_and_adds_columns() {
+    fn migration_reaches_v10_and_adds_columns() {
         let db = Db::in_memory().unwrap();
         db.init("/tmp/zylra-downloads").unwrap();
         let version: i64 = db
@@ -1926,7 +1938,7 @@ mod tests {
             .unwrap()
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
         let guard = db.conn.lock().unwrap();
         assert!(column_exists(&guard, "history", "thumbnail_url").unwrap());
         assert!(column_exists(&guard, "queue", "engine").unwrap());
@@ -1982,7 +1994,7 @@ mod tests {
             let version: i64 = guard
                 .pragma_query_value(None, "user_version", |row| row.get(0))
                 .unwrap();
-            assert_eq!(version, 9);
+            assert_eq!(version, 10);
             guard
                 .execute("UPDATE settings SET theme = 'dark' WHERE id = 1", [])
                 .unwrap();

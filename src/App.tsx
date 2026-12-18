@@ -52,7 +52,7 @@ const DEFAULT_SETTINGS: Settings = {
   proxy: "",
   rateLimit: "",
   theme: "light",
-  accent: "hum",
+  accent: "amber",
   density: "comfortable",
   maxConcurrentDownloads: 3,
   idmConnections: 12,
@@ -87,7 +87,7 @@ const storedLanguage: Language =
     ? "ar"
     : "en";
 
-const ACCENT_VALUES: Accent[] = ["hum", "folio", "tenth", "argot"];
+const ACCENT_VALUES: Accent[] = ["amber", "hum", "folio", "tenth", "argot"];
 const LEGACY_ACCENTS: Record<string, Accent> = {
   brass: "hum",
   emerald: "folio",
@@ -100,7 +100,7 @@ function normalizeAccent(value: string | null): Accent {
   if (value && (ACCENT_VALUES as string[]).includes(value)) {
     return value as Accent;
   }
-  return (value && LEGACY_ACCENTS[value]) || "hum";
+  return (value && LEGACY_ACCENTS[value]) || "amber";
 }
 
 const storedAccent = (): Accent =>

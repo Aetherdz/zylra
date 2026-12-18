@@ -1,10 +1,10 @@
-/* Zylra — neutral canvas with four switchable accent palettes.
-   The light plane is white/neutral grey; the dark plane is black/graphite with
-   crisp white text (cobalt-like). Colour comes only from the active palette:
-   Hum (magenta), Folio (emerald), Tenth (plum/gold) and Argot (monochrome ink
-   with a spectrum). Each palette defines its accent tokens under
-   :root[data-accent], :root[data-theme="dark"][data-accent] and the same pair
-   for data-theme="system" inside prefers-color-scheme: dark. */
+/* Zylra — five switchable palettes.
+   Amber is the default: an orange flame on a warm cream light plane and a
+   warm obsidian dark plane. Hum (magenta), Folio (emerald), Tenth (plum/gold)
+   and Argot (monochrome ink with a spectrum) keep the shared neutral planes.
+   Each palette defines its tokens under :root[data-accent], under
+   :root[data-theme="dark"][data-accent] and the same pair for data-theme="system"
+   inside prefers-color-scheme: dark. */
 
 :root {
   /* One humanist family carries both scripts; JetBrains Mono is reserved for
@@ -18,7 +18,7 @@
   --radius-pill: 999px;
   --sidebar: 236px;
 
-  /* Shared light plane — neutral, never tinted by the palette. */
+  /* Shared light plane — neutral base; palettes may warm it further. */
   --bg: #f7f7f8;
   --bg-deep: #f0f0f2;
   --sidebar-bg: #f4f4f6;
@@ -43,11 +43,11 @@
   --c-orange: #dc4a24;
   --spectrum: linear-gradient(100deg, #2563eb, #7c3aed 30%, #ff1f8f 58%, #ff7a00 82%, #10d98a);
 
-  /* Hum — vivid magenta on the shared neutral plane (the default). */
-  --accent: #e11d74;
-  --accent-strong: #c21661;
+  /* Amber — orange flame on warm cream (the default). */
+  --accent: #c2410c;
+  --accent-strong: #9a3412;
   --accent-contrast: #ffffff;
-  --accent-2: #ff7a59;
+  --accent-2: #b45309;
 
   /* Derived tokens follow --accent and --text; no palette repeats them. */
   --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
@@ -65,6 +65,38 @@
   --gem-edge: rgba(255, 255, 255, 0.62);
   --facet-line: rgba(13, 13, 16, 0.12);
   color-scheme: light;
+}
+
+/* Amber light — warm cream planes with a burnt-orange flame. */
+:root[data-accent="amber"] {
+  --bg: #f7f1e7;
+  --bg-deep: #efe6d8;
+  --sidebar-bg: #f2eadf;
+  --surface: #fffaf3;
+  --surface-2: #f8f0e4;
+  --surface-3: #ede1d0;
+  --input-bg: #fffdf9;
+  --border: #e7dac7;
+  --border-strong: #d3bfa3;
+  --text: #1a120b;
+  --text-soft: #35281d;
+  --muted: #635240;
+  --muted-2: #76624d;
+  --accent: #c2410c;
+  --accent-strong: #9a3412;
+  --accent-contrast: #ffffff;
+  --accent-2: #b45309;
+  --gem-shard: linear-gradient(112deg, #1c130b 0%, #4d2c12 30%, #8a4f1f 47%, #2a190c 63%, #100a06 100%);
+  --gem-edge: rgba(255, 224, 178, 0.58);
+  --facet-line: rgba(255, 224, 178, 0.18);
+}
+
+/* Hum — vivid magenta on the shared neutral plane. */
+:root[data-accent="hum"] {
+  --accent: #e11d74;
+  --accent-strong: #c21661;
+  --accent-contrast: #ffffff;
+  --accent-2: #ff7a59;
 }
 
 /* Folio — vivid emerald with amber. */
@@ -123,15 +155,46 @@
   --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.55), 0 3px 8px -6px rgba(0, 0, 0, 0.6);
   --page-bg: var(--bg);
   --card-sheen: var(--surface);
-  /* Hum — vivid pink on deep black. */
-  --accent: #ff4fa3;
-  --accent-strong: #ff7dbb;
-  --accent-contrast: #200512;
-  --accent-2: #ff8a5c;
+  /* Amber — bright orange flame on deep obsidian (the default). */
+  --accent: #ff9a3d;
+  --accent-strong: #ffb86b;
+  --accent-contrast: #1c0d02;
+  --accent-2: #ffd166;
   --gem-shard: linear-gradient(112deg, #3e3f48 0%, #16171c 32%, #53545f 49%, #23242b 65%, #101014 100%);
   --gem-edge: rgba(255, 255, 255, 0.36);
   --facet-line: rgba(255, 255, 255, 0.14);
   color-scheme: dark;
+}
+
+/* Amber dark — warm obsidian planes with copper-gold facets. */
+:root[data-theme="dark"][data-accent="amber"] {
+  --bg: #080604;
+  --bg-deep: #0d0a07;
+  --sidebar-bg: #0c0906;
+  --surface: #14100b;
+  --surface-2: #1d1710;
+  --surface-3: #2b2218;
+  --input-bg: #0e0a06;
+  --border: #352a1e;
+  --border-strong: #56432e;
+  --text: #fbf6ee;
+  --text-soft: #e8dccb;
+  --muted: #b6a48e;
+  --muted-2: #a08d77;
+  --accent: #ff9a3d;
+  --accent-strong: #ffb86b;
+  --accent-contrast: #1c0d02;
+  --accent-2: #ffd166;
+  --gem-shard: linear-gradient(112deg, #24170c 0%, #4b2c12 30%, #8a4f1f 47%, #2a190c 63%, #140d07 100%);
+  --gem-edge: rgba(255, 214, 170, 0.48);
+  --facet-line: rgba(255, 214, 170, 0.16);
+}
+
+:root[data-theme="dark"][data-accent="hum"] {
+  --accent: #ff4fa3;
+  --accent-strong: #ff7dbb;
+  --accent-contrast: #200512;
+  --accent-2: #ff8a5c;
 }
 
 :root[data-theme="dark"][data-accent="folio"] {
@@ -186,14 +249,42 @@
     --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.55), 0 3px 8px -6px rgba(0, 0, 0, 0.6);
     --page-bg: var(--bg);
     --card-sheen: var(--surface);
-    --accent: #ff4fa3;
-    --accent-strong: #ff7dbb;
-    --accent-contrast: #200512;
-    --accent-2: #ff8a5c;
+    --accent: #ff9a3d;
+    --accent-strong: #ffb86b;
+    --accent-contrast: #1c0d02;
+    --accent-2: #ffd166;
     --gem-shard: linear-gradient(112deg, #3e3f48 0%, #16171c 32%, #53545f 49%, #23242b 65%, #101014 100%);
     --gem-edge: rgba(255, 255, 255, 0.36);
     --facet-line: rgba(255, 255, 255, 0.14);
     color-scheme: dark;
+  }
+  :root[data-theme="system"][data-accent="amber"] {
+    --bg: #080604;
+    --bg-deep: #0d0a07;
+    --sidebar-bg: #0c0906;
+    --surface: #14100b;
+    --surface-2: #1d1710;
+    --surface-3: #2b2218;
+    --input-bg: #0e0a06;
+    --border: #352a1e;
+    --border-strong: #56432e;
+    --text: #fbf6ee;
+    --text-soft: #e8dccb;
+    --muted: #b6a48e;
+    --muted-2: #a08d77;
+    --accent: #ff9a3d;
+    --accent-strong: #ffb86b;
+    --accent-contrast: #1c0d02;
+    --accent-2: #ffd166;
+    --gem-shard: linear-gradient(112deg, #24170c 0%, #4b2c12 30%, #8a4f1f 47%, #2a190c 63%, #140d07 100%);
+    --gem-edge: rgba(255, 214, 170, 0.48);
+    --facet-line: rgba(255, 214, 170, 0.16);
+  }
+  :root[data-theme="system"][data-accent="hum"] {
+    --accent: #ff4fa3;
+    --accent-strong: #ff7dbb;
+    --accent-contrast: #200512;
+    --accent-2: #ff8a5c;
   }
   :root[data-theme="system"][data-accent="folio"] {
     --accent: #2ee6a4;
@@ -2605,14 +2696,17 @@ html[dir="rtl"] .preparing-bar::after {
   background: linear-gradient(135deg, var(--swatch, var(--accent)) 52%, var(--swatch-2, var(--accent-2)) 52%);
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
 }
+.accent-swatch[data-accent-value="amber"] > span { --swatch: #c2410c; --swatch-2: #f59e0b; }
 .accent-swatch[data-accent-value="hum"] > span { --swatch: #e11d74; --swatch-2: #ff7a59; }
 .accent-swatch[data-accent-value="folio"] > span { --swatch: #0a8659; --swatch-2: #c98a12; }
 .accent-swatch[data-accent-value="tenth"] > span { --swatch: #7c3aed; --swatch-2: #c98a12; }
+:root[data-theme="dark"] .accent-swatch[data-accent-value="amber"] > span { --swatch: #ff9a3d; --swatch-2: #ffd166; }
 :root[data-theme="dark"] .accent-swatch[data-accent-value="hum"] > span { --swatch: #ff4fa3; --swatch-2: #ff8a5c; }
 :root[data-theme="dark"] .accent-swatch[data-accent-value="folio"] > span { --swatch: #2ee6a4; --swatch-2: #ffc857; }
 :root[data-theme="dark"] .accent-swatch[data-accent-value="tenth"] > span { --swatch: #9d6bff; --swatch-2: #fbbf24; }
 :root[data-theme="dark"] .accent-swatch[data-accent-value="argot"] > span { --swatch: #fafafa; --swatch-2: #22c55e; }
 @media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] .accent-swatch[data-accent-value="amber"] > span { --swatch: #ff9a3d; --swatch-2: #ffd166; }
   :root[data-theme="system"] .accent-swatch[data-accent-value="hum"] > span { --swatch: #ff4fa3; --swatch-2: #ff8a5c; }
   :root[data-theme="system"] .accent-swatch[data-accent-value="folio"] > span { --swatch: #2ee6a4; --swatch-2: #ffc857; }
   :root[data-theme="system"] .accent-swatch[data-accent-value="tenth"] > span { --swatch: #9d6bff; --swatch-2: #fbbf24; }

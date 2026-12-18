@@ -9,9 +9,7 @@ if (storedTheme) {
   document.documentElement.dataset.theme = storedTheme;
 }
 const storedAccent = window.localStorage.getItem("zylra-accent");
-if (storedAccent) {
-  document.documentElement.dataset.accent = storedAccent;
-}
+document.documentElement.dataset.accent = storedAccent || "amber";
 const stored = window.localStorage.getItem("zylra-language");
 if (stored === "ar") {
   document.documentElement.lang = "ar";

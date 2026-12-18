@@ -77,6 +77,7 @@ const VIDEO_CONTAINERS: { value: Settings["videoContainer"]; key: string }[] = [
 ];
 
 const PALETTES: { value: Accent; key: string; hint: string }[] = [
+  { value: "amber", key: "paletteAmber", hint: "paletteAmberHint" },
   { value: "hum", key: "paletteHum", hint: "paletteHumHint" },
   { value: "folio", key: "paletteFolio", hint: "paletteFolioHint" },
   { value: "tenth", key: "paletteTenth", hint: "paletteTenthHint" },

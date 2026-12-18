@@ -168,12 +168,13 @@ function contrast(a, b) {
   return (high + 0.05) / (low + 0.05);
 }
 const base = declarationsFor(rules, (selector) => selector === ":root");
-const accents = ["hum", "folio", "tenth", "argot"];
+const appAccents = ["amber", "hum", "folio", "tenth", "argot"];
+const siteAccents = ["hum", "folio", "tenth", "argot"];
 const failures = [];
 const rows = [];
 
 for (const theme of ["dark", "light"]) {
-  for (const accent of accents) {
+  for (const accent of appAccents) {
     const vars = { ...base };
     Object.assign(
       vars,
@@ -250,7 +251,7 @@ const siteRules = parseRootRules(siteCss);
 const siteFailures = [];
 const siteRows = [];
 for (const theme of ["dark", "light"]) {
-  for (const accent of accents) {
+  for (const accent of siteAccents) {
     const vars = { ...declarationsFor(siteRules, (selector) => selector === ":root") };
     Object.assign(
       vars,

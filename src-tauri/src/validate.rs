@@ -167,11 +167,12 @@ pub fn validate_density(raw: &str) -> Result<String, String> {
 
 pub fn validate_accent(raw: &str) -> Result<String, String> {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "" | "hum" | "brass" | "cobalt" => Ok("hum".to_string()),
+        "" | "amber" => Ok("amber".to_string()),
+        "hum" | "brass" | "cobalt" => Ok("hum".to_string()),
         "folio" | "emerald" => Ok("folio".to_string()),
         "tenth" | "vermilion" => Ok("tenth".to_string()),
         "argot" | "sky" => Ok("argot".to_string()),
-        _ => Err("palette must be hum, folio, tenth or argot".to_string()),
+        _ => Err("palette must be amber, hum, folio, tenth or argot".to_string()),
     }
 }
 

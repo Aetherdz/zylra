@@ -280,7 +280,7 @@ export function demoSnapshot(options?: {
       proxy: "",
       rateLimit: "",
       theme: options?.theme ?? "light",
-      accent: options?.accent ?? "hum",
+      accent: options?.accent ?? "amber",
       density: "comfortable",
       maxConcurrentDownloads: 3,
       idmConnections: 12,
@@ -381,6 +381,6 @@ export function demoSnapshot(options?: {
     ],
     language: options?.language ?? "en",
     theme: options?.theme ?? "light",
-    accent: options?.accent ?? "hum",
+    accent: options?.accent ?? "amber",
   };
 }
