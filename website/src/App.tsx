@@ -42,10 +42,10 @@ const en = {
   langLabel: "Language",
 
   heroEyebrow: "Desktop app · Linux, Windows, macOS",
-  heroTitle1: "Every link.",
-  heroTitle2: "One queue.",
+  heroTitle1: "Every site.",
+  heroTitle2: "One downloader.",
   heroLead:
-    "Zylra is a download manager for your computer. It fetches big files over several connections, resumes where it stopped, and keeps every download in one list. No account, no cloud.",
+    "Zylra is a download manager for your computer. It pulls files from any site into one queue, fetches big ones over several connections, and resumes where it stopped. No account, no cloud.",
   downloadFor: "Download for",
   addToBrowser: "Add to browser",
   heroPlatformNote: "Installers and checksums are published on GitHub Releases.",
@@ -211,10 +211,10 @@ const ar: Copy = {
   langLabel: "اللغة",
 
   heroEyebrow: "تطبيق لسطح المكتب · لينكس وويندوز وماك",
-  heroTitle1: "كل رابط.",
-  heroTitle2: "قائمة واحدة.",
+  heroTitle1: "كل المواقع.",
+  heroTitle2: "برنامج تحميل واحد.",
   heroLead:
-    "زيلرا مدير تنزيلات يعمل على حاسوبك. ينزّل الملفات الكبيرة على أجزاء، ويكمل من حيث توقف، ويحفظ كل تنزيل في قائمة واحدة. بلا حساب وبلا سحابة.",
+    "زيلرا مدير تنزيلات على حاسوبك. يجمع ملفات كل المواقع في قائمة واحدة، وينزّل الكبيرة على أجزاء، ويكمل من حيث توقف. بلا حساب وبلا سحابة.",
   downloadFor: "نزّل نسخة",
   addToBrowser: "أضفها إلى المتصفح",
   heroPlatformNote: "حزم لينكس وويندوز وماك منشورة على صفحة الإصدارات في GitHub.",
@@ -1242,7 +1242,7 @@ export default function App() {
             <DotField />
           </div>
 
-          <div className="wrap hero-grid">
+          <div className="wrap hero-inner">
             <div className="hero-copy">
               <a className="eyebrow announce" href="#download">
                 <span className="ping" aria-hidden="true" />
@@ -1350,7 +1350,7 @@ export default function App() {
               </dl>
             </div>
 
-            <div className="hero-visual">
+            <div className="hero-plate">
               <SpotlightCard className="plate">
                 <span className="plate-sheen shimmer" aria-hidden="true" />
                 <div className="plate-head">

@@ -4,136 +4,38 @@
 
 /* Fonts ------------------------------------------------------------------- */
 
+/* Latin: Instrument Sans — a quiet grotesque that holds up at small sizes. */
 @font-face {
-  font-family: "Inter";
+  font-family: "Instrument Sans";
   font-style: normal;
-  font-weight: 400 900;
+  font-weight: 400 700;
   font-display: swap;
-  src: url("./fonts/inter-latin-ext.woff2") format("woff2");
+  src: url("./fonts/instrument-sans-latin-ext.woff2") format("woff2");
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
     U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
     U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 @font-face {
-  font-family: "Inter";
+  font-family: "Instrument Sans";
   font-style: normal;
-  font-weight: 400 900;
+  font-weight: 400 700;
   font-display: swap;
-  src: url("./fonts/inter-latin.woff2") format("woff2");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
-    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
-    U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "Inter Tight";
-  font-style: normal;
-  font-weight: 400 900;
-  font-display: swap;
-  src: url("./fonts/inter-tight-latin-ext.woff2") format("woff2");
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
-    U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
-    U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: "Inter Tight";
-  font-style: normal;
-  font-weight: 400 900;
-  font-display: swap;
-  src: url("./fonts/inter-tight-latin.woff2") format("woff2");
+  src: url("./fonts/instrument-sans-latin.woff2") format("woff2");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
     U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
     U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
+/* Arabic: Alexandria — geometric, open counters, built for long reading. */
 @font-face {
-  font-family: "IBM Plex Sans Arabic";
+  font-family: "Alexandria";
   font-style: normal;
-  font-weight: 400;
+  font-weight: 100 900;
   font-display: swap;
-  src: url("./fonts/ibm-plex-sans-arabic-400-arabic-00b30d.woff2") format("woff2");
-  unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1,
-    U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF,
-    U+FE70-FE74, U+FE76-FEFC;
-}
-@font-face {
-  font-family: "IBM Plex Sans Arabic";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url("./fonts/ibm-plex-sans-arabic-400-latin-ext-cd801f.woff2") format("woff2");
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
-    U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
-    U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: "IBM Plex Sans Arabic";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url("./fonts/ibm-plex-sans-arabic-400-latin-b9f686.woff2") format("woff2");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
-    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
-    U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "IBM Plex Sans Arabic";
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url("./fonts/ibm-plex-sans-arabic-500-arabic-32d758.woff2") format("woff2");
-  unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1,
-    U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF,
-    U+FE70-FE74, U+FE76-FEFC;
-}
-@font-face {
-  font-family: "IBM Plex Sans Arabic";
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url("./fonts/ibm-plex-sans-arabic-500-latin-ext-da4431.woff2") format("woff2");
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
-    U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
-    U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: "IBM Plex Sans Arabic";
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url("./fonts/ibm-plex-sans-arabic-500-latin-0b17f1.woff2") format("woff2");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
-    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
-    U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "IBM Plex Sans Arabic";
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url("./fonts/ibm-plex-sans-arabic-600-arabic-dda025.woff2") format("woff2");
-  unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1,
-    U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF,
-    U+FE70-FE74, U+FE76-FEFC;
-}
-@font-face {
-  font-family: "IBM Plex Sans Arabic";
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url("./fonts/ibm-plex-sans-arabic-600-latin-ext-586b7b.woff2") format("woff2");
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
-    U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
-    U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: "IBM Plex Sans Arabic";
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url("./fonts/ibm-plex-sans-arabic-600-latin-5344fa.woff2") format("woff2");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
-    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
-    U+2212, U+2215, U+FEFF, U+FFFD;
+  src: url("./fonts/alexandria-arabic.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF,
+    U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74,
+    U+FE76-FEFC;
 }
 
 @font-face {
@@ -201,9 +103,9 @@
   --shadow-2: 0 1px 2px rgba(0, 0, 0, 0.05), 0 14px 30px -20px rgba(0, 0, 0, 0.35);
   --shadow-3: 0 1px 2px rgba(0, 0, 0, 0.06), 0 40px 80px -44px rgba(0, 0, 0, 0.45);
 
-  --font-sans: "Inter", "IBM Plex Sans Arabic", system-ui, -apple-system, "Segoe UI",
+  --font-sans: "Instrument Sans", "Alexandria", system-ui, -apple-system, "Segoe UI",
     sans-serif;
-  --font-display: "Inter Tight", "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --font-display: "Instrument Sans", "Alexandria", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
@@ -633,10 +535,10 @@ section[id] {
   position: sticky;
   top: 0;
   z-index: 60;
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  background: color-mix(in srgb, var(--bg) 76%, transparent);
   -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
-  border-bottom: 1px solid transparent;
+  border-bottom: 1px solid var(--line);
   transition:
     border-color 0.25s var(--ease),
     background-color 0.25s var(--ease),
@@ -653,7 +555,7 @@ section[id] {
   display: flex;
   align-items: center;
   gap: 18px;
-  height: 68px;
+  height: 64px;
 }
 
 .brand {
@@ -672,8 +574,8 @@ section[id] {
 
 .brand-name {
   font-family: var(--font-display);
-  font-weight: 800;
-  font-size: 18px;
+  font-weight: 700;
+  font-size: 19px;
   letter-spacing: -0.03em;
 }
 
@@ -681,16 +583,16 @@ section[id] {
   display: flex;
   align-items: center;
   gap: 2px;
-  margin-inline: auto;
+  margin-inline: 8px 0;
 }
 
 .nav-links a {
   position: relative;
-  padding: 8px 12px;
-  border-radius: 999px;
+  padding: 8px 14px;
+  border-radius: 8px;
   color: var(--ink-2);
-  font-size: 13.5px;
-  font-weight: 500;
+  font-size: 14px;
+  font-weight: 600;
   white-space: nowrap;
   transition:
     color 0.18s var(--ease),
@@ -699,12 +601,10 @@ section[id] {
 
 .nav-links a:hover {
   color: var(--ink);
-  background: color-mix(in srgb, var(--ink) 5%, transparent);
 }
 
 .nav-links a[aria-current="true"] {
   color: var(--ink);
-  background: color-mix(in srgb, var(--ink) 7%, transparent);
 }
 
 .header-controls {
@@ -726,7 +626,7 @@ section[id] {
   height: 36px;
   padding: 0 7px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 10px;
   background: color-mix(in srgb, var(--surface) 75%, transparent);
 }
 
@@ -802,7 +702,7 @@ section[id] {
   height: 36px;
   padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 10px;
   background: color-mix(in srgb, var(--surface) 75%, transparent);
 }
 
@@ -813,7 +713,7 @@ section[id] {
   height: 28px;
   padding: 0 7px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--ink-3);
   transition:
@@ -840,10 +740,10 @@ section[id] {
   gap: 6px;
   height: 36px;
   padding: 0 14px;
-  border-radius: 999px;
+  border-radius: 10px;
   background: var(--ink);
   color: var(--bg);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
   white-space: nowrap;
   transition:
@@ -863,10 +763,10 @@ section[id] {
   height: 36px;
   padding: 0 7px 0 11px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 10px;
   background: color-mix(in srgb, var(--surface) 75%, transparent);
   color: var(--ink-2);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
   transition:
@@ -906,7 +806,7 @@ section[id] {
 
 .hero {
   position: relative;
-  padding: 88px 0 64px;
+  padding: clamp(56px, 7vw, 96px) 0 clamp(36px, 4vw, 56px);
   overflow: clip;
 }
 
@@ -917,13 +817,22 @@ section[id] {
   pointer-events: none;
 }
 
-.hero-grid {
+.hero-bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(46% 58% at 84% 4%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 72%),
+    radial-gradient(36% 46% at 58% 0%, color-mix(in srgb, var(--accent-3) 5%, transparent), transparent 74%);
+}
+
+.hero-inner {
   position: relative;
   z-index: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
-  align-items: center;
-  gap: clamp(32px, 5vw, 64px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: clamp(40px, 5vw, 64px);
 }
 
 .hero-copy {
@@ -931,6 +840,8 @@ section[id] {
   flex-direction: column;
   align-items: flex-start;
   min-width: 0;
+  width: 100%;
+  max-width: 880px;
 }
 
 .eyebrow.announce {
@@ -943,7 +854,7 @@ section[id] {
   background: color-mix(in srgb, var(--surface) 78%, transparent);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 500;
   color: var(--ink-2);
   box-shadow: var(--shadow-1);
@@ -979,7 +890,7 @@ section[id] {
 .announce-badge {
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
   letter-spacing: 0.01em;
   color: var(--accent-ink);
@@ -1014,11 +925,11 @@ section[id] {
 }
 
 .hero h1 {
-  margin-top: 26px;
+  margin-top: 24px;
   font-family: var(--font-display);
-  font-weight: 800;
-  font-size: clamp(44px, 6.2vw, 82px);
-  line-height: 0.98;
+  font-weight: 700;
+  font-size: clamp(42px, 5.6vw, 72px);
+  line-height: 1.02;
   letter-spacing: -0.045em;
 }
 
@@ -1027,11 +938,11 @@ section[id] {
 }
 
 .hero-lead {
-  margin-top: 24px;
-  max-width: 540px;
+  margin-top: 22px;
+  max-width: 640px;
   color: var(--ink-2);
-  font-size: clamp(16px, 1.35vw, 18px);
-  line-height: 1.66;
+  font-size: clamp(17.5px, 1.35vw, 20px);
+  line-height: 1.58;
 }
 
 .hero-actions {
@@ -1039,7 +950,7 @@ section[id] {
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-  margin-top: 30px;
+  margin-top: 28px;
 }
 
 .hero-trust {
@@ -1048,7 +959,7 @@ section[id] {
   align-items: center;
   gap: 10px 14px;
   margin-top: 24px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--ink-2);
 }
 
@@ -1082,7 +993,7 @@ section[id] {
   background: var(--accent-soft);
   color: var(--accent-hover);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
   line-height: 1.5;
 }
@@ -1106,7 +1017,7 @@ section[id] {
 
 .hero-note {
   margin-top: 14px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ink-3);
 }
 
@@ -1138,8 +1049,8 @@ section[id] {
 
 .hero-stats dt {
   font-family: var(--font-display);
-  font-size: clamp(26px, 2.8vw, 34px);
-  font-weight: 800;
+  font-size: clamp(24px, 2.4vw, 30px);
+  font-weight: 700;
   line-height: 1;
   letter-spacing: -0.03em;
   color: var(--ink);
@@ -1147,13 +1058,14 @@ section[id] {
 
 .hero-stats dd {
   margin-top: 7px;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.4;
   color: var(--ink-3);
 }
 
-.hero-visual {
+.hero-plate {
   position: relative;
+  width: 100%;
   min-width: 0;
 }
 
@@ -1162,8 +1074,18 @@ section[id] {
 .plate {
   position: relative;
   z-index: 1;
-  padding: clamp(20px, 2.6vw, 28px);
-  border-radius: 28px;
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  grid-template-areas:
+    "head head"
+    "version queue"
+    "list queue"
+    "checksum queue"
+    "link queue"
+    "foot foot";
+  column-gap: clamp(28px, 5vw, 64px);
+  padding: clamp(24px, 2.8vw, 36px) clamp(22px, 3.4vw, 44px);
+  border-radius: 24px;
   border: 1px solid var(--dark-line);
   background: linear-gradient(160deg, var(--dark), var(--dark-2));
   color: var(--dark-ink);
@@ -1189,6 +1111,7 @@ section[id] {
 }
 
 .plate-head {
+  grid-area: head;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1226,19 +1149,22 @@ section[id] {
 }
 
 .plate-version {
-  margin-top: 16px;
+  grid-area: version;
+  margin-top: 18px;
   font-family: var(--font-display);
-  font-size: clamp(46px, 4.8vw, 62px);
-  font-weight: 800;
+  font-size: clamp(48px, 4.6vw, 64px);
+  font-weight: 700;
   line-height: 1;
   letter-spacing: -0.05em;
   color: #fff;
 }
 
 .plate-queue {
+  grid-area: queue;
   display: grid;
-  gap: 12px;
-  margin-top: 22px;
+  gap: 14px;
+  margin-top: 20px;
+  align-content: start;
 }
 
 .pq {
@@ -1308,7 +1234,8 @@ section[id] {
 }
 
 .plate-list {
-  margin-top: 20px;
+  grid-area: list;
+  margin-top: 22px;
 }
 
 .plate-row {
@@ -1331,14 +1258,17 @@ section[id] {
 }
 
 .plate-checksum {
-  margin-top: 14px;
-  font-size: 12px;
+  grid-area: checksum;
+  margin-top: 18px;
+  font-size: 12.5px;
   color: var(--dark-ink-3);
 }
 
 .plate-link {
+  grid-area: link;
+  justify-self: start;
   display: inline-block;
-  margin-top: 6px;
+  margin-top: 8px;
   font-size: 12px;
   color: var(--dark-ink-2);
   text-decoration: underline;
@@ -1355,12 +1285,13 @@ section[id] {
 }
 
 .plate-foot {
+  grid-area: foot;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px 14px;
-  margin-top: 20px;
+  margin-top: 24px;
   padding-top: 16px;
   border-top: 1px solid var(--dark-line);
   font-size: 12.5px;
@@ -1387,7 +1318,7 @@ section[id] {
 
 .section {
   position: relative;
-  padding: 26px 0;
+  padding: clamp(26px, 3.6vw, 44px) 0;
 }
 
 .section-head {
@@ -1396,31 +1327,31 @@ section[id] {
   align-items: center;
   text-align: center;
   gap: 14px;
-  margin-bottom: 42px;
+  margin-bottom: clamp(32px, 4vw, 52px);
 }
 
 .section-head h2,
 .panel-head h2 {
   font-family: var(--font-display);
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.035em;
   line-height: 1.05;
 }
 
 .section-head h2 {
-  font-size: clamp(32px, 4.2vw, 54px);
+  font-size: clamp(30px, 3.6vw, 48px);
   max-width: 720px;
 }
 
 .panel-head h2 {
-  font-size: clamp(30px, 3.6vw, 46px);
+  font-size: clamp(28px, 3vw, 42px);
   max-width: 700px;
 }
 
 .section-subline {
   max-width: 560px;
   color: var(--ink-2);
-  font-size: 16px;
+  font-size: 17px;
   line-height: 1.65;
 }
 
@@ -1428,10 +1359,22 @@ section[id] {
   position: relative;
   padding: clamp(26px, 4.2vw, 56px);
   border: 1px solid var(--line);
-  border-radius: 36px;
-  background: var(--surface);
+  border-radius: 28px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 2.5%, var(--surface)),
+    var(--surface) 46%
+  );
   box-shadow: var(--shadow-2);
   overflow: hidden;
+}
+
+#extension .panel {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent-3) 3%, var(--surface)),
+    var(--surface) 46%
+  );
 }
 
 .panel > * {
@@ -1450,7 +1393,7 @@ section[id] {
 
 .panel-lead {
   color: var(--ink-2);
-  font-size: 16px;
+  font-size: 17px;
   line-height: 1.66;
   max-width: 600px;
 }
@@ -1463,7 +1406,7 @@ section[id] {
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--surface);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   letter-spacing: 0.01em;
   color: var(--ink-2);
@@ -1536,7 +1479,7 @@ section[id] {
   align-items: center;
   justify-content: center;
   gap: 9px;
-  border-radius: 999px;
+  border-radius: 10px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -1548,7 +1491,7 @@ section[id] {
   padding: 13px 20px 13px 16px;
   background: var(--ink);
   color: var(--bg);
-  font-size: 15px;
+  font-size: 15.5px;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
   transition:
     transform 0.22s var(--ease),
@@ -1588,7 +1531,7 @@ section[id] {
 }
 
 .btn-primary .btn-meta {
-  font-size: 11.5px;
+  font-size: 12px;
   opacity: 0.62;
 }
 
@@ -1611,7 +1554,7 @@ section[id] {
 
 .btn-primary.btn-compact {
   padding: 11px 18px 11px 14px;
-  font-size: 14px;
+  font-size: 14.5px;
 }
 
 .btn-primary.btn-compact .btn-icon {
@@ -1726,7 +1669,7 @@ section[id] {
   min-height: 248px;
   padding: 26px 24px 28px;
   border: 1px solid var(--line);
-  border-radius: 26px;
+  border-radius: 20px;
   background: var(--surface);
   box-shadow: var(--shadow-1);
   transition:
@@ -1736,9 +1679,9 @@ section[id] {
 }
 
 .spec-card:hover {
-  transform: translateY(-6px);
+  transform: translateY(-4px);
   border-color: var(--line-strong);
-  box-shadow: var(--shadow-3);
+  box-shadow: var(--shadow-2);
 }
 
 .spec-card .icon-chip {
@@ -1771,7 +1714,7 @@ section[id] {
 
 .spec-card p {
   color: var(--ink-2);
-  font-size: 14px;
+  font-size: 14.5px;
   line-height: 1.64;
 }
 
@@ -1822,7 +1765,7 @@ section[id] {
 
 .feature-copy h3 {
   font-family: var(--font-display);
-  font-size: clamp(22px, 2.4vw, 29px);
+  font-size: clamp(21px, 2.2vw, 27px);
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -0.03em;
@@ -1831,7 +1774,7 @@ section[id] {
 .feature-copy p {
   max-width: 460px;
   color: var(--ink-2);
-  font-size: 15px;
+  font-size: 15.5px;
   line-height: 1.68;
 }
 
@@ -1859,7 +1802,7 @@ section[id] {
   margin: 0;
   overflow: hidden;
   border: 1px solid var(--line-strong);
-  border-radius: 22px;
+  border-radius: 18px;
   background: var(--surface-2);
   box-shadow:
     0 30px 64px -40px rgba(0, 0, 0, 0.45),
@@ -1966,7 +1909,7 @@ section[id] {
 
 .steps h3 {
   font-family: var(--font-display);
-  font-size: 16.5px;
+  font-size: 17px;
   font-weight: 700;
   line-height: 1.3;
   letter-spacing: -0.015em;
@@ -1976,7 +1919,7 @@ section[id] {
 .steps p {
   margin-top: 5px;
   color: var(--ink-2);
-  font-size: 14px;
+  font-size: 14.5px;
   line-height: 1.62;
 }
 
@@ -2010,14 +1953,14 @@ section[id] {
   width: 100%;
   min-width: 520px;
   border-collapse: collapse;
-  font-size: 13.5px;
+  font-size: 14px;
 }
 
 .matrix thead th {
   padding: 13px 16px;
   background: var(--surface-2);
   border-bottom: 1px solid var(--line);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.07em;
   text-transform: uppercase;
@@ -2029,7 +1972,7 @@ section[id] {
 .matrix tbody th {
   padding: 14px 16px;
   border-top: 1px solid var(--line);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
   text-align: start;
   white-space: nowrap;
@@ -2307,7 +2250,7 @@ section[id] {
 .compare thead th {
   padding: 14px 18px;
   border-bottom: 1px solid var(--line);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.07em;
   text-transform: uppercase;
@@ -2329,7 +2272,7 @@ section[id] {
 .compare tbody th {
   padding: 14px 18px;
   border-top: 1px solid var(--line);
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 500;
   text-align: start;
   white-space: nowrap;
@@ -2339,7 +2282,7 @@ section[id] {
   padding: 14px 18px;
   border-top: 1px solid var(--line);
   color: var(--ink-2);
-  font-size: 13.5px;
+  font-size: 14px;
 }
 
 .compare tbody tr:first-child th,
@@ -2396,7 +2339,7 @@ section[id] {
   align-items: center;
   gap: 14px;
   padding: 16px 18px;
-  font-size: 15px;
+  font-size: 15.5px;
   font-weight: 600;
   line-height: 1.45;
   cursor: pointer;
@@ -2454,7 +2397,7 @@ section[id] {
 .faq-a p {
   max-width: 720px;
   color: var(--ink-2);
-  font-size: 14.5px;
+  font-size: 15px;
   line-height: 1.68;
 }
 
@@ -2494,7 +2437,7 @@ section[id] {
   display: block;
   font-family: var(--font-display);
   font-size: 19px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.03em;
 }
 
@@ -2502,7 +2445,7 @@ section[id] {
   margin-top: 6px;
   max-width: 320px;
   color: var(--ink-2);
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.62;
 }
 
@@ -2520,7 +2463,7 @@ section[id] {
 
 .footer-title {
   margin-bottom: 2px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -2528,7 +2471,7 @@ section[id] {
 }
 
 .footer-col a {
-  font-size: 13.5px;
+  font-size: 14px;
   color: var(--ink-2);
   transition: color 0.18s var(--ease);
 }
@@ -2545,7 +2488,7 @@ section[id] {
   gap: 10px 16px;
   padding-block: 20px;
   border-top: 1px solid var(--line);
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ink-3);
 }
 
@@ -2570,7 +2513,7 @@ section[id] {
   margin-bottom: -0.08em;
   font-family: var(--font-display);
   font-size: clamp(92px, 21vw, 290px);
-  font-weight: 800;
+  font-weight: 700;
   line-height: 0.74;
   letter-spacing: -0.06em;
   text-align: center;
@@ -2598,7 +2541,8 @@ section[id] {
 }
 
 [dir="rtl"] .hero h1 {
-  line-height: 1.18;
+  font-size: clamp(36px, 4.9vw, 62px);
+  line-height: 1.28;
   letter-spacing: 0;
   font-weight: 700;
 }
@@ -2611,9 +2555,17 @@ section[id] {
 
 [dir="rtl"] .section-head h2,
 [dir="rtl"] .panel-head h2 {
-  line-height: 1.28;
+  line-height: 1.34;
   letter-spacing: 0;
   font-weight: 700;
+}
+
+[dir="rtl"] .section-head h2 {
+  font-size: clamp(27px, 3.3vw, 42px);
+}
+
+[dir="rtl"] .panel-head h2 {
+  font-size: clamp(25px, 2.8vw, 37px);
 }
 
 [dir="rtl"] .spec-card h3,
@@ -2626,6 +2578,12 @@ section[id] {
 [dir="rtl"] .footer-brand strong,
 [dir="rtl"] .hero-accent-line {
   letter-spacing: 0;
+}
+
+[dir="rtl"] .hero-stats dt,
+[dir="rtl"] .plate-version,
+[dir="rtl"] .feature-copy h3 {
+  font-size: 0.92em;
 }
 
 [dir="rtl"] .spec-card h3,
@@ -2687,15 +2645,6 @@ section[id] {
     padding: 64px 0 52px;
   }
 
-  .hero-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 44px;
-  }
-
-  .hero-visual {
-    max-width: 580px;
-  }
-
   .ext-body,
   .managed {
     grid-template-columns: minmax(0, 1fr);
@@ -2703,6 +2652,18 @@ section[id] {
 }
 
 @media (max-width: 860px) {
+  .plate {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "head"
+      "version"
+      "queue"
+      "list"
+      "checksum"
+      "link"
+      "foot";
+  }
+
   .feature-row,
   .feature-row.is-reverse {
     grid-template-columns: minmax(0, 1fr);
@@ -2736,7 +2697,7 @@ section[id] {
   }
 
   .hero-stats dt {
-    font-size: 26px;
+    font-size: 24px;
   }
 
   .hero-stats > div {
