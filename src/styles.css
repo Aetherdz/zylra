@@ -1843,6 +1843,45 @@ input[type="range"] {
   background: var(--accent);
   transition: width 420ms ease;
 }
+.rail-manage {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  margin: 1px 0 -2px;
+  margin-inline-start: -7px;
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--accent-ink);
+  font-size: 11.5px;
+  font-weight: 650;
+  transition: background 150ms ease, color 150ms ease;
+}
+.rail-manage:hover {
+  background: var(--accent-soft);
+}
+.rail-manage:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rail-manage svg {
+  flex: none;
+}
+.rail-manage-arrow {
+  margin-inline-start: 1px;
+  transition: transform 150ms ease;
+}
+html[dir="rtl"] .rail-manage-arrow {
+  transform: scaleX(-1);
+}
+.rail-manage:hover .rail-manage-arrow {
+  transform: translateX(2px);
+}
+html[dir="rtl"] .rail-manage:hover .rail-manage-arrow {
+  transform: scaleX(-1) translateX(2px);
+}
 .rail-cta {
   min-height: 154px;
   isolation: isolate;

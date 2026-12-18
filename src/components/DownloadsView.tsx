@@ -1963,6 +1963,37 @@ export function DownloadsView({
               <div className="storage-meter" aria-hidden="true">
                 <span style={{ width: `${diskPercent}%` }} />
               </div>
+              <button
+                type="button"
+                className="rail-manage"
+                onClick={() => {
+                  if (demoPreview()) {
+                    notify(
+                      "info",
+                      `${t("railManageStorage")} · ${settings.downloadDir}`,
+                    );
+                    return;
+                  }
+                  void act(() => api.revealPath(settings.downloadDir));
+                }}
+              >
+                <Icon name="folder" size={13} />
+                <span>{t("railManageStorage")}</span>
+                <svg
+                  className="rail-manage-arrow"
+                  viewBox="0 0 12 12"
+                  width="11"
+                  height="11"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M2 6h8M6.5 2.5 10 6l-3.5 3.5" />
+                </svg>
+              </button>
             </section>
           )}
 
