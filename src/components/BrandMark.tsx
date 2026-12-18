@@ -1,9 +1,9 @@
 import { useId } from "react";
 
 /**
- * Zylra's application mark: two mint ribbons fold into the Z, the lower ribbon
- * opens into a red download arrow, and a faint violet sheen sits in the ink
- * tile. Rendered inline so it stays crisp at any size.
+ * Zylra's application mark: two warm amber ribbons fold into the Z, the lower
+ * ribbon opens into a vermilion download arrow, and a faint flame sheen sits
+ * in the obsidian tile. Rendered inline so it stays crisp at any size.
  */
 export function BrandMark({
   size = 38,
@@ -35,14 +35,14 @@ export function BrandMark({
     >
       <defs>
         <linearGradient id={tile} x1="60" y1="24" x2="452" y2="496" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#141817" />
-          <stop offset="0.55" stopColor="#090b0b" />
-          <stop offset="1" stopColor="#040505" />
+          <stop offset="0" stopColor="#22150c" />
+          <stop offset="0.55" stopColor="#0f0905" />
+          <stop offset="1" stopColor="#060302" />
         </linearGradient>
         <radialGradient id={glow} cx="0.78" cy="0.08" r="0.82">
-          <stop offset="0" stopColor="#7c5cff" stopOpacity="0.26" />
-          <stop offset="0.55" stopColor="#7c5cff" stopOpacity="0.05" />
-          <stop offset="1" stopColor="#7c5cff" stopOpacity="0" />
+          <stop offset="0" stopColor="#ff9a3d" stopOpacity="0.34" />
+          <stop offset="0.55" stopColor="#ff9a3d" stopOpacity="0.07" />
+          <stop offset="1" stopColor="#ff9a3d" stopOpacity="0" />
         </radialGradient>
         <linearGradient id={edge} x1="256" y1="16" x2="256" y2="496" gradientUnits="userSpaceOnUse">
           <stop offset="0" stopColor="#FFFFFF" stopOpacity="0.22" />
@@ -50,18 +50,18 @@ export function BrandMark({
           <stop offset="1" stopColor="#FFFFFF" stopOpacity="0.015" />
         </linearGradient>
         <linearGradient id={upper} x1="368" y1="116" x2="150" y2="352" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#4be8b8" />
-          <stop offset="0.55" stopColor="#12a67b" />
-          <stop offset="1" stopColor="#077a5a" />
+          <stop offset="0" stopColor="#ffb25c" />
+          <stop offset="0.55" stopColor="#f97316" />
+          <stop offset="1" stopColor="#b83b0a" />
         </linearGradient>
         <linearGradient id={lower} x1="150" y1="394" x2="360" y2="170" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#a4f4d7" />
-          <stop offset="0.55" stopColor="#4ce0ac" />
-          <stop offset="1" stopColor="#17bd8f" />
+          <stop offset="0" stopColor="#ffe08a" />
+          <stop offset="0.55" stopColor="#ffb340" />
+          <stop offset="1" stopColor="#f27a12" />
         </linearGradient>
         <linearGradient id={arrow} x1="358" y1="250" x2="358" y2="394" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#ff7f7f" />
-          <stop offset="1" stopColor="#dc2f2f" />
+          <stop offset="0" stopColor="#ff6a4d" />
+          <stop offset="1" stopColor="#b91c1c" />
         </linearGradient>
       </defs>
       <rect x="16" y="16" width="480" height="480" rx="112" fill={`url(#${tile})`} />
