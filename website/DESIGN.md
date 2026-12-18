@@ -1,81 +1,126 @@
-# Zylra site — design direction "Signal"
+# Zylra site — design direction "Signal on a neutral ground"
 
-The live site is a cool-neutral product page: one indigo signal, a floating
-navigation bar, softly raised panels, and a single dark release plate in the
-hero. Sans only, so English and Arabic share one voice. This replaces the
-earlier "Patina Ledger" spec; nothing in that direction ships.
+The live site is a neutral product page: white in light, pure black in dark. Four
+palettes (Hum, Folio, Tenth, Argot) change only the accent signals — primary
+signal, download action, and extension/violet accent — while the ground, ink and
+lines stay neutral. Hero washes, the progress rail, pills, chips and buttons pull
+from those accents. Instrument Sans for Latin, Alexandria for Arabic, JetBrains
+Mono for data.
 
 ## Palette
 
-| Token | Light | Dark | Used for |
-| --- | --- | --- | --- |
-| `--bg` | `#F6F7FB` | `#090A0F` | page ground |
-| `--bg-soft` | `#EEF0F7` | `#0E1017` | footer band |
-| `--surface` | `#FFFFFF` | `#111319` | cards, header bar |
-| `--surface-2` | `#FAFBFE` | `#15171F` | schematic panels |
-| `--ink` | `#0C0D12` | `#ECEEF5` | headings and body |
-| `--ink-2` | `#4E5160` | `#A7ABB9` | secondary copy |
-| `--ink-3` | `#737684` | `#7D8194` | notes, table headers |
-| `--line` | `#E4E6EE` | `#22242F` | hairlines and card borders |
-| `--accent` | `#4B45E8` | `#8B84FF` | signal, links, progress |
-| `--accent-soft` | `#EDEBFF` | `#1C1B33` | chips, active states |
-| `--dark` | `#0C0D12` | `#05060A` | release plate, command panel |
+Each palette has three accents, all aliased from 50–950 OKLCH primitive ramps in
+`src/styles.css`. Light mode maps semantic tokens to mid ramp steps; dark mode
+remaps them to lighter steps (and darker soft/ink steps). Only these semantic
+tokens are used by components:
 
-Two soft radial washes in `--accent` sit behind the page (top right, mid left);
-they are the only gradients on the light ground.
+| Token | Role |
+| --- | --- |
+| `--accent` / `--accent-hover` | primary signal, pill borders, links |
+| `--accent-bright` | gradient start, progress rail |
+| `--accent-soft` | tinted chips and active states |
+| `--accent-ink` | text on accent fills |
+| `--accent-2` | download accent (red / gold / green) |
+| `--accent-3` | extension accent (violet / rose) |
+
+Defaults (Hum, mint / red / violet):
+
+| Token | Light | Dark |
+| --- | --- | --- |
+| `--bg` | `#FFFFFF` | `#000000` |
+| `--bg-soft` | `#F5F5F5` | `#0A0B0B` |
+| `--surface` | `#FFFFFF` | `#0B0C0C` |
+| `--surface-2` | `#FAFAFA` | `#131514` |
+| `--ink` / `--ink-2` / `--ink-3` | `#0A0B0B` / `#414544` / `#6B706E` | `#FAFAFA` / `#C9CDCB` / `#919694` |
+| `--line` / `--line-strong` | `#E8E9E8` / `#D6D9D7` | `#232625` / `#353938` |
+| `--accent` | `var(--site-mint-500)` `#077B5B` | `var(--site-mint-300)` `#3DDC97` |
+| `--accent-hover` | `var(--site-mint-600)` `#055F46` | `var(--site-mint-200)` `#7CE9BC` |
+| `--accent-bright` | `var(--site-mint-400)` `#0B9E72` | `var(--site-mint-300)` `#3DDC97` |
+| `--accent-soft` | `var(--site-mint-50)` `#EAF7F1` | `var(--site-mint-900)` `#0F2A1F` |
+| `--accent-ink` | `#FFFFFF` | `var(--site-mint-950)` `#04150E` |
+| `--accent-2` | `var(--site-red-500)` `#D92D20` | `var(--site-red-400)` `#FF6B6B` |
+| `--accent-3` | `var(--site-violet-500)` `#6D4AFF` | `var(--site-violet-400)` `#A78BFA` |
+| `--dark` / `--dark-2` | `#0B0C0C` / `#151717` | `#0E1010` / `#181A1A` |
+
+Other palettes (light → dark):
+
+- **Folio** — emerald `500→300` (`#0F7A54` → `#4ADE9F`), hover `600→200`,
+  bright `400→300`, soft `50→900`, ink `#FFF → emerald-950`; gold `500→300`,
+  shared violet `500→400`.
+- **Tenth** — plum `700→300` (`#5C2C73` → `#D8A6F0`), hover `800→200`, bright
+  `500→300`, soft `50→900`, ink `#FFF → plum-950`; gold `500→300`, rose
+  `500→300`.
+- **Argot** — monochrome ink `900→100` (`#101113` → `#F5F5F2`), hover
+  `950→50`, bright `900→100`, soft `200→800`, ink `#FFF → ink-950`; green
+  `500→300`, shared violet `500→400`.
+
+Dark ground and lines are shared across palettes; only the accent vars change
+under `:root[data-theme="dark"][data-accent]`. Swatch dots in `.palette-toggle`
+reuse the ramp primitives.
 
 ## Type
 
-- Display: **Inter Tight** 600/700, `letter-spacing: -0.035em` to `-0.045em`.
-- Body: **Inter** 400/500/600, 16px / 1.6.
-- Data: **JetBrains Mono** 400 for versions, filenames, paths, sizes.
-- Arabic: **IBM Plex Sans Arabic** 400–600 for every Arabic glyph; the display
-  stack falls back to it, so Arabic headings are the same weight and pitch as
-  the Latin ones. Arabic gets `line-height: 1.8` body, `1.16` hero, `1.3`
-  headings, `letter-spacing: 0`, no uppercase.
+- Display and body: **Instrument Sans** 400–700, variable Latin, fallback
+  **Alexandria** 100–900 for Arabic. `--font-sans` and `--font-display` share
+  the same stack.
+- Data: **JetBrains Mono** 400 for versions, paths, sizes, counters.
+- Arabic: Alexandria for every Arabic glyph; RTL swaps `--font-sans` glyphs
+  naturally. Arabic gets looser line-height (1.78 body, 1.28 hero, 1.34
+  headings), `letter-spacing: 0`, no uppercase.
 - All fonts are self-hosted in `src/fonts/` and fingerprinted by Vite under both
   `/` and `/zylra/`.
+- Headings use tight tracking (`-0.02em` to `-0.05em`) and weights 600–700.
 
 ## Layout
 
-- Wrap `min(1200px, 100% - 48px)`; sections 72px top and bottom.
-- Header: sticky floating bar, 64px tall, 18px radius, blurred surface,
-  border, one-pixel shadow that deepens after scroll.
-- Hero: two columns, `1.04fr / 0.96fr`, top-aligned. Left: pill eyebrow,
-  display headline with the second line in `--accent`, lead, primary button,
-  ghost button, note, then a three-item stat row with hairline separators.
-  Right: the dark release plate.
-- Release plate: `--dark` panel, 24px radius, indigo glow top-right, label plus
-  state chip, mono version, two live-looking queue rows, installer rows,
-  checksum, source/license footer.
-- Sections: folio (18px accent rule + label), display h2, subline set to the
-  right column, then the content block.
-- "What it does": 2×2 cards, 18px radius, 24px padding, number chip in
-  `--accent-soft`.
-- "The app": alternating full-width cards (0.86fr / 1.14fr) holding a
-  schematic panel; panels use `--surface-2` with an inset top light line.
-- "Extension": steps on the left, browser matrix card on the right, then the
-  managed-install card with the command panel in `--dark`.
-- "Download": one dark panel, white primary button, two-column platform list.
-- "Compared": six rows, three columns; the Zylra column is tinted
-  `--accent-soft` with a filled check disc.
-- FAQ: stacked `details` cards, mono number, accent plus that rotates 45°.
-- Footer: four columns on `--bg-soft`, then a 5%-opacity wordmark.
+- Wrap `min(1200px, 100% - 48px)` (`calc(100% - 32px)` below 680px); page has
+  `overflow-x: clip`.
+- Reading progress: 2px fixed top rail with `--accent-bright` → `--accent-2`
+  gradient, mirrored origin in RTL.
+- Header: sticky 64px bar, blurred translucent ground, bottom hairline, deepens
+  shadow after scroll. Contains brand, section nav (hidden ≤1024px), GitHub
+  chip, palette toggle (four swatches), theme toggle (light/dark/system),
+  language toggle (EN/AR), and download CTA.
+- Hero: two columns, copy + dark release plate. Behind it: DotField canvas plus
+  three blurred accent washes (`--accent`, `--accent-2`, `--accent-3`) and a
+  soft radial overlay. Copy: announce pill, display headline with second line
+  in `--accent`, lead, segmented primary download button, secondary button,
+  trust row, platform note, three-column stat strip. Plate: dark gradient,
+  shimmer sheen, label + state chip, title, two queue rows with accent bars,
+  key/value list, source/license footer.
+- Ticker band: scrolling highlights strip, pauses on hover/focus; static and
+  scrollable under reduced motion.
+- Sections are rounded panels (28px radius) with a pill eyebrow, h2, lead, then:
+  spec-grid (2×2 → 2 cols → 1), alternating app preview rows with screenshots,
+  extension steps + browser matrix + managed-install command panel, download
+  panel with `--accent-2` heading accent and platform list, compare table with
+  tinted Zylra column, FAQ details cards, and a four-column footer with large
+  low-opacity wordmark.
+- `#extension` carries `--accent-3` in its pill, icon chips and step numerals;
+  `#download` carries `--accent-2`.
+- Responsive: 1120px spec-grid/footer collapse; 1024px nav hides and extension
+  stacks; 900px hero stacks; 860px feature rows stack; 680px and below tighten
+  wrap, typography and tables.
+- Motion: reveal-on-scroll, spotlight cards, tilt previews, ticker, signal-flow
+  button sheen; all disabled under `prefers-reduced-motion`.
 
 ## Rules
 
-- Radii come from the token scale (`7 / 10 / 13 / 18 / 24px`). No sharp tiles,
-  no pill-shaped body buttons; pills are reserved for the eyebrow, badges and
-  the language switcher.
-- Depth is one soft shadow per surface (`--shadow-1/2/3`). No hard outlines
-  competing with shadows.
-- The dark plate and the dark install panel are the only large dark areas; the
-  download panel is the third and last.
-- Buttons: the primary button is a segmented bar (icon cell, label, optional
-  mono version cell, arrow cell) separated by 1px translucent rules. Hover
-  fills it with `--accent`. In dark mode it inverts to a white bar.
-- Arrows mirror in RTL with `scaleX(-1)`; filenames, paths and versions carry
-  `dir="ltr"`.
-- No images. All three product views are built from DOM with `aria-hidden`.
+- Colour is reserved for accents and signals: primary buttons, download arrow,
+  chips, progress rail, washes, pill accents. Ground and text stay neutral.
+- Radii scale from tokens (`7 / 10 / 13 / 18 / 24px`); panels use 28px. Pills
+  are reserved for eyebrows, badges and toggles.
+- Depth is one soft shadow per surface (`--shadow-1/2/3`). The release plate and
+  command panel are the dark plates; light mode keeps them dark as contrast.
+- Primary button: segmented bar (icon cell, label, optional arrow) on `--ink`
+  fill; hover reveals an accent → violet gradient sheen. In dark mode it
+  inverts to light ink on black ground.
+- Arrows mirror in RTL with `scaleX(-1)`; filenames, paths, versions, commands
+  carry `dir="ltr"`.
+- Live previews are real app screenshots in `public/` with `alt`; decorative
+  hero ornaments are `aria-hidden`.
+- Theme and palette persist in `localStorage` and are applied by an inline
+  pre-paint script (`zylra-theme`, `zylra-palette`, `?theme=`, `?palette=`) to
+  avoid a flash of the wrong theme.
 - No invented claims: every number on the page comes from the app or the
   release (16 connections, 0 accounts, 1 database, MIT, version).
