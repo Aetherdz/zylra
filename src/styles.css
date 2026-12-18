@@ -2005,8 +2005,19 @@ html[dir="rtl"] .rail-cta::after {
   background: var(--surface);
 }
 .download-card.downloading {
-  border-color: var(--border-strong);
+  position: relative;
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
   background: var(--surface);
+}
+.download-card.downloading::before {
+  content: "";
+  position: absolute;
+  inset-block: 16px;
+  inset-inline-start: 0;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--accent);
+  pointer-events: none;
 }
 
 .download-thumb {
