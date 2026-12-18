@@ -1,10 +1,10 @@
 /* Zylra — five switchable palettes.
-   Amber is the default: an orange flame on a warm cream light plane and a
-   warm obsidian dark plane. Hum (magenta), Folio (emerald), Tenth (plum/gold)
-   and Argot (monochrome ink with a spectrum) keep the shared neutral planes.
-   Each palette defines its tokens under :root[data-accent], under
-   :root[data-theme="dark"][data-accent] and the same pair for data-theme="system"
-   inside prefers-color-scheme: dark. */
+   Amber is the default: an orange flame on the shared neutral white light
+   plane and a warm obsidian dark plane. Hum (magenta), Folio (emerald), Tenth
+   (plum/gold) and Argot (monochrome ink with a spectrum) keep the shared
+   neutral planes. Each palette defines its tokens under :root[data-accent],
+   under :root[data-theme="dark"][data-accent] and the same pair for
+   data-theme="system" inside prefers-color-scheme: dark. */
 
 :root {
   /* One humanist family carries both scripts; JetBrains Mono is reserved for
@@ -43,7 +43,7 @@
   --c-orange: #dc4a24;
   --spectrum: linear-gradient(100deg, #2563eb, #7c3aed 30%, #ff1f8f 58%, #ff7a00 82%, #10d98a);
 
-  /* Amber — orange flame on warm cream (the default). */
+  /* Amber — orange flame on the neutral white plane (the default). */
   --accent: #c2410c;
   --accent-strong: #9a3412;
   --accent-contrast: #ffffff;
@@ -67,21 +67,9 @@
   color-scheme: light;
 }
 
-/* Amber light — warm cream planes with a burnt-orange flame. */
+/* Amber light — burnt-orange flame on the shared neutral white plane.
+   Only the accent and copper facets change here; whites stay white. */
 :root[data-accent="amber"] {
-  --bg: #f7f1e7;
-  --bg-deep: #efe6d8;
-  --sidebar-bg: #f2eadf;
-  --surface: #fffaf3;
-  --surface-2: #f8f0e4;
-  --surface-3: #ede1d0;
-  --input-bg: #fffdf9;
-  --border: #e7dac7;
-  --border-strong: #d3bfa3;
-  --text: #1a120b;
-  --text-soft: #35281d;
-  --muted: #635240;
-  --muted-2: #76624d;
   --accent: #c2410c;
   --accent-strong: #9a3412;
   --accent-contrast: #ffffff;
