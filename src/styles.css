@@ -2786,25 +2786,32 @@ html[dir="rtl"] .preparing-bar::after {
   background: linear-gradient(135deg, var(--swatch, var(--accent)) 52%, var(--swatch-2, var(--accent-2)) 52%);
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
 }
-.accent-swatch[data-accent-value="amber"] > span { --swatch: #c2410c; --swatch-2: #f59e0b; }
+/* Swatch dots mirror each palette's exact light-theme tokens: --accent on
+   the upper-left half and --accent-2 on the lower-right half. */
+.accent-swatch[data-accent-value="amber"] > span { --swatch: #c2410c; --swatch-2: #b45309; }
 .accent-swatch[data-accent-value="hum"] > span { --swatch: #e11d74; --swatch-2: #ff7a59; }
 .accent-swatch[data-accent-value="folio"] > span { --swatch: #0a8659; --swatch-2: #c98a12; }
 .accent-swatch[data-accent-value="tenth"] > span { --swatch: #7c3aed; --swatch-2: #c98a12; }
+/* Argot is monochrome ink (--accent with --accent-contrast); its swatch
+   stays black and white instead of borrowing the spectrum. */
+.accent-swatch[data-accent-value="argot"] > span { --swatch: #0a0a0c; --swatch-2: #ffffff; }
 :root[data-theme="dark"] .accent-swatch[data-accent-value="amber"] > span { --swatch: #ff9a3d; --swatch-2: #ffd166; }
 :root[data-theme="dark"] .accent-swatch[data-accent-value="hum"] > span { --swatch: #ff4fa3; --swatch-2: #ff8a5c; }
 :root[data-theme="dark"] .accent-swatch[data-accent-value="folio"] > span { --swatch: #2ee6a4; --swatch-2: #ffc857; }
 :root[data-theme="dark"] .accent-swatch[data-accent-value="tenth"] > span { --swatch: #9d6bff; --swatch-2: #fbbf24; }
-:root[data-theme="dark"] .accent-swatch[data-accent-value="argot"] > span { --swatch: #fafafa; --swatch-2: #22c55e; }
+:root[data-theme="dark"] .accent-swatch[data-accent-value="argot"] > span { --swatch: #fafafa; --swatch-2: #08080a; }
+:root[data-theme="dark"] .accent-swatch[data-accent-value="argot"]:not(.active) > span {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32);
+}
 @media (prefers-color-scheme: dark) {
   :root[data-theme="system"] .accent-swatch[data-accent-value="amber"] > span { --swatch: #ff9a3d; --swatch-2: #ffd166; }
   :root[data-theme="system"] .accent-swatch[data-accent-value="hum"] > span { --swatch: #ff4fa3; --swatch-2: #ff8a5c; }
   :root[data-theme="system"] .accent-swatch[data-accent-value="folio"] > span { --swatch: #2ee6a4; --swatch-2: #ffc857; }
   :root[data-theme="system"] .accent-swatch[data-accent-value="tenth"] > span { --swatch: #9d6bff; --swatch-2: #fbbf24; }
-  :root[data-theme="system"] .accent-swatch[data-accent-value="argot"] > span { --swatch: #fafafa; --swatch-2: #22c55e; }
-}
-/* Argot's swatch previews its vivid spectrum instead of two fixed hues. */
-.accent-swatch[data-accent-value="argot"] > span {
-  background: conic-gradient(from 210deg, #2563eb, #7c3aed, #ff1f8f, #ff7a00, #10d98a, #2563eb);
+  :root[data-theme="system"] .accent-swatch[data-accent-value="argot"] > span { --swatch: #fafafa; --swatch-2: #08080a; }
+  :root[data-theme="system"] .accent-swatch[data-accent-value="argot"]:not(.active) > span {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32);
+  }
 }
 .accent-swatch:hover {
   color: var(--text-soft);
