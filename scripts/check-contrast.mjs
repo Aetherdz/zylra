@@ -203,6 +203,10 @@ for (const theme of ["dark", "light"]) {
     const accentContrast = resolve("var(--accent-contrast)", vars);
     const accentSoft = over(resolve("var(--accent-soft)", vars), surface);
     const accentInk = resolve("var(--accent-ink)", vars);
+    const accent3Color = resolve("var(--accent-3)", vars);
+    const accent3Contrast = resolve("var(--accent-3-contrast)", vars);
+    const accent3Soft = over(resolve("var(--accent-3-soft)", vars), surface2);
+    const accent3Ink = resolve("var(--accent-3-ink)", vars);
 
     const pairs = [
       ["text/bg", resolve("var(--text)", vars), bg, 7],
@@ -214,6 +218,9 @@ for (const theme of ["dark", "light"]) {
       ["accent-contrast/accent", accentContrast, accentColor, 4.5],
       ["accent-ink/surface", accentInk, surface, 4.5],
       ["accent-ink/accent-soft", accentInk, accentSoft, 4.5],
+      ["accent-3-contrast/accent-3", accent3Contrast, accent3Color, 4.5],
+      ["accent-3-ink/surface", accent3Ink, surface, 4.5],
+      ["accent-3-ink/accent-3-soft", accent3Ink, accent3Soft, 3],
     ];
     for (const [name, fg, back, minimum] of pairs) {
       const ratio = contrast(over(fg, back), back);

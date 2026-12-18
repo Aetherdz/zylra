@@ -1034,7 +1034,7 @@ export function DownloadsView({
                 onClick={() => void add()}
                 disabled={busy || !urls.trim()}
               >
-                <Icon name="plus" size={17} />
+                <Icon name="download" size={17} />
                 {busy ? t("adding") : t("addButton")}
               </button>
               <button

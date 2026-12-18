@@ -1,11 +1,10 @@
 /* Zylra — five switchable palettes.
-   Amber is the default: an orange flame with gold and copper accents on the
+   Amber is the default: an orange flame with gold and teal accents on the
    shared neutral white light plane and the shared neutral black dark plane.
-   Hum (magenta), Folio (emerald), Tenth (plum/gold) and Argot (monochrome
-   ink with a spectrum) share the same neutral planes. Each palette defines
-   its tokens under :root[data-accent], under
-   :root[data-theme="dark"][data-accent] and the same pair for
-   data-theme="system" inside prefers-color-scheme: dark. */
+   Hum (magenta), Folio (emerald), Tenth (plum) and Argot (monochrome ink with
+   a spectrum) share the same neutral planes. Each palette defines its tokens
+   under :root[data-accent], under :root[data-theme="dark"][data-accent] and
+   the same pair for data-theme="system" inside prefers-color-scheme: dark. */
 
 :root {
   /* One humanist family carries both scripts; JetBrains Mono is reserved for
@@ -44,16 +43,21 @@
   --c-orange: #dc4a24;
   --spectrum: linear-gradient(100deg, #2563eb, #7c3aed 30%, #ff1f8f 58%, #ff7a00 82%, #10d98a);
 
-  /* Amber — orange flame with a gold secondary (the default). */
+  /* Amber — orange flame with a gold secondary and a teal action accent (the default). */
   --accent: #c2410c;
   --accent-strong: #9a3412;
   --accent-contrast: #ffffff;
   --accent-2: #f59e0b;
+  --accent-3: #2dd4bf;
+  --accent-3-strong: #14b8a6;
+  --accent-3-contrast: #042f2e;
+  --accent-3-ink: #0f766e;
 
   /* Derived tokens follow --accent and --text; no palette repeats them. */
   --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
   --accent-line: color-mix(in srgb, var(--accent) 38%, transparent);
   --accent-ink: color-mix(in srgb, var(--accent) 74%, var(--text));
+  --accent-3-soft: color-mix(in srgb, var(--accent-3) 15%, transparent);
   --hairline: color-mix(in srgb, var(--border) 76%, transparent);
 
   --shadow: 0 1px 2px rgba(15, 15, 20, 0.04), 0 14px 30px -26px rgba(15, 15, 20, 0.28);
@@ -68,13 +72,17 @@
   color-scheme: light;
 }
 
-/* Amber light — burnt-orange flame, gold secondary and copper facets on the
-   shared neutral white plane; whites stay white. */
+/* Amber light — burnt-orange flame, gold secondary and teal action accent on
+   the shared neutral white plane; whites stay white. */
 :root[data-accent="amber"] {
   --accent: #c2410c;
   --accent-strong: #9a3412;
   --accent-contrast: #ffffff;
   --accent-2: #f59e0b;
+  --accent-3: #2dd4bf;
+  --accent-3-strong: #14b8a6;
+  --accent-3-contrast: #042f2e;
+  --accent-3-ink: #0f766e;
   --gem-shard: linear-gradient(112deg, #1c130b 0%, #4d2c12 30%, #8a4f1f 47%, #2a190c 63%, #100a06 100%);
   --gem-edge: rgba(255, 224, 178, 0.58);
   --facet-line: rgba(255, 224, 178, 0.18);
@@ -86,6 +94,10 @@
   --accent-strong: #c21661;
   --accent-contrast: #ffffff;
   --accent-2: #ff7a59;
+  --accent-3: #2563eb;
+  --accent-3-strong: #1d4ed8;
+  --accent-3-contrast: #ffffff;
+  --accent-3-ink: #1d4ed8;
 }
 
 /* Folio — vivid emerald with amber. */
@@ -94,6 +106,10 @@
   --accent-strong: #076b47;
   --accent-contrast: #ffffff;
   --accent-2: #c98a12;
+  --accent-3: #be123c;
+  --accent-3-strong: #9f1239;
+  --accent-3-contrast: #ffffff;
+  --accent-3-ink: #9f1239;
 }
 
 /* Tenth — vivid violet with gold. */
@@ -102,6 +118,10 @@
   --accent-strong: #6327cf;
   --accent-contrast: #ffffff;
   --accent-2: #c98a12;
+  --accent-3: #c2478f;
+  --accent-3-strong: #a6387a;
+  --accent-3-contrast: #ffffff;
+  --accent-3-ink: #a6387a;
 }
 
 /* Argot — solid ink black with a vivid spectrum. */
@@ -110,6 +130,10 @@
   --accent-strong: #000000;
   --accent-contrast: #ffffff;
   --accent-2: #0e9f6e;
+  --accent-3: #6d4aff;
+  --accent-3-strong: #5936e0;
+  --accent-3-contrast: #ffffff;
+  --accent-3-ink: #5936e0;
 }
 
 /* Dark planes — graphite base, brighter palette accents. -------------------- */
@@ -144,24 +168,32 @@
   --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.55), 0 3px 8px -6px rgba(0, 0, 0, 0.6);
   --page-bg: var(--bg);
   --card-sheen: var(--surface);
-  /* Amber — bright orange flame with gold accents (the default). */
+  /* Amber — bright orange flame with gold and teal accents (the default). */
   --accent: #ff9a3d;
   --accent-strong: #ffb86b;
   --accent-contrast: #1c0d02;
   --accent-2: #ffd166;
+  --accent-3: #2dd4bf;
+  --accent-3-strong: #5eead4;
+  --accent-3-contrast: #042f2e;
+  --accent-3-ink: #2dd4bf;
   --gem-shard: linear-gradient(112deg, #3e3f48 0%, #16171c 32%, #53545f 49%, #23242b 65%, #101014 100%);
   --gem-edge: rgba(255, 255, 255, 0.36);
   --facet-line: rgba(255, 255, 255, 0.14);
   color-scheme: dark;
 }
 
-/* Amber dark — orange flame, gold secondary and copper facets on the shared
-   neutral black plane. Only the accents change here; blacks stay black. */
+/* Amber dark — orange flame, gold secondary and teal action accent on the
+   shared neutral black plane. Only the accents change here; blacks stay black. */
 :root[data-theme="dark"][data-accent="amber"] {
   --accent: #ff9a3d;
   --accent-strong: #ffb86b;
   --accent-contrast: #1c0d02;
   --accent-2: #ffd166;
+  --accent-3: #2dd4bf;
+  --accent-3-strong: #5eead4;
+  --accent-3-contrast: #042f2e;
+  --accent-3-ink: #2dd4bf;
   --gem-shard: linear-gradient(112deg, #24170c 0%, #4b2c12 30%, #8a4f1f 47%, #2a190c 63%, #140d07 100%);
   --gem-edge: rgba(255, 214, 170, 0.48);
   --facet-line: rgba(255, 214, 170, 0.16);
@@ -172,6 +204,10 @@
   --accent-strong: #ff7dbb;
   --accent-contrast: #200512;
   --accent-2: #ff8a5c;
+  --accent-3: #60a5fa;
+  --accent-3-strong: #93c5fd;
+  --accent-3-contrast: #0b1b3a;
+  --accent-3-ink: #60a5fa;
 }
 
 :root[data-theme="dark"][data-accent="folio"] {
@@ -179,6 +215,10 @@
   --accent-strong: #6ff5c4;
   --accent-contrast: #03170e;
   --accent-2: #ffc857;
+  --accent-3: #fb7185;
+  --accent-3-strong: #fda4af;
+  --accent-3-contrast: #2a0710;
+  --accent-3-ink: #fb7185;
 }
 
 :root[data-theme="dark"][data-accent="tenth"] {
@@ -186,6 +226,10 @@
   --accent-strong: #c0a0ff;
   --accent-contrast: #17052e;
   --accent-2: #fbbf24;
+  --accent-3: #f0a6cf;
+  --accent-3-strong: #f9c9e2;
+  --accent-3-contrast: #3a0f2a;
+  --accent-3-ink: #f0a6cf;
 }
 
 :root[data-theme="dark"][data-accent="argot"] {
@@ -193,6 +237,10 @@
   --accent-strong: #ffffff;
   --accent-contrast: #08080a;
   --accent-2: #22c55e;
+  --accent-3: #a78bfa;
+  --accent-3-strong: #c4b5fd;
+  --accent-3-contrast: #1a0b3f;
+  --accent-3-ink: #a78bfa;
 }
 
 /* System theme: the light planes above apply unless the OS asks for dark. */
@@ -230,6 +278,10 @@
     --accent-strong: #ffb86b;
     --accent-contrast: #1c0d02;
     --accent-2: #ffd166;
+    --accent-3: #2dd4bf;
+    --accent-3-strong: #5eead4;
+    --accent-3-contrast: #042f2e;
+    --accent-3-ink: #2dd4bf;
     --gem-shard: linear-gradient(112deg, #3e3f48 0%, #16171c 32%, #53545f 49%, #23242b 65%, #101014 100%);
     --gem-edge: rgba(255, 255, 255, 0.36);
     --facet-line: rgba(255, 255, 255, 0.14);
@@ -240,6 +292,10 @@
     --accent-strong: #ffb86b;
     --accent-contrast: #1c0d02;
     --accent-2: #ffd166;
+    --accent-3: #2dd4bf;
+    --accent-3-strong: #5eead4;
+    --accent-3-contrast: #042f2e;
+    --accent-3-ink: #2dd4bf;
     --gem-shard: linear-gradient(112deg, #24170c 0%, #4b2c12 30%, #8a4f1f 47%, #2a190c 63%, #140d07 100%);
     --gem-edge: rgba(255, 214, 170, 0.48);
     --facet-line: rgba(255, 214, 170, 0.16);
@@ -249,24 +305,40 @@
     --accent-strong: #ff7dbb;
     --accent-contrast: #200512;
     --accent-2: #ff8a5c;
+    --accent-3: #60a5fa;
+    --accent-3-strong: #93c5fd;
+    --accent-3-contrast: #0b1b3a;
+    --accent-3-ink: #60a5fa;
   }
   :root[data-theme="system"][data-accent="folio"] {
     --accent: #2ee6a4;
     --accent-strong: #6ff5c4;
     --accent-contrast: #03170e;
     --accent-2: #ffc857;
+    --accent-3: #fb7185;
+    --accent-3-strong: #fda4af;
+    --accent-3-contrast: #2a0710;
+    --accent-3-ink: #fb7185;
   }
   :root[data-theme="system"][data-accent="tenth"] {
     --accent: #9d6bff;
     --accent-strong: #c0a0ff;
     --accent-contrast: #17052e;
     --accent-2: #fbbf24;
+    --accent-3: #f0a6cf;
+    --accent-3-strong: #f9c9e2;
+    --accent-3-contrast: #3a0f2a;
+    --accent-3-ink: #f0a6cf;
   }
   :root[data-theme="system"][data-accent="argot"] {
     --accent: #fafafa;
     --accent-strong: #ffffff;
     --accent-contrast: #08080a;
     --accent-2: #22c55e;
+    --accent-3: #a78bfa;
+    --accent-3-strong: #c4b5fd;
+    --accent-3-contrast: #1a0b3f;
+    --accent-3-ink: #a78bfa;
   }
 }
 
@@ -498,8 +570,8 @@ button {
   color: var(--text);
 }
 .status-chip.accent:not(.selected) .chip-icon {
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
-  color: var(--accent);
+  background: var(--accent-3-soft);
+  color: var(--accent-3-ink);
 }
 .chip-count {
   font-family: var(--font-mono);
@@ -533,6 +605,21 @@ button {
 .status-chip.selected .chip-count,
 .status-chip.selected .chip-caption {
   color: var(--accent-contrast);
+}
+/* The Active chip carries the download signal, so it uses the third accent. */
+.status-chip.accent.selected,
+.status-chip.accent.selected:hover {
+  background: var(--accent-3);
+  box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--accent-3) 70%, transparent);
+  color: var(--accent-3-contrast);
+}
+.status-chip.accent.selected .chip-icon {
+  background: color-mix(in srgb, var(--accent-3-contrast) 20%, transparent);
+  color: var(--accent-3-contrast);
+}
+.status-chip.accent.selected .chip-count,
+.status-chip.accent.selected .chip-caption {
+  color: var(--accent-3-contrast);
 }
 
 .sidebar-telemetry {
@@ -979,11 +1066,11 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   cursor: not-allowed;
 }
 .btn.primary {
-  background: var(--accent);
-  color: var(--accent-contrast);
+  background: var(--accent-3);
+  color: var(--accent-3-contrast);
 }
 .btn.primary:hover:not(:disabled) {
-  background: var(--accent-strong);
+  background: var(--accent-3-strong);
 }
 .btn.ghost {
   background: var(--surface-2);
@@ -1940,7 +2027,7 @@ html[dir="rtl"] .rail-manage:hover .rail-manage-arrow {
   background: var(--accent-2);
 }
 .rail-connections-bar span:nth-child(3n) {
-  background: color-mix(in srgb, var(--accent) 55%, var(--surface));
+  background: var(--accent-3);
 }
 :root[data-accent="argot"] .rail-connections-bar span {
   background: var(--accent-2);
@@ -2397,7 +2484,7 @@ html[dir="rtl"] .preparing-bar::after {
   gap: 10px;
 }
 .empty svg {
-  color: var(--accent);
+  color: var(--accent-3-ink);
 }
 .empty p {
   margin: 0;
@@ -2759,32 +2846,49 @@ html[dir="rtl"] .preparing-bar::after {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--swatch, var(--accent)) 52%, var(--swatch-2, var(--accent-2)) 52%);
+  background: linear-gradient(
+    135deg,
+    var(--swatch, var(--accent)) 0 34%,
+    var(--swatch-2, var(--accent-2)) 34% 67%,
+    var(--swatch-3, var(--accent-3)) 67% 100%
+  );
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
 }
-/* Swatch dots mirror each palette's exact light-theme tokens: --accent on
-   the upper-left half and --accent-2 on the lower-right half. */
-.accent-swatch[data-accent-value="amber"] > span { --swatch: #c2410c; --swatch-2: #f59e0b; }
-.accent-swatch[data-accent-value="hum"] > span { --swatch: #e11d74; --swatch-2: #ff7a59; }
-.accent-swatch[data-accent-value="folio"] > span { --swatch: #0a8659; --swatch-2: #c98a12; }
-.accent-swatch[data-accent-value="tenth"] > span { --swatch: #7c3aed; --swatch-2: #c98a12; }
+/* Swatch dots mirror each palette's exact light-theme tokens: --accent,
+   --accent-2 and --accent-3 in three diagonal bands. */
+.accent-swatch[data-accent-value="amber"] > span { --swatch: #c2410c; --swatch-2: #f59e0b; --swatch-3: #2dd4bf; }
+.accent-swatch[data-accent-value="hum"] > span { --swatch: #e11d74; --swatch-2: #ff7a59; --swatch-3: #2563eb; }
+.accent-swatch[data-accent-value="folio"] > span { --swatch: #0a8659; --swatch-2: #c98a12; --swatch-3: #be123c; }
+.accent-swatch[data-accent-value="tenth"] > span { --swatch: #7c3aed; --swatch-2: #c98a12; --swatch-3: #c2478f; }
 /* Argot is monochrome ink (--accent with --accent-contrast); its swatch
    stays black and white instead of borrowing the spectrum. */
-.accent-swatch[data-accent-value="argot"] > span { --swatch: #0a0a0c; --swatch-2: #ffffff; }
-:root[data-theme="dark"] .accent-swatch[data-accent-value="amber"] > span { --swatch: #ff9a3d; --swatch-2: #ffd166; }
-:root[data-theme="dark"] .accent-swatch[data-accent-value="hum"] > span { --swatch: #ff4fa3; --swatch-2: #ff8a5c; }
-:root[data-theme="dark"] .accent-swatch[data-accent-value="folio"] > span { --swatch: #2ee6a4; --swatch-2: #ffc857; }
-:root[data-theme="dark"] .accent-swatch[data-accent-value="tenth"] > span { --swatch: #9d6bff; --swatch-2: #fbbf24; }
-:root[data-theme="dark"] .accent-swatch[data-accent-value="argot"] > span { --swatch: #fafafa; --swatch-2: #08080a; }
+.accent-swatch[data-accent-value="argot"] > span {
+  --swatch: #0a0a0c;
+  --swatch-2: #ffffff;
+  background: linear-gradient(135deg, #0a0a0c 52%, #ffffff 52%);
+}
+:root[data-theme="dark"] .accent-swatch[data-accent-value="amber"] > span { --swatch: #ff9a3d; --swatch-2: #ffd166; --swatch-3: #2dd4bf; }
+:root[data-theme="dark"] .accent-swatch[data-accent-value="hum"] > span { --swatch: #ff4fa3; --swatch-2: #ff8a5c; --swatch-3: #60a5fa; }
+:root[data-theme="dark"] .accent-swatch[data-accent-value="folio"] > span { --swatch: #2ee6a4; --swatch-2: #ffc857; --swatch-3: #fb7185; }
+:root[data-theme="dark"] .accent-swatch[data-accent-value="tenth"] > span { --swatch: #9d6bff; --swatch-2: #fbbf24; --swatch-3: #f0a6cf; }
+:root[data-theme="dark"] .accent-swatch[data-accent-value="argot"] > span {
+  --swatch: #fafafa;
+  --swatch-2: #08080a;
+  background: linear-gradient(135deg, #fafafa 52%, #08080a 52%);
+}
 :root[data-theme="dark"] .accent-swatch[data-accent-value="argot"]:not(.active) > span {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32);
 }
 @media (prefers-color-scheme: dark) {
-  :root[data-theme="system"] .accent-swatch[data-accent-value="amber"] > span { --swatch: #ff9a3d; --swatch-2: #ffd166; }
-  :root[data-theme="system"] .accent-swatch[data-accent-value="hum"] > span { --swatch: #ff4fa3; --swatch-2: #ff8a5c; }
-  :root[data-theme="system"] .accent-swatch[data-accent-value="folio"] > span { --swatch: #2ee6a4; --swatch-2: #ffc857; }
-  :root[data-theme="system"] .accent-swatch[data-accent-value="tenth"] > span { --swatch: #9d6bff; --swatch-2: #fbbf24; }
-  :root[data-theme="system"] .accent-swatch[data-accent-value="argot"] > span { --swatch: #fafafa; --swatch-2: #08080a; }
+  :root[data-theme="system"] .accent-swatch[data-accent-value="amber"] > span { --swatch: #ff9a3d; --swatch-2: #ffd166; --swatch-3: #2dd4bf; }
+  :root[data-theme="system"] .accent-swatch[data-accent-value="hum"] > span { --swatch: #ff4fa3; --swatch-2: #ff8a5c; --swatch-3: #60a5fa; }
+  :root[data-theme="system"] .accent-swatch[data-accent-value="folio"] > span { --swatch: #2ee6a4; --swatch-2: #ffc857; --swatch-3: #fb7185; }
+  :root[data-theme="system"] .accent-swatch[data-accent-value="tenth"] > span { --swatch: #9d6bff; --swatch-2: #fbbf24; --swatch-3: #f0a6cf; }
+  :root[data-theme="system"] .accent-swatch[data-accent-value="argot"] > span {
+    --swatch: #fafafa;
+    --swatch-2: #08080a;
+    background: linear-gradient(135deg, #fafafa 52%, #08080a 52%);
+  }
   :root[data-theme="system"] .accent-swatch[data-accent-value="argot"]:not(.active) > span {
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32);
   }

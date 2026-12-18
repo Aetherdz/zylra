@@ -2,8 +2,9 @@ import { useId } from "react";
 
 /**
  * Zylra's application mark: two warm amber ribbons fold into the Z, the lower
- * ribbon opens into a vermilion download arrow, and a faint flame sheen sits
- * in the obsidian tile. Rendered inline so it stays crisp at any size.
+ * ribbon opens into a download arrow tinted by the active palette's third
+ * accent, and a faint flame sheen sits in the obsidian tile. Rendered inline
+ * so it stays crisp at any size.
  */
 export function BrandMark({
   size = 38,
@@ -60,8 +61,8 @@ export function BrandMark({
           <stop offset="1" stopColor="#f27a12" />
         </linearGradient>
         <linearGradient id={arrow} x1="358" y1="250" x2="358" y2="394" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#ff6a4d" />
-          <stop offset="1" stopColor="#b91c1c" />
+          <stop offset="0" style={{ stopColor: "var(--accent-3, #2dd4bf)" }} />
+          <stop offset="1" style={{ stopColor: "var(--accent-3-strong, #14b8a6)" }} />
         </linearGradient>
       </defs>
       <rect x="16" y="16" width="480" height="480" rx="112" fill={`url(#${tile})`} />
