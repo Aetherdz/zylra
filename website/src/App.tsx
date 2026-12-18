@@ -43,6 +43,7 @@ const en = {
   tickerLabel: "Highlights",
 
   heroEyebrow: "Desktop app · Linux, Windows, macOS",
+  heroBadge: "Free",
   heroTitle1: "Every site.",
   heroTitle2: "One downloader.",
   heroLead:
@@ -53,8 +54,9 @@ const en = {
   heroStat1: "connections per file",
   heroStat2: "accounts required",
   heroStat3: "folder on your computer",
-  heroReleaseLabel: "Current release",
-  heroReleaseState: "Stable",
+  heroReleaseLabel: "In the app",
+  heroReleaseState: "Preview",
+  heroPlateTitle: "One queue.",
   heroSource: "Source on GitHub",
   heroLicenseNote: "MIT · free to use",
   repoAria: "Open Zylra on GitHub",
@@ -188,7 +190,7 @@ const en = {
   footerReleases: "Releases",
   footerLicenseLink: "License",
   footerIssues: "Issues",
-  footerVersion: "Version",
+  footerOpenSource: "Free and open source",
   footerRights: "Made for Linux, Windows and macOS.",
 } as const;
 
@@ -211,6 +213,7 @@ const ar: Copy = {
   tickerLabel: "أهم المزايا",
 
   heroEyebrow: "تطبيق لسطح المكتب · لينكس وويندوز وماك",
+  heroBadge: "مجاني",
   heroTitle1: "كل المواقع.",
   heroTitle2: "برنامج تحميل واحد.",
   heroLead:
@@ -221,8 +224,9 @@ const ar: Copy = {
   heroStat1: "اتصالًا لكل ملف",
   heroStat2: "حساب مطلوب",
   heroStat3: "مجلد على حاسوبك",
-  heroReleaseLabel: "الإصدار الحالي",
-  heroReleaseState: "مستقر",
+  heroReleaseLabel: "داخل التطبيق",
+  heroReleaseState: "معاينة",
+  heroPlateTitle: "قائمة واحدة.",
   heroSource: "المصدر على GitHub",
   heroLicenseNote: "رخصة MIT · مجاني",
   repoAria: "افتح زيلرا على GitHub",
@@ -352,7 +356,7 @@ const ar: Copy = {
   footerReleases: "الإصدارات",
   footerLicenseLink: "الرخصة",
   footerIssues: "المشاكل",
-  footerVersion: "الإصدار",
+  footerOpenSource: "مجاني ومفتوح المصدر",
   footerRights: "مصنوع للينكس وويندوز وماك.",
 };
 
@@ -498,6 +502,13 @@ function pickAsset(
 }
 
 type PlatformAssetKind = "windows" | "macos" | "appimage" | "deb";
+
+const ASSET_FORMAT: Record<PlatformAssetKind, string> = {
+  windows: ".exe",
+  macos: ".dmg",
+  appimage: ".AppImage",
+  deb: ".deb",
+};
 
 function listPlatformAssets(
   release: Release | null,
@@ -1081,9 +1092,6 @@ export default function App() {
     return () => window.clearTimeout(id);
   }, [copied]);
 
-  // The site ships with the desktop package; releases may lag behind the
-  // version in website/package.json, so the displayed number is pinned.
-  const version = "0.5.5";
   const asset = pickAsset(release, platform);
   const platformLabel =
     platform === "windows"
@@ -1267,9 +1275,7 @@ export default function App() {
             <div className="hero-copy">
               <a className="eyebrow announce" href="#download">
                 <span className="ping" aria-hidden="true" />
-                <span className="announce-badge mono" dir="ltr">
-                  v{version}
-                </span>
+                <span className="announce-badge">{t.heroBadge}</span>
                 <span className="announce-text">{t.heroEyebrow}</span>
                 <span className="announce-arrow" aria-hidden="true">
                   <ArrowGlyph />
@@ -1295,9 +1301,6 @@ export default function App() {
                   </span>
                   <span className="btn-label">
                     {t.downloadFor} {platformLabel}
-                  </span>
-                  <span className="btn-meta mono" dir="ltr">
-                    v{version}
                   </span>
                   <span className="btn-arrow">
                     <ArrowGlyph />
@@ -1372,9 +1375,7 @@ export default function App() {
                     {t.heroReleaseState}
                   </span>
                 </div>
-                <p className="plate-version mono" dir="ltr">
-                  v{version}
-                </p>
+                <p className="plate-title">{t.heroPlateTitle}</p>
 
                 <div className="plate-queue" aria-hidden="true">
                   <div className="pq">
@@ -1737,10 +1738,7 @@ export default function App() {
                 </span>
                 <h2 id="download-title">
                   {t.dlTitleA}{" "}
-                  <span className="accent-red">{t.dlTitleB}</span>{" "}
-                  <span className="version-tag mono" dir="ltr">
-                    v{version}
-                  </span>
+                  <span className="accent-red">{t.dlTitleB}</span>
                 </h2>
                 <p className="panel-lead">{t.dlLead}</p>
               </header>
@@ -1791,7 +1789,7 @@ export default function App() {
                                   : t.platformDeb}
                           </span>
                           <span className="platform-name mono" dir="ltr">
-                            {item.name}
+                            {ASSET_FORMAT[item.kind]}
                           </span>
                         </a>
                       </li>
@@ -1970,14 +1968,7 @@ export default function App() {
           <span>
             © {new Date().getFullYear()} Zylra · {t.footerRights}
           </span>
-          <span className="footer-meta">
-            <span>
-              {t.footerVersion}{" "}
-              <span className="mono" dir="ltr">
-                v{version}
-              </span>
-            </span>
-          </span>
+          <span className="footer-meta">{t.footerOpenSource}</span>
         </div>
 
         <div className="footer-wordmark" aria-hidden="true">

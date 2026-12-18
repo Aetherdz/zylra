@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { api, listenAppUpdateProgress } from "../api";
+import {
+  api,
+  listenAppUpdateProgress,
+  listenAppUpdateStage,
+  type AppUpdateStage,
+} from "../api";
 import { formatBytes } from "../format";
 import type { TFunction } from "../i18n";
 import type { AppUpdateInfo } from "../types";
@@ -18,17 +23,24 @@ export function UpdateModal({
 }) {
   const [installing, setInstalling] = useState(false);
   const [progress, setProgress] = useState<{ downloaded: number; total: number } | null>(null);
+  const [stage, setStage] = useState<AppUpdateStage | null>(null);
 
   useEffect(() => {
-    let unlisten: (() => void) | undefined;
+    let unlistenProgress: (() => void) | undefined;
+    let unlistenStage: (() => void) | undefined;
     let disposed = false;
     void listenAppUpdateProgress((payload) => setProgress(payload)).then((fn) => {
       if (disposed) fn();
-      else unlisten = fn;
+      else unlistenProgress = fn;
+    });
+    void listenAppUpdateStage((payload) => setStage(payload.stage)).then((fn) => {
+      if (disposed) fn();
+      else unlistenStage = fn;
     });
     return () => {
       disposed = true;
-      unlisten?.();
+      unlistenProgress?.();
+      unlistenStage?.();
     };
   }, []);
 
@@ -39,6 +51,8 @@ export function UpdateModal({
       return;
     }
     setInstalling(true);
+    setStage(null);
+    setProgress(null);
     try {
       const result = await api.installAppUpdate();
       notify("success", result.message || t("updateInstalled"));
@@ -46,6 +60,7 @@ export function UpdateModal({
     } catch (error) {
       notify("error", String(error));
       setInstalling(false);
+      setStage(null);
     }
   };
 
@@ -53,6 +68,14 @@ export function UpdateModal({
     progress && progress.total > 0
       ? Math.min(100, (progress.downloaded / progress.total) * 100)
       : 0;
+  const stageText =
+    stage === "authorizing"
+      ? t("updateStageAuthorizing")
+      : stage === "installing"
+        ? t("updateStageInstalling")
+        : stage === "restarting"
+          ? t("updateStageRestarting")
+          : null;
 
   return (
     <Modal title={t("updateModalTitle")} onClose={onClose} closeLabel={t("close")}>
@@ -84,6 +107,7 @@ export function UpdateModal({
                 {progress.total > 0 ? ` / ${formatBytes(progress.total)}` : ""}
               </span>
             )}
+            {stageText && <span className="update-stage">{stageText}</span>}
           </div>
         )}
 

@@ -1256,7 +1256,7 @@ section[id] {
   animation: pulse-dot 2.4s ease-in-out infinite;
 }
 
-.plate-version {
+.plate-title {
   margin-top: 12px;
   font-family: var(--font-display);
   font-size: clamp(36px, 3.6vw, 46px);
@@ -1619,23 +1619,6 @@ section[id] {
   color: var(--accent);
 }
 
-.version-tag {
-  display: inline-flex;
-  align-items: center;
-  vertical-align: middle;
-  margin-inline-start: 6px;
-  padding: 4px 11px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--accent-2) 36%, var(--line));
-  background: color-mix(in srgb, var(--accent-2) 10%, var(--surface));
-  color: var(--accent-2);
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 0;
-  line-height: 1.4;
-}
-
 /* Section accents: extension carries the violet, download carries the red. */
 #extension .pill {
   border-color: color-mix(in srgb, var(--accent-3) 32%, var(--line));
@@ -1737,11 +1720,6 @@ section[id] {
   height: 26px;
   border-radius: 50%;
   background: color-mix(in srgb, currentColor 13%, transparent);
-}
-
-.btn-primary .btn-meta {
-  font-size: 12px;
-  opacity: 0.62;
 }
 
 .btn-primary .btn-arrow {
@@ -2810,14 +2788,14 @@ section[id] {
 [dir="rtl"] .steps h3,
 [dir="rtl"] .brand-name,
 [dir="rtl"] .hero-stats dt,
-[dir="rtl"] .plate-version,
+[dir="rtl"] .plate-title,
 [dir="rtl"] .footer-brand strong,
 [dir="rtl"] .hero-accent-line {
   letter-spacing: 0;
 }
 
 [dir="rtl"] .hero-stats dt,
-[dir="rtl"] .plate-version,
+[dir="rtl"] .plate-title,
 [dir="rtl"] .feature-copy h3 {
   font-size: 0.92em;
 }
@@ -2838,7 +2816,6 @@ section[id] {
   line-height: 1.78;
 }
 
-[dir="rtl"] .btn-primary .btn-meta,
 [dir="rtl"] .pill,
 [dir="rtl"] .footer-title,
 [dir="rtl"] .plate-label,
@@ -2963,7 +2940,7 @@ section[id] {
     display: none;
   }
 
-  .hero-plate .plate-version {
+  .hero-plate .plate-title {
     font-size: 34px;
   }
 

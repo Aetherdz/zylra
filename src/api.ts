@@ -138,6 +138,8 @@ export async function listenArchiveChanged(
   return listen("archive-changed", () => handler());
 }
 
+export type AppUpdateStage = "authorizing" | "installing" | "restarting";
+
 export async function listenAppUpdateProgress(
   handler: (payload: { downloaded: number; total: number }) => void,
 ): Promise<UnlistenFn> {
@@ -145,6 +147,15 @@ export async function listenAppUpdateProgress(
   return listen<{ downloaded: number; total: number }>(
     "app-update-progress",
     (event) => handler(event.payload),
+  );
+}
+
+export async function listenAppUpdateStage(
+  handler: (payload: { stage: AppUpdateStage }) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return () => undefined;
+  return listen<{ stage: AppUpdateStage }>("app-update-stage", (event) =>
+    handler(event.payload),
   );
 }
 

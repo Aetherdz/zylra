@@ -313,21 +313,26 @@ The extension architecture, protocol and install paths are documented in
 
 ## Verification status
 
-Snapshot for `0.5.5`. The data-plane pass fixes single-stream and range-less
-downloads, shares one connection for small files, and preserves the resumable
-on-disk format; transfer hashes match in every benchmark scenario and resume
-succeeds after either the server or the app is killed. The extension and
-native host are both `1.0.3`: the host rejects unknown protocol versions, the
-Windows installer compares registry values exactly and reports the view that
-worked, extension status polls use a cache instead of spawning helpers, the
-popup stops polling when idle or hidden, and a signed CRX3 is verified before
-the update manifests move. The interface switches between four palettes — Hum
-(soft grey and magenta, the default), Folio (warm paper and emerald), Tenth
-(plum and gold) and Argot (ink and spectrum) — each in light and dark planes.
-Light is the default and the theme choice persists, and the release also adds a
-comfortable/compact density setting and remembers playback position per file. This release ships extension `1.0.3` and host `1.0.3`; a Windows CI job
-runs the native tests and clippy, and the Windows control-plane benchmark runs
-by workflow dispatch.
+Snapshot for `0.5.6`. The website was rebuilt around four vivid palettes
+(Hum, Folio, Tenth, Argot) with a highlights ticker, a compact side preview of
+the app, and a mobile layout that stacks the comparison table and extension
+matrix without sideways scrolling; its copy stays plain in English and Arabic
+and prints no version number or checksum wording. On Linux, the signed in-app
+updater installs `.deb` and `.rpm` packages through `pkexec` and the desktop
+authorization dialog on a background thread, reports authorization,
+installation and restart stages in the update dialog, and no longer falls back
+to a zenity/kdialog password prompt or terminal `sudo`. This release ships
+extension `1.0.3` and host `1.0.3`; run the checks below against the current
+checkout before publishing.
+
+The 0.5.5 release fixed single-stream and range-less downloads, shared one
+connection for small files, and preserved the resumable on-disk format; transfer
+hashes matched in every benchmark scenario and resume succeeded after either
+the server or the app was killed. It shipped extension `1.0.3` and host
+`1.0.3`, with extension status polls using a cache instead of spawning helpers
+and the popup stopping its polling when idle or hidden; a Windows CI job runs
+the native tests and clippy, and the Windows control-plane benchmark runs by
+workflow dispatch.
 
 The 0.5.4 release removed the console window that Windows showed while the
 extension was in use. The native-messaging host builds as a GUI-subsystem
@@ -361,7 +366,7 @@ dark planes. Light is the default and the theme choice is remembered.
 | --- | :---: |
 | `cargo fmt --check` | ✅ |
 | `cargo clippy --all-targets -- -D warnings` | ✅ |
-| `cargo test` (109 tests, 1 ignored) | ✅ |
+| `cargo test` (113 passed, 1 ignored) | ✅ |
 | `npm run test:contrast` (4 palettes, dark and light themes) | ✅ |
 | `node scripts/test-i18n-fallback.mjs` | ✅ |
 | `node scripts/check-extension-release.mjs` (signed CRX3) | ✅ |

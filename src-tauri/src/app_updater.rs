@@ -317,6 +317,125 @@ pub async fn install_fallback(
     })
 }
 
+/// Emits a stage so the update dialog can explain what is happening.
+fn emit_update_stage(app: &AppHandle, stage: &str) {
+    let _ = app.emit("app-update-stage", serde_json::json!({ "stage": stage }));
+}
+
+/// The package manager command for the bundle Zylra was installed from.
+///
+/// `None` means the app is not running from a `.deb`/`.rpm`, so the signed
+/// updater's normal AppImage/other path is used.
+#[cfg(target_os = "linux")]
+fn system_package_tool() -> Option<(&'static str, &'static str, &'static str)> {
+    use tauri::utils::config::BundleType;
+    match tauri::utils::platform::bundle_type()? {
+        BundleType::Deb => Some(("dpkg", "-i", "deb")),
+        BundleType::Rpm => Some(("rpm", "-U", "rpm")),
+        _ => None,
+    }
+}
+
+/// Finds a root-owned, non-writable system binary in the standard sbin/bin
+/// directories so the elevated install never resolves a command through a
+/// user-controlled `PATH`.
+#[cfg(target_os = "linux")]
+fn find_system_binary(name: &str) -> Option<std::path::PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    use std::os::unix::fs::PermissionsExt;
+    for dir in ["/usr/bin", "/usr/sbin", "/bin", "/sbin"] {
+        let candidate = std::path::Path::new(dir).join(name);
+        let Ok(metadata) = std::fs::metadata(&candidate) else {
+            continue;
+        };
+        let mode = metadata.permissions().mode();
+        if metadata.is_file() && metadata.uid() == 0 && mode & 0o111 != 0 && mode & 0o022 == 0 {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+struct SystemPackage<'a> {
+    pkexec: &'a Path,
+    tool: &'a Path,
+    arg: &'static str,
+    extension: &'static str,
+}
+
+/// Installs a verified `.deb`/`.rpm` through the desktop's polkit dialog.
+///
+/// `pkexec` keeps the password inside the system authentication agent; the app
+/// never receives it. The install runs on a blocking thread so the window keeps
+/// responding while the dialog is open.
+#[cfg(target_os = "linux")]
+async fn install_system_package(
+    app: &AppHandle,
+    app_data_dir: &Path,
+    update: &tauri_plugin_updater::Update,
+    bytes: &[u8],
+    package_install: &SystemPackage<'_>,
+) -> Result<(), String> {
+    let pkexec = package_install.pkexec;
+    let tool = package_install.tool;
+    let arg = package_install.arg;
+    let extension = package_install.extension;
+    let updates_dir = app_data_dir.join("updates");
+    tokio::fs::create_dir_all(&updates_dir)
+        .await
+        .map_err(|error| format!("cannot create updates folder: {error}"))?;
+    let file_name =
+        crate::validate::sanitize_template(&format!("zylra-{}.{}", update.version, extension))
+            .unwrap_or_else(|_| format!("zylra-update.{extension}"));
+    let package = updates_dir.join(file_name);
+    tokio::fs::write(&package, bytes)
+        .await
+        .map_err(|error| format!("cannot write update package: {error}"))?;
+
+    emit_update_stage(app, "authorizing");
+    let package_for_task = package.clone();
+    let pkexec = pkexec.to_path_buf();
+    let tool = tool.to_path_buf();
+    let arg = arg.to_string();
+    let result = tokio::task::spawn_blocking(move || {
+        std::process::Command::new(&pkexec)
+            .arg("--disable-internal-agent")
+            .arg(&tool)
+            .arg(&arg)
+            .arg(&package_for_task)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .output()
+    })
+    .await
+    .map_err(|error| format!("update install task failed: {error}"))?;
+
+    let _ = tokio::fs::remove_file(&package).await;
+    let output = result.map_err(|error| format!("cannot start the system installer: {error}"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let detail = String::from_utf8_lossy(&output.stderr);
+    let detail = detail.trim();
+    let lower = detail.to_ascii_lowercase();
+    if lower.contains("no authentication agent") || lower.contains("error getting authority") {
+        return Err(
+            "this update needs administrator permission, but no system authorization dialog is available. Install the latest package from the release page."
+                .to_string(),
+        );
+    }
+    let reason = if detail.is_empty() {
+        format!("the installer exited with {}", output.status)
+    } else {
+        detail.to_string()
+    };
+    Err(format!(
+        "the update was not installed. The system authorization prompt was cancelled or refused ({reason})."
+    ))
+}
+
 /// Downloads, verifies and installs a signed update, then restarts Zylra.
 pub async fn install(
     app: &AppHandle,
@@ -326,22 +445,7 @@ pub async fn install(
         .updater()
         .map_err(|error| format!("signed updater unavailable: {error}"))?;
     match updater.check().await {
-        Ok(Some(update)) => {
-            let handle = app.clone();
-            update
-                .download_and_install(
-                    move |chunk, total| {
-                        let _ = handle.emit(
-                            "app-update-progress",
-                            serde_json::json!({ "downloaded": chunk, "total": total }),
-                        );
-                    },
-                    || {},
-                )
-                .await
-                .map_err(|error| format!("update installation failed: {error}"))?;
-            app.restart();
-        }
+        Ok(Some(update)) => install_update(app, app_data_dir, &update).await,
         Ok(None) => {
             let info = check(app).await?;
             install_fallback(app, app_data_dir, &info).await
@@ -353,6 +457,100 @@ pub async fn install(
             }
             install_fallback(app, app_data_dir, &info).await
         }
+    }
+}
+
+async fn install_update(
+    app: &AppHandle,
+    app_data_dir: &Path,
+    update: &tauri_plugin_updater::Update,
+) -> Result<AppUpdateInstallResult, String> {
+    #[cfg(target_os = "linux")]
+    {
+        let package_tool = system_package_tool();
+        let package = match package_tool {
+            Some((tool, arg, extension)) => {
+                let Some(binary) = find_system_binary(tool) else {
+                    return Err(format!(
+                        "this copy of Zylra was installed with {tool}, but {tool} is not available. Install the latest package from the release page."
+                    ));
+                };
+                let Some(pkexec) = find_system_binary("pkexec") else {
+                    return Err(
+                        "this update needs administrator permission, but no system authorization dialog is available. Install the latest package from the release page."
+                            .to_string(),
+                    );
+                };
+                Some((binary, pkexec, arg, extension))
+            }
+            None => None,
+        };
+
+        let mut downloaded: u64 = 0;
+        let progress = app.clone();
+        let bytes = update
+            .download(
+                move |chunk, total| {
+                    downloaded += chunk as u64;
+                    let _ = progress.emit(
+                        "app-update-progress",
+                        serde_json::json!({ "downloaded": downloaded, "total": total }),
+                    );
+                },
+                || {},
+            )
+            .await
+            .map_err(|error| format!("update download failed: {error}"))?;
+
+        match package {
+            Some((binary, pkexec, arg, extension)) => {
+                install_system_package(
+                    app,
+                    app_data_dir,
+                    update,
+                    &bytes,
+                    &SystemPackage {
+                        pkexec: &pkexec,
+                        tool: &binary,
+                        arg,
+                        extension,
+                    },
+                )
+                .await?;
+            }
+            None => {
+                emit_update_stage(app, "installing");
+                update
+                    .install(&bytes)
+                    .map_err(|error| format!("update installation failed: {error}"))?;
+            }
+        }
+
+        emit_update_stage(app, "restarting");
+        app.restart();
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app_data_dir;
+        let mut downloaded: u64 = 0;
+        let progress = app.clone();
+        let stage = app.clone();
+        update
+            .download_and_install(
+                move |chunk, total| {
+                    downloaded += chunk as u64;
+                    let _ = progress.emit(
+                        "app-update-progress",
+                        serde_json::json!({ "downloaded": downloaded, "total": total }),
+                    );
+                },
+                move || emit_update_stage(&stage, "installing"),
+            )
+            .await
+            .map_err(|error| format!("update installation failed: {error}"))?;
+        emit_update_stage(app, "restarting");
+        app.restart();
     }
 }
 
@@ -378,6 +576,14 @@ mod tests {
             Some("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd")
         );
         assert!(expected_hash_for(sums, "missing.deb").is_none());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn system_binary_lookup_uses_trusted_dirs() {
+        let shell = find_system_binary("sh").expect("sh exists in /bin or /usr/bin");
+        assert!(shell.is_absolute());
+        assert!(find_system_binary("zylra-no-such-binary").is_none());
     }
 
     #[test]

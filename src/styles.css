@@ -2869,6 +2869,12 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   gap: 6px;
 }
 
+.update-stage {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+
 .player-modal {
   width: min(860px, 96vw);
   padding: 0;
