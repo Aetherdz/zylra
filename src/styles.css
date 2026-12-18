@@ -1,9 +1,10 @@
 /* Zylra — five switchable palettes.
-   Amber is the default: an orange flame on the shared neutral white light
-   plane and a warm obsidian dark plane. Hum (magenta), Folio (emerald), Tenth
-   (plum/gold) and Argot (monochrome ink with a spectrum) keep the shared
-   neutral planes. Each palette defines its tokens under :root[data-accent],
-   under :root[data-theme="dark"][data-accent] and the same pair for
+   Amber is the default: an orange flame with gold and copper accents on the
+   shared neutral white light plane and the shared neutral black dark plane.
+   Hum (magenta), Folio (emerald), Tenth (plum/gold) and Argot (monochrome
+   ink with a spectrum) share the same neutral planes. Each palette defines
+   its tokens under :root[data-accent], under
+   :root[data-theme="dark"][data-accent] and the same pair for
    data-theme="system" inside prefers-color-scheme: dark. */
 
 :root {
@@ -143,7 +144,7 @@
   --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.55), 0 3px 8px -6px rgba(0, 0, 0, 0.6);
   --page-bg: var(--bg);
   --card-sheen: var(--surface);
-  /* Amber — bright orange flame on deep obsidian (the default). */
+  /* Amber — bright orange flame with gold accents (the default). */
   --accent: #ff9a3d;
   --accent-strong: #ffb86b;
   --accent-contrast: #1c0d02;
@@ -154,21 +155,9 @@
   color-scheme: dark;
 }
 
-/* Amber dark — warm obsidian planes with copper-gold facets. */
+/* Amber dark — orange flame, gold secondary and copper facets on the shared
+   neutral black plane. Only the accents change here; blacks stay black. */
 :root[data-theme="dark"][data-accent="amber"] {
-  --bg: #080604;
-  --bg-deep: #0d0a07;
-  --sidebar-bg: #0c0906;
-  --surface: #14100b;
-  --surface-2: #1d1710;
-  --surface-3: #2b2218;
-  --input-bg: #0e0a06;
-  --border: #352a1e;
-  --border-strong: #56432e;
-  --text: #fbf6ee;
-  --text-soft: #e8dccb;
-  --muted: #b6a48e;
-  --muted-2: #a08d77;
   --accent: #ff9a3d;
   --accent-strong: #ffb86b;
   --accent-contrast: #1c0d02;
@@ -247,19 +236,6 @@
     color-scheme: dark;
   }
   :root[data-theme="system"][data-accent="amber"] {
-    --bg: #080604;
-    --bg-deep: #0d0a07;
-    --sidebar-bg: #0c0906;
-    --surface: #14100b;
-    --surface-2: #1d1710;
-    --surface-3: #2b2218;
-    --input-bg: #0e0a06;
-    --border: #352a1e;
-    --border-strong: #56432e;
-    --text: #fbf6ee;
-    --text-soft: #e8dccb;
-    --muted: #b6a48e;
-    --muted-2: #a08d77;
     --accent: #ff9a3d;
     --accent-strong: #ffb86b;
     --accent-contrast: #1c0d02;
