@@ -1938,6 +1938,57 @@ html[dir="rtl"] .rail-manage:hover .rail-manage-arrow {
   align-self: flex-start;
   position: relative;
 }
+.rail-connections {
+  gap: 9px;
+  padding-bottom: 14px;
+}
+.rail-connections-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.rail-connections-total {
+  font-family: var(--font-mono);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.rail-connections-bar {
+  display: flex;
+  gap: 3px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: var(--surface-3);
+}
+.rail-connections-bar span {
+  display: block;
+  min-width: 4px;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+}
+.rail-connections-bar span:nth-child(2n) {
+  background: color-mix(in srgb, var(--accent) 55%, var(--surface));
+}
+.rail-connections-bar span:nth-child(3n) {
+  background: var(--accent-2);
+}
+:root[data-accent="argot"] .rail-connections-bar span {
+  background: var(--accent-2);
+}
+.rail-connections-bar.empty {
+  opacity: 0.65;
+}
+.rail-connections-hint {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+}
 /* Mirror the decorative shard so RTL text sits over the dark side too. */
 html[dir="rtl"] .facet-art {
   transform: scaleX(-1);
