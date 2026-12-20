@@ -8,9 +8,16 @@
 //! Chrome is missing, or the user's explicit choice) and opens only that one.
 //!
 //! On Linux the policy directories belong to root, so the write is elevated
-//! through `pkexec` in a single prompt. On Windows the same settings are
-//! written under `HKCU` and need no elevation. On macOS Chrome reads policies
-//! only from a configuration profile, so one is generated and opened.
+//! through `pkexec` in a single prompt. On Windows `Software\Policies` is
+//! owned by Administrators too, so the policy is written under `HKLM` through
+//! one UAC prompt (`reg import` staged as a `.reg` file and started with
+//! ShellExecuteEx `runas`) and read back to prove it landed. Chrome, Edge and
+//! Brave still ignore a self-hosted force-install policy on unmanaged Windows,
+//! so when the browser does not pick the extension up the app stages the
+//! bundled published Chromium zip as an unpacked folder and hands it over for
+//! `Load unpacked`.
+//! On macOS Chrome reads policies only from a configuration profile, so one is
+//! generated and opened.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -78,7 +85,8 @@ pub struct BrowserUpdate {
 #[serde(rename_all = "camelCase")]
 pub struct PolicyReport {
     pub browsers: Vec<BrowserInstall>,
-    /// True when the Linux write needed an elevated prompt.
+    /// True when the write needed an elevated prompt (pkexec on Linux, UAC on
+    /// Windows).
     pub elevated: bool,
     /// Browser that was started after the policy was written, if any.
     pub launched: Option<String>,
@@ -86,6 +94,10 @@ pub struct PolicyReport {
     pub updated: Vec<BrowserUpdate>,
     /// Browser whose extensions page was opened after an update.
     pub page_opened: Option<String>,
+    /// Windows only: folder holding the bundled unpacked extension when the
+    /// policy was not picked up (self-hosted force-install is ignored on
+    /// unmanaged devices). The user loads this folder in the extensions page.
+    pub unpacked_path: Option<String>,
     pub warnings: Vec<String>,
 }
 
@@ -268,6 +280,28 @@ pub fn launch(launcher: &str) -> Result<(), String> {
     let binary = launcher_for(launcher)
         .ok_or_else(|| format!("no browser named {launcher} was detected on this computer"))?;
     spawn(binary)
+}
+
+/// Opens the browser's own extensions page (`brave://extensions/` and so on)
+/// so the unpacked fallback can be loaded. The launcher must be one reported
+/// by the browser scan, exactly like `launch`.
+#[cfg(target_os = "windows")]
+pub fn open_extension_page(launcher: &str) -> Result<(), String> {
+    let path = PathBuf::from(launcher);
+    if !known_launcher(&path) {
+        return Err("that program was not reported by the browser scan".to_string());
+    }
+    let label = WINDOWS_BROWSERS
+        .iter()
+        .find(|(_, _, exe)| *exe == launcher)
+        .map(|(label, _, _)| *label)
+        .ok_or_else(|| "that browser has no extensions page".to_string())?;
+    spawn_with_page(launcher, Some(extensions_page_url(label)))
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn open_extension_page(launcher: &str) -> Result<(), String> {
+    launch(launcher)
 }
 
 /// True when `path` is one of the browsers this build knows how to open.
@@ -1175,6 +1209,339 @@ const WINDOWS_BROWSERS: [(&str, &str, &str); 5] = [
     ),
 ];
 
+/// Values the Windows policy writes under `ExtensionSettings\<id>`.
+#[cfg(any(target_os = "windows", test))]
+const WINDOWS_POLICY_VALUES: [(&str, &str); 3] = [
+    ("installation_mode", "force_installed"),
+    ("update_url", UPDATE_URL),
+    ("toolbar_pin", "force_pinned"),
+];
+
+/// Full registry path the policy lives at. `Software\Policies` is writable
+/// only by Administrators and SYSTEM, under HKCU as well as HKLM, so the
+/// policy is written to HKLM from an elevated process.
+#[cfg(any(target_os = "windows", test))]
+fn policy_key_full(key: &str) -> String {
+    format!(r"HKLM\{key}\{CHROME_EXTENSION_ID}")
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn reg_escape(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// One `.reg` file with the whole policy, imported in a single elevated
+/// `reg import` so Windows shows exactly one UAC prompt. `key` is relative to
+/// HKLM (`Software\Policies\...\ExtensionSettings`).
+#[cfg(any(target_os = "windows", test))]
+fn reg_import_text(key: &str, values: &[(&str, &str)]) -> String {
+    let mut text = String::from("Windows Registry Editor Version 5.00\r\n\r\n");
+    text.push_str(&format!(
+        "[HKEY_LOCAL_MACHINE\\{key}\\{CHROME_EXTENSION_ID}]\r\n"
+    ));
+    for (name, value) in values {
+        text.push_str(&format!("\"{name}\"=\"{}\"\r\n", reg_escape(value)));
+    }
+    text.push_str("\r\n");
+    text
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn describe_elevation_failure(code: u32) -> String {
+    match code {
+        1223 => "Administrator approval was cancelled, so the browser policy was not written."
+            .to_string(),
+        5 => "Windows denied the elevated policy write (access denied).".to_string(),
+        code => format!("could not start the elevated registry import (Windows error {code})."),
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn describe_reg_import_exit(code: u32) -> String {
+    format!("the elevated registry import failed (reg.exe exit code {code}).")
+}
+
+/// The published Chromium zip, staged by build.rs from docs/extension.
+#[cfg(any(target_os = "windows", test))]
+const EMBEDDED_EXTENSION_ZIP: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/bundled-extension.zip"));
+
+/// Version written in a staged unpacked folder's manifest.json.
+#[cfg(any(target_os = "windows", test))]
+fn unpacked_version(dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join("manifest.json")).ok()?;
+    let value: Value = serde_json::from_str(&text).ok()?;
+    value.get("version")?.as_str().map(str::to_string)
+}
+
+/// Extracts the bundled zip into `dir` unless that folder already holds
+/// `expected_version`. Returns the folder the browser's "Load unpacked" needs.
+#[cfg(any(target_os = "windows", test))]
+fn stage_unpacked_extension(
+    dir: &Path,
+    archive: &[u8],
+    expected_version: &str,
+) -> Result<PathBuf, String> {
+    if unpacked_version(dir).as_deref() == Some(expected_version) {
+        return Ok(dir.to_path_buf());
+    }
+    match std::fs::remove_dir_all(dir) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(format!("cannot refresh {}: {error}", dir.display()));
+        }
+    }
+    std::fs::create_dir_all(dir)
+        .map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive))
+        .map_err(|error| format!("cannot read the bundled extension: {error}"))?;
+    for index in 0..zip.len() {
+        let mut entry = zip
+            .by_index(index)
+            .map_err(|error| format!("cannot read the bundled extension: {error}"))?;
+        let Some(relative) = entry.enclosed_name() else {
+            return Err("the bundled extension contains an unsafe path".to_string());
+        };
+        let target = dir.join(relative);
+        if entry.is_dir() {
+            std::fs::create_dir_all(&target)
+                .map_err(|error| format!("cannot extract the bundled extension: {error}"))?;
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|error| format!("cannot extract the bundled extension: {error}"))?;
+        }
+        let mut out = std::fs::File::create(&target)
+            .map_err(|error| format!("cannot extract the bundled extension: {error}"))?;
+        std::io::copy(&mut entry, &mut out)
+            .map_err(|error| format!("cannot extract the bundled extension: {error}"))?;
+    }
+    let found = unpacked_version(dir)
+        .ok_or_else(|| "the bundled extension has no manifest.json".to_string())?;
+    if found != expected_version {
+        return Err(format!(
+            "the bundled extension is version {found}, expected {expected_version}"
+        ));
+    }
+    Ok(dir.to_path_buf())
+}
+
+#[cfg(target_os = "windows")]
+const SEE_MASK_NOCLOSEPROCESS: u32 = 0x0000_0040;
+#[cfg(target_os = "windows")]
+const SEE_MASK_NOASYNC: u32 = 0x0000_0100;
+#[cfg(target_os = "windows")]
+const SEE_MASK_FLAG_NO_UI: u32 = 0x0000_0400;
+#[cfg(target_os = "windows")]
+const SEE_MASK_NO_CONSOLE: u32 = 0x0000_8000;
+#[cfg(target_os = "windows")]
+const SW_HIDE: i32 = 0;
+#[cfg(target_os = "windows")]
+const WAIT_OBJECT_0: u32 = 0;
+#[cfg(target_os = "windows")]
+const WAIT_TIMEOUT: u32 = 0x0000_0102;
+#[cfg(target_os = "windows")]
+const WAIT_FAILED: u32 = 0xFFFF_FFFF;
+#[cfg(target_os = "windows")]
+const ELEVATED_WAIT_MS: u32 = 120_000;
+#[cfg(target_os = "windows")]
+const COINIT_APARTMENTTHREADED: u32 = 0x2;
+#[cfg(target_os = "windows")]
+const COINIT_DISABLE_OLE1DDE: u32 = 0x4;
+
+/// `SHELLEXECUTEINFOW` from shellapi.h. Field order and types follow the
+/// Windows SDK; `cb_size` is filled from `size_of` and checked by the shell.
+#[cfg(target_os = "windows")]
+#[repr(C)]
+struct ShellExecuteInfoW {
+    cb_size: u32,
+    f_mask: u32,
+    hwnd: *mut std::ffi::c_void,
+    lp_verb: *const u16,
+    lp_file: *const u16,
+    lp_parameters: *const u16,
+    lp_directory: *const u16,
+    n_show: i32,
+    h_inst_app: *mut std::ffi::c_void,
+    lp_id_list: *mut std::ffi::c_void,
+    lp_class: *const u16,
+    hkey_class: *mut std::ffi::c_void,
+    dw_hot_key: u32,
+    h_icon_or_monitor: *mut std::ffi::c_void,
+    h_process: *mut std::ffi::c_void,
+}
+
+#[cfg(target_os = "windows")]
+#[link(name = "shell32")]
+extern "system" {
+    fn ShellExecuteExW(info: *mut ShellExecuteInfoW) -> i32;
+}
+
+#[cfg(target_os = "windows")]
+#[link(name = "ole32")]
+extern "system" {
+    fn CoInitializeEx(reserved: *mut std::ffi::c_void, coinit: u32) -> i32;
+    fn CoUninitialize();
+}
+
+#[cfg(target_os = "windows")]
+extern "system" {
+    fn WaitForSingleObject(handle: *mut std::ffi::c_void, milliseconds: u32) -> u32;
+    fn GetExitCodeProcess(process: *mut std::ffi::c_void, exit_code: *mut u32) -> i32;
+    fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+    fn GetLastError() -> u32;
+}
+
+#[cfg(target_os = "windows")]
+fn wide(value: &str) -> Vec<u16> {
+    value.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Runs `reg.exe import <file>` elevated through one UAC prompt and waits for
+/// it. Returns the shell error code unchanged in the message when the user
+/// cancels or the process cannot start.
+#[cfg(target_os = "windows")]
+fn run_elevated_reg_import(file: &Path) -> Result<(), String> {
+    let root = std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    let reg = root.join("System32").join("reg.exe");
+    if !reg.is_file() {
+        return Err(format!("reg.exe was not found at {}", reg.display()));
+    }
+    let verb = wide("runas");
+    let program = wide(&reg.to_string_lossy());
+    let params = wide(&format!("import \"{}\"", file.display()));
+    let mut info = ShellExecuteInfoW {
+        cb_size: std::mem::size_of::<ShellExecuteInfoW>() as u32,
+        f_mask: SEE_MASK_NOCLOSEPROCESS
+            | SEE_MASK_NOASYNC
+            | SEE_MASK_FLAG_NO_UI
+            | SEE_MASK_NO_CONSOLE,
+        hwnd: std::ptr::null_mut(),
+        lp_verb: verb.as_ptr(),
+        lp_file: program.as_ptr(),
+        lp_parameters: params.as_ptr(),
+        lp_directory: std::ptr::null(),
+        n_show: SW_HIDE,
+        h_inst_app: std::ptr::null_mut(),
+        lp_id_list: std::ptr::null_mut(),
+        lp_class: std::ptr::null(),
+        hkey_class: std::ptr::null_mut(),
+        dw_hot_key: 0,
+        h_icon_or_monitor: std::ptr::null_mut(),
+        h_process: std::ptr::null_mut(),
+    };
+    // ShellExecuteEx documents COM initialization; a blocking worker thread
+    // starts without it. S_FALSE still means COM is usable here.
+    let com = unsafe {
+        CoInitializeEx(
+            std::ptr::null_mut(),
+            COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE,
+        )
+    };
+    let com_ready = com >= 0;
+    let started = unsafe { ShellExecuteExW(&mut info) };
+    let start_error = if started == 0 {
+        Some(unsafe { GetLastError() })
+    } else {
+        None
+    };
+    if com_ready {
+        unsafe { CoUninitialize() };
+    }
+    if let Some(code) = start_error {
+        return Err(describe_elevation_failure(code));
+    }
+    let handle = info.h_process;
+    if handle.is_null() {
+        return Err("the elevated registry import did not return a process handle.".to_string());
+    }
+    let waited = unsafe { WaitForSingleObject(handle, ELEVATED_WAIT_MS) };
+    if waited != WAIT_OBJECT_0 {
+        let wait_error = if waited == WAIT_FAILED {
+            Some(unsafe { GetLastError() })
+        } else {
+            None
+        };
+        unsafe { CloseHandle(handle) };
+        return Err(match wait_error {
+            Some(code) => {
+                format!("could not wait for the elevated registry import (Windows error {code}).")
+            }
+            None if waited == WAIT_TIMEOUT => {
+                "the elevated registry import did not finish in time.".to_string()
+            }
+            None => format!("could not wait for the elevated registry import (result {waited})."),
+        });
+    }
+    let mut exit_code: u32 = 0;
+    let read = unsafe { GetExitCodeProcess(handle, &mut exit_code) };
+    let read_error = if read == 0 {
+        Some(unsafe { GetLastError() })
+    } else {
+        None
+    };
+    unsafe { CloseHandle(handle) };
+    if let Some(code) = read_error {
+        return Err(format!(
+            "could not read the elevated registry import result (Windows error {code})."
+        ));
+    }
+    if exit_code == 0 {
+        Ok(())
+    } else {
+        Err(describe_reg_import_exit(exit_code))
+    }
+}
+
+/// Stages the policy file, asks Windows once for elevation, and removes the
+/// staging file whether or not the import ran.
+#[cfg(target_os = "windows")]
+fn write_policy_elevated(key: &str, app_data_dir: &Path) -> Result<(), String> {
+    let file = app_data_dir.join("extension-policy.reg");
+    if let Some(parent) = file.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    std::fs::write(&file, reg_import_text(key, &WINDOWS_POLICY_VALUES))
+        .map_err(|error| format!("cannot stage the policy file: {error}"))?;
+    let outcome = run_elevated_reg_import(&file);
+    let _ = std::fs::remove_file(&file);
+    outcome
+}
+
+/// Reads every value back from HKLM after the elevated import, so the report
+/// proves the policy landed instead of trusting `reg.exe`'s exit code alone.
+#[cfg(target_os = "windows")]
+fn verify_windows_policy(key: &str) -> Result<(), String> {
+    let full = policy_key_full(key);
+    for (name, expected) in WINDOWS_POLICY_VALUES {
+        let output = hidden("reg")
+            .args(["query", &full, "/v", name, "/reg:64"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|error| format!("cannot run reg.exe query: {error}"))?;
+        if !output.status.success() {
+            return Err(format!(
+                "the policy value {name} could not be read back after writing."
+            ));
+        }
+        if !matches!(
+            crate::ext_install::compare_reg_query(&output.stdout, expected),
+            crate::ext_install::RegMatch::Match
+        ) {
+            return Err(format!(
+                "the policy value {name} does not match after writing."
+            ));
+        }
+    }
+    Ok(())
+}
+
 #[cfg(target_os = "windows")]
 fn launcher_for(label: &str) -> Option<&'static str> {
     WINDOWS_BROWSERS
@@ -1250,7 +1617,7 @@ pub fn detected_labels() -> Vec<String> {
 
 #[cfg(target_os = "windows")]
 fn install(
-    _app_data_dir: &Path,
+    app_data_dir: &Path,
     _body: &str,
     requested: Option<&str>,
 ) -> Result<PolicyReport, String> {
@@ -1266,46 +1633,37 @@ fn install(
         .copied()
         .ok_or_else(|| "browser selection failed".to_string())?;
     let mut report = PolicyReport::default();
+    let full = policy_key_full(key);
 
-    let root = format!(r"HKCU\{key}\{CHROME_EXTENSION_ID}");
-    let mut ok = true;
-    for (name, value) in [
-        ("installation_mode", "force_installed"),
-        ("update_url", UPDATE_URL),
-        ("toolbar_pin", "force_pinned"),
-    ] {
-        let mut command = Command::new("reg");
-        command
-            .args(["add", &root, "/v", name, "/t", "REG_SZ", "/d", value, "/f"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x0800_0000);
+    // `Software\Policies` denies writes to standard processes under HKCU just
+    // as under HKLM, so the policy goes to HKLM through one UAC prompt and is
+    // read back before the report calls it written.
+    let (ok, detail) = match write_policy_elevated(key, app_data_dir) {
+        Ok(()) => {
+            report.elevated = true;
+            match verify_windows_policy(key) {
+                Ok(()) => (true, String::new()),
+                Err(error) => (false, error),
+            }
         }
-        ok &= command
-            .status()
-            .map(|status| status.success())
-            .unwrap_or(false);
-    }
+        Err(error) => (false, error),
+    };
     report.browsers.push(BrowserInstall {
         label: label.to_string(),
-        policy_path: root,
+        policy_path: full,
         status: if ok {
             InstallState::Installed
         } else {
             InstallState::Failed
         },
-        detail: if ok {
-            String::new()
-        } else {
-            "the registry key could not be written".to_string()
-        },
+        detail,
         launcher: (!exe.is_empty()).then(|| exe.to_string()),
         version: None,
     });
 
+    let mut verified = false;
+    let mut opened = Opened::None;
+    let mut watch: Vec<(String, Vec<PathBuf>)> = Vec::new();
     if ok {
         let latest = latest_version();
         purge_stale_for(
@@ -1315,30 +1673,49 @@ fn install(
             latest,
         );
         let updated_any = !report.updated.is_empty();
-        let opened = if !exe.is_empty() {
+        opened = if !exe.is_empty() {
             open_selected(&mut report, label, exe, updated_any)
         } else {
             Opened::None
         };
         let roots = profile_roots_for(label);
-        let watch: Vec<(String, Vec<PathBuf>)> = if roots.is_empty() {
+        watch = if roots.is_empty() {
             Vec::new()
         } else {
             vec![(label.to_string(), roots)]
         };
         let applied = wait_for_extension(&watch, std::time::Duration::from_secs(8));
         if let Some(version) = applied.get(label) {
+            verified = true;
             if let Some(entry) = report.browsers.first_mut() {
                 entry.version = Some(version.clone());
             }
         }
-        if !watch.is_empty()
-            && report
-                .browsers
-                .first()
-                .and_then(|entry| entry.version.as_ref())
-                .is_none()
-        {
+    }
+
+    if !verified {
+        // Chrome, Edge and Brave deliberately ignore a self-hosted
+        // force-install policy unless the device is domain/Azure AD joined,
+        // MDM-managed or enrolled in Chrome Enterprise Core. Stage the
+        // bundled zip so "Load unpacked" works without administrator rights.
+        let dir = app_data_dir.join("extension-unpacked");
+        match stage_unpacked_extension(&dir, EMBEDDED_EXTENSION_ZIP, latest_version()) {
+            Ok(path) => {
+                report.unpacked_path = Some(path.to_string_lossy().to_string());
+                if ok && !exe.is_empty() && report.page_opened.is_none() {
+                    match spawn_with_page(exe, Some(extensions_page_url(label))) {
+                        Ok(()) => report.page_opened = Some(label.to_string()),
+                        Err(error) => report.warnings.push(error),
+                    }
+                }
+            }
+            Err(error) => {
+                report.warnings.push(format!(
+                    "The extension folder could not be prepared: {error}"
+                ));
+            }
+        }
+        if report.unpacked_path.is_none() && !watch.is_empty() {
             report.warnings.push(match &opened {
                 Opened::AlreadyRunning(label) => format!(
                     "{label} is open but has not loaded the extension yet. Check chrome://extensions, then restart {label} once."
@@ -1346,7 +1723,9 @@ fn install(
                 Opened::Launched(label) => format!(
                     "{label} started but did not load the extension. Open chrome://extensions to see the reason, then add it again."
                 ),
-                Opened::None => "The policy was written. Open the browser once to finish the install.".to_string(),
+                Opened::None => {
+                    "The policy was written. Open the browser once to finish the install.".to_string()
+                }
             });
         }
     }
@@ -1670,6 +2049,79 @@ mod tests {
         assert_eq!(entry["installation_mode"], "force_installed");
         assert_eq!(entry["update_url"], UPDATE_URL);
         assert_eq!(entry["toolbar_pin"], "force_pinned");
+    }
+
+    #[test]
+    fn windows_policy_import_targets_hklm_with_all_values() {
+        let key = r"Software\Policies\BraveSoftware\Brave\ExtensionSettings";
+        let text = reg_import_text(key, &WINDOWS_POLICY_VALUES);
+        assert!(text.starts_with("Windows Registry Editor Version 5.00\r\n\r\n"));
+        assert!(text.contains(&format!(
+            "[HKEY_LOCAL_MACHINE\\{key}\\{CHROME_EXTENSION_ID}]\r\n"
+        )));
+        assert!(text.contains("\"installation_mode\"=\"force_installed\"\r\n"));
+        assert!(text.contains(&format!("\"update_url\"=\"{UPDATE_URL}\"\r\n")));
+        assert!(text.contains("\"toolbar_pin\"=\"force_pinned\"\r\n"));
+        assert!(!text.contains("HKEY_CURRENT_USER"));
+        assert_eq!(
+            policy_key_full(key),
+            format!(r"HKLM\{key}\{CHROME_EXTENSION_ID}")
+        );
+        assert!(!policy_key_full(key).starts_with("HKCU"));
+    }
+
+    #[test]
+    fn windows_registry_strings_are_escaped() {
+        assert_eq!(reg_escape(r#"a\b"c"#), r#"a\\b\"c"#);
+        let text = reg_import_text(
+            r"Software\Policies\Test",
+            &[("update_url", r"https://zylra.test/a\b"), ("note", "a\"b")],
+        );
+        assert!(text.contains(r#""update_url"="https://zylra.test/a\\b""#));
+        assert!(text.contains(r#""note"="a\"b""#));
+    }
+
+    #[test]
+    fn elevation_failures_name_the_reason() {
+        assert!(describe_elevation_failure(1223).contains("cancelled"));
+        assert!(describe_elevation_failure(5).contains("denied"));
+        assert!(describe_elevation_failure(2).contains("error 2"));
+        assert!(describe_reg_import_exit(5).contains("exit code 5"));
+    }
+
+    #[test]
+    fn bundled_extension_stages_as_unpacked_folder() {
+        let dir = std::env::temp_dir().join(format!("zylra-unpacked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let version = latest_version();
+        let path = stage_unpacked_extension(&dir, EMBEDDED_EXTENSION_ZIP, version).expect("stage");
+        assert_eq!(path, dir);
+        let manifest: Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join("manifest.json")).expect("manifest.json"),
+        )
+        .expect("manifest json");
+        assert_eq!(manifest["version"], version);
+        assert_eq!(manifest["manifest_version"], json!(3));
+        assert!(manifest["key"].as_str().is_some_and(|key| !key.is_empty()));
+        assert!(dir.join("background.js").is_file());
+
+        // A matching folder is reused as is, without deleting anything.
+        std::fs::write(dir.join("marker.txt"), "keep").unwrap();
+        stage_unpacked_extension(&dir, EMBEDDED_EXTENSION_ZIP, version).expect("reuse");
+        assert!(dir.join("marker.txt").is_file());
+
+        // A different version replaces the folder and then fails the check.
+        let error = stage_unpacked_extension(&dir, EMBEDDED_EXTENSION_ZIP, "9.9.9").unwrap_err();
+        assert!(error.contains("expected 9.9.9"));
+        assert!(!dir.join("marker.txt").exists());
+
+        // A corrupt payload is reported, never extracted.
+        let broken =
+            std::env::temp_dir().join(format!("zylra-unpacked-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&broken);
+        assert!(stage_unpacked_extension(&broken, b"not a zip", version).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&broken);
     }
 
     #[test]

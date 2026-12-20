@@ -1,5 +1,5 @@
 import type { Copy } from "./en";
-import type { LocaleMeta } from "./types";
+import type { HelpCopy, LocaleMeta } from "./types";
 
 export const zhCN: Copy = {
   navLabel: "页面导航",
@@ -102,7 +102,8 @@ export const zhCN: Copy = {
   extManagedLead:
     "一个小脚本就能安装应用、注册扩展并自动授权，无需任何人手动加载。",
   extManagedNote:
-    "在 Linux 和 macOS 上会询问一次密码。Windows 上无需管理员权限。",
+    "只需确认一次：Linux 和 macOS 上输入密码，Windows 上批准管理员权限。在未受管理的 Windows 电脑上，Zylra 还会准备好文件夹，供手动“加载已解压的扩展程序”一次。",
+  extWindowsHelp: "Windows 提示“未写入”？查看修复方法",
   commandLabel: "安装脚本",
   extCopy: "复制",
   extCopied: "已复制",
@@ -162,6 +163,7 @@ export const zhCN: Copy = {
   footerReleases: "版本发布",
   footerLicenseLink: "许可证",
   footerIssues: "问题反馈",
+  footerHelp: "Windows 安装帮助",
   footerOpenSource: "免费且开源",
   footerRights: "为 Linux、Windows 和 macOS 打造。",
 };
@@ -193,4 +195,72 @@ export const zhCNMeta: LocaleMeta = {
   ogLocale: "zh_CN",
   keywords:
     "Zylra, 下载管理器, 下载工具, 下载加速, yt-dlp 图形界面, 视频下载, Chrome 扩展, Firefox 扩展, Windows 下载器, Linux 下载器, macOS 下载器, 开源",
+};
+export const zhCNHelp: HelpCopy = {
+  crumbHome: "首页",
+  crumbExtension: "扩展",
+  crumbHelp: "Windows 安装帮助",
+  eyebrow: "Windows · 扩展安装",
+  title: "Windows 提示“未写入”？扩展安装报错的原因与修复",
+  lead: "在 Windows 上，Zylra 0.6.0 尝试把扩展添加到 Brave、Chrome 或 Edge 时停在“未写入”。Zylra 0.6.1 会在 Windows 允许的位置写入策略，并在个人电脑上准备好文件夹，供一次性“加载已解压的扩展程序”。",
+  updated: "适用于 Zylra 0.6.1 · 扩展 1.0.5",
+  shotAlt:
+    "Zylra 0.6.0 在 Windows 上的浏览器安装卡片：Brave、未写入、HKCU 下的注册表路径，以及“无法写入注册表项”的提示。",
+  shotCaption: "Zylra 0.6.0 在 Windows 上使用 Brave 时收到的报错卡片。",
+  shotBadge: "反馈 · 0.6.0",
+  whyTitle: "为什么卡片显示“未写入”",
+  whyLead:
+    "两条不同的 Windows 规则挡在前面。0.6.0 撞上了第一条；第二条至今仍适用于每台未受管理的个人电脑。",
+  reason1Title: "Software\\Policies 受系统保护",
+  reason1Body:
+    "Zylra 0.6.0 在没有提权的情况下尝试把扩展策略写入 HKCU\\Software\\Policies。Windows 只允许管理员和 SYSTEM 写入 Software\\Policies 之下，HKCU 与 HKLM 都一样。写入被拒绝，卡片只显示了笼统的注册表错误，而不是真正原因。",
+  reason2Title: "个人电脑忽略自托管的强制安装策略",
+  reason2Body:
+    "Chrome、Edge 和 Brave 只会在受管理设备上执行商店外扩展的强制安装策略：已加入 Active Directory 或 Azure AD、受 MDM 管理，或已注册 Chrome Enterprise Core。在普通家用电脑上，策略会被读取后跳过，所以扩展不会自行安装。",
+  fixTitle: "Zylra 0.6.1 的做法",
+  fixLead:
+    "写入策略时请求一次管理员批准，并回读每一项写入的值。如果浏览器仍未加载扩展，应用会准备好已发布的 Chromium 版本供手动加载，这一步不需要任何额外权限。",
+  step1Title: "更新桌面应用",
+  step1Body: "从下载区安装 Zylra 0.6.1。扩展仍是 1.0.5，只有桌面应用有变化。",
+  step2Title: "先安装桥接",
+  step2Body:
+    "在 Zylra 中打开“扩展”，点击“安装桥接”。它会把 zylra-host.exe 复制到用户文件夹，并为检测到的每个浏览器注册本机消息宿主。这一步从不需要管理员权限。",
+  step3Title: "添加到浏览器，并批准一次 UAC",
+  step3Body:
+    "选择浏览器并点击“添加到浏览器”。Windows 会弹出一次管理员批准提示。Zylra 将策略导入 HKLM\\Software\\Policies\\<browser>\\ExtensionSettings，并回读全部三个值以确认写入成功。如果取消提示，卡片现在会说明已取消，而不是给出笼统错误。",
+  step4Title: "受管理电脑：重启浏览器",
+  step4Body:
+    "浏览器下次启动时会按策略安装并固定扩展。磁盘上的浏览器配置证实扩展存在后，卡片会变为“已安装 · v1.0.5”。",
+  step5Title: "个人电脑：手动“加载已解压的扩展程序”一次",
+  step5Body:
+    "如果几秒后扩展仍未出现，Zylra 会把内置的 Chromium 版本解压到 %APPDATA%\\app.zylra.desktop\\extension-unpacked，并打开浏览器的扩展页面。开启开发者模式，点击“加载已解压的扩展程序”（Load unpacked），选择卡片上显示的文件夹；旁边有“复制路径”和“在文件夹中显示”。解压后的副本在重启后仍会保持加载。",
+  afterLabel: "更新之后",
+  afterNote: "更新后：策略已核验，需要时手动加载文件夹已准备好。",
+  cardTitle: "浏览器安装",
+  cardBrowser: "Brave",
+  cardStatus: "策略已写入，尚未生效",
+  cardButton: "打开 Brave",
+  cardElevated: "为写入系统策略，已请求一次管理员批准。",
+  cardUnpackedTitle: "手动加载随附的扩展程序",
+  cardUnpackedHint: "开发者模式 → 加载已解压的扩展程序 → 选择此文件夹：",
+  stillTitle: "如果卡片仍显示错误",
+  still1: "请批准 UAC 提示。若已取消，卡片现在会写明；再次点击“添加到浏览器”。",
+  still2:
+    "安全软件或组策略可能拦截 reg.exe 或策略注册表项。请允许提权的注册表导入，或将 HKLM\\Software\\Policies\\...\\ExtensionSettings 加入白名单后重试。",
+  still3:
+    "在受管理机群中，或以管理员身份打开 PowerShell，运行已发布的脚本即可写入相同策略并打开浏览器：",
+  scriptLabel: "Windows 安装脚本（管理员 PowerShell）",
+  docsLink: "完整 Windows 安装说明",
+  ctaDownload: "下载 Zylra 0.6.1",
+  ctaExtension: "返回扩展设置",
+};
+
+export const zhCNHelpMeta: LocaleMeta = {
+  title: "Zylra Windows：“未写入”扩展错误的原因与修复",
+  description:
+    "为什么 Zylra 0.6.0 在 Windows 上显示“无法写入注册表项”，以及 0.6.1 如何写入浏览器策略并准备一次性手动加载。",
+  ogAlt: "Zylra — Windows 扩展安装错误与修复",
+  ogLocale: "zh_CN",
+  keywords:
+    "Zylra Windows 扩展, 未写入, 无法写入注册表项, 扩展安装, 加载已解压的扩展程序, Chrome 策略, Edge 策略, Brave 策略, HKLM Software Policies, Zylra 0.6.1",
 };

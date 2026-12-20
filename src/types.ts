@@ -351,6 +351,11 @@ export interface PolicyReport {
   updated?: BrowserUpdate[];
   /** Browser whose extensions page was opened to finish the update. */
   pageOpened?: string | null;
+  /**
+   * Windows only: staged unpacked extension folder to load manually when the
+   * browser ignored the policy (self-hosted force-install needs a managed PC).
+   */
+  unpackedPath?: string | null;
   warnings: string[];
 }
 

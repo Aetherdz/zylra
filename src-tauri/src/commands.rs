@@ -2510,7 +2510,9 @@ pub struct BrowserSetupReport {
 /// so this writes that policy (with `toolbar_pin: force_pinned`) for the one
 /// selected browser: Chrome by default, Brave when Chrome is missing, or the
 /// user's explicit choice. No other browser is configured or started. Linux
-/// escalates once through pkexec; Windows writes HKCU; macOS opens a single
+/// escalates once through pkexec; Windows asks for UAC approval once, writes
+/// the machine policy under HKLM, verifies it, and stages the unpacked build
+/// when the browser ignores a self-hosted policy; macOS opens a single
 /// configuration profile for approval.
 #[tauri::command]
 pub async fn install_browser_extension(
@@ -2556,6 +2558,13 @@ pub async fn install_browser_extension(
 #[tauri::command]
 pub fn launch_browser(launcher: String) -> Result<(), String> {
     crate::ext_policy::launch(&launcher)
+}
+
+/// Opens the detected browser straight on its extensions page so the user can
+/// finish a "Load unpacked" install.
+#[tauri::command]
+pub fn open_extension_page(launcher: String) -> Result<(), String> {
+    crate::ext_policy::open_extension_page(&launcher)
 }
 
 #[cfg(test)]

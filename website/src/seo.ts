@@ -1,11 +1,15 @@
 import {
+  HELP_META,
+  HELP_PATH,
   LANGUAGES,
   LANGUAGE_HTML,
-  LANGUAGE_PATH,
   META,
   directionFor,
+  pagePath,
   type Lang,
+  type Page,
 } from "./i18n";
+import type { HelpCopy, LocaleMeta } from "./locales/types";
 
 /* Single source of truth for everything search engines and answer engines
    read: titles, descriptions, Open Graph, hreflang and JSON-LD. `seoHead`
@@ -45,8 +49,19 @@ function escapeAttr(value: string): string {
     .replaceAll(">", "&gt;");
 }
 
-export function canonicalFor(lang: Lang): string {
-  return `${SITE_URL}${LANGUAGE_PATH[lang]}`;
+/** Screenshot of the Zylra 0.6.0 "Not written" card shown on the help page. */
+export const HELP_IMAGE = `${SITE_URL}/help/windows-not-written.jpg`;
+
+export function canonicalFor(lang: Lang, page: Page = "home"): string {
+  return `${SITE_URL}${pagePath(lang, page)}`;
+}
+
+function metaFor(lang: Lang, page: Page): LocaleMeta {
+  return page === "help" ? HELP_META[lang] : META[lang];
+}
+
+function xDefaultFor(page: Page): string {
+  return page === "help" ? `${SITE_URL}${HELP_PATH.en}` : `${SITE_URL}/`;
 }
 
 /** JSON-LD graph: Organization, WebSite, WebPage, SoftwareApplication and
@@ -157,22 +172,140 @@ export function buildJsonLd(lang: Lang, t: Record<string, string>): Record<strin
   };
 }
 
-function jsonLdString(lang: Lang, t: Record<string, string>): string {
-  // U+003C is escaped so the payload can never close the script element.
-  return JSON.stringify(buildJsonLd(lang, t)).replaceAll("<", "\\u003c");
+/** JSON-LD graph for the Windows help article: WebPage, breadcrumb, a
+    TechArticle that answers the error query and a HowTo for the fix steps. */
+export function buildHelpJsonLd(
+  lang: Lang,
+  t: HelpCopy,
+  meta: LocaleMeta,
+): Record<string, unknown> {
+  const canonical = canonicalFor(lang, "help");
+  const home = canonicalFor(lang, "home");
+  const ogImage = OG_IMAGES[lang];
+  const step = (index: 1 | 2 | 3 | 4 | 5) => ({
+    "@type": "HowToStep",
+    position: index,
+    name: t[`step${index}Title`],
+    text: t[`step${index}Body`],
+    url: `${canonical}#help-step-${index}`,
+  });
+
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": `${SITE_URL}/#organization`,
+        name: SITE_NAME,
+        url: `${SITE_URL}/`,
+        logo: {
+          "@type": "ImageObject",
+          url: `${SITE_URL}/zylra-icon-512.png`,
+          width: 512,
+          height: 512,
+        },
+        sameAs: [REPO_URL],
+      },
+      {
+        "@type": "WebSite",
+        "@id": `${SITE_URL}/#website`,
+        url: `${SITE_URL}/`,
+        name: SITE_NAME,
+        alternateName: "Zylra download manager",
+        inLanguage: LANGUAGES.map((item) => LANGUAGE_HTML[item]),
+        publisher: { "@id": `${SITE_URL}/#organization` },
+      },
+      {
+        "@type": "WebPage",
+        "@id": `${canonical}#webpage`,
+        url: canonical,
+        name: meta.title,
+        description: meta.description,
+        inLanguage: LANGUAGE_HTML[lang],
+        isPartOf: { "@id": `${SITE_URL}/#website` },
+        about: { "@id": `${SITE_URL}/#software` },
+        primaryImageOfPage: {
+          "@type": "ImageObject",
+          url: HELP_IMAGE,
+          width: 403,
+          height: 192,
+        },
+        image: [HELP_IMAGE, ogImage],
+        dateModified: SITE_UPDATED,
+        breadcrumb: { "@id": `${canonical}#breadcrumb` },
+        publisher: { "@id": `${SITE_URL}/#organization` },
+      },
+      {
+        "@type": "BreadcrumbList",
+        "@id": `${canonical}#breadcrumb`,
+        itemListElement: [
+          {
+            "@type": "ListItem",
+            position: 1,
+            name: t.crumbHome,
+            item: home,
+          },
+          {
+            "@type": "ListItem",
+            position: 2,
+            name: t.crumbExtension,
+            item: `${home}#extension`,
+          },
+          {
+            "@type": "ListItem",
+            position: 3,
+            name: t.crumbHelp,
+            item: canonical,
+          },
+        ],
+      },
+      {
+        "@type": "TechArticle",
+        "@id": `${canonical}#article`,
+        headline: t.title,
+        description: meta.description,
+        inLanguage: LANGUAGE_HTML[lang],
+        dateModified: SITE_UPDATED,
+        image: [HELP_IMAGE, ogImage],
+        mainEntityOfPage: { "@id": `${canonical}#webpage` },
+        author: { "@id": `${SITE_URL}/#organization` },
+        publisher: { "@id": `${SITE_URL}/#organization` },
+        about: { "@id": `${SITE_URL}/#software` },
+        articleSection: "Extension",
+      },
+      {
+        "@type": "HowTo",
+        "@id": `${canonical}#how-to`,
+        name: t.fixTitle,
+        description: t.fixLead,
+        inLanguage: LANGUAGE_HTML[lang],
+        mainEntityOfPage: { "@id": `${canonical}#webpage` },
+        step: [step(1), step(2), step(3), step(4), step(5)],
+      },
+    ],
+  };
 }
 
-/** All SEO-related head tags for one language, newline-free per tag. */
-export function seoHead(lang: Lang, t: Record<string, string>): string {
-  const meta = META[lang];
-  const canonical = canonicalFor(lang);
+function jsonLdString(lang: Lang, t: Record<string, string>, page: Page = "home"): string {
+  // U+003C is escaped so the payload can never close the script element.
+  const graph =
+    page === "help"
+      ? buildHelpJsonLd(lang, t as unknown as HelpCopy, HELP_META[lang])
+      : buildJsonLd(lang, t);
+  return JSON.stringify(graph).replaceAll("<", "\\u003c");
+}
+
+/** All SEO-related head tags for one language and page, newline-free per tag. */
+export function seoHead(lang: Lang, t: Record<string, string>, page: Page = "home"): string {
+  const meta = metaFor(lang, page);
+  const canonical = canonicalFor(lang, page);
   const ogImage = OG_IMAGES[lang];
   const alternates = [
     ...LANGUAGES.map(
       (item) =>
-        `<link rel="alternate" hreflang="${LANGUAGE_HTML[item]}" href="${SITE_URL}${LANGUAGE_PATH[item]}" />`,
+        `<link rel="alternate" hreflang="${LANGUAGE_HTML[item]}" href="${SITE_URL}${pagePath(item, page)}" />`,
     ),
-    `<link rel="alternate" hreflang="x-default" href="${SITE_URL}/" />`,
+    `<link rel="alternate" hreflang="x-default" href="${xDefaultFor(page)}" />`,
   ];
   const ogAlternates = LANGUAGES.filter((item) => item !== lang).map(
     (item) => `<meta property="og:locale:alternate" content="${META[item].ogLocale}" />`,
@@ -188,13 +321,16 @@ export function seoHead(lang: Lang, t: Record<string, string>): string {
     `<link rel="canonical" href="${canonical}" />`,
     ...alternates,
     `<link rel="sitemap" type="application/xml" title="Sitemap" href="${SITE_URL}/sitemap.xml" />`,
+    ...(page === "help"
+      ? [`<meta property="article:modified_time" content="${SITE_UPDATED}" />`]
+      : []),
     `<link rel="icon" href="${BASE}favicon.ico" sizes="any" />`,
     `<link rel="icon" href="${BASE}zylra-logo.svg" type="image/svg+xml" />`,
     `<link rel="icon" href="${BASE}favicon-32x32.png" type="image/png" sizes="32x32" />`,
     `<link rel="apple-touch-icon" href="${BASE}apple-touch-icon.png" sizes="180x180" />`,
     `<link rel="manifest" href="${BASE}manifest.webmanifest" />`,
     `<meta property="og:site_name" content="Zylra" />`,
-    `<meta property="og:type" content="website" />`,
+    `<meta property="og:type" content="${page === "help" ? "article" : "website"}" />`,
     `<meta property="og:url" content="${canonical}" />`,
     `<meta property="og:title" content="${escapeAttr(meta.title)}" />`,
     `<meta property="og:description" content="${escapeAttr(meta.description)}" />`,
@@ -210,7 +346,7 @@ export function seoHead(lang: Lang, t: Record<string, string>): string {
     `<meta name="twitter:description" content="${escapeAttr(meta.description)}" />`,
     `<meta name="twitter:image" content="${ogImage}" />`,
     `<meta name="twitter:image:alt" content="${escapeAttr(meta.ogAlt)}" />`,
-    `<script type="application/ld+json" data-seo-ld="true">${jsonLdString(lang, t)}</script>`,
+    `<script type="application/ld+json" data-seo-ld="true">${jsonLdString(lang, t, page)}</script>`,
   ];
   return tags.join("\n    ");
 }
@@ -225,7 +361,7 @@ function upsertMeta(attribute: "name" | "property", key: string, content: string
   element.setAttribute("content", content);
 }
 
-function syncAlternateLinks(): void {
+function syncAlternateLinks(page: Page): void {
   document.head
     .querySelectorAll<HTMLLinkElement>('link[rel="alternate"][hreflang]')
     .forEach((node) => node.remove());
@@ -233,9 +369,9 @@ function syncAlternateLinks(): void {
   const entries: Array<[string, string]> = [
     ...LANGUAGES.map((item): [string, string] => [
       LANGUAGE_HTML[item],
-      `${SITE_URL}${LANGUAGE_PATH[item]}`,
+      `${SITE_URL}${pagePath(item, page)}`,
     ]),
-    ["x-default", `${SITE_URL}/`],
+    ["x-default", xDefaultFor(page)],
   ];
   for (const [hreflang, href] of entries) {
     const link = document.createElement("link");
@@ -264,14 +400,19 @@ function syncOgLocaleAlternates(lang: Lang): void {
 
 /** Keeps document.title, description, canonical, Open Graph and JSON-LD in
     sync with the active language when the visitor switches it in the app. */
-export function applyDocumentSeo(lang: Lang, t: Record<string, string>): void {
+export function applyDocumentSeo(
+  lang: Lang,
+  t: Record<string, string>,
+  page: Page = "home",
+): void {
   if (typeof document === "undefined") return;
-  const meta = META[lang];
-  const canonical = canonicalFor(lang);
+  const meta = metaFor(lang, page);
+  const canonical = canonicalFor(lang, page);
   const ogImage = OG_IMAGES[lang];
   document.title = meta.title;
   upsertMeta("name", "description", meta.description);
   upsertMeta("name", "keywords", meta.keywords);
+  upsertMeta("property", "og:type", page === "help" ? "article" : "website");
   upsertMeta("property", "og:url", canonical);
   upsertMeta("property", "og:title", meta.title);
   upsertMeta("property", "og:description", meta.description);
@@ -290,9 +431,9 @@ export function applyDocumentSeo(lang: Lang, t: Record<string, string>): void {
     document.head.appendChild(link);
   }
   link.href = canonical;
-  syncAlternateLinks();
+  syncAlternateLinks(page);
   const ld = document.head.querySelector('script[data-seo-ld]');
-  if (ld) ld.textContent = jsonLdString(lang, t);
+  if (ld) ld.textContent = jsonLdString(lang, t, page);
   document.documentElement.lang = LANGUAGE_HTML[lang];
   document.documentElement.dir = directionFor(lang);
 }

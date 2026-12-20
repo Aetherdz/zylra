@@ -2,21 +2,28 @@ import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react"
 import DotField from "./DotField";
 import { BrandMark } from "./BrandMark";
 import { CountUp, SpotlightCard, TiltedPreview } from "./Motion";
+import HelpPage from "./HelpPage";
 import { applyDocumentSeo } from "./seo";
+import { ArrowGlyph, DownloadGlyph, Glyph, ShellCommand, type GlyphName } from "./ui";
 import {
   COMPARE,
+  HELP_COPY,
+  HELP_PATH,
   LANGUAGES,
   LANGUAGE_HTML,
   LANGUAGE_NATIVE,
+  LANGUAGE_PATH,
   LANGUAGE_SHORT,
   TICKER,
   copy,
   directionFor,
   langFromPath,
+  pageFromPath,
   parseLang,
   pathWithLang,
   type Copy,
   type Lang,
+  type Page,
 } from "./i18n";
 type Theme = "light" | "dark";
 type ThemePref = Theme | "system";
@@ -420,25 +427,6 @@ function resolveTheme(pref: ThemePref): Theme {
   return window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ? "dark" : "light";
 }
 
-function DownloadGlyph({ size = 15 }: { size?: number }) {
-  return (
-    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 3.8v10.4" />
-      <path d="m7.8 10.4 4.2 4.2 4.2-4.2" />
-      <path d="M4.8 18.4h14.4" />
-    </svg>
-  );
-}
-
-function ArrowGlyph() {
-  return (
-    <svg className="arrow" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M3 8h9.5" />
-      <path d="m9.2 4.2 4 3.8-4 3.8" />
-    </svg>
-  );
-}
-
 function CopyGlyph() {
   return (
     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -520,151 +508,6 @@ function ThemeGlyph({ pref }: { pref: ThemePref }) {
   );
 }
 
-type GlyphName =
-  | "bolt"
-  | "queue"
-  | "resume"
-  | "lock"
-  | "window"
-  | "cursor"
-  | "grid"
-  | "puzzle"
-  | "terminal"
-  | "download"
-  | "sparkles"
-  | "heart"
-  | "check";
-
-function Glyph({ name, size = 16 }: { name: GlyphName; size?: number }) {
-  const common = {
-    className: "glyph",
-    width: size,
-    height: size,
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 1.7,
-    strokeLinecap: "round" as const,
-    strokeLinejoin: "round" as const,
-    "aria-hidden": true,
-  };
-  switch (name) {
-    case "bolt":
-      return (
-        <svg {...common}>
-          <path d="M13 2.5 5 13.5h6l-1 8 8-11h-6l1-8Z" />
-        </svg>
-      );
-    case "queue":
-      return (
-        <svg {...common}>
-          <rect x="3.5" y="4" width="17" height="4.5" rx="1.6" />
-          <rect x="3.5" y="10" width="17" height="4.5" rx="1.6" />
-          <rect x="3.5" y="16" width="11.5" height="4.5" rx="1.6" />
-        </svg>
-      );
-    case "resume":
-      return (
-        <svg {...common}>
-          <path d="M3.5 12a8.5 8.5 0 1 0 2.8-6.3" />
-          <path d="M3.5 4.5V9h4.5" />
-          <path d="m10.5 9 5 3-5 3V9Z" />
-        </svg>
-      );
-    case "lock":
-      return (
-        <svg {...common}>
-          <rect x="5" y="10.5" width="14" height="10.5" rx="2.2" />
-          <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v2.5" />
-        </svg>
-      );
-    case "window":
-      return (
-        <svg {...common}>
-          <rect x="3" y="4" width="18" height="16" rx="2.6" />
-          <path d="M3 9h18M12 12.5v4M9.5 14.5 12 12.5l2.5 2" />
-        </svg>
-      );
-    case "cursor":
-      return (
-        <svg {...common}>
-          <path d="m5 3.5 13.5 6-5.8 1.9-2 5.8L5 3.5Z" />
-          <path d="m14 14 5 5" />
-        </svg>
-      );
-    case "grid":
-      return (
-        <svg {...common}>
-          <rect x="4" y="4" width="7" height="7" rx="1.8" />
-          <rect x="13" y="4" width="7" height="7" rx="1.8" />
-          <rect x="4" y="13" width="7" height="7" rx="1.8" />
-          <rect x="13" y="13" width="7" height="7" rx="1.8" />
-        </svg>
-      );
-    case "puzzle":
-      return (
-        <svg {...common}>
-          <path d="M9.5 4a2 2 0 1 1 4 0V5h4.5v4.5h-1a2 2 0 1 0 0 4h1V18H13.5v-1a2 2 0 1 0-4 0v1H5v-4.5h1a2 2 0 1 0 0-4H5V5h4.5V4Z" />
-        </svg>
-      );
-    case "terminal":
-      return (
-        <svg {...common}>
-          <rect x="3" y="4.5" width="18" height="15" rx="2.4" />
-          <path d="m7 10 3 2.5L7 15M12.5 15H17" />
-        </svg>
-      );
-    case "download":
-      return (
-        <svg {...common}>
-          <path d="M12 3.5v11" />
-          <path d="m7.5 10.5 4.5 4.5 4.5-4.5" />
-          <path d="M4.5 19.5h15" />
-        </svg>
-      );
-    case "sparkles":
-      return (
-        <svg {...common}>
-          <path d="M12 3.5 13.7 9l5.3 1.7-5.3 1.7L12 17.5l-1.7-5.1L5 10.7 10.3 9 12 3.5Z" />
-          <path d="M19 15.5v4M17 17.5h4" />
-        </svg>
-      );
-    case "heart":
-      return (
-        <svg {...common}>
-          <path d="M12 20s-7.5-4.4-7.5-9.6A4.3 4.3 0 0 1 12 7.7a4.3 4.3 0 0 1 7.5 2.7C19.5 15.6 12 20 12 20Z" />
-        </svg>
-      );
-    case "check":
-      return (
-        <svg {...common}>
-          <circle cx="12" cy="12" r="8.5" />
-          <path d="m8.5 12.2 2.4 2.4 4.6-4.8" />
-        </svg>
-      );
-    default:
-      return null;
-  }
-}
-
-function ShellCommand({ command }: { command: string }) {
-  const parts = command.split("/");
-  return (
-    <code dir="ltr">
-      {parts.map((part, index) => (
-        <span key={`${index}-${part}`}>
-          {index > 0 ? (
-            <>
-              /<wbr />
-            </>
-          ) : null}
-          {part}
-        </span>
-      ))}
-    </code>
-  );
-}
-
 function SurfacePreview({
   index,
   theme,
@@ -690,8 +533,16 @@ function SurfacePreview({
   );
 }
 
-export default function App({ initialLang }: { initialLang?: Lang } = {}) {
+export default function App({
+  initialLang,
+  initialPage,
+}: { initialLang?: Lang; initialPage?: Page } = {}) {
   const [lang, setLang] = useState<Lang>(() => initialLang ?? initialLangFromLocation());
+  const [page] = useState<Page>(
+    () =>
+      initialPage ??
+      (typeof window === "undefined" ? "home" : pageFromPath(window.location.pathname)),
+  );
   const [themePref, setThemePref] = useState<ThemePref>(initialThemePref);
   const [theme, setTheme] = useState<Theme>(() => resolveTheme(initialThemePref()));
   const [palette, setPalette] = useState<Palette>(storedPalette);
@@ -706,14 +557,18 @@ export default function App({ initialLang }: { initialLang?: Lang } = {}) {
   const stars = useRepoStats();
   const platform = useMemo(detectPlatform, []);
   const t: Copy = copy[lang];
+  const helpHref = `${BASE}${HELP_PATH[lang].replace(/^\//, "")}`;
+  const homeBase = `${BASE}${LANGUAGE_PATH[lang].replace(/^\//, "")}`;
+  const homeHref = page === "help" ? homeBase : "#top";
+  const anchor = (hash: string) => (page === "help" ? `${homeBase}${hash}` : hash);
   const scrolled = useScrolled();
   const progress = useScrollProgress();
   const active = useActiveSection(SECTION_IDS);
   useReveal(lang);
 
   useEffect(() => {
-    applyDocumentSeo(lang, copy[lang]);
-  }, [lang]);
+    applyDocumentSeo(lang, page === "help" ? HELP_COPY[lang] : copy[lang], page);
+  }, [lang, page]);
 
   const switchLang = (next: Lang) => {
     setLangOpen(false);
@@ -850,7 +705,7 @@ export default function App({ initialLang }: { initialLang?: Lang } = {}) {
 
       <header className={`site-header${scrolled ? " is-scrolled" : ""}`}>
         <div className="wrap header-inner">
-          <a className="brand" href="#top" aria-label="Zylra">
+          <a className="brand" href={homeHref} aria-label="Zylra">
             <BrandMark size={34} className="brand-mark" title={null} />
             <span className="brand-name">Zylra</span>
           </a>
@@ -859,7 +714,7 @@ export default function App({ initialLang }: { initialLang?: Lang } = {}) {
             {NAV.map((item) => (
               <a
                 key={item.id}
-                href={`#${item.id}`}
+                href={anchor(`#${item.id}`)}
                 aria-current={active === item.id ? "true" : undefined}
               >
                 {t[item.key]}
@@ -966,7 +821,7 @@ export default function App({ initialLang }: { initialLang?: Lang } = {}) {
               ) : null}
             </div>
 
-            <a className="header-cta" href="#download" aria-label={t.navDownload}>
+            <a className="header-cta" href={anchor("#download")} aria-label={t.navDownload}>
               <DownloadGlyph size={14} />
               <span>{t.navDownload}</span>
             </a>
@@ -975,6 +830,10 @@ export default function App({ initialLang }: { initialLang?: Lang } = {}) {
       </header>
 
       <main id="main">
+        {page === "help" ? (
+          <HelpPage lang={lang} />
+        ) : (
+          <>
         <section className="hero" id="top">
           <div className="hero-bg" aria-hidden="true">
             <span className="hero-blob hero-blob--a" />
@@ -1376,6 +1235,13 @@ export default function App({ initialLang }: { initialLang?: Lang } = {}) {
                   </table>
                   <p className="matrix-note">{t.extMatrixNote}</p>
                 </div>
+
+                <p className="ext-help">
+                  <a className="text-link" href={helpHref}>
+                    {t.extWindowsHelp}
+                    <ArrowGlyph />
+                  </a>
+                </p>
               </div>
 
               <SpotlightCard className="managed" data-reveal>
@@ -1602,6 +1468,8 @@ export default function App({ initialLang }: { initialLang?: Lang } = {}) {
             </div>
           </div>
         </section>
+          </>
+        )}
       </main>
 
       <footer className="site-footer">
@@ -1636,10 +1504,10 @@ export default function App({ initialLang }: { initialLang?: Lang } = {}) {
 
           <div className="footer-col footer-product">
             <span className="footer-title">{t.footerProduct}</span>
-            <a href="#how">{t.navHow}</a>
-            <a href="#app">{t.navApp}</a>
-            <a href="#extension">{t.navExtension}</a>
-            <a href="#download">{t.navDownload}</a>
+            <a href={anchor("#how")}>{t.navHow}</a>
+            <a href={anchor("#app")}>{t.navApp}</a>
+            <a href={anchor("#extension")}>{t.navExtension}</a>
+            <a href={anchor("#download")}>{t.navDownload}</a>
           </div>
 
           <div className="footer-col footer-resources">
@@ -1660,6 +1528,7 @@ export default function App({ initialLang }: { initialLang?: Lang } = {}) {
             <a href={`${REPO_URL}/issues`} target="_blank" rel="noreferrer">
               {t.footerIssues}
             </a>
+            <a href={helpHref}>{t.footerHelp}</a>
           </div>
 
           <div className="footer-col footer-install">

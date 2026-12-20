@@ -1,4 +1,4 @@
-import type { LocaleMeta } from "./types";
+import type { HelpCopy, LocaleMeta } from "./types";
 
 export const en = {
   navLabel: "Sections",
@@ -101,7 +101,8 @@ export const en = {
   extManagedLead:
     "A small script installs the app, registers the extension and approves it, so nobody has to load it by hand.",
   extManagedNote:
-    "Asks for your password once on Linux and macOS. No administrator rights on Windows.",
+    "Asks for approval once — your password on Linux and macOS, Administrator approval on Windows. On unmanaged Windows PCs, Zylra also prepares the folder for a one-time Load unpacked.",
+  extWindowsHelp: "Windows said “Not written”? Read the fix",
   commandLabel: "Install script",
   extCopy: "Copy",
   extCopied: "Copied",
@@ -165,6 +166,7 @@ export const en = {
   footerReleases: "Releases",
   footerLicenseLink: "License",
   footerIssues: "Issues",
+  footerHelp: "Windows install help",
   footerOpenSource: "Free and open source",
   footerRights: "Made for Linux, Windows and macOS.",
 } as const;
@@ -198,4 +200,76 @@ export const enMeta: LocaleMeta = {
   ogLocale: "en_US",
   keywords:
     "Zylra, download manager, download accelerator, yt-dlp GUI, video downloader, Chrome extension, Firefox extension, Windows download manager, Linux download manager, macOS download manager, open source",
+};
+
+export const enHelp: HelpCopy = {
+  crumbHome: "Home",
+  crumbExtension: "Extension",
+  crumbHelp: "Windows install help",
+  eyebrow: "Windows · Extension install",
+  title: "Fix “the registry key could not be written” on Windows",
+  lead: "On Windows, Zylra 0.6.0 stopped at “Not written” when it tried to add the extension to Brave, Chrome or Edge. Zylra 0.6.1 writes the policy where Windows allows it and, on a personal PC, prepares the folder for a one-time Load unpacked.",
+  updated: "Updated for Zylra 0.6.1 · Extension 1.0.5",
+  shotAlt:
+    "The Browser install card in Zylra 0.6.0 on Windows: Brave, Not written, the registry path under HKCU and the message the registry key could not be written.",
+  shotCaption: "The card reported on Windows with Brave in Zylra 0.6.0.",
+  shotBadge: "Reported · 0.6.0",
+  whyTitle: "Why the card said “Not written”",
+  whyLead:
+    "Two separate Windows rules stood in the way. Version 0.6.0 hit the first one; the second still applies to every unmanaged PC.",
+  reason1Title: "Software\\Policies is protected",
+  reason1Body:
+    "Zylra 0.6.0 tried to write the extension policy under HKCU\\Software\\Policies without elevation. Windows lets only Administrators and SYSTEM write below Software\\Policies, under HKCU as well as HKLM. The write was denied, and the card showed the generic registry error instead of the real one.",
+  reason2Title: "Personal PCs ignore self-hosted force-install",
+  reason2Body:
+    "Chrome, Edge and Brave honor a force-install policy for an extension outside their store only on managed devices: Active Directory or Azure AD joined, MDM-managed, or enrolled in Chrome Enterprise Core. On an ordinary home PC the policy is read and skipped, so the extension never installs by itself.",
+  fixTitle: "What Zylra 0.6.1 does instead",
+  fixLead:
+    "The policy write asks for Administrator approval once and verifies every value it wrote. When the browser still does not pick the extension up, the app stages the published Chromium build for a manual load that needs no further rights.",
+  step1Title: "Update the desktop app",
+  step1Body:
+    "Install Zylra 0.6.1 from the download section. The extension stays at 1.0.5 — only the desktop app changed.",
+  step2Title: "Register the bridge first",
+  step2Body:
+    "Open Extension in Zylra and press Install bridge. It copies zylra-host.exe into your user folder and registers native messaging for every browser it finds. This step never asks for administrator rights.",
+  step3Title: "Add to browser, then approve UAC once",
+  step3Body:
+    "Pick the browser and press Add to browser. Windows shows one Administrator approval prompt. Zylra imports the policy into HKLM\\Software\\Policies\\<browser>\\ExtensionSettings and reads all three values back to prove they landed. Cancelling the prompt now reports that it was cancelled instead of a generic error.",
+  step4Title: "Managed PC: restart the browser",
+  step4Body:
+    "The policy installs and pins the extension at the next browser start. The card switches to Installed · v1.0.5 once the profile on disk proves the extension is there.",
+  step5Title: "Personal PC: Load unpacked once",
+  step5Body:
+    "If the extension has not appeared after a few seconds, Zylra unpacks its bundled Chromium build into %APPDATA%\\app.zylra.desktop\\extension-unpacked and opens the browser's extensions page. Turn on Developer mode, choose Load unpacked, and select the folder shown on the card. Copy path and Show in folder are right beside it. The unpacked copy stays loaded across restarts.",
+  afterLabel: "After the update",
+  afterNote:
+    "After updating: the policy is verified, and the manual-load folder is ready when the browser needs it.",
+  cardTitle: "Browser install",
+  cardBrowser: "Brave",
+  cardStatus: "Policy written, not picked up yet",
+  cardButton: "Open Brave",
+  cardElevated: "Administrator approval was requested once for the system policy.",
+  cardUnpackedTitle: "Load the bundled extension manually",
+  cardUnpackedHint: "Developer mode → Load unpacked → choose this folder:",
+  stillTitle: "If the card still reports an error",
+  still1:
+    "Approve the UAC prompt. If it was cancelled, the card now says so; press Add to browser again.",
+  still2:
+    "A security suite or Group Policy can block reg.exe or the policy key. Allow the elevated registry import, or whitelist HKLM\\Software\\Policies\\...\\ExtensionSettings, then retry.",
+  still3:
+    "On a managed fleet, or from an elevated PowerShell, the published script writes the same policy and opens the browser:",
+  scriptLabel: "Windows install script (elevated PowerShell)",
+  docsLink: "Full Windows install notes",
+  ctaDownload: "Download Zylra 0.6.1",
+  ctaExtension: "Back to the extension setup",
+};
+
+export const enHelpMeta: LocaleMeta = {
+  title: "Zylra on Windows: fix the “Not written” extension error",
+  description:
+    "Why Zylra 0.6.0 showed “the registry key could not be written” on Windows, and how 0.6.1 writes the browser policy and prepares a one-time Load unpacked.",
+  ogAlt: "Zylra — the Windows extension install error and its fix",
+  ogLocale: "en_US",
+  keywords:
+    "Zylra Windows extension, registry key could not be written, Not written, Browser install, Load unpacked, Chrome policy, Edge policy, Brave policy, HKLM Software Policies, Zylra 0.6.1",
 };

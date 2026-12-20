@@ -10,7 +10,7 @@ Zylra is a desktop download manager for Windows, Linux and macOS. It puts downlo
 
 == Key facts ==
 
-- Version: 0.6.0 (desktop app); browser extension 1.0.5; native messaging host 1.0.4.
+- Version: 0.6.1 (desktop app); browser extension 1.0.5; native messaging host 1.0.4.
 - Price: free. MIT license. No account, no trial, no paid tier.
 - Operating systems: Windows (installer), macOS (DMG), Linux (AppImage and .deb).
 - Built with Tauri 2 and React 19; it uses the system webview, not an Electron runtime.
@@ -38,7 +38,9 @@ Zylra is a desktop download manager for Windows, Linux and macOS. It puts downlo
 3. Firefox keeps a temporary add-on only until the browser closes; reload it after a restart.
 
 Linux/macOS helper: curl -fsSL https://zylra.aether-dz.cv/extension/install-linux.sh | bash
-Windows helper: irm https://zylra.aether-dz.cv/extension/install-windows.ps1 | iex
+Windows helper (run in an elevated PowerShell): irm https://zylra.aether-dz.cv/extension/install-windows.ps1 | iex
+
+Windows extension install: Zylra 0.6.0 reported "Not written" ("the registry key could not be written") when adding the extension to Chrome, Edge or Brave. Two Windows rules were responsible. First, HKCU\Software\Policies only accepts writes from Administrators and SYSTEM, and 0.6.0 wrote there without elevation. Second, Chrome, Edge and Brave only honor a self-hosted force-install policy on managed devices (Active Directory or Azure AD joined, MDM-managed, or enrolled in Chrome Enterprise Core), so an ordinary home PC reads the policy and skips it. Zylra 0.6.1 asks for Administrator approval once, imports the policy into HKLM\Software\Policies\<browser>\ExtensionSettings, reads the three values back to verify them, and when the browser still does not pick the extension up, unpacks the bundled Chromium build to %APPDATA%\app.zylra.desktop\extension-unpacked and opens the browser's extensions page for a one-time Load unpacked. Full guide with the reported screenshot: https://zylra.aether-dz.cv/windows-extension-help/ · Arabic: https://zylra.aether-dz.cv/ar/windows-extension-help/ · Russian: https://zylra.aether-dz.cv/ru/windows-extension-help/ · Chinese: https://zylra.aether-dz.cv/zh/windows-extension-help/ · French: https://zylra.aether-dz.cv/fr/windows-extension-help/ · Hindi: https://zylra.aether-dz.cv/hi/windows-extension-help/
 
 == Frequently asked questions (English) ==
 

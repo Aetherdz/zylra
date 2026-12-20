@@ -80,6 +80,8 @@ export const api = {
     }),
   launchBrowser: (launcher: string) =>
     call<void>("launch_browser", { launcher }),
+  openExtensionPage: (launcher: string) =>
+    call<void>("open_extension_page", { launcher }),
   listQueue: () => call<DownloadItem[]>("list_queue"),
   getTelemetry: () => call<Telemetry>("get_telemetry"),
   getSegments: (id: number) => call<SegmentRecord[]>("get_segments", { id }),

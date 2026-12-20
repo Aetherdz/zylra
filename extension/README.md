@@ -130,20 +130,35 @@ returned by the probe.
 
 ### Individual user (no store)
 
-Open Zylra → **Extension** → **Add to browser**. It registers `zylra-host` and
-writes `ExtensionSettings` for every Chromium browser it finds, pointing at
-`https://zylra.aether-dz.cv/extension/updates.xml` with the icon pinned, then
-opens the browser. Zylra starts hidden with the session by default, so the
-extension works without keeping the window open.
+Open Zylra → **Extension**. Two buttons cover the setup:
+
+- **Install bridge** copies `zylra-host` into `<app-data>/bin`, registers the
+  native-messaging manifest for every browser it finds, and never elevates.
+- **Add to browser** writes `ExtensionSettings` for the one selected
+  Chromium browser, pointing at
+  `https://zylra.aether-dz.cv/extension/updates.xml` with `toolbar_pin:
+  force_pinned`, then opens that browser. Linux asks for your password once
+  through `pkexec`; Windows asks for Administrator approval once through UAC
+  and writes `HKLM\Software\Policies\...`; macOS opens a configuration profile
+  for approval. Zylra starts hidden with the session by default, so the
+  extension works without keeping the window open.
+
+Chrome, Edge and Brave ignore a self-hosted force-install policy on unmanaged
+Windows PCs. When the extension does not appear after the wait, Zylra extracts
+its bundled Chromium build to the app data folder, opens the browser's
+extensions page and shows the folder path. Turn on Developer mode and choose
+**Load unpacked** once — no administrator rights are needed for that step.
 
 The same policy is scriptable when the app cannot be opened (headless servers,
-managed fleets), because Chrome and Edge refuse an off-store `.crx` otherwise:
+managed fleets), because Chrome and Edge refuse an off-store `.crx` otherwise.
+Run the Windows script from an elevated PowerShell:
 
 ```bash
 curl -fsSL https://zylra.aether-dz.cv/extension/install-linux.sh | bash   # or install-windows.ps1 / install-macos.sh
 ```
 
-The scripts live in `website/public/extension/`; `--remove` undoes the policy.
+The scripts live in `website/public/extension/`; `--remove` (Windows:
+`-Remove`) undoes the policy.
 
 Manual path, when you would rather not run a script:
 

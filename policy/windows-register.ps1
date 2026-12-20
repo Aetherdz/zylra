@@ -1,5 +1,8 @@
 # Applies the Zylra extension policy for all users of this machine and,
 # optionally, registers the native messaging host system-wide.
+# Chrome, Edge and Brave honor a self-hosted force-install policy only on
+# managed devices (Active Directory / Azure AD joined, MDM-enrolled or Chrome
+# Enterprise Core); on unmanaged PCs load the published zip via developer mode.
 #
 #   powershell -ExecutionPolicy Bypass -File policy\windows-register.ps1 `
 #       -UpdateUrl https://zylra.aether-dz.cv/extension/updates.xml `
@@ -74,6 +77,7 @@ $settings = @{
         $ExtensionId = @{
             installation_mode = "force_installed"
             update_url        = $UpdateUrl
+            toolbar_pin       = "force_pinned"
         }
     }
 }

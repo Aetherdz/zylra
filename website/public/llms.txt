@@ -20,6 +20,11 @@ Key facts:
 - [Page d'accueil (Français)](https://zylra.aether-dz.cv/fr/): présentation du produit, fonctionnement, application, extension, liens de téléchargement, comparatif et FAQ.
 - [होम पेज (हिन्दी)](https://zylra.aether-dz.cv/hi/): प्रोडक्ट परिचय, यह कैसे काम करता है, ऐप, एक्सटेंशन, डाउनलोड लिंक, ब्राउज़र से तुलना और सवाल-जवाब।
 
+## Windows extension help
+
+- [Fix "the registry key could not be written" on Windows](https://zylra.aether-dz.cv/windows-extension-help/): why Zylra 0.6.0 reported "Not written" when adding the extension to Chrome, Edge or Brave, and how 0.6.1 fixes it (Administrator-approved policy write, verified values, one-time Load unpacked on personal PCs).
+- Arabic: https://zylra.aether-dz.cv/ar/windows-extension-help/ · Russian: https://zylra.aether-dz.cv/ru/windows-extension-help/ · Chinese: https://zylra.aether-dz.cv/zh/windows-extension-help/ · French: https://zylra.aether-dz.cv/fr/windows-extension-help/ · Hindi: https://zylra.aether-dz.cv/hi/windows-extension-help/
+
 ## Optional
 
 - [llms-full.txt](https://zylra.aether-dz.cv/llms-full.txt): full product facts, comparison and FAQ in plain text.

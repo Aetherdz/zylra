@@ -399,12 +399,20 @@ export const hi: Record<TranslationKey, string> = {
   extensionBrowserAutoNone: "स्वचालित",
   extensionBrowserNone:
     "कोई Chromium ब्राउज़र नहीं मिला। Chrome, Edge, Brave या Chromium इंस्टॉल करें, फिर दोबारा कोशिश करें।",
-  extensionBrowserElevated: "सिस्टम पॉलिसी के लिए आपका पासवर्ड एक बार माँगा गया।",
+  extensionBrowserElevated: "सिस्टम पॉलिसी के लिए प्रशासक की मंज़ूरी एक बार माँगी गई।",
   extensionBrowserLaunched: "{browser} खोला गया।",
   extensionBrowserDoneHint: "एक्सटेंशन इंस्टॉल हो गया। इसका आइकन टूलबार पर पिन कर दिया गया है।",
   extensionBrowserReady: "{browser} में इंस्टॉल और सत्यापित (v{version})।",
   extensionBrowserNotYet:
-    "पॉलिसी लिखी गई, लेकिन ब्राउज़र ने एक्सटेंशन अभी लोड नहीं किया। ब्राउज़र सूची के नीचे दिया नोट पढ़ें।",
+    "पॉलिसी लिख दी गई, पर ब्राउज़र ने एक्सटेंशन अभी नहीं उठाया। ब्राउज़र सूची के नीचे दिए मैन्युअल लोड चरणों का पालन करें।",
+  extensionUnpackedTitle: "बंडल किया गया एक्सटेंशन मैन्युअल रूप से लोड करें",
+  extensionUnpackedHint:
+    "Chrome, Edge और Brave सेल्फ-होस्टेड इंस्टॉल पॉलिसी को अनदेखा करते हैं जब तक कि PC किसी संगठन द्वारा प्रबंधित न हो। साइन किया गया एक्सटेंशन यहाँ पहले से अनपैक है; इसे एक बार जोड़ें:",
+  extensionUnpackedStepOpen: "एक्सटेंशन पृष्ठ खोलें और डेवलपर मोड चालू करें।",
+  extensionUnpackedOpenPage: "एक्सटेंशन पृष्ठ खोलें",
+  extensionUnpackedStepLoad: "“Load unpacked” पर क्लिक करें और यह फ़ोल्डर चुनें:",
+  extensionUnpackedCopy: "पथ कॉपी करें",
+  extensionUnpackedReveal: "फ़ोल्डर में दिखाएँ",
   extensionInstalledIn: "इंस्टॉल: {detail}",
   extensionBrowserFirefox:
     "Firefox केवल Mozilla-हस्ताक्षरित ऐड-ऑन इंस्टॉल करता है, इसलिए इसका रास्ता ऐड-ऑन सूची ही रहता है।",

@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <a href="#why">为什么选择 Zylra</a> · <a href="#whats-new">0.6.0 更新</a> · <a href="#compare">对比</a> ·
+  <a href="#why">为什么选择 Zylra</a> · <a href="#whats-new">0.6.1 更新</a> · <a href="#compare">对比</a> ·
   <a href="#screenshots">截图</a> · <a href="#install">安装</a> ·
   <a href="#build-from-source">构建</a> · <a href="#security-model">安全</a>
 </p>
@@ -43,6 +43,13 @@ HTTP Range 连接上；媒体页面则通过安全的参数数组交给 `yt-dlp`
 应用与扩展界面提供英语、阿拉伯语（RTL）、俄语、简体中文、法语和印地语；本文档提供英语、中文和俄语版本。
 
 <a id="whats-new"></a>
+## 0.6.1 更新内容
+
+- **修复 Windows 上“未写入”的扩展安装错误。** Zylra 0.6.0 曾尝试把浏览器策略写入 `HKCU\Software\Policies`，而 Windows 只为管理员和 SYSTEM 保留该位置，因此写入被拒绝。0.6.1 通过 UAC 请求一次管理员批准，把策略导入 `HKLM\Software\Policies\<browser>\ExtensionSettings`（固定的扩展 ID、已签名的更新地址和 `toolbar_pin: force_pinned`），并回读全部三个值后才报告写入成功。取消提示时会明确说明批准已取消，而不是只显示笼统的注册表错误。扩展仍是 1.0.5，只有桌面应用有变化。
+- **未受管理电脑上的一次性“加载已解压的扩展程序”。** 除非电脑加入 Active Directory 或 Azure AD、由 MDM 管理或注册到 Chrome Enterprise Core，否则 Chrome、Edge 和 Brave 会忽略自行托管的强制安装策略。等待后扩展仍未出现时，0.6.1 会把随应用附带的 Chromium 构建解压到 `%APPDATA%\app.zylra.desktop\extension-unpacked`，打开浏览器的扩展程序页面，并显示该文件夹以及 **复制路径**、**在文件夹中显示** 按钮，供一次性 **加载已解压的扩展程序** 使用。
+- **Windows 安装脚本改用 HKLM。** `install-windows.ps1` 现在写入计算机级策略（`HKLM\SOFTWARE\Policies\...`，覆盖 Vivaldi 和 Chromium），并要求在提升权限的 PowerShell 中运行。
+- **侧边栏和主题按钮适配窗口。** 在较矮的窗口中，侧边栏会收紧间距，而不再出现侧边滚动条，因此即使窗口高度降到 600px 的最小值，底部控件仍保持可见。浅色和深色主题按钮现在平均分配底部整行宽度，而不再只是两个小方块。
+
 ## 0.6.0 更新内容
 
 - **从被拒绝的分段中恢复。** 当过期的不完整文件让服务器返回 HTTP 416 时，Zylra 会删除被拒绝的部分数据，并从零重试一次传输，而不是反复发送同一个无效 Range。若再次被拒绝，则停止并给出带代码的 `download.range_rejected` 错误，让队列清楚说明原因。
@@ -77,7 +84,7 @@ Zylra 并不打算替代所有下载工具。它是一个桌面队列，让你�
 | 平台 | 安装包 | 应用内浏览器配置 | 说明 |
 | --- | --- | --- | --- |
 | Linux | `.deb`、`.AppImage` | 支持，仅针对所选的单个 Chromium 浏览器 | 写入策略时可能通过 `pkexec` 请求一次授权。 |
-| Windows | NSIS `.exe` | 支持，仅针对所选的单个 Chromium 浏览器 | 按用户写入 `HKCU`，不会弹出管理员权限提示。 |
+| Windows | NSIS `.exe` | 支持，仅针对所选的单个 Chromium 浏览器 | 通过一次 UAC 提示写入 `HKLM` 策略；未受管理的电脑会准备好文件夹供“加载已解压的扩展程序”使用。 |
 | macOS | `.dmg`、`.app` | 支持，仅针对所选的单个 Chromium 浏览器 | Chrome 和 Edge 会在批准后读取配置描述文件。 |
 | Chrome、Edge、Brave、Chromium、Vivaldi | MV3 扩展 | 支持，为所选浏览器写入策略 | 默认使用 Chrome；Chrome 不存在时回退到 Brave。 |
 | Opera | MV3 扩展 | 手动安装 ZIP | Opera 不在应用内策略流程中。 |
@@ -144,10 +151,11 @@ Zylra 并不打算替代所有下载工具。它是一个桌面队列，让你�
 
 ### 浏览器扩展
 
-打开 Zylra → **Extension** → **Add to browser**。应用 `0.6.0` · 扩展 `1.0.5` · 原生宿主 `1.0.4`。
+打开 Zylra → **Extension** → **Add to browser**。应用 `0.6.1` · 扩展 `1.0.5` · 原生宿主 `1.0.4`。
 
 - 应用只会选择一个浏览器，也只打开这一个。即使安装了 Brave 或其他 Chromium 浏览器，默认仍是 Chrome；仅当 Chrome 不存在时才使用 Brave。可用 Chromium 浏览器多于一个时，应用会显示可选的选择器。
-- 应用会为该浏览器注册 `zylra-host`，并写入 `ExtensionSettings` 策略，强制安装并固定已签名的 CRX，然后打开该浏览器。不会配置、启动或保留其他浏览器进程。
+- **Install bridge** 会为检测到的每个浏览器注册 `zylra-host`，无需管理员权限。**Add to browser** 写入 `ExtensionSettings` 策略，强制安装并固定已签名的 CRX，然后打开该浏览器：Linux 弹出一次 `pkexec` 授权提示，Windows 弹出一次 UAC 提示（写入 `HKLM\Software\Policies\...` 并回读校验），macOS 打开一份配置描述文件。不会配置、启动或保留其他浏览器进程。
+- 当浏览器忽略策略时（Chrome、Edge 和 Brave 只在受管理的 Windows 电脑上才接受自行托管的强制安装），Zylra 会把随附的 Chromium 构建解压到应用数据目录，打开浏览器的扩展程序页面，并显示该文件夹，供一次性 **加载已解压的扩展程序** 使用。
 - Zylra 可以选择随计算机启动并隐藏窗口（Settings → **Start with the computer**），这样即使窗口关闭，扩展仍可工作。
 - 扩展自身不下载任何内容。它探测页面或视频，通过 native messaging 将任务交给 `zylra-host`，应用再通过本地套接字或命名管道下载。浏览器不会写出下载文件。
 
@@ -158,7 +166,7 @@ Zylra 并不打算替代所有下载工具。它是一个桌面队列，让你�
 
 **Firefox（手动）：** 打开 `about:debugging#/runtime/this-firefox`，选择 **Load Temporary Add-on**，再选中 `manifest.json`。Firefox 退出时会移除临时附加组件；永久安装需要 Mozilla 签名的 XPI。
 
-**受管机群：** [`policy/README.md`](policy/README.md) 提供策略模板和已发布的安装脚本（`install-linux.sh`、`install-windows.ps1`、`install-macos.sh`），它们会为检测到的每个 Chromium 浏览器写入策略，与应用内单浏览器流程相互独立。
+**受管机群：** [`policy/README.md`](policy/README.md) 提供策略模板和已发布的安装脚本（`install-linux.sh`、`install-windows.ps1`、`install-macos.sh`），它们会为检测到的每个 Chromium 浏览器写入策略，与应用内单浏览器流程相互独立。`install-windows.ps1` 需在提升权限的 PowerShell 中运行，它会把策略写入 `HKLM`。
 
 </details>
 

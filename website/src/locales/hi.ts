@@ -1,5 +1,5 @@
 import type { Copy } from "./en";
-import type { LocaleMeta } from "./types";
+import type { HelpCopy, LocaleMeta } from "./types";
 
 export const hi: Copy = {
   navLabel: "अनुभाग",
@@ -102,7 +102,8 @@ export const hi: Copy = {
   extManagedLead:
     "एक छोटी स्क्रिप्ट ऐप इंस्टॉल करती है, एक्सटेंशन पंजीकृत करती है और मंज़ूरी देती है, ताकि किसी को हाथ से लोड न करना पड़े।",
   extManagedNote:
-    "Linux और macOS पर एक बार पासवर्ड माँगता है। Windows पर एडमिनिस्ट्रेटर अधिकार नहीं चाहिए।",
+    "एक ही बार मंज़ूरी माँगता है: Linux और macOS पर आपका पासवर्ड, Windows पर एडमिनिस्ट्रेटर की मंज़ूरी। अनप्रबंधित Windows PC पर Zylra एक बार मैनुअल Load unpacked के लिए फ़ोल्डर भी तैयार करता है।",
+  extWindowsHelp: "Windows ने “नहीं लिखी गई” कहा? समाधान पढ़ें",
   commandLabel: "इंस्टॉल स्क्रिप्ट",
   extCopy: "कॉपी",
   extCopied: "कॉपी हो गया",
@@ -166,6 +167,7 @@ export const hi: Copy = {
   footerReleases: "रिलीज़",
   footerLicenseLink: "लाइसेंस",
   footerIssues: "इश्यूज़",
+  footerHelp: "Windows इंस्टॉल मदद",
   footerOpenSource: "मुफ़्त और ओपन सोर्स",
   footerRights: "Linux, Windows और macOS के लिए बना।",
 };
@@ -197,4 +199,74 @@ export const hiMeta: LocaleMeta = {
   ogLocale: "hi_IN",
   keywords:
     "Zylra, डाउनलोड मैनेजर, डाउनलोड एक्सेलेरेटर, yt-dlp GUI, वीडियो डाउनलोडर, Chrome एक्सटेंशन, Firefox एक्सटेंशन, Windows डाउनलोड मैनेजर, Linux डाउनलोड मैनेजर, macOS डाउनलोड मैनेजर, ओपन सोर्स",
+};
+export const hiHelp: HelpCopy = {
+  crumbHome: "होम",
+  crumbExtension: "एक्सटेंशन",
+  crumbHelp: "Windows इंस्टॉल मदद",
+  eyebrow: "Windows · एक्सटेंशन इंस्टॉल",
+  title: "Windows पर “नहीं लिखी गई”? एक्सटेंशन इंस्टॉल त्रुटि का कारण और समाधान",
+  lead: "Windows पर Zylra 0.6.0 ने Brave, Chrome या Edge में एक्सटेंशन जोड़ते समय “नहीं लिखी गई” पर रुक गया। Zylra 0.6.1 नीति वहीं लिखता है जहाँ Windows अनुमति देता है, और निजी पीसी पर एक बार “Load unpacked” के लिए फ़ोल्डर तैयार करता है।",
+  updated: "Zylra 0.6.1 के लिए अद्यतन · एक्सटेंशन 1.0.5",
+  shotAlt:
+    "Windows पर Zylra 0.6.0 का ब्राउज़र इंस्टॉल कार्ड: Brave, नहीं लिखी गई, HKCU के अंतर्गत रजिस्ट्री पथ और रजिस्ट्री कुंजी नहीं लिखी जा सकी संदेश।",
+  shotCaption: "Zylra 0.6.0 में Windows पर Brave के साथ मिला यही कार्ड।",
+  shotBadge: "रिपोर्ट · 0.6.0",
+  whyTitle: "कार्ड ने “नहीं लिखी गई” क्यों कहा",
+  whyLead:
+    "दो अलग Windows नियम रास्ते में थे। 0.6.0 पहले से टकराया; दूसरा हर अनप्रबंधित पीसी पर आज भी लागू है।",
+  reason1Title: "Software\\Policies सुरक्षित है",
+  reason1Body:
+    "Zylra 0.6.0 ने बिना एलिवेशन के HKCU\\Software\\Policies के अंतर्गत एक्सटेंशन नीति लिखने की कोशिश की। Windows Software\\Policies के नीचे केवल Administrators और SYSTEM को लिखने देता है, HKCU में भी और HKLM में भी। लिखना अस्वीकार हुआ, और कार्ड ने असली कारण की जगह सामान्य रजिस्ट्री त्रुटि दिखाई।",
+  reason2Title: "निजी पीसी सेल्फ़-होस्टेड फ़ोर्स-इंस्टॉल को नज़रअंदाज़ करते हैं",
+  reason2Body:
+    "Chrome, Edge और Brave स्टोर के बाहर के एक्सटेंशन के लिए फ़ोर्स-इंस्टॉल नीति केवल प्रबंधित डिवाइस पर मानते हैं: Active Directory या Azure AD से जुड़े, MDM-प्रबंधित, या Chrome Enterprise Core में नामांकित। साधारण घरेलू पीसी पर नीति पढ़कर छोड़ दी जाती है, इसलिए एक्सटेंशन अपने आप इंस्टॉल नहीं होता।",
+  fixTitle: "Zylra 0.6.1 इसके बदले क्या करता है",
+  fixLead:
+    "नीति लिखते समय एक बार एडमिनिस्ट्रेटर की मंज़ूरी माँगी जाती है और लिखी हर वैल्यू वापस पढ़कर जाँची जाती है। अगर ब्राउज़र फिर भी एक्सटेंशन नहीं उठाता, तो ऐप प्रकाशित Chromium बिल्ड को मैनुअल लोड के लिए तैयार कर देता है, जिसमें अतिरिक्त अधिकार नहीं चाहिए।",
+  step1Title: "डेस्कटॉप ऐप अपडेट करें",
+  step1Body:
+    "डाउनलोड सेक्शन से Zylra 0.6.1 इंस्टॉल करें। एक्सटेंशन 1.0.5 ही रहता है — बदला सिर्फ़ डेस्कटॉप ऐप है।",
+  step2Title: "पहले ब्रिज इंस्टॉल करें",
+  step2Body:
+    "Zylra में एक्सटेंशन खोलें और Install bridge दबाएँ। यह zylra-host.exe को आपके यूज़र फ़ोल्डर में कॉपी करता है और मिले हर ब्राउज़र के लिए नेटिव मैसेजिंग रजिस्टर करता है। इस चरण में कभी एडमिनिस्ट्रेटर अधिकार नहीं माँगे जाते।",
+  step3Title: "ब्राउज़र में जोड़ें, फिर एक बार UAC मंज़ूर करें",
+  step3Body:
+    "ब्राउज़र चुनें और Add to browser दबाएँ। Windows एक बार एडमिनिस्ट्रेटर मंज़ूरी का प्रॉम्प्ट दिखाता है। Zylra नीति को HKLM\\Software\\Policies\\<browser>\\ExtensionSettings में आयात करता है और तीनों वैल्यू वापस पढ़कर पुष्टि करता है। प्रॉम्प्ट रद्द करने पर अब सामान्य त्रुटि की जगह रद्द होने की बात दिखती है।",
+  step4Title: "प्रबंधित पीसी: ब्राउज़र फिर से शुरू करें",
+  step4Body:
+    "अगली बार ब्राउज़र शुरू होते ही नीति एक्सटेंशन इंस्टॉल और पिन कर देती है। डिस्क पर प्रोफ़ाइल पुष्टि करते ही कार्ड “इंस्टॉल · v1.0.5” दिखाता है।",
+  step5Title: "निजी पीसी: एक बार Load unpacked करें",
+  step5Body:
+    "कुछ सेकंड में एक्सटेंशन न दिखे तो Zylra अपना अंतर्निहित Chromium बिल्ड %APPDATA%\\app.zylra.desktop\\extension-unpacked में खोलता है और ब्राउज़र का एक्सटेंशन पेज खोलता है। Developer mode ऑन करें, Load unpacked दबाएँ और कार्ड पर दिखाया फ़ोल्डर चुनें; पास ही Copy path और Show in folder हैं। खोली गई कॉपी रीस्टार्ट के बाद भी लोड रहती है।",
+  afterLabel: "अपडेट के बाद",
+  afterNote: "अपडेट के बाद: नीति सत्यापित, और ज़रूरत पर मैनुअल लोड फ़ोल्डर तैयार।",
+  cardTitle: "ब्राउज़र इंस्टॉल",
+  cardBrowser: "Brave",
+  cardStatus: "पॉलिसी लिखी गई, अभी ब्राउज़र ने नहीं पढ़ी",
+  cardButton: "Brave खोलें",
+  cardElevated: "सिस्टम नीति के लिए एक बार एडमिनिस्ट्रेटर मंज़ूरी माँगी गई।",
+  cardUnpackedTitle: "बंडल किया गया एक्सटेंशन मैन्युअल रूप से लोड करें",
+  cardUnpackedHint: "Developer mode → Load unpacked → यह फ़ोल्डर चुनें:",
+  stillTitle: "अगर कार्ड अब भी त्रुटि दिखाए",
+  still1:
+    "UAC प्रॉम्प्ट मंज़ूर करें। रद्द करने पर कार्ड अब यही बताता है; Add to browser फिर दबाएँ।",
+  still2:
+    "सुरक्षा सूट या Group Policy reg.exe या नीति कुंजी को रोक सकते हैं। एलिवेटेड रजिस्ट्री आयात की अनुमति दें, या HKLM\\Software\\Policies\\...\\ExtensionSettings को व्हाइटलिस्ट करके फिर कोशिश करें।",
+  still3:
+    "प्रबंधित फ़्लीट में, या एलिवेटेड PowerShell से, प्रकाशित स्क्रिप्ट वही नीति लिखकर ब्राउज़र खोल देती है:",
+  scriptLabel: "Windows इंस्टॉल स्क्रिप्ट (एलिवेटेड PowerShell)",
+  docsLink: "Windows इंस्टॉल के पूरे नोट्स",
+  ctaDownload: "Zylra 0.6.1 डाउनलोड करें",
+  ctaExtension: "एक्सटेंशन सेटअप पर वापस",
+};
+
+export const hiHelpMeta: LocaleMeta = {
+  title: "Windows पर Zylra: “नहीं लिखी गई” एक्सटेंशन त्रुटि का समाधान",
+  description:
+    "Zylra 0.6.0 ने Windows पर “रजिस्ट्री कुंजी नहीं लिखी जा सकी” क्यों दिखाया, और 0.6.1 ब्राउज़र नीति कैसे लिखता है व एक बार का मैनुअल लोड कैसे तैयार करता है।",
+  ogAlt: "Zylra — Windows एक्सटेंशन इंस्टॉल त्रुटि और समाधान",
+  ogLocale: "hi_IN",
+  keywords:
+    "Zylra Windows एक्सटेंशन, नहीं लिखी गई, रजिस्ट्री कुंजी नहीं लिखी जा सकी, एक्सटेंशन इंस्टॉल, Load unpacked, Chrome नीति, Edge नीति, Brave नीति, HKLM Software Policies, Zylra 0.6.1",
 };

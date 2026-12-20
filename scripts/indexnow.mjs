@@ -1,6 +1,7 @@
-// Submits the six language pages to IndexNow (Bing, Yandex, Seznam, Naver).
-// The key file lives in website/public/<key>.txt and is served from the site
-// root, which is how IndexNow verifies ownership. Run after a deploy:
+// Submits every prerendered page (six languages × landing + Windows help) to
+// IndexNow (Bing, Yandex, Seznam, Naver). The key file lives in
+// website/public/<key>.txt and is served from the site root, which is how
+// IndexNow verifies ownership. Run after a deploy:
 //   npm run indexnow
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -13,7 +14,11 @@ if (!keyFile) {
   process.exit(1);
 }
 const key = readFileSync(`${publicDir}${keyFile}`, "utf8").trim();
-const urls = ["/", "/ar/", "/ru/", "/zh/", "/fr/", "/hi/"].map((path) => `https://${HOST}${path}`);
+// Mirrors LANGUAGE_PATH and HELP_PATH in website/src/i18n.ts.
+const prefixes = ["", "/ar", "/ru", "/zh", "/fr", "/hi"];
+const urls = prefixes
+  .flatMap((prefix) => [`${prefix}/`, `${prefix}/windows-extension-help/`])
+  .map((path) => `https://${HOST}${path}`);
 
 const response = await fetch("https://api.indexnow.org/indexnow", {
   method: "POST",

@@ -395,12 +395,20 @@ export const fr: Record<TranslationKey, string> = {
   extensionBrowserAutoNone: "Automatique",
   extensionBrowserNone:
     "Aucun navigateur Chromium n’a été trouvé. Installez Chrome, Edge, Brave ou Chromium, puis réessayez.",
-  extensionBrowserElevated: "Votre mot de passe a été demandé une fois pour la stratégie système.",
+  extensionBrowserElevated: "Une approbation administrateur a été demandée une fois pour la stratégie système.",
   extensionBrowserLaunched: "{browser} ouvert.",
   extensionBrowserDoneHint: "Extension installée. Son icône est épinglée dans la barre d’outils.",
   extensionBrowserReady: "Installée et vérifiée dans {browser} (v{version}).",
   extensionBrowserNotYet:
-    "Stratégie écrite, mais le navigateur n’a pas encore chargé l’extension. Lisez la note sous la liste des navigateurs.",
+    "Stratégie écrite, mais le navigateur n’a pas encore pris l’extension. Suivez les étapes de chargement manuel sous la liste des navigateurs.",
+  extensionUnpackedTitle: "Charger l’extension fournie manuellement",
+  extensionUnpackedHint:
+    "Chrome, Edge et Brave ignorent une stratégie d’installation auto-hébergée sauf si le PC est géré par une organisation. L’extension signée est déjà décompressée ici ; ajoutez-la une fois :",
+  extensionUnpackedStepOpen: "Ouvrez la page des extensions et activez le mode développeur.",
+  extensionUnpackedOpenPage: "Ouvrir la page des extensions",
+  extensionUnpackedStepLoad: "Cliquez sur « Charger l’extension non empaquetée » et choisissez ce dossier :",
+  extensionUnpackedCopy: "Copier le chemin",
+  extensionUnpackedReveal: "Afficher dans le dossier",
   extensionInstalledIn: "Installée : {detail}",
   extensionBrowserFirefox:
     "Firefox n’installe que des modules signés par Mozilla, son chemin reste donc la page des modules.",

@@ -357,6 +357,7 @@ pub fn run() {
             commands::install_extension_host,
             commands::install_browser_extension,
             commands::launch_browser,
+            commands::open_extension_page,
             commands::check_ytdlp_update,
             commands::update_ytdlp,
             commands::ensure_missing_tools,

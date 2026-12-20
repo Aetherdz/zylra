@@ -122,6 +122,8 @@ export function ExtensionView({
         );
       } else if (written.length > 0) {
         notify("info", t("extensionBrowserNotYet"));
+      } else if (result.policy.unpackedPath) {
+        notify("info", t("extensionUnpackedTitle"));
       } else if (result.policy.browsers.length === 0) {
         notify("error", t("extensionBrowserNone"));
       }
@@ -149,6 +151,39 @@ export function ExtensionView({
     },
     [notify, t],
   );
+  const openExtensionPage = useCallback(
+    async (launcher: string) => {
+      try {
+        await api.openExtensionPage(launcher);
+      } catch (error) {
+        notify("error", errorMessage(t, error));
+      }
+    },
+    [notify, t],
+  );
+  const revealFolder = useCallback(
+    async (path: string) => {
+      try {
+        await api.revealPath(path);
+      } catch (error) {
+        notify("error", errorMessage(t, error));
+      }
+    },
+    [notify, t],
+  );
+  const copyPath = useCallback(
+    async (path: string) => {
+      try {
+        await navigator.clipboard.writeText(path);
+        notify("info", t("copied"));
+      } catch {
+        notify("error", t("actionFailed"));
+      }
+    },
+    [notify, t],
+  );
+  const unpackedPath = setup?.policy.unpackedPath ?? "";
+  const unpackedBrowser = setup?.policy.browsers[0] ?? null;
   const clients = status?.clients ?? 0;
   const availableBrowsers = status?.availableBrowsers ?? [];
   const defaultBrowser = status?.defaultBrowser ?? availableBrowsers[0] ?? "";
@@ -427,6 +462,53 @@ export function ExtensionView({
                     </li>
                   ))}
                 </ul>
+              )}
+
+              {unpackedPath && (
+                <div className="extension-unpacked">
+                  <h3>{t("extensionUnpackedTitle")}</h3>
+                  <p className="field-hint" dir="auto">
+                    {t("extensionUnpackedHint")}
+                  </p>
+                  <ol className="extension-unpacked-steps">
+                    <li>
+                      <span>{t("extensionUnpackedStepOpen")}</span>
+                      {unpackedBrowser?.launcher && (
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          onClick={() =>
+                            void openExtensionPage(unpackedBrowser.launcher!)
+                          }
+                        >
+                          {t("extensionUnpackedOpenPage")}
+                        </button>
+                      )}
+                    </li>
+                    <li>
+                      <span>{t("extensionUnpackedStepLoad")}</span>
+                      <div className="extension-unpacked-actions">
+                        <code className="mono small" dir="ltr">
+                          {unpackedPath}
+                        </code>
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          onClick={() => void copyPath(unpackedPath)}
+                        >
+                          {t("extensionUnpackedCopy")}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn ghost small"
+                          onClick={() => void revealFolder(unpackedPath)}
+                        >
+                          {t("extensionUnpackedReveal")}
+                        </button>
+                      </div>
+                    </li>
+                  </ol>
+                </div>
               )}
 
               {setup.hostError && (

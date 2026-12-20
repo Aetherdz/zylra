@@ -403,12 +403,20 @@ export const en = {
   extensionBrowserAutoNone: 'Automatic',
   extensionBrowserNone:
     'No Chromium browser was found. Install Chrome, Edge, Brave or Chromium, then try again.',
-  extensionBrowserElevated: 'Your password was requested once for the system policy.',
+  extensionBrowserElevated: 'Administrator approval was requested once for the system policy.',
   extensionBrowserLaunched: 'Opened {browser}.',
   extensionBrowserDoneHint: 'Extension installed. Its icon is pinned to the toolbar.',
   extensionBrowserReady: 'Installed and verified in {browser} (v{version}).',
   extensionBrowserNotYet:
-    'Policy written, but the browser has not loaded the extension yet. Read the note under the browser list.',
+    'Policy written, but the browser has not picked the extension up. Follow the manual load steps under the browser list.',
+  extensionUnpackedTitle: 'Load the bundled extension manually',
+  extensionUnpackedHint:
+    'Chrome, Edge and Brave ignore a self-hosted install policy unless the PC is managed by an organization. The signed extension is already unpacked here; add it once:',
+  extensionUnpackedStepOpen: 'Open the extensions page and switch on Developer mode.',
+  extensionUnpackedOpenPage: 'Open extensions page',
+  extensionUnpackedStepLoad: 'Click Load unpacked and choose this folder:',
+  extensionUnpackedCopy: 'Copy path',
+  extensionUnpackedReveal: 'Show in folder',
   extensionInstalledIn: 'Installed: {detail}',
   extensionBrowserFirefox:
     'Firefox installs only Mozilla-signed add-ons, so its path stays the add-ons listing.',
@@ -1049,12 +1057,20 @@ const ar: Record<TranslationKey, string> = {
   extensionBrowserAutoNone: 'تلقائي',
   extensionBrowserNone:
     'لم يُعثر على متصفح كروميوم. ثبّت كروم أو إيدج أو برايف أو كروميوم ثم أعد المحاولة.',
-  extensionBrowserElevated: 'طُلبت كلمة المرور مرة واحدة لكتابة سياسة النظام.',
+  extensionBrowserElevated: 'طُلبت موافقة المسؤول مرة واحدة لكتابة سياسة النظام.',
   extensionBrowserLaunched: 'تم فتح {browser}.',
   extensionBrowserDoneHint: 'ثُبّتت الإضافة، وأصبحت أيقونتها مثبّتة في شريط الأدوات.',
   extensionBrowserReady: 'ثُبّتت في {browser} وتحقّقت (v{version}).',
   extensionBrowserNotYet:
-    'كُتبت السياسة، لكن المتصفح لم يحمّل الإضافة بعد. اقرأ الملاحظة أسفل قائمة المتصفحات.',
+    'كُتبت السياسة، لكن المتصفح لم يلتقط الإضافة بعد. اتبع خطوات التحميل اليدوي أسفل قائمة المتصفحات.',
+  extensionUnpackedTitle: 'حمّل الإضافة المرفقة يدوياً',
+  extensionUnpackedHint:
+    'يتجاهل كروم وإيدج وبرايف سياسة التثبيت الذاتي ما لم يكن الجهاز مُداراً من مؤسسة. الإضافة الموقّعة مفكوكة هنا بالفعل؛ أضفها مرة واحدة:',
+  extensionUnpackedStepOpen: 'افتح صفحة الإضافات وفعّل وضع المطوّر.',
+  extensionUnpackedOpenPage: 'افتح صفحة الإضافات',
+  extensionUnpackedStepLoad: 'اضغط «تحميل غير المحزوم» (Load unpacked) واختر هذا المجلد:',
+  extensionUnpackedCopy: 'نسخ المسار',
+  extensionUnpackedReveal: 'إظهار في المجلد',
   extensionInstalledIn: 'مثبّتة: {detail}',
   extensionBrowserFirefox:
     'فايرفوكس يقبل فقط إضافات موقّعة من موزيلا، فمساره يبقى صفحة الإضافات.',

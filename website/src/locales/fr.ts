@@ -1,5 +1,5 @@
 import type { Copy } from "./en";
-import type { LocaleMeta } from "./types";
+import type { HelpCopy, LocaleMeta } from "./types";
 
 export const fr: Copy = {
   navLabel: "Sections",
@@ -103,7 +103,8 @@ export const fr: Copy = {
   extManagedLead:
     "Un petit script installe l'application, enregistre l'extension et l'approuve : personne n'a besoin de la charger à la main.",
   extManagedNote:
-    "Il demande votre mot de passe une seule fois sous Linux et macOS. Aucun droit administrateur sous Windows.",
+    "Demande une confirmation unique : votre mot de passe sous Linux et macOS, l’accord Administrateur sous Windows. Sur un PC Windows non géré, Zylra prépare aussi le dossier pour un « Charger l’extension non empaquetée » unique.",
+  extWindowsHelp: "Windows affiche « Non écrite » ? Lire le correctif",
   commandLabel: "Script d'installation",
   extCopy: "Copier",
   extCopied: "Copié",
@@ -167,6 +168,7 @@ export const fr: Copy = {
   footerReleases: "Versions",
   footerLicenseLink: "Licence",
   footerIssues: "Issues",
+  footerHelp: "Aide d’installation Windows",
   footerOpenSource: "Gratuit et open source",
   footerRights: "Conçu pour Linux, Windows et macOS.",
 };
@@ -200,4 +202,75 @@ export const frMeta: LocaleMeta = {
   ogLocale: "fr_FR",
   keywords:
     "Zylra, gestionnaire de téléchargements, accélérateur de téléchargement, interface graphique yt-dlp, téléchargeur vidéo, extension Chrome, extension Firefox, gestionnaire de téléchargements Windows, gestionnaire de téléchargements Linux, gestionnaire de téléchargements macOS, open source",
+};
+export const frHelp: HelpCopy = {
+  crumbHome: "Accueil",
+  crumbExtension: "Extension",
+  crumbHelp: "Aide d’installation Windows",
+  eyebrow: "Windows · Installation de l’extension",
+  title: "« Non écrite » sous Windows ? La cause de l’erreur d’extension et le correctif",
+  lead: "Sous Windows, Zylra 0.6.0 s’arrêtait sur « Non écrite » en essayant d’ajouter l’extension à Brave, Chrome ou Edge. Zylra 0.6.1 écrit la stratégie là où Windows l’autorise et, sur un PC personnel, prépare le dossier pour un « Charger l’extension non empaquetée » unique.",
+  updated: "Mis à jour pour Zylra 0.6.1 · Extension 1.0.5",
+  shotAlt:
+    "La carte d’installation navigateur de Zylra 0.6.0 sous Windows : Brave, Non écrite, le chemin de registre sous HKCU et le message impossible d’écrire la clé de registre.",
+  shotCaption: "La carte signalée sous Windows avec Brave dans Zylra 0.6.0.",
+  shotBadge: "Signalé · 0.6.0",
+  whyTitle: "Pourquoi la carte affichait « Non écrite »",
+  whyLead:
+    "Deux règles Windows distinctes faisaient obstacle. La 0.6.0 a buté sur la première ; la seconde s’applique encore à chaque PC non géré.",
+  reason1Title: "Software\\Policies est protégé",
+  reason1Body:
+    "Zylra 0.6.0 a tenté d’écrire la stratégie d’extension sous HKCU\\Software\\Policies sans élévation. Windows ne laisse qu’aux Administrateurs et à SYSTEM l’écriture sous Software\\Policies, dans HKCU comme dans HKLM. L’écriture a été refusée et la carte a affiché l’erreur de registre générique au lieu de la vraie cause.",
+  reason2Title: "Les PC personnels ignorent l’installation forcée hors boutique",
+  reason2Body:
+    "Chrome, Edge et Brave n’appliquent une stratégie d’installation forcée pour une extension hors boutique que sur les appareils gérés : joints à Active Directory ou Azure AD, gérés par MDM ou inscrits à Chrome Enterprise Core. Sur un PC familial ordinaire, la stratégie est lue puis ignorée : l’extension ne s’installe pas d’elle-même.",
+  fixTitle: "Ce que fait Zylra 0.6.1 à la place",
+  fixLead:
+    "L’écriture de la stratégie demande une fois l’accord de l’Administrateur et relit chaque valeur écrite. Si le navigateur ne charge toujours pas l’extension, l’application prépare la version Chromium publiée pour un chargement manuel qui ne demande aucun droit supplémentaire.",
+  step1Title: "Mettez l’application à jour",
+  step1Body:
+    "Installez Zylra 0.6.1 depuis la section de téléchargement. L’extension reste en 1.0.5 ; seule l’application de bureau a changé.",
+  step2Title: "Enregistrez d’abord le pont",
+  step2Body:
+    "Ouvrez Extension dans Zylra et appuyez sur Installer le pont. Il copie zylra-host.exe dans votre dossier utilisateur et enregistre la messagerie native pour chaque navigateur trouvé. Cette étape ne demande jamais de droits administrateur.",
+  step3Title: "Ajouter au navigateur, puis accepter l’UAC une fois",
+  step3Body:
+    "Choisissez le navigateur et appuyez sur Ajouter au navigateur. Windows affiche une demande d’accord Administrateur. Zylra importe la stratégie dans HKLM\\Software\\Policies\\<browser>\\ExtensionSettings et relit les trois valeurs pour prouver qu’elles sont en place. Annuler la demande indique désormais cet abandon au lieu d’une erreur générique.",
+  step4Title: "PC géré : redémarrez le navigateur",
+  step4Body:
+    "La stratégie installe et épingle l’extension au prochain démarrage du navigateur. La carte passe à Installée · v1.0.5 dès que le profil sur disque confirme sa présence.",
+  step5Title: "PC personnel : un seul « Charger l’extension non empaquetée »",
+  step5Body:
+    "Si l’extension n’apparaît pas après quelques secondes, Zylra décompresse sa version Chromium intégrée dans %APPDATA%\\app.zylra.desktop\\extension-unpacked et ouvre la page des extensions du navigateur. Activez le mode Développeur, cliquez sur Charger l’extension non empaquetée (Load unpacked) et choisissez le dossier indiqué sur la carte ; Copier le chemin et Afficher dans le dossier sont juste à côté. La copie reste chargée après les redémarrages.",
+  afterLabel: "Après la mise à jour",
+  afterNote:
+    "Après la mise à jour : la stratégie est vérifiée et le dossier de chargement manuel est prêt quand le navigateur en a besoin.",
+  cardTitle: "Installation navigateur",
+  cardBrowser: "Brave",
+  cardStatus: "Stratégie écrite, pas encore prise en compte",
+  cardButton: "Ouvrir Brave",
+  cardElevated: "Une approbation administrateur a été demandée une fois pour la stratégie système.",
+  cardUnpackedTitle: "Charger l’extension fournie manuellement",
+  cardUnpackedHint: "Mode Développeur → Charger l’extension non empaquetée → choisissez ce dossier :",
+  stillTitle: "Si la carte signale encore une erreur",
+  still1:
+    "Acceptez la demande UAC. Si vous l’avez annulée, la carte le dit maintenant ; appuyez de nouveau sur Ajouter au navigateur.",
+  still2:
+    "Une suite de sécurité ou une stratégie de groupe peut bloquer reg.exe ou la clé de stratégie. Autorisez l’import de registre élevé, ou mettez HKLM\\Software\\Policies\\...\\ExtensionSettings en liste blanche, puis réessayez.",
+  still3:
+    "Sur un parc géré, ou depuis PowerShell en mode administrateur, le script publié écrit la même stratégie et ouvre le navigateur :",
+  scriptLabel: "Script d’installation Windows (PowerShell administrateur)",
+  docsLink: "Notes complètes d’installation Windows",
+  ctaDownload: "Télécharger Zylra 0.6.1",
+  ctaExtension: "Retour à l’installation de l’extension",
+};
+
+export const frHelpMeta: LocaleMeta = {
+  title: "Zylra sous Windows : corriger l’erreur d’extension « Non écrite »",
+  description:
+    "Pourquoi Zylra 0.6.0 affichait « impossible d’écrire la clé de registre » sous Windows, et comment 0.6.1 écrit la stratégie du navigateur et prépare un chargement manuel unique.",
+  ogAlt: "Zylra — erreur d’installation de l’extension sous Windows et correctif",
+  ogLocale: "fr_FR",
+  keywords:
+    "Zylra Windows extension, non écrite, impossible d’écrire la clé de registre, installation extension, charger l’extension non empaquetée, stratégie Chrome, stratégie Edge, stratégie Brave, HKLM Software Policies, Zylra 0.6.1",
 };

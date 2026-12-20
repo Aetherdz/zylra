@@ -13,18 +13,31 @@ const pkg = JSON.parse(
 const onVercel = Boolean(process.env.VERCEL);
 const base = process.env.SITE_BASE ?? (onVercel ? "/" : "/zylra/");
 
-/* The six prerendered pages: English at the root, every other language under
-   its short path (zh-CN uses /zh/). Mirrors LANGUAGE_PATH in src/i18n.ts. */
-const PAGES = [
-  { lang: "en", dir: "" },
-  { lang: "ar", dir: "ar" },
-  { lang: "ru", dir: "ru" },
-  { lang: "zh-CN", dir: "zh" },
-  { lang: "fr", dir: "fr" },
-  { lang: "hi", dir: "hi" },
+/* The prerendered pages: the landing page at the root of each language and
+   the Windows extension help article under its slug. Mirrors LANGUAGE_PATH,
+   HELP_PATH and HELP_SLUG in src/i18n.ts. */
+const LANGS = [
+  { lang: "en", prefix: "" },
+  { lang: "ar", prefix: "ar" },
+  { lang: "ru", prefix: "ru" },
+  { lang: "zh-CN", prefix: "zh" },
+  { lang: "fr", prefix: "fr" },
+  { lang: "hi", prefix: "hi" },
 ] as const;
 
-type PageLang = (typeof PAGES)[number]["lang"];
+const HELP_SLUG = "windows-extension-help";
+
+const PAGES = LANGS.flatMap(({ lang, prefix }) => {
+  const home = prefix;
+  const help = prefix ? `${prefix}/${HELP_SLUG}` : HELP_SLUG;
+  return [
+    { lang, page: "home" as const, dir: home },
+    { lang, page: "help" as const, dir: help },
+  ];
+});
+
+type PageLang = (typeof LANGS)[number]["lang"];
+type PageKind = (typeof PAGES)[number]["page"];
 
 /* Writes real HTML for every language after the client bundle: the page copy,
    FAQ and JSON-LD are present before JavaScript runs, which is what search
@@ -54,12 +67,14 @@ function seoPrerender(): Plugin {
         optimizeDeps: { noDiscovery: true, include: [] },
         server: { middlewareMode: true, hmr: false },
       });
-      const rendered = new Map<PageLang, { html: string; head: string }>();
+      const rendered = new Map<string, { html: string; head: string }>();
       try {
         const mod = (await server.ssrLoadModule("/src/entry-server.tsx")) as {
-          render: (lang: PageLang) => { html: string; head: string };
+          render: (lang: PageLang, page: PageKind) => { html: string; head: string };
         };
-        for (const { lang } of PAGES) rendered.set(lang, mod.render(lang));
+        for (const { lang, page } of PAGES) {
+          rendered.set(`${lang}:${page}`, mod.render(lang, page));
+        }
       } finally {
         await server.close();
       }
@@ -77,9 +92,11 @@ function seoPrerender(): Plugin {
           .replace(/<div id="root">\s*<\/div>/, () => `<div id="root">${renderedPage.html}</div>`);
       };
 
-      for (const { lang, dir } of PAGES) {
-        const renderedPage = rendered.get(lang);
-        if (!renderedPage) throw new Error(`seo-prerender: missing render for ${lang}`);
+      for (const { lang, page: kind, dir } of PAGES) {
+        const renderedPage = rendered.get(`${lang}:${kind}`);
+        if (!renderedPage) {
+          throw new Error(`seo-prerender: missing render for ${lang}:${kind}`);
+        }
         if (dir) {
           mkdirSync(resolve(outDir, dir), { recursive: true });
           writeFileSync(resolve(outDir, dir, "index.html"), page(lang, renderedPage));

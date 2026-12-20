@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <a href="#why">Why Zylra</a> · <a href="#whats-new">0.6.0</a> · <a href="#compare">Compare</a> ·
+  <a href="#why">Why Zylra</a> · <a href="#whats-new">0.6.1</a> · <a href="#compare">Compare</a> ·
   <a href="#screenshots">Screenshots</a> · <a href="#install">Install</a> ·
   <a href="#build-from-source">Build</a> · <a href="#security-model">Security</a>
 </p>
@@ -47,6 +47,13 @@ The app and extension UI ship in English, Arabic (RTL), Russian, Simplified Chin
 French and Hindi; these docs in English, Chinese and Russian.
 
 <a id="whats-new"></a>
+## What's new in 0.6.1
+
+- **Fixes the Windows “Not written” extension install.** Zylra 0.6.0 tried to write the browser policy under `HKCU\Software\Policies`, which Windows reserves for Administrators and SYSTEM, so the write was denied. 0.6.1 asks for Administrator approval once through UAC, imports the policy into `HKLM\Software\Policies\<browser>\ExtensionSettings` (pinned extension id, signed update URL and `toolbar_pin: force_pinned`) and reads all three values back before reporting it as written. Cancelling the prompt now says the approval was cancelled instead of showing the generic registry error. The extension stays at 1.0.5 — only the desktop app changed.
+- **One-time Load unpacked on unmanaged PCs.** Chrome, Edge and Brave ignore a self-hosted force-install policy unless the PC is Active Directory or Azure AD joined, MDM-managed or enrolled in Chrome Enterprise Core. When the extension does not appear after the wait, 0.6.1 unpacks its bundled Chromium build to `%APPDATA%\app.zylra.desktop\extension-unpacked`, opens the browser's extensions page and shows the folder with **Copy path** and **Show in folder** for a one-time **Load unpacked**.
+- **Windows install script moved to HKLM.** `install-windows.ps1` now writes the machine policy (`HKLM\SOFTWARE\Policies\...`, including Vivaldi and Chromium) and refuses to run outside an elevated PowerShell.
+- **Sidebar and theme controls fit the window.** On short windows the sidebar now tightens its spacing instead of growing a side scrollbar, so the footer controls stay visible down to the 600px minimum window height. The light and dark theme buttons now split the footer row evenly instead of sitting as two small squares.
+
 ## What's new in 0.6.0
 
 - **Recovers from rejected ranges.** When a stale partial file makes a server answer HTTP 416, Zylra deletes the rejected partial data and retries the transfer once from zero instead of repeating the same invalid range. A second rejection stops with the tagged `download.range_rejected` error so the queue explains what happened.
@@ -82,7 +89,7 @@ describes common defaults.
 | Platform | Packages | In-app browser setup | Notes |
 | --- | --- | --- | --- |
 | Linux | `.deb`, `.AppImage` | Yes, one selected Chromium browser | The policy write may ask for authorization once through `pkexec`. |
-| Windows | NSIS `.exe` | Yes, one selected Chromium browser | Per-user `HKCU` registration; no administrator prompt. |
+| Windows | NSIS `.exe` | Yes, one selected Chromium browser | Policy written under `HKLM` with one UAC prompt; unmanaged PCs get the staged folder for `Load unpacked`. |
 | macOS | `.dmg`, `.app` | Yes, one selected Chromium browser | Chrome and Edge read the configuration profile after approval. |
 | Chrome, Edge, Brave, Chromium, Vivaldi | MV3 extension | Yes, policy for the one selected browser | Chrome is the default; Brave is the fallback when Chrome is absent. |
 | Opera | MV3 extension | Manual ZIP | Opera is not part of the in-app policy flow. |
@@ -149,10 +156,11 @@ a copy is deployed to GitHub Pages by `.github/workflows/pages.yml`.
 
 ### Browser extension
 
-Open Zylra → **Extension** → **Add to browser**. App `0.6.0` · extension `1.0.5` · native host `1.0.4`.
+Open Zylra → **Extension** → **Add to browser**. App `0.6.1` · extension `1.0.5` · native host `1.0.4`.
 
 - The app selects exactly one browser and opens only that one. Chrome is the default even when Brave or another Chromium browser is installed; Brave is used only when Chrome is absent. When more than one Chromium browser is available, the app shows an optional picker.
-- It registers `zylra-host` for that browser and writes the `ExtensionSettings` policy that force-installs and pins the signed CRX, then opens the browser. No other browser is configured, launched or kept running.
+- **Install bridge** registers `zylra-host` for every browser it finds without administrator rights. **Add to browser** writes the `ExtensionSettings` policy that force-installs and pins the signed CRX, then opens that browser: one `pkexec` prompt on Linux, one UAC prompt on Windows (`HKLM\Software\Policies\...`, read back to verify), a configuration profile on macOS. No other browser is configured, launched or kept running.
+- When the browser ignores the policy — Chrome, Edge and Brave only honor a self-hosted force-install on managed Windows PCs — Zylra stages its bundled Chromium build in the app data folder, opens the browser's extensions page and shows the folder for a one-time **Load unpacked**.
 - Zylra can start hidden with the computer (Settings → **Start with the computer**), so the extension keeps working while the window stays closed.
 - The extension never downloads anything itself. It probes the page or video, sends the job to `zylra-host` over native messaging, and the app downloads over a local socket or named pipe. The browser writes no download file.
 
@@ -163,7 +171,7 @@ Open Zylra → **Extension** → **Add to browser**. App `0.6.0` · extension `1
 
 **Firefox (manual):** open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `manifest.json`. Firefox removes temporary add-ons on exit; permanent installs need a Mozilla-signed XPI.
 
-**Managed fleets:** [`policy/README.md`](policy/README.md) documents templates and the published installers (`install-linux.sh`, `install-windows.ps1`, `install-macos.sh`), which write policy for every detected Chromium browser — separate from the in-app one-browser setup.
+**Managed fleets:** [`policy/README.md`](policy/README.md) documents templates and the published installers (`install-linux.sh`, `install-windows.ps1`, `install-macos.sh`), which write policy for every detected Chromium browser — separate from the in-app one-browser setup. Run `install-windows.ps1` from an elevated PowerShell; it writes the policy under `HKLM`.
 
 </details>
 

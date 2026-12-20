@@ -399,12 +399,20 @@ export const ru: Record<TranslationKey, string> = {
   extensionBrowserAutoNone: "Автоматически",
   extensionBrowserNone:
     "Браузер Chromium не найден. Установите Chrome, Edge, Brave или Chromium и повторите попытку.",
-  extensionBrowserElevated: "Пароль был запрошен один раз для системной политики.",
+  extensionBrowserElevated: "Один раз запрошено подтверждение администратора для системной политики.",
   extensionBrowserLaunched: "Открыт {browser}.",
   extensionBrowserDoneHint: "Расширение установлено. Его значок закреплён на панели инструментов.",
   extensionBrowserReady: "Установлено и проверено в {browser} (v{version}).",
   extensionBrowserNotYet:
-    "Политика записана, но браузер ещё не загрузил расширение. См. примечание под списком браузеров.",
+    "Политика записана, но браузер пока не подхватил расширение. Следуйте шагам ручной загрузки под списком браузеров.",
+  extensionUnpackedTitle: "Загрузить встроенное расширение вручную",
+  extensionUnpackedHint:
+    "Chrome, Edge и Brave игнорируют самостоятельно размещённую политику установки, если компьютер не управляется организацией. Подписанное расширение уже распаковано здесь; добавьте его один раз:",
+  extensionUnpackedStepOpen: "Откройте страницу расширений и включите режим разработчика.",
+  extensionUnpackedOpenPage: "Открыть страницу расширений",
+  extensionUnpackedStepLoad: "Нажмите «Загрузить распакованное расширение» и выберите эту папку:",
+  extensionUnpackedCopy: "Копировать путь",
+  extensionUnpackedReveal: "Показать в папке",
   extensionInstalledIn: "Установлено: {detail}",
   extensionBrowserFirefox:
     "Firefox устанавливает только дополнения с подписью Mozilla, поэтому его путь остаётся страницей дополнений.",

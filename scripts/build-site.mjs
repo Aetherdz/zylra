@@ -11,7 +11,7 @@ const root = process.cwd();
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const CANONICAL = "https://zylra.aether-dz.cv";
 
-for (const name of ["assets", "index.html", "ar", "ru", "zh", "fr", "hi"]) {
+for (const name of ["assets", "index.html", "ar", "ru", "zh", "fr", "hi", "windows-extension-help"]) {
   const target = join(root, "docs", name);
   if (existsSync(target)) rmSync(target, { recursive: true, force: true });
 }
@@ -28,6 +28,12 @@ for (const [file, path] of [
   ["zh/index.html", "/zh/"],
   ["fr/index.html", "/fr/"],
   ["hi/index.html", "/hi/"],
+  ["windows-extension-help/index.html", "/windows-extension-help/"],
+  ["ar/windows-extension-help/index.html", "/ar/windows-extension-help/"],
+  ["ru/windows-extension-help/index.html", "/ru/windows-extension-help/"],
+  ["zh/windows-extension-help/index.html", "/zh/windows-extension-help/"],
+  ["fr/windows-extension-help/index.html", "/fr/windows-extension-help/"],
+  ["hi/windows-extension-help/index.html", "/hi/windows-extension-help/"],
 ]) {
   const target = join(root, "docs", file);
   if (!existsSync(target)) continue;

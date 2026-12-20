@@ -4,13 +4,17 @@ The product has two install paths that share the same artifacts:
 
 | Audience | How the extension arrives | How the host is registered |
 | --- | --- | --- |
-| An individual user | Extract the Chromium zip, `Load unpacked` in `chrome://extensions` (or `Load Temporary Add-on` in Firefox) | Press **Install bridge** on Zylra → **Extension** |
+| An individual user | Zylra's **Add to browser** writes the policy for the chosen browser (elevated once on Linux and Windows, a configuration profile on macOS). On unmanaged Windows the app also stages the published zip for `Load unpacked`; the zip works by hand everywhere | Press **Install bridge** on Zylra → **Extension** |
 | A managed fleet | Browser policy pushes a signed CRX/XPI | Same in-app button, or a system-wide manifest placed by your software deployment tool |
 
-Nothing on either path requires publishing to a store. For an individual
-machine, the desktop app writes exactly these policies itself: open Zylra →
-**Extension** → **Add to browser**. The commands below are for headless hosts
-and managed fleets.
+Nothing on either path requires publishing to a store. Open Zylra →
+**Extension** → **Add to browser** to let the desktop app write the policy
+itself. On Windows that needs one UAC approval because `Software\Policies` is
+owned by Administrators under `HKCU` as well as `HKLM`; Chrome, Edge and Brave
+still ignore a self-hosted force-install policy on unmanaged PCs, so the app
+unpacks its bundled build into the app data folder and opens the browser's
+extensions page for a one-time **Load unpacked**. The commands below are for
+headless hosts and managed fleets.
 
 ## What a managed deployment needs
 
@@ -38,7 +42,7 @@ curl -fsSL https://zylra.aether-dz.cv/extension/install-linux.sh | bash -s -- --
 ```
 
 ```powershell
-# Windows — HKCU only, no administrator rights
+# Windows — elevated PowerShell (Run as administrator): writes HKLM policy
 irm https://zylra.aether-dz.cv/extension/install-windows.ps1 | iex
 ```
 
@@ -58,11 +62,17 @@ so the policy path needs an AMO listing or a Developer Edition/ESR image.
   `/etc/chromium/policies/managed/zylra.json`).
 * Windows: run `windows-register.ps1 -UpdateUrl https://…/updates.xml
   -HostBinary C:\Program Files\Zylra\zylra-host.exe` from an elevated shell.
+  `install-windows.ps1` does the policy-only equivalent under
+  `HKLM\SOFTWARE\Policies\...\ExtensionSettings`.
 * macOS: deliver the same JSON as the `ExtensionSettings` key of a
   configuration profile for `com.google.Chrome` (and `com.microsoft.Edge`).
 
 Self-hosted CRX is accepted only because the policy force-installs it; an
-off-store CRX installed by hand is rejected by Chrome and Edge.
+off-store CRX installed by hand is rejected by Chrome and Edge. On Windows,
+Chrome, Edge and Brave only honor that policy when the PC is domain/Azure AD
+joined, MDM-managed or enrolled in Chrome Enterprise Core. On unmanaged PCs,
+extract the published Chromium zip and use `<browser>://extensions` →
+Developer mode → **Load unpacked** (the in-app button stages the folder).
 
 ### Firefox
 
