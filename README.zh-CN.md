@@ -93,7 +93,7 @@ Zylra 并不打算替代所有下载工具。它是一个桌面队列，让你�
 ## 截图
 
 应用界面与扩展弹窗一览。网站以演示模式内嵌了真实的 React 界面：
-[zylra.aetherdz.cv](https://zylra.aetherdz.cv/#app)。
+[zylra.aether-dz.cv](https://zylra.aether-dz.cv/#app)。
 
 | 下载 — 深色，英语 | 下载 — 浅色，阿拉伯语 RTL |
 | :---: | :---: |
@@ -137,7 +137,7 @@ Zylra 并不打算替代所有下载工具。它是一个桌面队列，让你�
 | macOS | `.dmg` | 打开磁盘映像，将 Zylra 拖入“应用程序” |
 
 发行版同时发布签名的更新器元数据（`latest.json`）和 `SHA256SUMS`。网站源码位于
-[`website/`](website)，线上地址为 [zylra.aetherdz.cv](https://zylra.aetherdz.cv/)；
+[`website/`](website)，线上地址为 [zylra.aether-dz.cv](https://zylra.aether-dz.cv/)；
 同一构建的副本由 `.github/workflows/pages.yml` 部署到 GitHub Pages。
 
 ### 浏览器扩展

@@ -1,4 +1,4 @@
-# Zylra — https://zylra.aetherdz.cv
+# Zylra — https://zylra.aether-dz.cv
 # All content on this site is public and may be crawled and indexed.
 
 # Search engines
@@ -51,4 +51,4 @@ User-agent: *
 Allow: /
 Disallow: /app/
 
-Sitemap: https://zylra.aetherdz.cv/sitemap.xml
+Sitemap: https://zylra.aether-dz.cv/sitemap.xml

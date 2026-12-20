@@ -3,8 +3,8 @@
 # this machine, then opens the browser. Chrome and Edge refuse an off-store
 # .crx unless a policy force-installs it, which is what this does.
 #
-#   curl -fsSL https://zylra.aetherdz.cv/extension/install-linux.sh | bash
-#   curl -fsSL https://zylra.aetherdz.cv/extension/install-linux.sh | bash -s -- --remove
+#   curl -fsSL https://zylra.aether-dz.cv/extension/install-linux.sh | bash
+#   curl -fsSL https://zylra.aether-dz.cv/extension/install-linux.sh | bash -s -- --remove
 #
 # The policy only names the pinned Zylra extension id and its update manifest;
 # it cannot install anything else, and --remove deletes the two files again.
@@ -12,7 +12,7 @@
 set -euo pipefail
 
 EXT_ID="ddohmgenibpfpkokfihlndlbdmohchip"
-UPDATE_URL="https://zylra.aetherdz.cv/extension/updates.xml"
+UPDATE_URL="https://zylra.aether-dz.cv/extension/updates.xml"
 FILE_NAME="zylra-extension.json"
 
 read -r -d '' POLICY <<JSON || true

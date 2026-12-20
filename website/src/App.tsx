@@ -385,9 +385,9 @@ const TICKER: Record<Lang, string[]> = {
 };
 
 const INSTALL_COMMANDS = {
-  linux: "curl -fsSL https://zylra.aetherdz.cv/extension/install-linux.sh | bash",
-  windows: "irm https://zylra.aetherdz.cv/extension/install-windows.ps1 | iex",
-  macos: "curl -fsSL https://zylra.aetherdz.cv/extension/install-macos.sh | bash",
+  linux: "curl -fsSL https://zylra.aether-dz.cv/extension/install-linux.sh | bash",
+  windows: "irm https://zylra.aether-dz.cv/extension/install-windows.ps1 | iex",
+  macos: "curl -fsSL https://zylra.aether-dz.cv/extension/install-macos.sh | bash",
 } as const;
 
 const BASE = import.meta.env.BASE_URL;

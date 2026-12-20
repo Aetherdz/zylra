@@ -2,7 +2,7 @@
 # optionally, registers the native messaging host system-wide.
 #
 #   powershell -ExecutionPolicy Bypass -File policy\windows-register.ps1 `
-#       -UpdateUrl https://zylra.aetherdz.cv/extension/updates.xml `
+#       -UpdateUrl https://zylra.aether-dz.cv/extension/updates.xml `
 #       -HostBinary "C:\Program Files\Zylra\zylra-host.exe"
 #
 #   powershell -ExecutionPolicy Bypass -File policy\windows-register.ps1 -Uninstall
@@ -10,7 +10,7 @@
 # Needs an elevated shell: these are HKLM policy keys, not per-user settings.
 
 param(
-    [string]$UpdateUrl = "https://zylra.aetherdz.cv/extension/updates.xml",
+    [string]$UpdateUrl = "https://zylra.aether-dz.cv/extension/updates.xml",
     [string]$HostBinary = "",
     [switch]$Uninstall
 )
@@ -66,7 +66,7 @@ if ($Uninstall) {
 }
 
 if (-not $UpdateUrl) {
-    throw "Pass -UpdateUrl https://zylra.aetherdz.cv/extension/updates.xml"
+    throw "Pass -UpdateUrl https://zylra.aether-dz.cv/extension/updates.xml"
 }
 
 $settings = @{

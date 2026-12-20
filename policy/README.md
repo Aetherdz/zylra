@@ -19,7 +19,7 @@ and managed fleets.
    must use `extension/keys/zylra.pem`, otherwise the extension id changes and
    the native host manifest stops matching.
 2. **An HTTPS location** for the CRX, the XPI and `updates.xml`. Zylra hosts
-   them at `https://zylra.aetherdz.cv/extension/`, from
+   them at `https://zylra.aether-dz.cv/extension/`, from
    `website/public/extension/` in this repository.
 3. **A policy** that names the id. The templates in this folder are the
    canonical copies; the published installers are
@@ -33,18 +33,18 @@ still works without a store:
 
 ```bash
 # Linux — writes /etc/opt/{chrome,edge} and /etc/{chromium,brave} policies
-curl -fsSL https://zylra.aetherdz.cv/extension/install-linux.sh | bash
-curl -fsSL https://zylra.aetherdz.cv/extension/install-linux.sh | bash -s -- --remove
+curl -fsSL https://zylra.aether-dz.cv/extension/install-linux.sh | bash
+curl -fsSL https://zylra.aether-dz.cv/extension/install-linux.sh | bash -s -- --remove
 ```
 
 ```powershell
 # Windows — HKCU only, no administrator rights
-irm https://zylra.aetherdz.cv/extension/install-windows.ps1 | iex
+irm https://zylra.aether-dz.cv/extension/install-windows.ps1 | iex
 ```
 
 ```bash
 # macOS — writes and opens a configuration profile
-curl -fsSL https://zylra.aetherdz.cv/extension/install-macos.sh | bash
+curl -fsSL https://zylra.aether-dz.cv/extension/install-macos.sh | bash
 ```
 
 Firefox is the exception: a release build installs only a Mozilla-signed XPI,

@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use crate::ext_install::CHROME_EXTENSION_ID;
 
 /// Where the signed CRX and its update manifest are published.
-pub const UPDATE_URL: &str = "https://zylra.aetherdz.cv/extension/updates.xml";
+pub const UPDATE_URL: &str = "https://zylra.aether-dz.cv/extension/updates.xml";
 
 #[cfg_attr(any(target_os = "windows", target_os = "macos"), allow(dead_code))]
 const POLICY_FILE: &str = "zylra-extension.json";

@@ -98,7 +98,7 @@ describes common defaults.
 ## Screenshots
 
 Views of the app UI and extension popup. The website embeds the real React UI
-in demo mode at [zylra.aetherdz.cv](https://zylra.aetherdz.cv/#app).
+in demo mode at [zylra.aether-dz.cv](https://zylra.aether-dz.cv/#app).
 
 | Downloads — dark, English | Downloads — light, Arabic RTL |
 | :---: | :---: |
@@ -142,7 +142,7 @@ Grab the package for your platform from
 | macOS | `.dmg` | Open the disk image and drag Zylra to Applications |
 
 Releases also publish signed updater metadata (`latest.json`) and `SHA256SUMS`.
-The site in [`website/`](website) runs at [zylra.aetherdz.cv](https://zylra.aetherdz.cv/);
+The site in [`website/`](website) runs at [zylra.aether-dz.cv](https://zylra.aether-dz.cv/);
 a copy is deployed to GitHub Pages by `.github/workflows/pages.yml`.
 
 ### Browser extension

@@ -5,7 +5,7 @@ import type { Lang } from "./App";
    emits the tags for the prerendered HTML; `applyDocumentSeo` keeps the head
    in sync when the language is switched inside the single-page app. */
 
-export const SITE_URL = "https://zylra.aetherdz.cv";
+export const SITE_URL = "https://zylra.aether-dz.cv";
 export const SITE_NAME = "Zylra";
 export const REPO_URL = "https://github.com/Aetherdz/zylra";
 export const OG_IMAGE = `${SITE_URL}/readme/social.png`;

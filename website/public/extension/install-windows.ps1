@@ -10,7 +10,7 @@ param([switch]$Remove)
 
 $ErrorActionPreference = "Stop"
 $id  = "ddohmgenibpfpkokfihlndlbdmohchip"
-$url = "https://zylra.aetherdz.cv/extension/updates.xml"
+$url = "https://zylra.aether-dz.cv/extension/updates.xml"
 
 $roots = @(
   "HKCU:\Software\Policies\Google\Chrome\ExtensionSettings",

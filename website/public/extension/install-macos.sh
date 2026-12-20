@@ -14,7 +14,7 @@
 set -euo pipefail
 
 EXT_ID="ddohmgenibpfpkokfihlndlbdmohchip"
-UPDATE_URL="https://zylra.aetherdz.cv/extension/updates.xml"
+UPDATE_URL="https://zylra.aether-dz.cv/extension/updates.xml"
 PROFILE_ID="app.zylra.extension"
 OUT="${TMPDIR:-/tmp}/zylra-extension.mobileconfig"
 

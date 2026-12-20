@@ -1,0 +1,61 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "redirects": [
+    {
+      "source": "/(.*)",
+      "has": [
+        { "type": "host", "value": "zylra\\.aetherdz\\.cv" }
+      ],
+      "destination": "https://zylra.aether-dz.cv/$1",
+      "permanent": true
+    },
+    {
+      "source": "/(.*)",
+      "has": [
+        { "type": "host", "value": "zylra-app\\.vercel\\.app" }
+      ],
+      "destination": "https://zylra.aether-dz.cv/$1",
+      "permanent": true
+    },
+    {
+      "source": "/(.*)",
+      "has": [
+        { "type": "host", "value": "zylra-app-atheerium-dz\\.vercel\\.app" }
+      ],
+      "destination": "https://zylra.aether-dz.cv/$1",
+      "permanent": true
+    },
+    {
+      "source": "/(.*)",
+      "has": [
+        { "type": "host", "value": "zylra-app-git-main-atheerium-dz\\.vercel\\.app" }
+      ],
+      "destination": "https://zylra.aether-dz.cv/$1",
+      "permanent": true
+    },
+    {
+      "source": "/(.*)",
+      "has": [
+        { "type": "host", "value": "website-hazel-three-67\\.vercel\\.app" }
+      ],
+      "destination": "https://zylra.aether-dz.cv/$1",
+      "permanent": true
+    },
+    {
+      "source": "/(.*)",
+      "has": [
+        { "type": "host", "value": "website-atheerium-dz\\.vercel\\.app" }
+      ],
+      "destination": "https://zylra.aether-dz.cv/$1",
+      "permanent": true
+    },
+    {
+      "source": "/(.*)",
+      "has": [
+        { "type": "host", "value": "website-git-main-atheerium-dz\\.vercel\\.app" }
+      ],
+      "destination": "https://zylra.aether-dz.cv/$1",
+      "permanent": true
+    }
+  ]
+}

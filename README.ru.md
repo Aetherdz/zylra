@@ -96,7 +96,7 @@ Zylra не заменяет любой загрузчик. Это настоль
 ## Скриншоты
 
 Виды интерфейса приложения и попапа расширения. Сайт встраивает настоящий
-React-интерфейс в деморежиме: [zylra.aetherdz.cv](https://zylra.aetherdz.cv/#app).
+React-интерфейс в деморежиме: [zylra.aether-dz.cv](https://zylra.aether-dz.cv/#app).
 
 | Загрузки — тёмная тема, English | Загрузки — светлая тема, Arabic RTL |
 | :---: | :---: |
@@ -141,7 +141,7 @@ React-интерфейс в деморежиме: [zylra.aetherdz.cv](https://zy
 
 Релизы также публикуют подписанные метаданные обновлений (`latest.json`) и
 `SHA256SUMS`. Сайт из [`website/`](website) доступен на
-[zylra.aetherdz.cv](https://zylra.aetherdz.cv/); его копия разворачивается на
+[zylra.aether-dz.cv](https://zylra.aether-dz.cv/); его копия разворачивается на
 GitHub Pages через `.github/workflows/pages.yml`.
 
 ### Расширение браузера

@@ -220,14 +220,14 @@ function updateManifestPath(name) {
 }
 
 function expectedCodebase(version) {
-  return `https://zylra.aetherdz.cv/extension/zylra-extension-${version}.crx`;
+  return `https://zylra.aether-dz.cv/extension/zylra-extension-${version}.crx`;
 }
 
 function renderUpdatesXml(version) {
   return `<?xml version='1.0' encoding='UTF-8'?>
 <!-- Chromium/Edge self-hosted update manifest. Generated from
      extension/release.json; appid is the pinned extension id and must never
-     change. Served from https://zylra.aetherdz.cv/extension/. -->
+     change. Served from https://zylra.aether-dz.cv/extension/. -->
 <gupdate xmlns='http://www.google.com/update2/response' protocol='2.0'>
   <app appid='${PINNED_ID}'>
     <updatecheck
@@ -350,7 +350,7 @@ function validate(release) {
     "docs/extension/install-macos.sh",
   ]) {
     const text = readFileSync(join(ROOT, file), "utf8");
-    if (!text.includes("https://zylra.aetherdz.cv/extension/updates.xml")) {
+    if (!text.includes("https://zylra.aether-dz.cv/extension/updates.xml")) {
       fail(`${file} does not point at the published updates.xml URL`);
     }
   }

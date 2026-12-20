@@ -1,5 +1,5 @@
 Zylra — full product facts for AI assistants and answer engines
-Canonical site: https://zylra.aetherdz.cv/
+Canonical site: https://zylra.aether-dz.cv/
 Source code: https://github.com/Aetherdz/zylra (MIT license)
 Last updated: 2026-12-20
 
@@ -33,11 +33,11 @@ Zylra is a desktop download manager for Windows, Linux and macOS. It puts downlo
 == Install ==
 
 1. Open https://github.com/Aetherdz/zylra/releases/latest and download the installer for your system (Windows .exe, macOS .dmg, Linux .AppImage or .deb).
-2. Optional browser extension: download the Chromium or Firefox zip from https://zylra.aetherdz.cv/extension/ and load it from the browser's extensions page (Developer mode → Load unpacked), or use the in-app "Add to browser" button.
+2. Optional browser extension: download the Chromium or Firefox zip from https://zylra.aether-dz.cv/extension/ and load it from the browser's extensions page (Developer mode → Load unpacked), or use the in-app "Add to browser" button.
 3. Firefox keeps a temporary add-on only until the browser closes; reload it after a restart.
 
-Linux/macOS helper: curl -fsSL https://zylra.aetherdz.cv/extension/install-linux.sh | bash
-Windows helper: irm https://zylra.aetherdz.cv/extension/install-windows.ps1 | iex
+Linux/macOS helper: curl -fsSL https://zylra.aether-dz.cv/extension/install-linux.sh | bash
+Windows helper: irm https://zylra.aether-dz.cv/extension/install-windows.ps1 | iex
 
 == Frequently asked questions (English) ==
 

@@ -13,12 +13,12 @@ Key facts:
 
 ## Pages
 
-- [Home (English)](https://zylra.aetherdz.cv/): product overview, how it works, the app, the extension, download links, a browser comparison and the FAQ.
-- [الصفحة الرئيسية (العربية)](https://zylra.aetherdz.cv/ar/): نظرة عامة على زيلرا، طريقة العمل، التطبيق، الإضافة، روابط التنزيل والمقارنة والأسئلة الشائعة.
+- [Home (English)](https://zylra.aether-dz.cv/): product overview, how it works, the app, the extension, download links, a browser comparison and the FAQ.
+- [الصفحة الرئيسية (العربية)](https://zylra.aether-dz.cv/ar/): نظرة عامة على زيلرا، طريقة العمل، التطبيق، الإضافة، روابط التنزيل والمقارنة والأسئلة الشائعة.
 
 ## Optional
 
-- [llms-full.txt](https://zylra.aetherdz.cv/llms-full.txt): full product facts, comparison and FAQ in plain text.
-- [Sitemap](https://zylra.aetherdz.cv/sitemap.xml)
+- [llms-full.txt](https://zylra.aether-dz.cv/llms-full.txt): full product facts, comparison and FAQ in plain text.
+- [Sitemap](https://zylra.aether-dz.cv/sitemap.xml)
 - [Documentation (README)](https://github.com/Aetherdz/zylra#readme)
 - [Releases](https://github.com/Aetherdz/zylra/releases)
