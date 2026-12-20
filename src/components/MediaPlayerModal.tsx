@@ -25,6 +25,39 @@ const PREFS_KEY = "zylra-player-prefs";
 const POSITIONS_KEY = "zylra-player-positions";
 const MAX_POSITIONS = 200;
 
+/**
+ * Stops playback and asks the engine to drop the media resource, decoder
+ * sessions, buffered ranges and pending network requests. Removing the node
+ * alone can leave those alive until garbage collection.
+ */
+function releaseMediaElement(el: HTMLMediaElement | null) {
+  if (!el) return;
+  try {
+    el.pause();
+  } catch {
+    // The element may already be torn down by the engine.
+  }
+  try {
+    if (
+      typeof document !== "undefined" &&
+      document.pictureInPictureElement === el &&
+      typeof document.exitPictureInPicture === "function"
+    ) {
+      void document.exitPictureInPicture().catch(() => undefined);
+    }
+  } catch {
+    // Picture-in-picture is unavailable on this platform/webview.
+  }
+  try {
+    el.querySelectorAll("track").forEach((track) => track.removeAttribute("src"));
+    if (el instanceof HTMLVideoElement) el.removeAttribute("poster");
+    el.removeAttribute("src");
+    el.load();
+  } catch {
+    // A detached element has nothing left to release.
+  }
+}
+
 interface PlaybackPosition {
   t: number;
   d: number;
@@ -369,6 +402,26 @@ export function MediaPlayerModal({
     [],
   );
 
+  const releaseCurrentMedia = useCallback(() => {
+    const el = mediaRef.current;
+    if (!el) return;
+    const time = el.currentTime;
+    const total = el.duration;
+    lastPlaybackRef.current = { time, duration: total };
+    persistPosition(mediaKeyRef.current, time, total);
+    mediaRef.current = null;
+    releaseMediaElement(el);
+  }, [persistPosition]);
+
+  const closePlayer = useCallback(() => {
+    releaseCurrentMedia();
+    const shell = shellRef.current;
+    if (shell && typeof document !== "undefined" && document.fullscreenElement === shell) {
+      void document.exitFullscreen().catch(() => undefined);
+    }
+    onClose();
+  }, [onClose, releaseCurrentMedia]);
+
   // A new file starts from a clean slate even if the modal is reused.
   const previousUrlRef = useRef(media.url);
   useEffect(() => {
@@ -406,6 +459,19 @@ export function MediaPlayerModal({
       flush();
     };
   }, [persistPosition]);
+
+  // The decoder and buffered stream must be released explicitly: unmounting
+  // the node alone can keep them alive until garbage collection. React
+  // StrictMode replays cleanups while the node is still connected, so only
+  // detached elements are released here; closing the modal releases the live
+  // element synchronously before the parent removes it.
+  useEffect(() => {
+    const el = mediaRef.current;
+    if (!el) return;
+    return () => {
+      if (!el.isConnected) releaseMediaElement(el);
+    };
+  }, [media.url, media.isAudio, errored]);
 
   // Sidecar subtitle tracks become WebVTT blob URLs bound to the video element.
   useEffect(() => {
@@ -532,7 +598,7 @@ export function MediaPlayerModal({
           void document.exitFullscreen().catch(() => undefined);
           return;
         }
-        onClose();
+        closePlayer();
         return;
       }
       const target = event.target as HTMLElement | null;
@@ -606,9 +672,9 @@ export function MediaPlayerModal({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    closePlayer,
     cycleSpeed,
     muted,
-    onClose,
     seekBy,
     seekToFraction,
     toggleFullscreen,
@@ -719,7 +785,7 @@ export function MediaPlayerModal({
       aria-modal="true"
       aria-label={heading}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget) closePlayer();
       }}
     >
       <div
@@ -805,7 +871,7 @@ export function MediaPlayerModal({
             <button
               type="button"
               className="icon-button"
-              onClick={onClose}
+              onClick={closePlayer}
               aria-label={t("close")}
             >
               ×
@@ -859,6 +925,7 @@ export function MediaPlayerModal({
                 </span>
               </div>
               <audio
+                key={media.url}
                 ref={(node) => {
                   mediaRef.current = node;
                 }}
@@ -980,6 +1047,7 @@ export function MediaPlayerModal({
             </div>
           ) : (
             <video
+              key={media.url}
               ref={(node) => {
                 mediaRef.current = node;
               }}

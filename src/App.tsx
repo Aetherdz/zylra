@@ -1298,6 +1298,7 @@ export default function App() {
 
       {playingMedia && (
         <MediaPlayerModal
+          key={playingMedia.url}
           t={t}
           media={playingMedia}
           onClose={() => setPlayingMedia(null)}
