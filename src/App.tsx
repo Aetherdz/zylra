@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   isTauri,
@@ -6,6 +6,7 @@ import {
   listenArchiveChanged,
   listenArchiveProgress,
   listenHistoryChanged,
+  listenPlayerRemuxProgress,
   listenPlaylistDuplicates,
   listenQueueChanged,
   listenToolsUpdated,
@@ -113,12 +114,20 @@ function normalizeAccent(value: string | null): Accent {
 const storedAccent = (): Accent =>
   normalizeAccent(window.localStorage.getItem("zylra-accent"));
 
-const storedTheme = (): Theme => {
-  const value = window.localStorage.getItem("zylra-theme");
-  return value === "light" || value === "dark" || value === "system"
-    ? value
-    : "light";
+const prefersDarkScheme = (): boolean =>
+  typeof window.matchMedia === "function" &&
+  window.matchMedia("(prefers-color-scheme: dark)").matches;
+
+/** Resolves legacy "system" values to the concrete light or dark theme so
+    the two-button theme control always has a visible selection. */
+const normalizeTheme = (value: string | null | undefined): Theme => {
+  if (value === "dark" || value === "light") return value;
+  if (value === "system") return prefersDarkScheme() ? "dark" : "light";
+  return "light";
 };
+
+const storedTheme = (): Theme =>
+  normalizeTheme(window.localStorage.getItem("zylra-theme"));
 
 const storedDensity = (): Density => {
   const value = window.localStorage.getItem("zylra-density");
@@ -395,6 +404,12 @@ export default function App() {
   const [toast, setToast] = useState<ToastState | null>(null);
   const [pendingUpdate, setPendingUpdate] = useState<AppUpdateInfo | null>(null);
   const [playingMedia, setPlayingMedia] = useState<MediaStreamInfo | null>(null);
+  const [preparingMedia, setPreparingMedia] = useState<{
+    kind: "queue" | "history";
+    id: number;
+    percent: number | null;
+  } | null>(null);
+  const prepareRequestRef = useRef(0);
   const [ready, setReady] = useState(false);
   const [accent, setAccent] = useState<Accent>(storedAccent);
   const [theme, setTheme] = useState<Theme>(storedTheme);
@@ -504,11 +519,13 @@ export default function App() {
       try {
         const loaded = await api.getSettings();
         if (cancelled) return;
-        setSettings(loaded);
-        setLanguage(loaded.language);
-        setAccent(loaded.accent);
-        setTheme(loaded.theme);
-        setDensity(loaded.density);
+        const resolvedTheme = normalizeTheme(loaded.theme);
+        const normalized = { ...loaded, theme: resolvedTheme };
+        setSettings(normalized);
+        setLanguage(normalized.language);
+        setAccent(normalized.accent);
+        setTheme(resolvedTheme);
+        setDensity(normalized.density);
         await refreshAll();
         if (loaded.autoCheckAppUpdates) {
           void api
@@ -543,6 +560,7 @@ export default function App() {
     let unlistenArchive: (() => void) | undefined;
     let unlistenArchiveProgress: (() => void) | undefined;
     let unlistenPlaylistDuplicates: (() => void) | undefined;
+    let unlistenRemuxProgress: (() => void) | undefined;
     let disposed = false;
     void listenQueueChanged(() => {
       // Queue mutations only affect the queue and totals; refetching the whole
@@ -631,6 +649,16 @@ export default function App() {
       if (disposed) fn();
       else unlistenPlaylistDuplicates = fn;
     });
+    void listenPlayerRemuxProgress((payload) => {
+      setPreparingMedia((current) =>
+        current && current.kind === payload.kind && current.id === payload.id
+          ? { ...current, percent: payload.percent }
+          : current,
+      );
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlistenRemuxProgress = fn;
+    });
     return () => {
       disposed = true;
       unlistenQueue?.();
@@ -640,6 +668,7 @@ export default function App() {
       unlistenArchive?.();
       unlistenArchiveProgress?.();
       unlistenPlaylistDuplicates?.();
+      unlistenRemuxProgress?.();
     };
   }, [refreshQueue, refreshHistory, refreshTelemetry, refreshArchives, language, notify]);
 
@@ -746,15 +775,44 @@ export default function App() {
   const openPlayer = useCallback(
     async (kind: "queue" | "history", id: number) => {
       if (!isTauri) return;
+      const request = prepareRequestRef.current + 1;
+      prepareRequestRef.current = request;
+      setPreparingMedia({ kind, id, percent: null });
       try {
         const info = await api.prepareMediaPlayback(kind, id);
+        if (prepareRequestRef.current !== request) return;
+        setPreparingMedia(null);
         setPlayingMedia(info);
       } catch (error) {
+        if (prepareRequestRef.current !== request) return;
+        setPreparingMedia(null);
         notify("error", errorMessage(t, error));
       }
     },
     [notify, t],
   );
+
+  const cancelPreparingMedia = useCallback(() => {
+    if (preparingMedia) {
+      void api
+        .cancelMediaPreparation(preparingMedia.kind, preparingMedia.id)
+        .catch(() => undefined);
+    }
+    prepareRequestRef.current += 1;
+    setPreparingMedia(null);
+  }, [preparingMedia]);
+
+  useEffect(() => {
+    if (!preparingMedia) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        cancelPreparingMedia();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [preparingMedia, cancelPreparingMedia]);
 
   const activeCount =
     queue.filter((item) => item.status === "downloading").length;
@@ -789,6 +847,10 @@ export default function App() {
     settings: { title: t("navSettings"), subtitle: t("settingsSubtitle") },
   };
 
+  // While the prepare or player overlay is open it owns the keyboard
+  // (Escape, playback shortcuts); don't switch tabs or open dialogs behind it.
+  const playerOverlayOpen = playingMedia !== null || preparingMedia !== null;
+
   // Global shortcuts. Typing in a field always wins, so the composer never
   // loses keystrokes to a hotkey.
   useEffect(() => {
@@ -805,6 +867,7 @@ export default function App() {
     }
 
     function onKeyDown(event: KeyboardEvent) {
+      if (playerOverlayOpen) return;
       const mod = event.ctrlKey || event.metaKey;
 
       if (mod && !event.shiftKey) {
@@ -863,7 +926,7 @@ export default function App() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [refreshAll]);
+  }, [refreshAll, playerOverlayOpen]);
 
   return (
     <div className="app-shell">
@@ -993,34 +1056,17 @@ export default function App() {
               role="group"
               aria-label={t("themeLabel")}
             >
-              {(["light", "dark", "system"] as Theme[]).map((value) => (
+              {(["light", "dark"] as Theme[]).map((value) => (
                 <button
                   key={value}
                   type="button"
                   className={theme === value ? "active" : ""}
                   onClick={() => void saveSettings({ ...settings, theme: value })}
                   aria-pressed={theme === value}
-                  aria-label={t(
-                    value === "dark"
-                      ? "themeDark"
-                      : value === "light"
-                        ? "themeLight"
-                        : "themeSystem",
-                  )}
-                  title={t(
-                    value === "dark"
-                      ? "themeDark"
-                      : value === "light"
-                        ? "themeLight"
-                        : "themeSystem",
-                  )}
+                  aria-label={t(value === "dark" ? "themeDark" : "themeLight")}
+                  title={t(value === "dark" ? "themeDark" : "themeLight")}
                 >
-                  <Icon
-                    name={
-                      value === "dark" ? "moon" : value === "light" ? "sun" : "monitor"
-                    }
-                    size={16}
-                  />
+                  <Icon name={value === "dark" ? "moon" : "sun"} size={16} />
                 </button>
               ))}
             </div>
@@ -1147,6 +1193,8 @@ export default function App() {
             onChanged={() => void refreshAll()}
             onPlay={(id) => void openPlayer("queue", id)}
             onSaveSettings={(next) => saveSettings(next)}
+            queueFilter={queueFilter}
+            onQueueFilterChange={setQueueFilter}
             notify={notify}
           />
         ) : tab === "history" ? (
@@ -1215,6 +1263,37 @@ export default function App() {
           onClose={() => setPendingUpdate(null)}
           notify={notify}
         />
+      )}
+
+      {preparingMedia && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t("playerPreparing")}
+        >
+          <div className="modal player-prepare-modal">
+            <div className="player-prepare-body">
+              <span className="player-spinner" aria-hidden="true" />
+              <strong>{t("playerPreparing")}</strong>
+              <span className="muted small">
+                {preparingMedia.percent === null
+                  ? t("playerPreparingHint")
+                  : `${preparingMedia.percent}%`}
+              </span>
+              <div className="player-prepare-bar" aria-hidden="true">
+                <span style={{ width: `${preparingMedia.percent ?? 0}%` }} />
+              </div>
+              <button
+                type="button"
+                className="btn ghost small"
+                onClick={cancelPreparingMedia}
+              >
+                {t("cancel")}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {playingMedia && (

@@ -1,14 +1,35 @@
 //! Authenticated loopback HTTP range streaming + optional FFmpeg remux helper
 //! for Zylra's built-in Rust media player.
 
+use std::collections::{BTreeMap, HashMap};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
+use crate::ext_bridge::token_matches;
+use crate::models::SubtitleTrack;
 use crate::ytdlp;
-use crate::AppState;
+use crate::{AppState, ChildHandle};
+
+/// Remuxed copies are reproducible, so the cache is capped and evicted oldest-first.
+pub const PLAYBACK_CACHE_LIMIT_BYTES: u64 = 512 * 1024 * 1024;
+/// A conversion can be long, but a process that stops reporting progress for this
+/// long is treated as stuck and killed.
+const REMUX_STALL_TIMEOUT: Duration = Duration::from_secs(120);
+/// ffprobe only reads local headers; a probe that runs longer is treated as stuck.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
+/// Working files older than this were left behind by a crash and are swept.
+const STALE_REMUX_TEMP_AGE: Duration = Duration::from_secs(60 * 60);
+const STREAM_BUFFER_BYTES: usize = 256 * 1024;
+const MAX_SUBTITLE_BYTES: u64 = 1024 * 1024;
+const MAX_SUBTITLE_TRACKS: usize = 8;
 
 pub fn mime_for_path(path: &Path) -> (&'static str, bool) {
     let ext = path
@@ -21,8 +42,13 @@ pub fn mime_for_path(path: &Path) -> (&'static str, bool) {
         "webm" => ("video/webm", false),
         "mov" => ("video/quicktime", false),
         "mkv" => ("video/x-matroska", false),
+        "avi" => ("video/x-msvideo", false),
+        "flv" => ("video/x-flv", false),
+        "ts" => ("video/mp2t", false),
+        "wmv" => ("video/x-ms-wmv", false),
         "mp3" => ("audio/mpeg", true),
-        "m4a" | "aac" => ("audio/mp4", true),
+        "m4a" | "m4b" => ("audio/mp4", true),
+        "aac" => ("audio/aac", true),
         "ogg" | "oga" => ("audio/ogg", true),
         "opus" => ("audio/opus", true),
         "flac" => ("audio/flac", true),
@@ -50,6 +76,7 @@ pub fn is_playable_extension(path: &Path) -> bool {
             | "ts"
             | "mp3"
             | "m4a"
+            | "m4b"
             | "aac"
             | "ogg"
             | "opus"
@@ -73,61 +100,439 @@ pub fn remux_cache_path(app_data_dir: &Path, kind: &str, id: i64) -> PathBuf {
         .join(format!("{kind}-{id}.mp4"))
 }
 
-pub fn prepare_remux_if_needed(
+/// Per-attempt working file. It keeps the `.mp4` suffix so ffmpeg selects the
+/// MP4 muxer, and the unique suffix keeps a cancelled run from deleting the
+/// temp file of an immediate retry for the same item.
+fn temp_cache_path(cached: &Path) -> PathBuf {
+    static ATTEMPT: AtomicU64 = AtomicU64::new(0);
+    let attempt = ATTEMPT.fetch_add(1, Ordering::Relaxed);
+    let name = cached
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or("media.mp4");
+    cached.with_file_name(format!("{name}.part-{}-{attempt}.mp4", std::process::id()))
+}
+
+/// Final cache files are named `queue-<id>.mp4` or `history-<id>.mp4`; anything
+/// with `.part-` is an in-progress conversion and is never evicted.
+fn is_final_cache_file(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
+        return false;
+    };
+    if !name.ends_with(".mp4") || name.contains(".part-") {
+        return false;
+    }
+    ["queue-", "history-"].iter().any(|prefix| {
+        name.strip_prefix(prefix)
+            .map(|rest| {
+                let stem = rest.trim_end_matches(".mp4");
+                !stem.is_empty() && stem.chars().all(|ch| ch.is_ascii_digit())
+            })
+            .unwrap_or(false)
+    })
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct RemuxPlan {
+    has_video: bool,
+    copy_video: bool,
+    has_audio: bool,
+    copy_audio: bool,
+    aac_adtstoasc: bool,
+}
+
+impl RemuxPlan {
+    /// Fallback when ffprobe is not available: keep the previous behaviour of
+    /// copying the video and re-encoding audio to AAC.
+    fn legacy() -> Self {
+        Self {
+            has_video: true,
+            copy_video: true,
+            has_audio: true,
+            copy_audio: false,
+            aac_adtstoasc: false,
+        }
+    }
+}
+
+fn plan_remux(video_codec: Option<&str>, audio_codec: Option<&str>, extension: &str) -> RemuxPlan {
+    let has_video = video_codec.is_some();
+    let has_audio = audio_codec.is_some();
+    // H.264 plays everywhere the webview goes; other codecs (HEVC, VP9, AV1,
+    // MPEG-4, WMV) are not decodable in every WebView, so transcode them once
+    // into H.264 instead of handing the webview an unplayable file.
+    let copy_video = matches!(video_codec, Some("h264"));
+    let copy_audio = matches!(audio_codec, Some("aac"));
+    RemuxPlan {
+        has_video,
+        copy_video,
+        has_audio,
+        copy_audio,
+        aac_adtstoasc: copy_audio && extension == "ts",
+    }
+}
+
+fn remux_args(source: &Path, output: &Path, plan: &RemuxPlan) -> Vec<String> {
+    let mut args: Vec<String> = vec![
+        "-y".into(),
+        "-hide_banner".into(),
+        "-nostats".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-progress".into(),
+        "pipe:1".into(),
+        "-i".into(),
+        source.to_string_lossy().into_owned(),
+        "-map".into(),
+        "0:v:0?".into(),
+        "-map".into(),
+        "0:a:0?".into(),
+        "-sn".into(),
+    ];
+    if !plan.has_video {
+        args.push("-vn".into());
+    } else if plan.copy_video {
+        args.extend(["-c:v".into(), "copy".into()]);
+    } else {
+        args.extend([
+            "-c:v".into(),
+            "libx264".into(),
+            "-preset".into(),
+            "veryfast".into(),
+            "-crf".into(),
+            "23".into(),
+            "-pix_fmt".into(),
+            "yuv420p".into(),
+        ]);
+    }
+    if !plan.has_audio {
+        args.push("-an".into());
+    } else if plan.copy_audio {
+        args.extend(["-c:a".into(), "copy".into()]);
+        if plan.aac_adtstoasc {
+            args.extend(["-bsf:a".into(), "aac_adtstoasc".into()]);
+        }
+    } else {
+        args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "192k".into()]);
+    }
+    args.extend([
+        "-movflags".into(),
+        "+faststart".into(),
+        output.to_string_lossy().into_owned(),
+    ]);
+    args
+}
+
+fn ffprobe_for(ffmpeg: &Path) -> PathBuf {
+    let name = if cfg!(windows) {
+        "ffprobe.exe"
+    } else {
+        "ffprobe"
+    };
+    let sibling = ffmpeg.with_file_name(name);
+    if sibling.is_file() {
+        sibling
+    } else {
+        PathBuf::from(name)
+    }
+}
+
+fn probe_stream_codec(ffprobe: &Path, source: &Path, selector: &str) -> Option<Option<String>> {
+    let args = vec![
+        "-v".to_string(),
+        "error".to_string(),
+        "-select_streams".to_string(),
+        selector.to_string(),
+        "-show_entries".to_string(),
+        "stream=codec_name".to_string(),
+        "-of".to_string(),
+        "default=noprint_wrappers=1:nokey=1".to_string(),
+        source.to_string_lossy().into_owned(),
+    ];
+    let output = ytdlp::run_with_timeout(ffprobe, &args, PROBE_TIMEOUT)?;
+    if !output.status.success() {
+        return None;
+    }
+    let codec = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(|line| line.trim().to_ascii_lowercase())
+        .find(|line| !line.is_empty());
+    Some(codec)
+}
+
+fn probe_codecs(ffprobe: &Path, source: &Path) -> Option<(Option<String>, Option<String>)> {
+    let video = probe_stream_codec(ffprobe, source, "v:0");
+    let audio = probe_stream_codec(ffprobe, source, "a:0");
+    if video.is_none() && audio.is_none() {
+        return None;
+    }
+    Some((video.flatten(), audio.flatten()))
+}
+
+fn probe_duration(ffprobe: &Path, source: &Path) -> Option<f64> {
+    let args = vec![
+        "-v".to_string(),
+        "error".to_string(),
+        "-show_entries".to_string(),
+        "format=duration".to_string(),
+        "-of".to_string(),
+        "default=noprint_wrappers=1:nokey=1".to_string(),
+        source.to_string_lossy().into_owned(),
+    ];
+    let output = ytdlp::run_with_timeout(ffprobe, &args, PROBE_TIMEOUT)?;
+    if !output.status.success() {
+        return None;
+    }
+    let value: f64 = String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse()
+        .ok()?;
+    if value.is_finite() && value > 0.0 {
+        Some(value)
+    } else {
+        None
+    }
+}
+
+fn parse_progress_us(line: &str) -> Option<u64> {
+    let (key, value) = line.trim().split_once('=')?;
+    // ffmpeg reports both keys in microseconds, including the legacy out_time_ms.
+    if key == "out_time_us" || key == "out_time_ms" {
+        value.trim().parse::<u64>().ok()
+    } else {
+        None
+    }
+}
+
+fn progress_percent(out_time_us: u64, duration_secs: Option<f64>) -> Option<u8> {
+    let duration = duration_secs?;
+    if duration <= 0.0 || !duration.is_finite() {
+        return None;
+    }
+    let percent = ((out_time_us as f64 / 1_000_000.0) / duration * 100.0).floor();
+    Some(percent.clamp(0.0, 99.0) as u8)
+}
+
+fn cache_is_current(cached: &Path, source: &Path) -> bool {
+    let Ok(metadata) = std::fs::metadata(cached) else {
+        return false;
+    };
+    if !metadata.is_file() || metadata.len() == 0 {
+        return false;
+    }
+    let (Ok(cached_modified), Ok(source_modified)) = (
+        metadata.modified(),
+        std::fs::metadata(source).and_then(|entry| entry.modified()),
+    ) else {
+        return true;
+    };
+    cached_modified + Duration::from_secs(1) >= source_modified
+}
+
+fn cancellation_requested(cancel: Option<&AtomicBool>) -> bool {
+    cancel
+        .map(|flag| flag.load(Ordering::Relaxed))
+        .unwrap_or(false)
+}
+
+pub fn prepare_remux_if_needed<F: FnMut(Option<u8>)>(
     app_data_dir: &Path,
     kind: &str,
     id: i64,
     source: &Path,
+    cancel: Option<&AtomicBool>,
+    children: Option<&Arc<Mutex<HashMap<String, ChildHandle>>>>,
+    mut on_progress: F,
 ) -> (PathBuf, bool) {
     if !needs_remux(source) {
         return (source.to_path_buf(), false);
     }
     let cached = remux_cache_path(app_data_dir, kind, id);
-    if cached.is_file() {
+    if cache_is_current(&cached, source) {
         return (cached, true);
+    }
+    if cached.is_file() {
+        let _ = std::fs::remove_file(&cached);
     }
     let Some(ffmpeg) = ytdlp::resolve_ffmpeg(app_data_dir) else {
         return (source.to_path_buf(), false);
     };
+    if cancellation_requested(cancel) {
+        return (source.to_path_buf(), false);
+    }
     if let Some(parent) = cached.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let temp = cached.with_extension("mp4.part");
-    let status = ytdlp::hidden_command(&ffmpeg)
-        .args([
-            "-y",
-            "-loglevel",
-            "error",
-            "-i",
-            &source.to_string_lossy(),
-            "-c:v",
-            "copy",
-            "-c:a",
-            "aac",
-            "-movflags",
-            "+faststart",
-            &temp.to_string_lossy(),
-        ])
-        .status();
-    match status {
-        Ok(exit) if exit.success() && temp.is_file() => {
-            if std::fs::rename(&temp, &cached).is_ok() {
-                enforce_cache_limit(app_data_dir, 2 * 1024 * 1024 * 1024);
-                return (cached, true);
-            }
-        }
-        _ => {
-            let _ = std::fs::remove_file(&temp);
+    cleanup_stale_remux_parts(&app_data_dir.join("playback-cache"));
+    let extension = source
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let ffprobe = ffprobe_for(&ffmpeg);
+    let plan = match probe_codecs(&ffprobe, source) {
+        Some((video, audio)) => plan_remux(video.as_deref(), audio.as_deref(), &extension),
+        None => RemuxPlan::legacy(),
+    };
+    if cancellation_requested(cancel) {
+        return (source.to_path_buf(), false);
+    }
+    if !plan.has_video && !plan.has_audio {
+        return (source.to_path_buf(), false);
+    }
+    let duration = probe_duration(&ffprobe, source);
+    if cancellation_requested(cancel) {
+        return (source.to_path_buf(), false);
+    }
+    let temp = temp_cache_path(&cached);
+    let args = remux_args(source, &temp, &plan);
+    on_progress(None);
+
+    let child = match ytdlp::hidden_command(&ffmpeg)
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(_) => return (source.to_path_buf(), false),
+    };
+    let handle: ChildHandle = Arc::new(Mutex::new(child));
+    let tracker_key = format!("{kind}:{id}");
+    if let Some(registry) = children {
+        if let Ok(mut map) = registry.lock() {
+            map.insert(tracker_key.clone(), handle.clone());
         }
     }
+    let (tx, rx) = mpsc::channel::<String>();
+    let stdout = handle.lock().ok().and_then(|mut child| child.stdout.take());
+    if let Some(stdout) = stdout {
+        std::thread::spawn(move || {
+            let reader = BufReader::new(stdout);
+            for line in reader.lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+
+    let mut last_activity = Instant::now();
+    let mut last_percent: Option<u8> = None;
+    let mut succeeded = false;
+    let mut cancelled = false;
+    loop {
+        if cancellation_requested(cancel) {
+            cancelled = true;
+            break;
+        }
+        while let Ok(line) = rx.try_recv() {
+            last_activity = Instant::now();
+            if let Some(percent) =
+                parse_progress_us(&line).and_then(|us| progress_percent(us, duration))
+            {
+                if last_percent != Some(percent) {
+                    last_percent = Some(percent);
+                    on_progress(Some(percent));
+                }
+            }
+        }
+        let waited = match handle.lock() {
+            Ok(mut child) => child.try_wait(),
+            Err(_) => break,
+        };
+        match waited {
+            Ok(Some(status)) => {
+                succeeded = status.success();
+                break;
+            }
+            Ok(None) => {}
+            Err(_) => break,
+        }
+        if last_activity.elapsed() >= REMUX_STALL_TIMEOUT {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(80));
+    }
+    if let Some(registry) = children {
+        if let Ok(mut map) = registry.lock() {
+            map.remove(&tracker_key);
+        }
+    }
+    if !succeeded {
+        stop_remux_child(&handle);
+    }
+
+    let ready = !cancelled
+        && succeeded
+        && std::fs::metadata(&temp)
+            .map(|entry| entry.is_file() && entry.len() > 0)
+            .unwrap_or(false);
+    if ready && std::fs::rename(&temp, &cached).is_ok() {
+        enforce_cache_limit(app_data_dir, PLAYBACK_CACHE_LIMIT_BYTES, Some(&cached));
+        on_progress(Some(100));
+        return (cached, true);
+    }
+    let _ = std::fs::remove_file(&temp);
     (source.to_path_buf(), false)
+}
+
+fn stop_remux_child(handle: &ChildHandle) {
+    if let Ok(mut child) = handle.lock() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+/// Kills every in-flight remux child when the app quits.
+pub fn kill_all_children(children: &Arc<Mutex<HashMap<String, ChildHandle>>>) {
+    let handles: Vec<ChildHandle> = children
+        .lock()
+        .map(|map| map.values().cloned().collect())
+        .unwrap_or_default();
+    for handle in handles {
+        stop_remux_child(&handle);
+    }
+}
+
+/// Removes `.part-*` working files left behind by a killed process.
+fn cleanup_stale_remux_parts(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.contains(".part-") {
+            continue;
+        }
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        let stale = metadata
+            .modified()
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age >= STALE_REMUX_TEMP_AGE);
+        if stale && metadata.is_file() {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Removes the remuxed playback copies that belong to one queue/history item.
 pub fn clear_cached_item(app_data_dir: &Path, id: i64) {
     let dir = app_data_dir.join("playback-cache");
-    for kind in ["queue", "history"] {
-        let _ = std::fs::remove_file(dir.join(format!("{kind}-{id}.mp4")));
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        for kind in ["queue", "history"] {
+            if name.starts_with(&format!("{kind}-{id}.mp4")) {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
     }
 }
 
@@ -146,9 +551,28 @@ pub fn clear_cached_kind(app_data_dir: &Path, kind: &str) {
     }
 }
 
+/// Removes every cached playback file and returns how many bytes were freed.
+pub fn clear_cache(app_data_dir: &Path) -> u64 {
+    let dir = app_data_dir.join("playback-cache");
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return 0;
+    };
+    let mut freed = 0_u64;
+    for entry in entries.flatten() {
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        if metadata.is_file() && std::fs::remove_file(entry.path()).is_ok() {
+            freed = freed.saturating_add(metadata.len());
+        }
+    }
+    freed
+}
+
 /// Keeps the playback cache under `limit_bytes`, evicting the oldest files
-/// first. Remuxed copies are reproducible, so eviction is always safe.
-pub fn enforce_cache_limit(app_data_dir: &Path, limit_bytes: u64) {
+/// first. Remuxed copies are reproducible, so eviction is always safe; the
+/// copy that was just produced is never evicted by its own run.
+pub fn enforce_cache_limit(app_data_dir: &Path, limit_bytes: u64, protect: Option<&Path>) {
     let dir = app_data_dir.join("playback-cache");
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return;
@@ -157,10 +581,11 @@ pub fn enforce_cache_limit(app_data_dir: &Path, limit_bytes: u64) {
         .flatten()
         .filter_map(|entry| {
             let path = entry.path();
+            if !is_final_cache_file(&path) {
+                return None;
+            }
             let metadata = entry.metadata().ok()?;
-            if !metadata.is_file()
-                || path.extension().and_then(|value| value.to_str()) != Some("mp4")
-            {
+            if !metadata.is_file() {
                 return None;
             }
             Some((metadata.modified().ok()?, metadata.len(), path))
@@ -175,10 +600,191 @@ pub fn enforce_cache_limit(app_data_dir: &Path, limit_bytes: u64) {
         if total <= limit_bytes {
             break;
         }
+        if protect.is_some_and(|keep| keep == path) {
+            continue;
+        }
         if std::fs::remove_file(&path).is_ok() {
             total = total.saturating_sub(size);
         }
     }
+}
+
+/// Finds sidecar subtitle files next to a video (`movie.en.vtt`, `movie.ar.srt`)
+/// and converts them to WebVTT so the player can attach them as text tracks.
+pub fn discover_subtitles(source: &Path) -> Vec<SubtitleTrack> {
+    let Some(parent) = source.parent() else {
+        return Vec::new();
+    };
+    let Some(stem) = source.file_stem().and_then(|value| value.to_str()) else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return Vec::new();
+    };
+    let prefix = format!("{stem}.");
+    let mut found: BTreeMap<String, (u8, String, String, PathBuf)> = BTreeMap::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        // Do not follow symlinks: a sidecar must be a regular file in the
+        // download folder, not a link to an arbitrary readable file.
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !meta.file_type().is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
+            continue;
+        };
+        if !name.starts_with(&prefix) {
+            continue;
+        }
+        let extension = path
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let rank = match extension.as_str() {
+            "vtt" => 0_u8,
+            "srt" => 1_u8,
+            _ => continue,
+        };
+        let file_stem = path
+            .file_stem()
+            .and_then(|value| value.to_str())
+            .unwrap_or("");
+        let raw_label = if file_stem == stem {
+            String::new()
+        } else if let Some(rest) = file_stem.strip_prefix(&prefix) {
+            rest.trim().to_string()
+        } else {
+            continue;
+        };
+        let label = if raw_label.is_empty() {
+            "Default".to_string()
+        } else {
+            raw_label.clone()
+        };
+        let language = if raw_label.is_empty() {
+            "und".to_string()
+        } else {
+            let base = raw_label
+                .split('.')
+                .next()
+                .unwrap_or("")
+                .chars()
+                .filter(|value| value.is_ascii_alphanumeric() || *value == '-')
+                .collect::<String>();
+            if base.is_empty() {
+                "und".to_string()
+            } else {
+                base
+            }
+        };
+        let key = label.to_ascii_lowercase();
+        let replace = match found.get(&key) {
+            Some((existing, ..)) => rank < *existing,
+            None => true,
+        };
+        if replace {
+            found.insert(key, (rank, label, language, path));
+        }
+    }
+    let mut tracks = Vec::new();
+    for (_, (_, label, language, path)) in found.into_iter().take(MAX_SUBTITLE_TRACKS) {
+        let Ok(metadata) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !metadata.file_type().is_file()
+            || metadata.len() == 0
+            || metadata.len() > MAX_SUBTITLE_BYTES
+        {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        let text = decode_subtitle_bytes(&bytes);
+        let text = text.trim_start_matches('\u{feff}');
+        let extension = path
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let vtt = if extension == "srt" {
+            srt_to_vtt(text)
+        } else if text.trim_start().starts_with("WEBVTT") {
+            text.to_string()
+        } else {
+            format!("WEBVTT\n\n{text}")
+        };
+        tracks.push(SubtitleTrack {
+            label,
+            language,
+            vtt,
+        });
+    }
+    tracks
+}
+
+/// Decodes UTF-8 (with optional BOM) and BOM-marked UTF-16 subtitle files.
+fn decode_subtitle_bytes(bytes: &[u8]) -> String {
+    if bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE {
+        let units: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
+        return String::from_utf16_lossy(&units);
+    }
+    if bytes.len() >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF {
+        let units: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+            .collect();
+        return String::from_utf16_lossy(&units);
+    }
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// Converts SubRip (.srt) cues to a WebVTT track: drops cue numbers and
+/// replaces the comma decimal separator in timing lines.
+pub fn srt_to_vtt(input: &str) -> String {
+    let normalized = input
+        .strip_prefix('\u{feff}')
+        .unwrap_or(input)
+        .replace("\r\n", "\n")
+        .replace('\r', "\n");
+    if normalized.trim_start().starts_with("WEBVTT") {
+        return normalized;
+    }
+    let mut blocks: Vec<Vec<&str>> = Vec::new();
+    let mut current: Vec<&str> = Vec::new();
+    for line in normalized.lines() {
+        if line.trim().is_empty() {
+            if !current.is_empty() {
+                blocks.push(std::mem::take(&mut current));
+            }
+        } else {
+            current.push(line.trim_end());
+        }
+    }
+    if !current.is_empty() {
+        blocks.push(current);
+    }
+    let mut output = String::from("WEBVTT\n\n");
+    for lines in blocks {
+        let Some(timing_index) = lines.iter().position(|line| line.contains("-->")) else {
+            continue;
+        };
+        output.push_str(lines[timing_index].replace(',', ".").trim());
+        output.push('\n');
+        for line in &lines[timing_index + 1..] {
+            output.push_str(line);
+            output.push('\n');
+        }
+        output.push('\n');
+    }
+    output
 }
 
 pub fn parse_byte_range(header: &str, total: u64) -> Option<(u64, u64)> {
@@ -233,7 +839,7 @@ pub async fn serve_media_stream(
         }
     }
 
-    if token != expected_token {
+    if !token_matches(expected_token, &token) {
         let _ = stream
             .write_all(
                 b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
@@ -251,22 +857,34 @@ pub async fn serve_media_stream(
         return;
     }
 
-    let Ok(Some((_, raw_path))) = state.db.get_playable_item(&kind, id) else {
+    let Ok(Some((_, raw_path, _))) = state.db.get_playable_item(&kind, id) else {
         let _ = stream
             .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
             .await;
         return;
     };
 
-    let mut path = PathBuf::from(&raw_path);
+    let raw = PathBuf::from(&raw_path);
+    let mut path = raw.clone();
     if remux {
         let cached = remux_cache_path(&state.app_data_dir, &kind, id);
-        if cached.is_file() {
+        if cache_is_current(&cached, &raw) {
             path = cached;
+        } else {
+            // The prepared copy is gone or stale (evicted or cache cleared
+            // mid-playback). Serving the original container here would
+            // mislabel the stream, so report it missing and let the UI
+            // prepare the item again.
+            let _ = stream
+                .write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await;
+            return;
         }
     }
 
-    if !path.is_file() {
+    if !path.is_file() || !is_playable_extension(&path) {
         let _ = stream
             .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
             .await;
@@ -275,7 +893,9 @@ pub async fn serve_media_stream(
 
     let Ok(mut file) = File::open(&path).await else {
         let _ = stream
-            .write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .write_all(
+                b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            )
             .await;
         return;
     };
@@ -295,7 +915,7 @@ pub async fn serve_media_stream(
         };
         let len = end - start + 1;
         let header = format!(
-            "HTTP/1.1 206 Partial Content\r\nContent-Type: {mime}\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{total}\r\nContent-Length: {len}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
+            "HTTP/1.1 206 Partial Content\r\nContent-Type: {mime}\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{total}\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
         );
         if stream.write_all(header.as_bytes()).await.is_err() {
             return;
@@ -311,7 +931,7 @@ pub async fn serve_media_stream(
     }
 
     let header = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nAccept-Ranges: bytes\r\nContent-Length: {total}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
+        "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nAccept-Ranges: bytes\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n"
     );
     if stream.write_all(header.as_bytes()).await.is_err() {
         return;
@@ -323,7 +943,7 @@ pub async fn serve_media_stream(
 }
 
 async fn stream_range(file: &mut File, stream: &mut TcpStream, mut remaining: u64) {
-    let mut buf = vec![0_u8; 64 * 1024];
+    let mut buf = vec![0_u8; STREAM_BUFFER_BYTES];
     while remaining > 0 {
         let want = (remaining as usize).min(buf.len());
         match file.read(&mut buf[..want]).await {
@@ -356,7 +976,127 @@ mod tests {
     fn detects_mime_and_remux_need() {
         assert_eq!(mime_for_path(Path::new("a.mp4")), ("video/mp4", false));
         assert_eq!(mime_for_path(Path::new("a.mp3")), ("audio/mpeg", true));
+        assert_eq!(mime_for_path(Path::new("a.m4b")), ("audio/mp4", true));
+        assert_eq!(mime_for_path(Path::new("a.aac")), ("audio/aac", true));
+        assert_eq!(
+            mime_for_path(Path::new("a.avi")),
+            ("video/x-msvideo", false)
+        );
+        assert_eq!(mime_for_path(Path::new("a.ts")), ("video/mp2t", false));
         assert!(needs_remux(Path::new("movie.mkv")));
         assert!(!needs_remux(Path::new("movie.mp4")));
+        assert!(is_playable_extension(Path::new("book.m4b")));
+    }
+
+    #[test]
+    fn remux_plan_copies_compatible_codecs_only() {
+        let compatible = plan_remux(Some("h264"), Some("aac"), "mkv");
+        assert!(compatible.copy_video);
+        assert!(compatible.copy_audio);
+        assert!(!compatible.aac_adtstoasc);
+
+        let mixed = plan_remux(Some("h264"), Some("opus"), "mkv");
+        assert!(mixed.copy_video);
+        assert!(!mixed.copy_audio);
+
+        let hevc = plan_remux(Some("hevc"), Some("ac3"), "mkv");
+        assert!(!hevc.copy_video);
+        assert!(!hevc.copy_audio);
+
+        let transport_stream = plan_remux(Some("h264"), Some("aac"), "ts");
+        assert!(transport_stream.copy_audio);
+        assert!(transport_stream.aac_adtstoasc);
+
+        let temp = temp_cache_path(&remux_cache_path(Path::new("/data"), "queue", 7));
+        assert_eq!(
+            temp.extension().and_then(|value| value.to_str()),
+            Some("mp4")
+        );
+        assert!(!temp.is_file());
+        assert!(is_final_cache_file(Path::new("queue-7.mp4")));
+        assert!(is_final_cache_file(Path::new("history-12.mp4")));
+        assert!(!is_final_cache_file(&temp));
+        assert!(!is_final_cache_file(Path::new("queue-abc.mp4")));
+
+        let audio_only = plan_remux(None, Some("aac"), "mkv");
+        assert!(!audio_only.has_video);
+        assert!(audio_only.has_audio);
+    }
+
+    #[test]
+    fn remux_args_transcode_unsupported_video() {
+        let plan = plan_remux(Some("hevc"), Some("aac"), "mkv");
+        let args = remux_args(Path::new("in.mkv"), Path::new("out.mp4"), &plan);
+        assert!(args.windows(2).any(|pair| pair == ["-c:v", "libx264"]));
+        assert!(args.windows(2).any(|pair| pair == ["-c:a", "copy"]));
+        assert!(args.contains(&"+faststart".to_string()));
+        assert!(args.contains(&"-sn".to_string()));
+
+        let audio_only = plan_remux(None, None, "mkv");
+        let args = remux_args(Path::new("in.mkv"), Path::new("out.mp4"), &audio_only);
+        assert!(args.contains(&"-vn".to_string()));
+        assert!(args.contains(&"-an".to_string()));
+    }
+
+    #[test]
+    fn parses_ffmpeg_progress_lines() {
+        assert_eq!(parse_progress_us("out_time_us=5000000"), Some(5_000_000));
+        assert_eq!(parse_progress_us("out_time_ms=5000000"), Some(5_000_000));
+        assert_eq!(parse_progress_us("progress=continue"), None);
+        assert_eq!(progress_percent(5_000_000, Some(100.0)), Some(5));
+        assert_eq!(progress_percent(200_000_000, Some(100.0)), Some(99));
+        assert_eq!(progress_percent(5_000_000, None), None);
+    }
+
+    #[test]
+    fn converts_srt_to_webvtt() {
+        let srt = "1\r\n00:00:01,000 --> 00:00:03,500\r\nHello <i>world</i>\r\n\r\n2\r\n00:00:04,000 --> 00:00:05,000\r\nSecond line\r\nsecond row\r\n";
+        let vtt = srt_to_vtt(srt);
+        assert!(vtt.starts_with("WEBVTT\n\n"));
+        assert!(vtt.contains("00:00:01.000 --> 00:00:03.500"));
+        assert!(vtt.contains("Hello <i>world</i>"));
+        assert!(!vtt.contains("\n1\n"));
+        assert!(vtt.contains("Second line\nsecond row"));
+        assert_eq!(
+            srt_to_vtt("WEBVTT\n\n00:00.000 --> 00:01.000\nHi\n"),
+            "WEBVTT\n\n00:00.000 --> 00:01.000\nHi\n"
+        );
+    }
+
+    #[test]
+    fn subtitle_decoding_handles_bom_utf16_and_whitespace_gaps() {
+        let mut utf16 = vec![0xFF, 0xFE];
+        for unit in "1\r\n00:00:01,000 --> 00:00:02,000\r\nHi\r\n".encode_utf16() {
+            utf16.extend_from_slice(&unit.to_le_bytes());
+        }
+        let decoded = decode_subtitle_bytes(&utf16);
+        let vtt = srt_to_vtt(decoded.trim_start_matches('\u{feff}'));
+        assert!(vtt.starts_with("WEBVTT\n\n"));
+        assert!(vtt.contains("00:00:01.000 --> 00:00:02.000"));
+        assert!(vtt.contains("Hi"));
+
+        let spaced = "1\r\n00:00:01,000 --> 00:00:02,000\r\nFirst\r\n \t \r\n2\r\n00:00:03,000 --> 00:00:04,000\r\nSecond\r\n";
+        let converted = srt_to_vtt(spaced);
+        assert!(converted.contains("First\n\n00:00:03.000 --> 00:00:04.000\nSecond"));
+        assert_eq!(
+            srt_to_vtt("\u{feff}WEBVTT\n\n00:00.000 --> 00:01.000\nHi\n"),
+            "WEBVTT\n\n00:00.000 --> 00:01.000\nHi\n"
+        );
+    }
+
+    #[test]
+    fn cache_eviction_spares_the_protected_remux() {
+        let dir = std::env::temp_dir().join(format!("zylra-cache-evict-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cache = dir.join("playback-cache");
+        std::fs::create_dir_all(&cache).unwrap();
+        let old = cache.join("queue-1.mp4");
+        let keep = cache.join("queue-2.mp4");
+        std::fs::write(&old, vec![1_u8; 40]).unwrap();
+        std::fs::write(&keep, vec![2_u8; 70]).unwrap();
+        enforce_cache_limit(&dir, 80, Some(&keep));
+        assert!(!old.exists());
+        assert!(keep.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

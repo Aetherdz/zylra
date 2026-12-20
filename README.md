@@ -52,6 +52,8 @@ French and Hindi; these docs in English, Chinese and Russian.
 - **Recovers from rejected ranges.** When a stale partial file makes a server answer HTTP 416, Zylra deletes the rejected partial data and retries the transfer once from zero instead of repeating the same invalid range. A second rejection stops with the tagged `download.range_rejected` error so the queue explains what happened.
 - **Restart from zero.** Failed, canceled and paused downloads now have a **Restart from zero** action in their menu. After confirmation it stops any worker, removes leftover `.part`, `.part.seg` and segment files, clears the saved segments and queues a fresh transfer.
 - **Six interface languages.** The app and browser extension UI now ship in English, Arabic (RTL), Russian, Simplified Chinese, French and Hindi. A fresh install starts in English and remembers the language you choose; the extension also keeps **Follow browser** and detects the browser locale for all six languages. These READMEs remain in English, Chinese and Russian.
+- **A richer built-in player.** Finished audio and video stream through the authenticated loopback range server with buffered seeking, cover art or poster, fullscreen, resume-position memory and expanded shortcuts (play/pause, ±5/±10 s seek, volume, speed and 0–9 jumps). MKV, AVI, FLV, WMV and TS files are remuxed with `ffmpeg` into a cache capped at 512 MB—H.264 video and AAC audio are copied, other codecs are transcoded to MP4—with a live progress overlay and cancel. Sidecar `.srt`/`.vtt` subtitles render as selectable tracks, and Settings can clear the playback cache.
+- **Readable text on every system.** The UI bundles self-hosted Noto Sans SC, Devanagari and Cyrillic fallback fonts so Chinese, Hindi and Russian labels no longer depend on OS fonts, the amber palette's progress bars now use its teal accent for contrast, and Theme offers Light and Dark without a separate System option (stored legacy `system` values resolve once to Light or Dark).
 
 <a id="compare"></a>
 ## How it compares
@@ -122,10 +124,10 @@ in demo mode at [zylra.aether-dz.cv](https://zylra.aether-dz.cv/#app).
 | **Media pipeline** | `yt-dlp` integration with format inspection, 4K–360p presets, MP3/M4A/Opus/FLAC/WAV audio, playlists, subtitles, SponsorBlock, trimming, proxy and rate limits. |
 | **Queue and history** | Persistent SQLite queue with 1–6 parallel downloads, cancellation, retry, duplicate detection and searchable history. |
 | **Browser extension** | Manifest V3 popup, context menu, keyboard shortcut and onboarding. It never downloads anything itself: it probes the page, sends a job to `zylra-host` over native messaging, and the app downloads over local IPC. |
-| **Built-in player** | Finished audio and video play inside Zylra through an authenticated loopback HTTP 206 range server, with playback speed and keyboard shortcuts. |
+| **Built-in player** | Finished audio and video play inside Zylra through an authenticated loopback HTTP 206 range server with buffered seeking, poster or cover art, fullscreen, resume positions and keyboard shortcuts. MKV/AVI/FLV/WMV/TS files remux via `ffmpeg` into a 512 MB cache with progress and cancel; sidecar SRT/VTT subtitles become selectable tracks. |
 | **Packaging** | Finished downloads can be packed into ZIP, 7z or tar.gz with streaming compression, optional password protection for ZIP and 7z, integrity checks and split archives. |
 | **Tools and updates** | One button installs or updates `yt-dlp`, `ffmpeg` and `deno`; a signed updater checks GitHub Releases and verifies checksums. |
-| **Interface** | React 19 desktop UI with five switchable palettes (Amber default), light/dark/system themes, six UI languages (English, Arabic RTL, Russian, Simplified Chinese, French and Hindi), keyboard shortcuts and deep links. |
+| **Interface** | React 19 desktop UI with five switchable palettes (Amber default), light and dark themes, six UI languages (English, Arabic RTL, Russian, Simplified Chinese, French and Hindi), keyboard shortcuts and deep links. |
 | **Privacy and footprint** | No account, telemetry or cloud round-trip. The queue, history and settings stay in a local SQLite file; the app uses the system webview, not an Electron runtime. |
 
 <a id="install"></a>

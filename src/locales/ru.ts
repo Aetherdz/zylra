@@ -265,6 +265,7 @@ export const ru: Record<TranslationKey, string> = {
   filterAll: "Все",
   filterActive: "Активные",
   filterDone: "Завершённые",
+  queueQueuedEmpty: "Нет загрузок, ожидающих запуска.",
   queueActiveEmpty: "Нет активных загрузок.",
   queueDoneEmpty: "Пока ничего не завершено.",
   openFile: "Открыть",
@@ -335,8 +336,14 @@ export const ru: Record<TranslationKey, string> = {
   playerFullscreen: "Полный экран",
   playerLoading: "Загрузка медиа…",
   playerResumed: "Продолжено с {time}",
+  playerPreparing: "Подготовка к воспроизведению…",
+  playerPreparingHint: "Проверка файла и преобразование для плавного воспроизведения.",
+  playerCacheClear: "Очистить кэш воспроизведения",
+  playerCacheClearHint:
+    "Здесь хранятся подготовленные копии (до 512 МБ), чтобы видео открывались мгновенно.",
+  playerCacheCleared: "Очищено {size} кэшированных файлов воспроизведения",
   playerKeysHint:
-    "Пробел — играть или пауза · ← → — 5 с (Shift: 10 с) · ↑ ↓ — громкость · M — без звука · F — полный экран",
+    "Пробел/K — играть или пауза · J/L — 10 с · ← → — 5 с (Shift: 10 с) · 0–9 — переход · [ ] — скорость · ↑ ↓ — громкость · M — без звука · F — полный экран",
   pickFolder: "Выбрать папку",
   aboutTitle: "О Zylra",
   aboutHint: "Локальный менеджер загрузок. Файлы не покидают ваш компьютер.",

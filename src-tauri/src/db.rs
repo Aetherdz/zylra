@@ -742,16 +742,20 @@ impl Db {
         &self,
         kind: &str,
         id: i64,
-    ) -> Result<Option<(String, String)>, String> {
+    ) -> Result<Option<(String, String, String)>, String> {
         let conn = self.lock()?;
         let sql = match kind {
-            "queue" => "SELECT title, file_path FROM queue WHERE id = ?1 AND status = 'completed'",
-            "history" => "SELECT title, file_path FROM history WHERE id = ?1",
+            "queue" => {
+                "SELECT title, file_path, thumbnail_url FROM queue WHERE id = ?1 AND status = 'completed'"
+            }
+            "history" => "SELECT title, file_path, thumbnail_url FROM history WHERE id = ?1",
             _ => return Err("unknown media source".to_string()),
         };
-        conn.query_row(sql, params![id], |row| Ok((row.get(0)?, row.get(1)?)))
-            .optional()
-            .map_err(|error| format!("cannot read media item: {error}"))
+        conn.query_row(sql, params![id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })
+        .optional()
+        .map_err(|error| format!("cannot read media item: {error}"))
     }
 
     pub fn list_queued_ids(&self) -> Result<Vec<i64>, String> {

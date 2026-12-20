@@ -155,7 +155,7 @@ pub fn remember_app_path(app_data_dir: &Path) {
     }
 }
 
-fn token_matches(expected: &str, received: &str) -> bool {
+pub(crate) fn token_matches(expected: &str, received: &str) -> bool {
     let a = expected.as_bytes();
     let b = received.as_bytes();
     if a.len() != b.len() {

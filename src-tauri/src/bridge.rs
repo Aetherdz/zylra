@@ -22,6 +22,12 @@ pub fn load_or_create_token(app_data_dir: &Path) -> Result<String, String> {
     if let Ok(existing) = std::fs::read_to_string(&path) {
         let trimmed = existing.trim().to_string();
         if trimmed.len() >= 24 {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                // Older builds might have left the token readable by others.
+                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+            }
             return Ok(trimmed);
         }
     }
@@ -197,7 +203,7 @@ fn insert_urls(state: &AppState, urls: &[String]) -> Vec<String> {
 
 fn response(status: &str, body: &str) -> String {
     format!(
-        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, HEAD, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization, Range\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )
 }
@@ -297,7 +303,8 @@ pub fn start(app: AppHandle, state: AppState, token: Arc<String>) {
                     return;
                 }
                 let expected = format!("Bearer {}", token);
-                let authorized = request.authorization == expected;
+                let authorized =
+                    crate::ext_bridge::token_matches(&expected, &request.authorization);
                 let payload = match (request.method.as_str(), request.path.as_str()) {
                     ("GET", "/health") => response("200 OK", "{\"ok\":true,\"app\":\"zylra\"}"),
                     ("OPTIONS", _) => response("204 No Content", ""),

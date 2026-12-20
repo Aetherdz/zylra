@@ -411,6 +411,12 @@ export interface ToolsBootstrapReport {
   anyUpdated: boolean;
 }
 
+export interface SubtitleTrack {
+  label: string;
+  language: string;
+  vtt: string;
+}
+
 export interface MediaStreamInfo {
   url: string;
   mime: string;
@@ -418,6 +424,14 @@ export interface MediaStreamInfo {
   isAudio: boolean;
   transcoded: boolean;
   filePath: string;
+  thumbnail: string;
+  subtitles: SubtitleTrack[];
+}
+
+export interface PlayerRemuxProgress {
+  kind: "queue" | "history";
+  id: number;
+  percent: number | null;
 }
 
 export interface SegmentRecord {

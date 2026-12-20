@@ -1,4 +1,5 @@
 use std::env;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::thread;
@@ -696,21 +697,41 @@ pub fn resolve_deno(app_data_dir: &Path) -> Option<PathBuf> {
     resolve_tool(app_data_dir, "deno")
 }
 
-fn run_with_timeout(binary: &Path, args: &[String], timeout: Duration) -> Option<Output> {
+fn drain_pipe<R: Read + Send + 'static>(pipe: Option<R>) -> thread::JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut buffer = Vec::new();
+        if let Some(mut pipe) = pipe {
+            let _ = pipe.read_to_end(&mut buffer);
+        }
+        buffer
+    })
+}
+
+pub(crate) fn run_with_timeout(
+    binary: &Path,
+    args: &[String],
+    timeout: Duration,
+) -> Option<Output> {
     let mut child = hidden_command(binary)
         .args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .ok()?;
+    // Drain both pipes while the child runs. Waiting first deadlocks when a
+    // verbose child fills the OS pipe buffer and blocks before it can exit.
+    let stdout = drain_pipe(child.stdout.take());
+    let stderr = drain_pipe(child.stderr.take());
     let start = Instant::now();
-    loop {
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(status)) => break status,
             Ok(None) => {
                 if start.elapsed() >= timeout {
                     let _ = child.kill();
                     let _ = child.wait();
+                    // Do not join the pipe readers here: a grandchild that
+                    // inherited the pipes could keep them open past the kill.
                     return None;
                 }
                 thread::sleep(Duration::from_millis(50));
@@ -721,8 +742,14 @@ fn run_with_timeout(binary: &Path, args: &[String], timeout: Duration) -> Option
                 return None;
             }
         }
-    }
-    child.wait_with_output().ok()
+    };
+    let stdout = stdout.join().ok()?;
+    let stderr = stderr.join().ok()?;
+    Some(Output {
+        status,
+        stdout,
+        stderr,
+    })
 }
 
 pub fn version_of(binary: &Path, args: &[&str]) -> Option<String> {
@@ -2532,6 +2559,35 @@ mod tests {
         let args = build_download_args(&item, Path::new("/tmp/out.%(ext)s")).unwrap();
         assert_eq!(flag_value(&args, "-f"), Some("251/ba/b"));
         assert_eq!(flag_value(&args, "--audio-format"), Some("mp3"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_with_timeout_drains_large_output_without_deadlock() {
+        let args: Vec<String> = vec![
+            "-c".to_string(),
+            "i=0; while [ $i -lt 2000 ]; do printf '%0100d\\n' 0; i=$((i+1)); done".to_string(),
+        ];
+        let started = Instant::now();
+        let output = run_with_timeout(Path::new("sh"), &args, Duration::from_secs(10))
+            .expect("verbose output must not time out");
+        assert!(output.status.success());
+        assert!(
+            output.stdout.len() > 200_000,
+            "expected the full output, got {} bytes",
+            output.stdout.len()
+        );
+        assert!(started.elapsed() < Duration::from_secs(8));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_with_timeout_returns_promptly_after_killing_a_slow_child() {
+        let args: Vec<String> = vec!["-c".to_string(), "sleep 5".to_string()];
+        let started = Instant::now();
+        let output = run_with_timeout(Path::new("sh"), &args, Duration::from_millis(150));
+        assert!(output.is_none());
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 
     #[cfg(unix)]

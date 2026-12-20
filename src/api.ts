@@ -16,6 +16,7 @@ import type {
   InstallReport,
   HistoryItem,
   MediaStreamInfo,
+  PlayerRemuxProgress,
   RuntimeInfo,
   SegmentRecord,
   Settings,
@@ -81,6 +82,9 @@ export const api = {
   updateAllTools: () => call<ToolsBootstrapReport>("update_all_tools"),
   prepareMediaPlayback: (kind: "queue" | "history", id: number) =>
     call<MediaStreamInfo>("prepare_media_playback", { kind, id }),
+  cancelMediaPreparation: (kind: "queue" | "history", id: number) =>
+    call<void>("cancel_media_preparation", { kind, id }),
+  clearPlaybackCache: () => call<number>("clear_playback_cache"),
   openExternalPath: (path: string) => call<void>("open_path", { path }),
   openExternalUrl: (url: string) =>
     isTauri
@@ -177,6 +181,15 @@ export async function listenPlaylistDuplicates(
 ): Promise<UnlistenFn> {
   if (!isTauri) return () => undefined;
   return listen<{ count: number }>("playlist-duplicates", (event) =>
+    handler(event.payload),
+  );
+}
+
+export async function listenPlayerRemuxProgress(
+  handler: (payload: PlayerRemuxProgress) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return () => undefined;
+  return listen<PlayerRemuxProgress>("player-remux-progress", (event) =>
     handler(event.payload),
   );
 }

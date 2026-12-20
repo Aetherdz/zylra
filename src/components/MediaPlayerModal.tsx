@@ -112,6 +112,15 @@ function baseName(path: string): string {
   return parts[parts.length - 1] || path;
 }
 
+function bufferedEndFor(ranges: TimeRanges, time: number): number {
+  for (let index = 0; index < ranges.length; index += 1) {
+    const start = ranges.start(index);
+    const end = ranges.end(index);
+    if (time >= start - 0.5 && time <= end) return end;
+  }
+  return Math.max(0, time);
+}
+
 type PlayerIconName =
   | "play"
   | "pause"
@@ -122,7 +131,8 @@ type PlayerIconName =
   | "repeat"
   | "pip"
   | "fullscreen"
-  | "audio";
+  | "audio"
+  | "video";
 
 function PlayerIcon({ name, size = 18 }: { name: PlayerIconName; size?: number }) {
   switch (name) {
@@ -264,6 +274,21 @@ function PlayerIcon({ name, size = 18 }: { name: PlayerIconName; size?: number }
           />
         </svg>
       );
+    case "video":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect
+            x="3"
+            y="5"
+            width="18"
+            height="14"
+            rx="3"
+            stroke="currentColor"
+            strokeWidth="1.7"
+          />
+          <path d="M10 9.2v5.6l4.8-2.8L10 9.2Z" fill="currentColor" />
+        </svg>
+      );
     case "audio":
       return (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -293,9 +318,11 @@ export function MediaPlayerModal({
   notify: (kind: "info" | "error" | "success", text: string) => void;
 }) {
   const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
+  const shellRef = useRef<HTMLDivElement | null>(null);
   const positionsRef = useRef<Record<string, PlaybackPosition>>(loadPositions());
   const restoredRef = useRef(false);
   const lastPersistRef = useRef(0);
+  const lastPlaybackRef = useRef({ time: 0, duration: 0 });
   const mediaKey = media.filePath || media.url;
   const mediaKeyRef = useRef(mediaKey);
   mediaKeyRef.current = mediaKey;
@@ -311,6 +338,12 @@ export function MediaPlayerModal({
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [buffered, setBuffered] = useState(0);
+  const [documentVisible, setDocumentVisible] = useState(() =>
+    typeof document === "undefined" ? true : !document.hidden,
+  );
+  const [subtitleTracks, setSubtitleTracks] = useState<
+    { label: string; language: string; url: string }[]
+  >([]);
 
   const canPip =
     !media.isAudio &&
@@ -350,16 +383,53 @@ export function MediaPlayerModal({
     setCurrentTime(0);
     setDuration(0);
     setBuffered(0);
+    lastPlaybackRef.current = { time: 0, duration: 0 };
   }, [media.url]);
 
-  // Persist the current position when the modal closes or unmounts.
+  // Persist the current position when the modal closes, the page is hidden or
+  // the app is closed. Position writes are throttled in onTimeUpdate.
   useEffect(() => {
-    return () => {
+    const flush = () => {
       const el = mediaRef.current;
-      if (!el) return;
-      persistPosition(mediaKeyRef.current, el.currentTime, el.duration);
+      const time = el ? el.currentTime : lastPlaybackRef.current.time;
+      const duration = el ? el.duration : lastPlaybackRef.current.duration;
+      persistPosition(mediaKeyRef.current, time, duration);
+    };
+    const onVisibility = () => {
+      if (document.hidden) flush();
+    };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+      flush();
     };
   }, [persistPosition]);
+
+  // Sidecar subtitle tracks become WebVTT blob URLs bound to the video element.
+  useEffect(() => {
+    const tracks = media.isAudio ? [] : (media.subtitles ?? []);
+    if (tracks.length === 0) {
+      setSubtitleTracks([]);
+      return;
+    }
+    const created = tracks.map((track, index) => ({
+      label: track.label || `Subtitle ${index + 1}`,
+      language: track.language || "und",
+      url: URL.createObjectURL(new Blob([track.vtt], { type: "text/vtt" })),
+    }));
+    setSubtitleTracks(created);
+    return () => {
+      for (const track of created) URL.revokeObjectURL(track.url);
+    };
+  }, [media.url, media.isAudio, media.subtitles]);
+
+  useEffect(() => {
+    const onVisibility = () => setDocumentVisible(!document.hidden);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
 
   // Apply playback settings to whichever media element is mounted.
   useEffect(() => {
@@ -401,6 +471,27 @@ export function MediaPlayerModal({
     setCurrentTime(next);
   }, []);
 
+  const seekToFraction = useCallback((fraction: number) => {
+    const el = mediaRef.current;
+    if (!el) return;
+    const total = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0;
+    if (!total) return;
+    const next = Math.min(total, Math.max(0, total * fraction));
+    el.currentTime = next;
+    setCurrentTime(next);
+  }, []);
+
+  const cycleSpeed = useCallback((direction: 1 | -1) => {
+    setSpeed((current) => {
+      const index = SPEEDS.findIndex((entry) => entry.value === current);
+      const nextIndex = Math.min(
+        SPEEDS.length - 1,
+        Math.max(0, (index < 0 ? 1 : index) + direction),
+      );
+      return SPEEDS[nextIndex].value;
+    });
+  }, []);
+
   const changeVolume = useCallback((value: number) => {
     const next = Math.min(1, Math.max(0, value));
     setVolume(next);
@@ -418,10 +509,10 @@ export function MediaPlayerModal({
 
   const toggleFullscreen = useCallback(() => {
     if (media.isAudio) return;
-    const el = mediaRef.current;
-    if (!el) return;
+    const shell = shellRef.current ?? mediaRef.current;
+    if (!shell) return;
     if (document.fullscreenElement) void document.exitFullscreen();
-    else void el.requestFullscreen?.();
+    else void shell.requestFullscreen?.().catch(() => undefined);
   }, [media.isAudio]);
 
   const togglePip = useCallback(() => {
@@ -437,11 +528,32 @@ export function MediaPlayerModal({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        if (document.fullscreenElement) {
+          void document.exitFullscreen().catch(() => undefined);
+          return;
+        }
         onClose();
         return;
       }
       const target = event.target as HTMLElement | null;
-      if (target && ["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(target.tagName)) {
+      const tag = target?.tagName ?? "";
+      const isRange = tag === "INPUT" && (target as HTMLInputElement).type === "range";
+      if (
+        target &&
+        (target.isContentEditable ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          (tag === "INPUT" && !isRange))
+      ) {
+        return;
+      }
+      // A focused slider keeps its native arrow-key behaviour; other player
+      // shortcuts still work. Buttons keep native Space/Enter activation for
+      // keyboard users without disabling the rest after a mouse click.
+      if (target && isRange && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
+        return;
+      }
+      if (tag === "BUTTON" && (event.code === "Space" || event.key === "Enter")) {
         return;
       }
       if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -467,6 +579,24 @@ export function MediaPlayerModal({
         const next = Math.max(0, Math.round(((muted ? 0 : volume) - 0.05) * 100) / 100);
         setVolume(next);
         setMuted(next === 0);
+      } else if (key === "k") {
+        event.preventDefault();
+        togglePlay();
+      } else if (key === "j") {
+        event.preventDefault();
+        seekBy(-10);
+      } else if (key === "l") {
+        event.preventDefault();
+        seekBy(10);
+      } else if (event.key === "[") {
+        event.preventDefault();
+        cycleSpeed(-1);
+      } else if (event.key === "]") {
+        event.preventDefault();
+        cycleSpeed(1);
+      } else if (/^[0-9]$/.test(event.key)) {
+        event.preventDefault();
+        seekToFraction(Number(event.key) / 10);
       } else if (key === "m") {
         toggleMute();
       } else if (key === "f") {
@@ -475,7 +605,17 @@ export function MediaPlayerModal({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [muted, onClose, seekBy, toggleFullscreen, toggleMute, togglePlay, volume]);
+  }, [
+    cycleSpeed,
+    muted,
+    onClose,
+    seekBy,
+    seekToFraction,
+    toggleFullscreen,
+    toggleMute,
+    togglePlay,
+    volume,
+  ]);
 
   const openExternal = async () => {
     try {
@@ -490,8 +630,7 @@ export function MediaPlayerModal({
     const nextDuration = Number.isFinite(el.duration) ? el.duration : 0;
     setDuration(nextDuration);
     setLoading(false);
-    const ranges = el.buffered;
-    setBuffered(ranges.length ? ranges.end(ranges.length - 1) : 0);
+    setBuffered(bufferedEndFor(el.buffered, el.currentTime || 0));
     if (restoredRef.current) return;
     restoredRef.current = true;
     const saved = positionsRef.current[mediaKey];
@@ -502,6 +641,7 @@ export function MediaPlayerModal({
     ) {
       const target = Math.min(saved.t, nextDuration > 0 ? nextDuration : saved.t);
       el.currentTime = target;
+      lastPlaybackRef.current = { time: target, duration: nextDuration };
       setCurrentTime(target);
       setRestoredFrom(target);
       notify("info", t("playerResumed", { time: formatTime(target) }));
@@ -509,8 +649,8 @@ export function MediaPlayerModal({
   };
 
   const handleProgress = (event: SyntheticEvent<HTMLMediaElement>) => {
-    const ranges = event.currentTarget.buffered;
-    setBuffered(ranges.length ? ranges.end(ranges.length - 1) : 0);
+    const el = event.currentTarget;
+    setBuffered(bufferedEndFor(el.buffered, el.currentTime || 0));
   };
 
   const handleMediaError = () => {
@@ -528,6 +668,7 @@ export function MediaPlayerModal({
     onPause: (event: SyntheticEvent<HTMLMediaElement>) => {
       setPlaying(false);
       const el = event.currentTarget;
+      lastPlaybackRef.current = { time: el.currentTime, duration: el.duration };
       persistPosition(mediaKey, el.currentTime, el.duration);
     },
     onWaiting: () => setLoading(true),
@@ -536,15 +677,24 @@ export function MediaPlayerModal({
     onDurationChange: handleLoadedMetadata,
     onTimeUpdate: (event: SyntheticEvent<HTMLMediaElement>) => {
       const el = event.currentTarget;
+      lastPlaybackRef.current = { time: el.currentTime, duration: el.duration };
       setCurrentTime(el.currentTime);
+      setBuffered(bufferedEndFor(el.buffered, el.currentTime || 0));
       const now = Date.now();
-      if (el.paused || now - lastPersistRef.current < 1000) return;
+      if (el.paused || now - lastPersistRef.current < 5000) return;
       lastPersistRef.current = now;
+      persistPosition(mediaKey, el.currentTime, el.duration);
+    },
+    onSeeked: (event: SyntheticEvent<HTMLMediaElement>) => {
+      const el = event.currentTarget;
+      lastPlaybackRef.current = { time: el.currentTime, duration: el.duration };
+      setBuffered(bufferedEndFor(el.buffered, el.currentTime || 0));
       persistPosition(mediaKey, el.currentTime, el.duration);
     },
     onProgress: handleProgress,
     onEnded: () => {
       setPlaying(false);
+      lastPlaybackRef.current = { time: 0, duration: 0 };
       persistPosition(mediaKey, 0, 0, true);
       setRestoredFrom(0);
     },
@@ -572,29 +722,47 @@ export function MediaPlayerModal({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="modal player-modal">
+      <div
+        className="modal player-modal"
+        ref={shellRef}
+        onPointerUp={(event) => {
+          // A mouse click would leave the control focused, so the next Space
+          // would press that button again instead of toggling playback.
+          // Keyboard activation does not fire pointerup and keeps its focus.
+          const target = event.target as Element | null;
+          target?.closest("button")?.blur();
+        }}
+      >
         <header className="player-head">
-          <div className="player-meta">
-            <h2 className="player-title" title={heading}>
-              {heading}
-            </h2>
-            <div className="player-sub">
-              <span className="player-chip">
-                {media.isAudio ? t("playerAudio") : t("playerVideo")}
-              </span>
-              {media.transcoded && (
-                <span className="engine-badge">{t("playerRemuxed")}</span>
-              )}
-              {restoredFrom > 0 && (
-                <span className="player-chip" title={t("playerResumed", { time: formatTime(restoredFrom) })}>
-                  {t("playerResumed", { time: formatTime(restoredFrom) })}
+          <div className="player-heading">
+            <span className="player-type-icon" aria-hidden="true">
+              <PlayerIcon name={media.isAudio ? "audio" : "video"} size={20} />
+            </span>
+            <div className="player-meta">
+              <h2 className="player-title" title={heading}>
+                {heading}
+              </h2>
+              <div className="player-sub">
+                <span className="player-chip">
+                  {media.isAudio ? t("playerAudio") : t("playerVideo")}
                 </span>
-              )}
-              {fileName && (
-                <span className="player-file mono" dir="ltr" title={media.filePath}>
-                  {fileName}
-                </span>
-              )}
+                {media.transcoded && (
+                  <span className="engine-badge">{t("playerRemuxed")}</span>
+                )}
+                {restoredFrom > 0 && (
+                  <span
+                    className="player-chip"
+                    title={t("playerResumed", { time: formatTime(restoredFrom) })}
+                  >
+                    {t("playerResumed", { time: formatTime(restoredFrom) })}
+                  </span>
+                )}
+                {fileName && (
+                  <span className="player-file mono" dir="ltr" title={media.filePath}>
+                    {fileName}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
           <div className="player-head-actions">
@@ -659,8 +827,17 @@ export function MediaPlayerModal({
             </div>
           ) : media.isAudio ? (
             <div className="audio-stage">
-              <div className={playing ? "audio-art playing" : "audio-art"} aria-hidden="true">
-                <PlayerIcon name="audio" size={34} />
+              <div
+                className={
+                  playing && documentVisible ? "audio-art playing" : "audio-art"
+                }
+                aria-hidden="true"
+              >
+                {media.thumbnail ? (
+                  <img className="audio-cover" src={media.thumbnail} alt="" />
+                ) : (
+                  <PlayerIcon name="audio" size={48} />
+                )}
                 <div className="audio-eq">
                   <span />
                   <span />
@@ -689,7 +866,7 @@ export function MediaPlayerModal({
               />
               <div className="player-controls">
                 <div className="player-seek">
-                  <span className="player-time mono" dir="ltr">
+                  <span className="player-time player-time-current mono" dir="ltr">
                     {formatTime(currentTime)}
                   </span>
                   <input
@@ -803,12 +980,24 @@ export function MediaPlayerModal({
                 mediaRef.current = node;
               }}
               src={media.url}
+              poster={media.thumbnail || undefined}
               controls
               autoPlay
               playsInline
               className="video-element"
               {...mediaEvents}
-            />
+            >
+              {subtitleTracks.map((track, index) => (
+                <track
+                  key={track.url}
+                  kind="subtitles"
+                  src={track.url}
+                  label={track.label}
+                  srcLang={track.language}
+                  default={index === 0}
+                />
+              ))}
+            </video>
           )}
           {!errored && loading && (
             <div className="player-loading" role="status">
@@ -818,7 +1007,17 @@ export function MediaPlayerModal({
           )}
         </div>
 
-        <p className="player-hint">{t("playerKeysHint")}</p>
+        <div className="player-hint" role="note">
+          {t("playerKeysHint")
+            .split("·")
+            .map((part) => part.trim())
+            .filter(Boolean)
+            .map((part) => (
+              <span className="player-hint-item" key={part}>
+                {part}
+              </span>
+            ))}
+        </div>
       </div>
     </div>
   );

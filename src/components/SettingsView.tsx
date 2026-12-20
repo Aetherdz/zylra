@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, isTauri, listenToolsUpdated } from "../api";
 import { errorMessage } from "../errors";
+import { formatBytes } from "../format";
 import { sampleFilename, TEMPLATE_STYLES, templateForStyle } from "../filename";
 import { ExtensionTeaser } from "./ExtensionTeaser";
 import { Picker } from "./Picker";
@@ -107,6 +108,7 @@ export function SettingsView({
   const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null);
   const [checkingApp, setCheckingApp] = useState(false);
   const [installingApp, setInstallingApp] = useState(false);
+  const [clearingCache, setClearingCache] = useState(false);
 
   // The simple view keeps the frequent choices in front; the rest stays one
   // click away in advanced mode and the choice survives restarts.
@@ -302,6 +304,19 @@ export function SettingsView({
     }
   }, [notify, t]);
 
+  const clearPlaybackCache = useCallback(async () => {
+    if (!isTauri) return;
+    setClearingCache(true);
+    try {
+      const freed = await api.clearPlaybackCache();
+      notify("success", t("playerCacheCleared", { size: formatBytes(freed) }));
+    } catch (error) {
+      notify("error", errorMessage(t, error));
+    } finally {
+      setClearingCache(false);
+    }
+  }, [notify, t]);
+
   const checkApp = useCallback(async () => {
     if (!isTauri) return;
     setCheckingApp(true);
@@ -395,14 +410,15 @@ export function SettingsView({
           <div className="field">
             <span className="field-label">{t("themeLabel")}</span>
             <div className="segmented wide">
-              {(["light", "dark", "system"] as Theme[]).map((value) => (
+              {(["light", "dark"] as Theme[]).map((value) => (
                 <button
                   key={value}
                   type="button"
                   className={draft.theme === value ? "active" : ""}
+                  aria-pressed={draft.theme === value}
                   onClick={() => saveImmediate({ theme: value })}
                 >
-                  {value === "dark" ? t("themeDark") : value === "light" ? t("themeLight") : t("themeSystem")}
+                  {value === "dark" ? t("themeDark") : t("themeLight")}
                 </button>
               ))}
             </div>
@@ -996,6 +1012,22 @@ export function SettingsView({
           <p className="field-hint">{t("managedOnlyNote")}</p>
         </section>
         <ExtensionTeaser t={t} onOpen={onOpenExtension} />
+        <section className="card settings-card">
+          <header>
+            <h2>{t("playerCacheClear")}</h2>
+          </header>
+          <span className="field-hint">{t("playerCacheClearHint")}</span>
+          <div className="update-actions">
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={() => void clearPlaybackCache()}
+              disabled={clearingCache}
+            >
+              {t("playerCacheClear")}
+            </button>
+          </div>
+        </section>
         <section className="card settings-card">
           <header>
             <h2>{t("appUpdateTitle")}</h2>

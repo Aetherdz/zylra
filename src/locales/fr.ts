@@ -261,6 +261,7 @@ export const fr: Record<TranslationKey, string> = {
   filterAll: "Tout",
   filterActive: "Actifs",
   filterDone: "Terminés",
+  queueQueuedEmpty: "Aucun téléchargement en attente de démarrage.",
   queueActiveEmpty: "Aucun téléchargement actif.",
   queueDoneEmpty: "Rien de terminé pour l’instant.",
   openFile: "Ouvrir",
@@ -331,8 +332,14 @@ export const fr: Record<TranslationKey, string> = {
   playerFullscreen: "Plein écran",
   playerLoading: "Chargement du média…",
   playerResumed: "Repris à {time}",
+  playerPreparing: "Préparation de la lecture…",
+  playerPreparingHint: "Vérification du fichier et conversion pour une lecture fluide.",
+  playerCacheClear: "Vider le cache de lecture",
+  playerCacheClearHint:
+    "Les copies remuxées sont conservées ici (jusqu’à 512 Mo) pour rouvrir les vidéos instantanément.",
+  playerCacheCleared: "{size} de fichiers de lecture en cache supprimés",
   playerKeysHint:
-    "Espace lit ou met en pause · ← → avance de 5 s (Maj : 10 s) · ↑ ↓ volume · M couper le son · F plein écran",
+    "Espace/K lit ou met en pause · J/L avance de 10 s · ← → avance de 5 s (Maj : 10 s) · 0–9 position · [ ] vitesse · ↑ ↓ volume · M couper le son · F plein écran",
   pickFolder: "Choisir un dossier",
   aboutTitle: "À propos de Zylra",
   aboutHint: "Un gestionnaire de téléchargements local. Vos fichiers ne quittent jamais votre machine.",

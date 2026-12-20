@@ -1234,6 +1234,7 @@ pub(crate) fn remove_download_internal(
 #[tauri::command]
 pub fn clear_finished(app: AppHandle, state: State<'_, AppState>) -> Result<usize, String> {
     let count = state.db.clear_finished()?;
+    crate::player::clear_cached_kind(&state.app_data_dir, "queue");
     emit_queue(&app);
     Ok(count)
 }
@@ -1544,6 +1545,7 @@ pub async fn update_all_tools(
 
 #[tauri::command]
 pub async fn prepare_media_playback(
+    app: AppHandle,
     state: State<'_, AppState>,
     kind: String,
     id: i64,
@@ -1552,7 +1554,7 @@ pub async fn prepare_media_playback(
     if kind != "queue" && kind != "history" {
         return Err("unknown media source".to_string());
     }
-    let Some((title, raw_path)) = state.db.get_playable_item(&kind, id)? else {
+    let Some((title, raw_path, thumbnail)) = state.db.get_playable_item(&kind, id)? else {
         return Err("media item not found".to_string());
     };
     let source = PathBuf::from(&raw_path);
@@ -1562,25 +1564,71 @@ pub async fn prepare_media_playback(
     if !crate::player::is_playable_extension(&source) {
         return Err("this file format is not playable as audio or video".to_string());
     }
+    let bridge_port = state.bridge_port.load(std::sync::atomic::Ordering::Relaxed);
+    if bridge_port == 0 {
+        return Err("media server is not ready yet".to_string());
+    }
+    let key = format!("{kind}:{id}");
+    let cancel = Arc::new(AtomicBool::new(false));
+    if let Ok(mut cancels) = state.media_prep_cancels.lock() {
+        if let Some(previous) = cancels.insert(key.clone(), cancel.clone()) {
+            previous.store(true, Ordering::Relaxed);
+        }
+    }
     let app_data_dir = state.app_data_dir.clone();
     let kind_clone = kind.clone();
     let source_clone = source.clone();
-    let (served_path, transcoded) = tauri::async_runtime::spawn_blocking(move || {
-        crate::player::prepare_remux_if_needed(&app_data_dir, &kind_clone, id, &source_clone)
+    let cancel_flag = cancel.clone();
+    let player_children = state.player_children.clone();
+    let progress_app = app.clone();
+    let progress_kind = kind.clone();
+    let mut last_percent: Option<u8> = None;
+    let prepared = tauri::async_runtime::spawn_blocking(move || {
+        crate::player::prepare_remux_if_needed(
+            &app_data_dir,
+            &kind_clone,
+            id,
+            &source_clone,
+            Some(cancel_flag.as_ref()),
+            Some(&player_children),
+            move |percent| {
+                if last_percent == percent {
+                    return;
+                }
+                last_percent = percent;
+                let _ = progress_app.emit(
+                    "player-remux-progress",
+                    serde_json::json!({
+                        "kind": progress_kind,
+                        "id": id,
+                        "percent": percent,
+                    }),
+                );
+            },
+        )
     })
-    .await
-    .map_err(|error| format!("playback preparation failed: {error}"))?;
+    .await;
+    if let Ok(mut cancels) = state.media_prep_cancels.lock() {
+        if let Some(current) = cancels.get(&key) {
+            if Arc::ptr_eq(current, &cancel) {
+                cancels.remove(&key);
+            }
+        }
+    }
+    let (served_path, transcoded) =
+        prepared.map_err(|error| format!("playback preparation failed: {error}"))?;
 
     let (mime, is_audio) = crate::player::mime_for_path(&served_path);
+    let subtitles = if is_audio {
+        Vec::new()
+    } else {
+        crate::player::discover_subtitles(&source)
+    };
     let token = state.bridge_token.as_str();
+    let encoded_token: String = url::form_urlencoded::byte_serialize(token.as_bytes()).collect();
     let remux_flag = if transcoded { "&remux=1" } else { "" };
     let url = format!(
-        "http://127.0.0.1:{}/media?kind={}&id={}&token={}{}",
-        state.bridge_port.load(std::sync::atomic::Ordering::Relaxed),
-        kind,
-        id,
-        token,
-        remux_flag
+        "http://127.0.0.1:{bridge_port}/media?kind={kind}&id={id}&token={encoded_token}{remux_flag}"
     );
     Ok(MediaStreamInfo {
         url,
@@ -1589,7 +1637,33 @@ pub async fn prepare_media_playback(
         is_audio,
         transcoded,
         file_path: raw_path,
+        thumbnail,
+        subtitles,
     })
+}
+
+#[tauri::command]
+pub fn cancel_media_preparation(
+    state: State<'_, AppState>,
+    kind: String,
+    id: i64,
+) -> Result<(), String> {
+    let _ = validate::validate_id(id)?;
+    if kind != "queue" && kind != "history" {
+        return Err("unknown media source".to_string());
+    }
+    let key = format!("{kind}:{id}");
+    if let Ok(cancels) = state.media_prep_cancels.lock() {
+        if let Some(flag) = cancels.get(&key) {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn clear_playback_cache(state: State<'_, AppState>) -> Result<u64, String> {
+    Ok(crate::player::clear_cache(&state.app_data_dir))
 }
 
 #[tauri::command]

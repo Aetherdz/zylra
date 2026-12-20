@@ -107,6 +107,9 @@ pub fn build_client_with_proxy(proxy: Option<&str>) -> Result<Client, String> {
     let mut builder = Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(60 * 30))
+        // A stalled socket must fail long before the total request deadline;
+        // otherwise one dead connection can occupy a worker for 30 minutes.
+        .read_timeout(Duration::from_secs(30))
         .user_agent(concat!("Zylra/", env!("CARGO_PKG_VERSION")))
         // Segment workers hammer the same host, so keep their sockets warm and
         // stop Nagle from holding small range reads back.
@@ -147,14 +150,23 @@ fn parse_total_from_content_range(value: &str) -> Option<u64> {
 }
 
 fn percent_decode(raw: &str) -> String {
+    fn nibble(byte: u8) -> Option<u8> {
+        match byte {
+            b'0'..=b'9' => Some(byte - b'0'),
+            b'a'..=b'f' => Some(byte - b'a' + 10),
+            b'A'..=b'F' => Some(byte - b'A' + 10),
+            _ => None,
+        }
+    }
     let bytes = raw.as_bytes();
     let mut output: Vec<u8> = Vec::with_capacity(bytes.len());
     let mut index = 0;
     while index < bytes.len() {
         if bytes[index] == b'%' && index + 2 < bytes.len() {
-            let hex = &raw[index + 1..index + 3];
-            if let Ok(value) = u8::from_str_radix(hex, 16) {
-                output.push(value);
+            // Decode on raw bytes: slicing `raw` here would panic when the
+            // two characters after `%` cut through a multi-byte UTF-8 glyph.
+            if let (Some(high), Some(low)) = (nibble(bytes[index + 1]), nibble(bytes[index + 2])) {
+                output.push((high << 4) | low);
                 index += 3;
                 continue;
             }
@@ -924,6 +936,7 @@ async fn single_stream(
 
     let mut stream = response.bytes_stream();
     let mut paused = false;
+    let mut failure: Option<String> = None;
     while let Some(item) = stream.next().await {
         if req.cancel.load(Ordering::Relaxed) {
             paused = true;
@@ -933,9 +946,10 @@ async fn single_stream(
             Ok(bytes) => bytes,
             Err(error) => {
                 let _ = file.flush().await;
-                return Err(format!(
+                failure = Some(format!(
                     "download stream failed, partial file kept: {error}"
                 ));
+                break;
             }
         };
         if bytes.is_empty() {
@@ -944,7 +958,8 @@ async fn single_stream(
         let written = bytes.len() as u64;
         if let Err(error) = file.write_all(&bytes).await {
             let _ = file.flush().await;
-            return Err(format!("download interrupted, partial file kept: {error}"));
+            failure = Some(format!("download interrupted, partial file kept: {error}"));
+            break;
         }
         downloaded += written;
         shared_arc.downloaded.store(downloaded, Ordering::Relaxed);
@@ -954,15 +969,22 @@ async fn single_stream(
         }
         rate.consume(written).await;
     }
-    file.flush()
-        .await
-        .map_err(|error| format!("cannot flush partial file: {error}"))?;
+    if failure.is_none() {
+        if let Err(error) = file.flush().await {
+            failure = Some(format!("cannot flush partial file: {error}"));
+        }
+    }
     drop(file);
 
+    // Always stop and join the reporter, including error exits; otherwise it
+    // keeps emitting progress every 250 ms for the lifetime of the process.
     shared_arc.done.store(true, Ordering::Relaxed);
     shared_arc.done_notify.notify_one();
     let _ = reporter.await;
 
+    if let Some(error) = failure {
+        return Err(error);
+    }
     if paused {
         return Ok(IdmOutcome::Paused {
             segments: vec![SegmentRecord {
@@ -1170,7 +1192,10 @@ where
                             Ok(()) => break,
                             Err(ChunkError::Cancelled) => return Err(ChunkError::Cancelled),
                             Err(ChunkError::RangeUnsupported) => {
-                                return Err(ChunkError::RangeUnsupported)
+                                // Stop the remaining workers so the fallback can
+                                // start immediately instead of waiting for them.
+                                shared.abort.store(true, Ordering::Relaxed);
+                                return Err(ChunkError::RangeUnsupported);
                             }
                             Err(ChunkError::RangeRejected) => {
                                 shared.abort.store(true, Ordering::Relaxed);
@@ -1199,6 +1224,7 @@ where
 
         let mut first_error: Option<ChunkError> = None;
         let mut range_rejected = false;
+        let mut range_unsupported = false;
         for handle in handles {
             match handle.await {
                 Ok(Ok(())) => {}
@@ -1206,6 +1232,12 @@ where
                     range_rejected = true;
                     if first_error.is_none() {
                         first_error = Some(ChunkError::RangeRejected);
+                    }
+                }
+                Ok(Err(ChunkError::RangeUnsupported)) => {
+                    range_unsupported = true;
+                    if first_error.is_none() {
+                        first_error = Some(ChunkError::RangeUnsupported);
                     }
                 }
                 Ok(Err(error)) => {
@@ -1249,6 +1281,12 @@ where
             restart_from_zero = true;
             continue;
         }
+        if range_unsupported {
+            // One worker received a full 200 reply to a Range request. Aborted
+            // peers may report generic errors first, so decide on the flag.
+            cleanup_segment_parts(&req.dest, &shared.records()).await;
+            return single_stream(client, req, progress).await;
+        }
         if let Some(error) = first_error {
             match error {
                 ChunkError::Cancelled => {
@@ -1257,7 +1295,7 @@ where
                     })
                 }
                 ChunkError::RangeUnsupported => {
-                    cleanup_segment_parts(&req.dest, &shared.records()).await;
+                    // Handled above via the dedicated flag.
                     return single_stream(client, req, progress).await;
                 }
                 ChunkError::RangeRejected => {
@@ -1367,6 +1405,15 @@ mod tests {
             filename_from_url("https://example.com/files/report%202024.pdf"),
             "report 2024.pdf"
         );
+    }
+
+    #[test]
+    fn percent_decode_handles_encoded_and_malformed_bytes() {
+        assert_eq!(percent_decode("na%C3%AFve.bin"), "naïve.bin");
+        assert_eq!(percent_decode("report%202024.pdf"), "report 2024.pdf");
+        assert_eq!(percent_decode("%aé"), "%aé");
+        assert_eq!(percent_decode("100%é%2"), "100%é%2");
+        assert_eq!(percent_decode("%GG%20x"), "%GG x");
     }
 
     #[test]
@@ -1845,6 +1892,113 @@ mod tests {
             other => panic!("unexpected outcome: {other:?}"),
         }
         assert_eq!(std::fs::read(&dest).unwrap(), body);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn single_stream_failure_stops_progress_reporter() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let Ok((mut stream, _)) = listener.accept() else {
+                return;
+            };
+            let _ = read_request(&mut stream);
+            let header = "HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\nConnection: close\r\n\r\n";
+            let _ = stream.write_all(header.as_bytes());
+            let _ = stream.write_all(&[7_u8; 4096]);
+            // Closing after 4 KiB while promising 1 MiB triggers a stream error.
+        });
+        let dir = std::env::temp_dir().join(format!("zylra-idm-reporter-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("broken.bin");
+        let url = format!("http://{address}/broken.bin");
+        let events = Arc::new(AtomicU32::new(0));
+        let counter = events.clone();
+        let error = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe: manual_probe(&url, 1_048_576),
+                connections: 1,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+            },
+            move |_| {
+                counter.fetch_add(1, Ordering::Relaxed);
+            },
+        )
+        .await
+        .expect_err("a truncated stream must fail");
+        assert!(
+            error.contains("download stream failed"),
+            "unexpected error: {error}"
+        );
+        let after_error = events.load(Ordering::Relaxed);
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        assert_eq!(
+            events.load(Ordering::Relaxed),
+            after_error,
+            "the reporter kept emitting progress after the stream failed"
+        );
+        let _ = std::fs::remove_dir_all(dest.parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn segmented_download_falls_back_when_server_returns_200() {
+        let body: Vec<u8> = (0..(3 * 1024 * 1024))
+            .map(|index| (index % 241) as u8)
+            .collect();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let served = Arc::new(body.clone());
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let data = served.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let _ = read_request(&mut stream);
+                    // Range requests are answered with a full 200 body.
+                    let header = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        data.len()
+                    );
+                    if stream.write_all(header.as_bytes()).is_err() {
+                        return;
+                    }
+                    let _ = stream.write_all(&data);
+                });
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("zylra-idm-200-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("fallback.bin");
+        let url = format!("http://{address}/fallback.bin");
+        let outcome = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe: manual_probe(&url, body.len() as u64),
+                connections: 4,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, .. } => assert_eq!(bytes, body.len() as u64),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), body);
+        assert!(!segment_store_path(&dest).exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 

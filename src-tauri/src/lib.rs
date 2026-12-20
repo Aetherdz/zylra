@@ -47,6 +47,8 @@ pub struct AppState {
     pub archive_busy: Arc<AtomicBool>,
     pub archive_cancels: Arc<Mutex<HashMap<i64, Arc<AtomicBool>>>>,
     pub playlist_expansions: Arc<Mutex<HashSet<i64>>>,
+    pub media_prep_cancels: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    pub player_children: Arc<Mutex<HashMap<String, ChildHandle>>>,
 }
 
 impl AppState {
@@ -72,9 +74,9 @@ impl AppState {
             app_data_dir,
             default_download_dir,
             bridge_token,
-            bridge_port: Arc::new(std::sync::atomic::AtomicU16::new(
-                crate::bridge::DEFAULT_PORT,
-            )),
+            // Zero until the loopback bridge has actually bound, so a failed
+            // bind can never hand the bridge token to another local process.
+            bridge_port: Arc::new(std::sync::atomic::AtomicU16::new(0)),
             running: Arc::new(Mutex::new(HashSet::new())),
             children: Arc::new(Mutex::new(HashMap::new())),
             idm_cancels: Arc::new(Mutex::new(HashMap::new())),
@@ -85,6 +87,8 @@ impl AppState {
             archive_busy: Arc::new(AtomicBool::new(false)),
             archive_cancels: Arc::new(Mutex::new(HashMap::new())),
             playlist_expansions: Arc::new(Mutex::new(HashSet::new())),
+            media_prep_cancels: Arc::new(Mutex::new(HashMap::new())),
+            player_children: Arc::new(Mutex::new(HashMap::new())),
         })
     }
 }
@@ -346,6 +350,8 @@ pub fn run() {
             commands::ensure_missing_tools,
             commands::update_all_tools,
             commands::prepare_media_playback,
+            commands::cancel_media_preparation,
+            commands::clear_playback_cache,
             commands::check_app_update,
             commands::install_app_update,
             commands::list_archive_jobs,
@@ -368,6 +374,7 @@ pub fn run() {
             if let Some(state) = handle.try_state::<AppState>() {
                 commands::kill_all_children(&state);
                 archive::cancel_all(&state);
+                crate::player::kill_all_children(&state.player_children);
             }
         }
         _ => {}

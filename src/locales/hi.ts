@@ -265,6 +265,7 @@ export const hi: Record<TranslationKey, string> = {
   filterAll: "सभी",
   filterActive: "सक्रिय",
   filterDone: "पूर्ण",
+  queueQueuedEmpty: "शुरू होने की प्रतीक्षा में कुछ नहीं है।",
   queueActiveEmpty: "कोई सक्रिय डाउनलोड नहीं।",
   queueDoneEmpty: "अभी कुछ पूरा नहीं हुआ।",
   openFile: "खोलें",
@@ -335,8 +336,14 @@ export const hi: Record<TranslationKey, string> = {
   playerFullscreen: "फ़ुलस्क्रीन",
   playerLoading: "मीडिया लोड हो रहा है…",
   playerResumed: "{time} से जारी",
+  playerPreparing: "प्लेबैक तैयार हो रहा है…",
+  playerPreparingHint: "फ़ाइल की जाँच और सुचारु प्लेबैक के लिए रूपांतरण हो रहा है।",
+  playerCacheClear: "प्लेबैक कैश साफ़ करें",
+  playerCacheClearHint:
+    "त्वरित पुनः खोलने के लिए रीमक्स की गई प्लेबैक प्रतियाँ यहाँ रखी जाती हैं (512 MB तक)।",
+  playerCacheCleared: "कैश की {size} प्लेबैक फ़ाइलें साफ़ की गईं",
   playerKeysHint:
-    "Space चलाने/रोकने के लिए · ← → 5 सेकंड आगे-पीछे (Shift: 10 सेकंड) · ↑ ↓ वॉल्यूम · M म्यूट · F फ़ुलस्क्रीन",
+    "Space/K चलाएँ या रोकें · J/L 10 सेकंड आगे-पीछे · ← → 5 सेकंड (Shift: 10) · 0–9 प्रतिशत पर जाएँ · [ ] गति · ↑ ↓ वॉल्यूम · M म्यूट · F फ़ुलस्क्रीन",
   pickFolder: "फ़ोल्डर चुनें",
   aboutTitle: "Zylra के बारे में",
   aboutHint: "एक लोकल-फ़र्स्ट डाउनलोड मैनेजर। फ़ाइलें कभी आपकी मशीन से बाहर नहीं जातीं।",

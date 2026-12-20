@@ -651,6 +651,14 @@ pub struct ToolsBootstrapReport {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SubtitleTrack {
+    pub label: String,
+    pub language: String,
+    pub vtt: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MediaStreamInfo {
     pub url: String,
     pub mime: String,
@@ -658,6 +666,8 @@ pub struct MediaStreamInfo {
     pub is_audio: bool,
     pub transcoded: bool,
     pub file_path: String,
+    pub thumbnail: String,
+    pub subtitles: Vec<SubtitleTrack>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

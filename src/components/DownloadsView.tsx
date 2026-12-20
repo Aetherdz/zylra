@@ -28,8 +28,6 @@ import type {
 import { ConfirmDialog } from "./Dialog";
 import { Icon } from "../App";
 
-type Filter = "all" | "active" | "done";
-
 /** Sidebar status chips collapse back to "all" when pressed twice. */
 export type QueueFilter = "all" | "queued" | "active" | "done";
 
@@ -290,6 +288,8 @@ export function DownloadsView({
   onChanged,
   onPlay,
   onSaveSettings,
+  queueFilter,
+  onQueueFilterChange,
   notify,
 }: {
   t: TFunction;
@@ -302,6 +302,8 @@ export function DownloadsView({
   onChanged: () => void;
   onPlay: (id: number) => void;
   onSaveSettings: (next: Settings) => void | Promise<void>;
+  queueFilter: QueueFilter;
+  onQueueFilterChange: (next: QueueFilter) => void;
   notify: Notify;
 }) {
   const [urls, setUrls] = useState(() => (demoPreview() ? DEMO_URLS : ""));
@@ -333,7 +335,6 @@ export function DownloadsView({
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<UrlPreview | null>(null);
   const [previewing, setPreviewing] = useState(false);
-  const [filter, setFilter] = useState<Filter>("all");
   const [pendingRemove, setPendingRemove] = useState<DownloadItem | null>(null);
   const [pendingRestart, setPendingRestart] = useState<DownloadItem | null>(null);
   const [confirmClearFinished, setConfirmClearFinished] = useState(false);
@@ -814,7 +815,10 @@ export function DownloadsView({
   );
 
   const filtered = items.filter((item) => {
-    if (filter === "active") {
+    if (queueFilter === "queued") {
+      return item.status === "queued" || item.status === "expanding";
+    }
+    if (queueFilter === "active") {
       return (
         item.status === "downloading" ||
         item.status === "queued" ||
@@ -825,14 +829,14 @@ export function DownloadsView({
         item.archiveState === "verifying"
       );
     }
-    if (filter === "done") return item.status === "completed";
+    if (queueFilter === "done") return item.status === "completed";
     return true;
   });
 
   // Pending rows never belong to the "done" tab, and they vanish the instant
   // the real item shows up.
   const pendingRows =
-    filter === "done"
+    queueFilter === "done"
       ? []
       : pending.filter((row) => !items.some((item) => item.id === row.id));
 
@@ -1542,9 +1546,21 @@ export function DownloadsView({
       <section className="queue">
         <header className="queue-head">
           <div className="filter-tabs" role="group" aria-label={t("sectionQueue")}>
-            {(["all", "active", "done"] as Filter[]).map((value) => (
-              <button key={value} type="button" className={filter === value ? "active" : ""} onClick={() => setFilter(value)}>
-                {value === "all" ? t("filterAll") : value === "active" ? t("filterActive") : t("filterDone")}
+            {(["all", "queued", "active", "done"] as QueueFilter[]).map((value) => (
+              <button
+                key={value}
+                type="button"
+                className={queueFilter === value ? "active" : ""}
+                aria-pressed={queueFilter === value}
+                onClick={() => onQueueFilterChange(value)}
+              >
+                {value === "all"
+                  ? t("filterAll")
+                  : value === "queued"
+                    ? t("filterQueued")
+                    : value === "active"
+                      ? t("filterActive")
+                      : t("filterDone")}
               </button>
             ))}
           </div>
@@ -1565,7 +1581,15 @@ export function DownloadsView({
         {filtered.length === 0 && pendingRows.length === 0 ? (
           <div className="empty card">
             <Icon name="download" size={26} />
-            <p>{filter === "done" ? t("queueDoneEmpty") : filter === "active" ? t("queueActiveEmpty") : t("queueEmpty")}</p>
+            <p>
+              {queueFilter === "done"
+                ? t("queueDoneEmpty")
+                : queueFilter === "queued"
+                  ? t("queueQueuedEmpty")
+                  : queueFilter === "active"
+                    ? t("queueActiveEmpty")
+                    : t("queueEmpty")}
+            </p>
           </div>
         ) : (
           <ul className="queue-list">

@@ -242,6 +242,7 @@ export const zhCN: Record<TranslationKey, string> = {
   filterAll: "全部",
   filterActive: "进行中",
   filterDone: "已完成",
+  queueQueuedEmpty: "没有等待开始的项目。",
   queueActiveEmpty: "没有进行中的下载。",
   queueDoneEmpty: "还没有已完成的项目。",
   openFile: "打开",
@@ -310,7 +311,14 @@ export const zhCN: Record<TranslationKey, string> = {
   playerFullscreen: "全屏",
   playerLoading: "正在加载媒体…",
   playerResumed: "已从 {time} 继续",
-  playerKeysHint: "空格键播放或暂停 · ← → 跳转 5 秒（Shift：10 秒）· ↑ ↓ 音量 · M 静音 · F 全屏",
+  playerPreparing: "正在准备播放…",
+  playerPreparingHint: "正在检查文件并将其转换为流畅播放格式。",
+  playerCacheClear: "清除播放缓存",
+  playerCacheClearHint:
+    "转换后的播放副本会保存在这里（最多 512 MB），以便视频立即重新打开。",
+  playerCacheCleared: "已清除 {size} 的播放缓存文件",
+  playerKeysHint:
+    "空格/K 播放或暂停 · J/L 跳转 10 秒 · ← → 跳转 5 秒（Shift：10 秒）· 0–9 跳到百分比 · [ ] 调整速度 · ↑ ↓ 音量 · M 静音 · F 全屏",
   pickFolder: "选择文件夹",
   aboutTitle: "关于 Zylra",
   aboutHint: "本地优先的下载管理器。文件绝不会离开你的电脑。",
