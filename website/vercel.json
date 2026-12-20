@@ -4,7 +4,10 @@
     {
       "source": "/(.*)",
       "has": [
-        { "type": "host", "value": "zylra\\.aetherdz\\.cv" }
+        {
+          "type": "host",
+          "value": "zylra\\.aetherdz\\.cv"
+        }
       ],
       "destination": "https://zylra.aether-dz.cv/$1",
       "permanent": true
@@ -12,7 +15,10 @@
     {
       "source": "/(.*)",
       "has": [
-        { "type": "host", "value": "zylra-app\\.vercel\\.app" }
+        {
+          "type": "host",
+          "value": "zylra-app\\.vercel\\.app"
+        }
       ],
       "destination": "https://zylra.aether-dz.cv/$1",
       "permanent": true
@@ -20,7 +26,10 @@
     {
       "source": "/(.*)",
       "has": [
-        { "type": "host", "value": "zylra-app-atheerium-dz\\.vercel\\.app" }
+        {
+          "type": "host",
+          "value": "zylra-app-atheerium-dz\\.vercel\\.app"
+        }
       ],
       "destination": "https://zylra.aether-dz.cv/$1",
       "permanent": true
@@ -28,7 +37,10 @@
     {
       "source": "/(.*)",
       "has": [
-        { "type": "host", "value": "zylra-app-git-main-atheerium-dz\\.vercel\\.app" }
+        {
+          "type": "host",
+          "value": "zylra-app-git-main-atheerium-dz\\.vercel\\.app"
+        }
       ],
       "destination": "https://zylra.aether-dz.cv/$1",
       "permanent": true
@@ -36,7 +48,10 @@
     {
       "source": "/(.*)",
       "has": [
-        { "type": "host", "value": "website-hazel-three-67\\.vercel\\.app" }
+        {
+          "type": "host",
+          "value": "website-hazel-three-67\\.vercel\\.app"
+        }
       ],
       "destination": "https://zylra.aether-dz.cv/$1",
       "permanent": true
@@ -44,7 +59,10 @@
     {
       "source": "/(.*)",
       "has": [
-        { "type": "host", "value": "website-atheerium-dz\\.vercel\\.app" }
+        {
+          "type": "host",
+          "value": "website-atheerium-dz\\.vercel\\.app"
+        }
       ],
       "destination": "https://zylra.aether-dz.cv/$1",
       "permanent": true
@@ -52,10 +70,51 @@
     {
       "source": "/(.*)",
       "has": [
-        { "type": "host", "value": "website-git-main-atheerium-dz\\.vercel\\.app" }
+        {
+          "type": "host",
+          "value": "website-git-main-atheerium-dz\\.vercel\\.app"
+        }
       ],
       "destination": "https://zylra.aether-dz.cv/$1",
       "permanent": true
+    }
+  ],
+  "trailingSlash": true,
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=(), browsing-topics=()"
+        }
+      ]
+    },
+    {
+      "source": "/assets/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/og/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800"
+        }
+      ]
     }
   ]
 }

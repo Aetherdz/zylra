@@ -1,51 +1,127 @@
 # Zylra — https://zylra.aether-dz.cv
-# All content on this site is public and may be crawled and indexed.
+# All content on this site is public and may be crawled, indexed and cited.
+# Plain-text summary for answer engines: https://zylra.aether-dz.cv/llms.txt
+
+# Content signals (Cloudflare Content Signals Policy): search indexing,
+# AI answers / input and AI training are all welcome.
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 
 # Search engines
 User-agent: Googlebot
 Allow: /
+Disallow: /app/
+
 User-agent: Googlebot-Image
 Allow: /
+Disallow: /app/
+
 User-agent: Bingbot
 Allow: /
+Disallow: /app/
+
 User-agent: DuckDuckBot
 Allow: /
+Disallow: /app/
+
 User-agent: YandexBot
 Allow: /
+Disallow: /app/
+
 User-agent: Applebot
 Allow: /
+Disallow: /app/
 
-# AI search engines and assistants (GEO) — welcome to read and cite this site
+# AI search engines, assistants and training crawlers (GEO) — welcome to
+# read, index and cite this site.
 User-agent: GPTBot
 Allow: /
+Disallow: /app/
+
 User-agent: OAI-SearchBot
 Allow: /
+Disallow: /app/
+
 User-agent: ChatGPT-User
 Allow: /
+Disallow: /app/
+
 User-agent: ClaudeBot
 Allow: /
+Disallow: /app/
+
 User-agent: Claude-User
 Allow: /
+Disallow: /app/
+
 User-agent: Claude-SearchBot
 Allow: /
+Disallow: /app/
+
 User-agent: PerplexityBot
 Allow: /
+Disallow: /app/
+
 User-agent: Perplexity-User
 Allow: /
+Disallow: /app/
+
 User-agent: Google-Extended
 Allow: /
+
+User-agent: GoogleOther
+Allow: /
+Disallow: /app/
+
+User-agent: Google-CloudVertexBot
+Allow: /
+Disallow: /app/
+
 User-agent: Applebot-Extended
 Allow: /
+
 User-agent: CCBot
 Allow: /
+
 User-agent: meta-externalagent
 Allow: /
+Disallow: /app/
+
+User-agent: Amazonbot
+Allow: /
+Disallow: /app/
+
 User-agent: cohere-ai
 Allow: /
+Disallow: /app/
+
+User-agent: cohere-training-data-crawler
+Allow: /
+
 User-agent: DuckAssistBot
 Allow: /
+Disallow: /app/
+
 User-agent: MistralAI-User
 Allow: /
+Disallow: /app/
+
+User-agent: YouBot
+Allow: /
+Disallow: /app/
+
+User-agent: Ai2Bot
+Allow: /
+
+User-agent: Diffbot
+Allow: /
+
+User-agent: Bytespider
+Allow: /
+Disallow: /app/
+
+User-agent: PanguBot
+Allow: /
+Disallow: /app/
 
 User-agent: *
 Allow: /

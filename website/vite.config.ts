@@ -13,10 +13,23 @@ const pkg = JSON.parse(
 const onVercel = Boolean(process.env.VERCEL);
 const base = process.env.SITE_BASE ?? (onVercel ? "/" : "/zylra/");
 
-/* Writes real HTML for English (/) and Arabic (/ar/) after the client bundle:
-   the page copy, FAQ and JSON-LD are present before JavaScript runs, which is
-   what search crawlers and AI answer engines read. Runs on every `vite build`
-   (including the bare `vite build` the Vercel project uses). */
+/* The six prerendered pages: English at the root, every other language under
+   its short path (zh-CN uses /zh/). Mirrors LANGUAGE_PATH in src/i18n.ts. */
+const PAGES = [
+  { lang: "en", dir: "" },
+  { lang: "ar", dir: "ar" },
+  { lang: "ru", dir: "ru" },
+  { lang: "zh-CN", dir: "zh" },
+  { lang: "fr", dir: "fr" },
+  { lang: "hi", dir: "hi" },
+] as const;
+
+type PageLang = (typeof PAGES)[number]["lang"];
+
+/* Writes real HTML for every language after the client bundle: the page copy,
+   FAQ and JSON-LD are present before JavaScript runs, which is what search
+   crawlers and AI answer engines read. Runs on every `vite build` (including
+   the bare `vite build` the Vercel project uses). */
 function seoPrerender(): Plugin {
   let root = "";
   let outDir = "";
@@ -41,14 +54,12 @@ function seoPrerender(): Plugin {
         optimizeDeps: { noDiscovery: true, include: [] },
         server: { middlewareMode: true, hmr: false },
       });
-      let en: { html: string; head: string };
-      let ar: { html: string; head: string };
+      const rendered = new Map<PageLang, { html: string; head: string }>();
       try {
         const mod = (await server.ssrLoadModule("/src/entry-server.tsx")) as {
-          render: (lang: "en" | "ar") => { html: string; head: string };
+          render: (lang: PageLang) => { html: string; head: string };
         };
-        en = mod.render("en");
-        ar = mod.render("ar");
+        for (const { lang } of PAGES) rendered.set(lang, mod.render(lang));
       } finally {
         await server.close();
       }
@@ -58,18 +69,27 @@ function seoPrerender(): Plugin {
         throw new Error("seo-prerender: index.html is missing the <!--seo:start--> / <!--seo:end--> markers");
       }
 
-      const page = (lang: "en" | "ar", rendered: { html: string; head: string }) => {
+      const page = (lang: PageLang, renderedPage: { html: string; head: string }) => {
         const dir = lang === "ar" ? "rtl" : "ltr";
         return template
           .replace(/<html lang="[^"]*" dir="[^"]*">/, () => `<html lang="${lang}" dir="${dir}">`)
-          .replace(/<!--seo:start-->[\s\S]*?<!--seo:end-->/, () => rendered.head)
-          .replace(/<div id="root">\s*<\/div>/, () => `<div id="root">${rendered.html}</div>`);
+          .replace(/<!--seo:start-->[\s\S]*?<!--seo:end-->/, () => renderedPage.head)
+          .replace(/<div id="root">\s*<\/div>/, () => `<div id="root">${renderedPage.html}</div>`);
       };
 
-      writeFileSync(resolve(outDir, "index.html"), page("en", en));
-      mkdirSync(resolve(outDir, "ar"), { recursive: true });
-      writeFileSync(resolve(outDir, "ar", "index.html"), page("ar", ar));
-      console.log(`seo-prerender: wrote index.html and ar/index.html (${onVercel ? "vercel" : "pages"} base ${configBase})`);
+      for (const { lang, dir } of PAGES) {
+        const renderedPage = rendered.get(lang);
+        if (!renderedPage) throw new Error(`seo-prerender: missing render for ${lang}`);
+        if (dir) {
+          mkdirSync(resolve(outDir, dir), { recursive: true });
+          writeFileSync(resolve(outDir, dir, "index.html"), page(lang, renderedPage));
+        } else {
+          writeFileSync(resolve(outDir, "index.html"), page(lang, renderedPage));
+        }
+      }
+      console.log(
+        `seo-prerender: wrote ${PAGES.length} pages (${PAGES.map((p) => (p.dir ? `${p.dir}/` : "/")).join(", ")}; ${onVercel ? "vercel" : "pages"} base ${configBase})`,
+      );
     },
   };
 }

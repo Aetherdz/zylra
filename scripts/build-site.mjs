@@ -1,7 +1,8 @@
 // Builds the marketing site into docs/ without deleting tracked files that
 // live next to the generated output (docs/perf/). Vite copies website/public/
 // (including the extension artifacts) and writes the new hashed assets; only
-// the stale generated asset directory and root index are removed first.
+// the stale generated asset directory and prerendered language pages are
+// removed first.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,7 +11,7 @@ const root = process.cwd();
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const CANONICAL = "https://zylra.aether-dz.cv";
 
-for (const name of ["assets", "index.html", "ar"]) {
+for (const name of ["assets", "index.html", "ar", "ru", "zh", "fr", "hi"]) {
   const target = join(root, "docs", name);
   if (existsSync(target)) rmSync(target, { recursive: true, force: true });
 }
@@ -23,6 +24,10 @@ execFileSync(npm, ["run", "build"], { cwd: join(root, "website"), stdio: "inheri
 for (const [file, path] of [
   ["index.html", "/"],
   ["ar/index.html", "/ar/"],
+  ["ru/index.html", "/ru/"],
+  ["zh/index.html", "/zh/"],
+  ["fr/index.html", "/fr/"],
+  ["hi/index.html", "/hi/"],
 ]) {
   const target = join(root, "docs", file);
   if (!existsSync(target)) continue;

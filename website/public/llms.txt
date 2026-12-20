@@ -6,7 +6,7 @@ Key facts:
 - Platforms: Windows (installer), macOS (DMG), Linux (AppImage and .deb).
 - Engines: a native Rust multi-connection engine for direct files; yt-dlp with ffmpeg and Deno for media pages.
 - Browser extension: Chrome, Edge, Brave, Opera and Vivaldi (Chromium build) plus Firefox. Safari is not supported.
-- Desktop app and extension languages: English, Arabic (right-to-left), Russian, Simplified Chinese, French and Hindi. This website is in English and Arabic.
+- Desktop app and extension languages: English, Arabic (right-to-left), Russian, Simplified Chinese, French and Hindi. This website is available in the same six languages.
 - License: MIT. Price: free, no paid tier, no account.
 - Source code: https://github.com/Aetherdz/zylra
 - Latest release: https://github.com/Aetherdz/zylra/releases/latest
@@ -15,6 +15,10 @@ Key facts:
 
 - [Home (English)](https://zylra.aether-dz.cv/): product overview, how it works, the app, the extension, download links, a browser comparison and the FAQ.
 - [الصفحة الرئيسية (العربية)](https://zylra.aether-dz.cv/ar/): نظرة عامة على زيلرا، طريقة العمل، التطبيق، الإضافة، روابط التنزيل والمقارنة والأسئلة الشائعة.
+- [Главная страница (Русский)](https://zylra.aether-dz.cv/ru/): обзор продукта, принцип работы, приложение, расширение, ссылки для скачивания, сравнение с браузером и ответы на вопросы.
+- [首页 (简体中文)](https://zylra.aether-dz.cv/zh/): 产品概览、工作原理、应用界面、浏览器扩展、下载链接、浏览器对比和常见问题。
+- [Page d'accueil (Français)](https://zylra.aether-dz.cv/fr/): présentation du produit, fonctionnement, application, extension, liens de téléchargement, comparatif et FAQ.
+- [होम पेज (हिन्दी)](https://zylra.aether-dz.cv/hi/): प्रोडक्ट परिचय, यह कैसे काम करता है, ऐप, एक्सटेंशन, डाउनलोड लिंक, ब्राउज़र से तुलना और सवाल-जवाब।
 
 ## Optional
 

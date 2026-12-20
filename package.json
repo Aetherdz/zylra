@@ -14,7 +14,8 @@
     "build:demo": "node scripts/build-demo.mjs",
     "build:site": "node scripts/build-site.mjs",
     "package:extension": "bash scripts/package-extension.sh",
-    "test:contrast": "node scripts/check-contrast.mjs"
+    "test:contrast": "node scripts/check-contrast.mjs",
+    "indexnow": "node scripts/indexnow.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

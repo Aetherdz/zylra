@@ -1,4 +1,11 @@
-import type { Lang } from "./App";
+import {
+  LANGUAGES,
+  LANGUAGE_HTML,
+  LANGUAGE_PATH,
+  META,
+  directionFor,
+  type Lang,
+} from "./i18n";
 
 /* Single source of truth for everything search engines and answer engines
    read: titles, descriptions, Open Graph, hreflang and JSON-LD. `seoHead`
@@ -8,39 +15,27 @@ import type { Lang } from "./App";
 export const SITE_URL = "https://zylra.aether-dz.cv";
 export const SITE_NAME = "Zylra";
 export const REPO_URL = "https://github.com/Aetherdz/zylra";
-export const OG_IMAGE = `${SITE_URL}/readme/social.png`;
+/** Date the visible copy last changed; feeds WebPage.dateModified. */
+export const SITE_UPDATED = "2026-12-20";
+
+/** One 1200×630 share card per language, generated from each hero. */
+export const OG_IMAGES: Record<Lang, string> = {
+  en: `${SITE_URL}/og/en.png`,
+  ar: `${SITE_URL}/og/ar.png`,
+  ru: `${SITE_URL}/og/ru.png`,
+  "zh-CN": `${SITE_URL}/og/zh.png`,
+  fr: `${SITE_URL}/og/fr.png`,
+  hi: `${SITE_URL}/og/hi.png`,
+};
+
+const SCREENSHOTS = [
+  `${SITE_URL}/screenshots/zylra-downloads-dark.png`,
+  `${SITE_URL}/screenshots/zylra-settings.png`,
+  `${SITE_URL}/screenshots/zylra-history.png`,
+];
 
 const BASE = import.meta.env.BASE_URL;
 const VERSION = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "";
-
-interface MetaCopy {
-  title: string;
-  description: string;
-  ogAlt: string;
-  ogLocale: string;
-  keywords: string;
-}
-
-const META: Record<Lang, MetaCopy> = {
-  en: {
-    title: "Zylra — Fast, private download manager for Windows, Linux & macOS",
-    description:
-      "Free, open-source download manager for Windows, Linux and macOS. Up to 16 connections per file, resume after a restart, yt-dlp video, and a Chrome & Firefox extension. No account, no telemetry.",
-    ogAlt: "Zylra — a fast, private download manager for Windows, Linux and macOS",
-    ogLocale: "en_US",
-    keywords:
-      "Zylra, download manager, download accelerator, yt-dlp GUI, video downloader, Chrome extension, Firefox extension, Windows download manager, Linux download manager, macOS download manager, open source",
-  },
-  ar: {
-    title: "زيلرا Zylra — مدير تنزيلات سريع وخاص لويندوز ولينكس وماك",
-    description:
-      "مدير تنزيلات مجاني ومفتوح المصدر لويندوز ولينكس وماك. حتى 16 اتصالًا لكل ملف، استكمال بعد إعادة التشغيل، تنزيل فيديو عبر yt-dlp، وإضافة لكروم وفايرفوكس. بلا حساب ولا تتبّع.",
-    ogAlt: "زيلرا — مدير تنزيلات سريع وخاص لويندوز ولينكس وماك",
-    ogLocale: "ar_AR",
-    keywords:
-      "زيلرا, Zylra, مدير تنزيلات, برنامج تحميل, تسريع التحميل, تحميل فيديو, yt-dlp, إضافة كروم, إضافة فايرفوكس, ويندوز, لينكس, ماك, مفتوح المصدر",
-  },
-};
 
 function escapeAttr(value: string): string {
   return value
@@ -51,12 +46,16 @@ function escapeAttr(value: string): string {
 }
 
 export function canonicalFor(lang: Lang): string {
-  return lang === "ar" ? `${SITE_URL}/ar/` : `${SITE_URL}/`;
+  return `${SITE_URL}${LANGUAGE_PATH[lang]}`;
 }
 
-/** JSON-LD graph: Organization, WebSite, SoftwareApplication and FAQPage. */
+/** JSON-LD graph: Organization, WebSite, WebPage, SoftwareApplication and
+    FAQPage. The WebSite entity is shared across languages; the WebPage, app
+    description and FAQ are localized per prerendered page. */
 export function buildJsonLd(lang: Lang, t: Record<string, string>): Record<string, unknown> {
   const meta = META[lang];
+  const canonical = canonicalFor(lang);
+  const ogImage = OG_IMAGES[lang];
   const faqs = [1, 2, 3, 4, 5, 6, 7, 8]
     .map((index) => ({
       "@type": "Question",
@@ -65,12 +64,34 @@ export function buildJsonLd(lang: Lang, t: Record<string, string>): Record<strin
     }))
     .filter((entry) => Boolean(entry.name) && Boolean(entry.acceptedAnswer.text));
 
+  const webPage: Record<string, unknown> = {
+    "@type": "WebPage",
+    "@id": `${canonical}#webpage`,
+    url: canonical,
+    name: meta.title,
+    description: meta.description,
+    inLanguage: LANGUAGE_HTML[lang],
+    isPartOf: { "@id": `${SITE_URL}/#website` },
+    about: { "@id": `${SITE_URL}/#software` },
+    primaryImageOfPage: {
+      "@type": "ImageObject",
+      url: ogImage,
+      width: 1200,
+      height: 630,
+    },
+    image: SCREENSHOTS,
+    dateModified: SITE_UPDATED,
+    publisher: { "@id": `${SITE_URL}/#organization` },
+  };
+
   const app: Record<string, unknown> = {
     "@type": "SoftwareApplication",
     "@id": `${SITE_URL}/#software`,
     name: SITE_NAME,
+    alternateName: "Zylra download manager",
     url: `${SITE_URL}/`,
     description: meta.description,
+    mainEntityOfPage: { "@id": `${canonical}#webpage` },
     applicationCategory: "UtilitiesApplication",
     applicationSubCategory: "Download manager",
     operatingSystem: "Windows, macOS, Linux",
@@ -78,19 +99,16 @@ export function buildJsonLd(lang: Lang, t: Record<string, string>): Record<strin
     isAccessibleForFree: true,
     offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
     downloadUrl: `${REPO_URL}/releases/latest`,
+    installUrl: `${REPO_URL}/releases/latest`,
     codeRepository: REPO_URL,
-    screenshot: [
-      `${SITE_URL}/screenshots/zylra-downloads-dark.png`,
-      `${SITE_URL}/screenshots/zylra-settings.png`,
-      `${SITE_URL}/screenshots/zylra-history.png`,
-    ],
+    screenshot: SCREENSHOTS,
     featureList: [
       t.benefit1Title,
       t.benefit2Title,
       t.benefit3Title,
       t.benefit4Title,
     ].filter(Boolean),
-    inLanguage: lang,
+    inLanguage: LANGUAGE_HTML[lang],
     publisher: { "@id": `${SITE_URL}/#organization` },
   };
   if (VERSION) app.softwareVersion = VERSION;
@@ -116,17 +134,21 @@ export function buildJsonLd(lang: Lang, t: Record<string, string>): Record<strin
         "@id": `${SITE_URL}/#website`,
         url: `${SITE_URL}/`,
         name: SITE_NAME,
+        alternateName: "Zylra download manager",
         description: meta.description,
-        inLanguage: ["en", "ar"],
+        inLanguage: LANGUAGES.map((item) => LANGUAGE_HTML[item]),
         publisher: { "@id": `${SITE_URL}/#organization` },
       },
+      webPage,
       app,
       ...(faqs.length > 0
         ? [
             {
               "@type": "FAQPage",
-              "@id": `${SITE_URL}/#faq`,
-              inLanguage: lang,
+              "@id": `${canonical}#faq`,
+              url: canonical,
+              inLanguage: LANGUAGE_HTML[lang],
+              isPartOf: { "@id": `${SITE_URL}/#website` },
               mainEntity: faqs,
             },
           ]
@@ -143,8 +165,18 @@ function jsonLdString(lang: Lang, t: Record<string, string>): string {
 /** All SEO-related head tags for one language, newline-free per tag. */
 export function seoHead(lang: Lang, t: Record<string, string>): string {
   const meta = META[lang];
-  const alternate = META[lang === "en" ? "ar" : "en"];
   const canonical = canonicalFor(lang);
+  const ogImage = OG_IMAGES[lang];
+  const alternates = [
+    ...LANGUAGES.map(
+      (item) =>
+        `<link rel="alternate" hreflang="${LANGUAGE_HTML[item]}" href="${SITE_URL}${LANGUAGE_PATH[item]}" />`,
+    ),
+    `<link rel="alternate" hreflang="x-default" href="${SITE_URL}/" />`,
+  ];
+  const ogAlternates = LANGUAGES.filter((item) => item !== lang).map(
+    (item) => `<meta property="og:locale:alternate" content="${META[item].ogLocale}" />`,
+  );
   const tags = [
     `<title>${escapeAttr(meta.title)}</title>`,
     `<meta name="description" content="${escapeAttr(meta.description)}" />`,
@@ -154,9 +186,8 @@ export function seoHead(lang: Lang, t: Record<string, string>): string {
     `<meta name="application-name" content="Zylra" />`,
     `<meta name="apple-mobile-web-app-title" content="Zylra" />`,
     `<link rel="canonical" href="${canonical}" />`,
-    `<link rel="alternate" hreflang="en" href="${SITE_URL}/" />`,
-    `<link rel="alternate" hreflang="ar" href="${SITE_URL}/ar/" />`,
-    `<link rel="alternate" hreflang="x-default" href="${SITE_URL}/" />`,
+    ...alternates,
+    `<link rel="sitemap" type="application/xml" title="Sitemap" href="${SITE_URL}/sitemap.xml" />`,
     `<link rel="icon" href="${BASE}favicon.ico" sizes="any" />`,
     `<link rel="icon" href="${BASE}zylra-logo.svg" type="image/svg+xml" />`,
     `<link rel="icon" href="${BASE}favicon-32x32.png" type="image/png" sizes="32x32" />`,
@@ -168,8 +199,8 @@ export function seoHead(lang: Lang, t: Record<string, string>): string {
     `<meta property="og:title" content="${escapeAttr(meta.title)}" />`,
     `<meta property="og:description" content="${escapeAttr(meta.description)}" />`,
     `<meta property="og:locale" content="${meta.ogLocale}" />`,
-    `<meta property="og:locale:alternate" content="${alternate.ogLocale}" />`,
-    `<meta property="og:image" content="${OG_IMAGE}" />`,
+    ...ogAlternates,
+    `<meta property="og:image" content="${ogImage}" />`,
     `<meta property="og:image:type" content="image/png" />`,
     `<meta property="og:image:width" content="1200" />`,
     `<meta property="og:image:height" content="630" />`,
@@ -177,7 +208,7 @@ export function seoHead(lang: Lang, t: Record<string, string>): string {
     `<meta name="twitter:card" content="summary_large_image" />`,
     `<meta name="twitter:title" content="${escapeAttr(meta.title)}" />`,
     `<meta name="twitter:description" content="${escapeAttr(meta.description)}" />`,
-    `<meta name="twitter:image" content="${OG_IMAGE}" />`,
+    `<meta name="twitter:image" content="${ogImage}" />`,
     `<meta name="twitter:image:alt" content="${escapeAttr(meta.ogAlt)}" />`,
     `<script type="application/ld+json" data-seo-ld="true">${jsonLdString(lang, t)}</script>`,
   ];
@@ -194,13 +225,50 @@ function upsertMeta(attribute: "name" | "property", key: string, content: string
   element.setAttribute("content", content);
 }
 
+function syncAlternateLinks(): void {
+  document.head
+    .querySelectorAll<HTMLLinkElement>('link[rel="alternate"][hreflang]')
+    .forEach((node) => node.remove());
+  const fragment = document.createDocumentFragment();
+  const entries: Array<[string, string]> = [
+    ...LANGUAGES.map((item): [string, string] => [
+      LANGUAGE_HTML[item],
+      `${SITE_URL}${LANGUAGE_PATH[item]}`,
+    ]),
+    ["x-default", `${SITE_URL}/`],
+  ];
+  for (const [hreflang, href] of entries) {
+    const link = document.createElement("link");
+    link.rel = "alternate";
+    link.hreflang = hreflang;
+    link.href = href;
+    fragment.appendChild(link);
+  }
+  const anchor = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+  if (anchor) anchor.after(fragment);
+  else document.head.appendChild(fragment);
+}
+
+function syncOgLocaleAlternates(lang: Lang): void {
+  document.head
+    .querySelectorAll('meta[property="og:locale:alternate"]')
+    .forEach((node) => node.remove());
+  for (const item of LANGUAGES) {
+    if (item === lang) continue;
+    const element = document.createElement("meta");
+    element.setAttribute("property", "og:locale:alternate");
+    element.setAttribute("content", META[item].ogLocale);
+    document.head.appendChild(element);
+  }
+}
+
 /** Keeps document.title, description, canonical, Open Graph and JSON-LD in
     sync with the active language when the visitor switches it in the app. */
 export function applyDocumentSeo(lang: Lang, t: Record<string, string>): void {
   if (typeof document === "undefined") return;
   const meta = META[lang];
-  const alternate = META[lang === "en" ? "ar" : "en"];
   const canonical = canonicalFor(lang);
+  const ogImage = OG_IMAGES[lang];
   document.title = meta.title;
   upsertMeta("name", "description", meta.description);
   upsertMeta("name", "keywords", meta.keywords);
@@ -208,9 +276,13 @@ export function applyDocumentSeo(lang: Lang, t: Record<string, string>): void {
   upsertMeta("property", "og:title", meta.title);
   upsertMeta("property", "og:description", meta.description);
   upsertMeta("property", "og:locale", meta.ogLocale);
-  upsertMeta("property", "og:locale:alternate", alternate.ogLocale);
+  upsertMeta("property", "og:image", ogImage);
+  upsertMeta("property", "og:image:alt", meta.ogAlt);
   upsertMeta("name", "twitter:title", meta.title);
   upsertMeta("name", "twitter:description", meta.description);
+  upsertMeta("name", "twitter:image", ogImage);
+  upsertMeta("name", "twitter:image:alt", meta.ogAlt);
+  syncOgLocaleAlternates(lang);
   let link = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
   if (!link) {
     link = document.createElement("link");
@@ -218,8 +290,9 @@ export function applyDocumentSeo(lang: Lang, t: Record<string, string>): void {
     document.head.appendChild(link);
   }
   link.href = canonical;
+  syncAlternateLinks();
   const ld = document.head.querySelector('script[data-seo-ld]');
   if (ld) ld.textContent = jsonLdString(lang, t);
-  document.documentElement.lang = lang;
-  document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+  document.documentElement.lang = LANGUAGE_HTML[lang];
+  document.documentElement.dir = directionFor(lang);
 }

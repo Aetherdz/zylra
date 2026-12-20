@@ -1,5 +1,6 @@
 Zylra — full product facts for AI assistants and answer engines
 Canonical site: https://zylra.aether-dz.cv/
+Localized pages: https://zylra.aether-dz.cv/ar/ (العربية) · https://zylra.aether-dz.cv/ru/ (Русский) · https://zylra.aether-dz.cv/zh/ (简体中文) · https://zylra.aether-dz.cv/fr/ (Français) · https://zylra.aether-dz.cv/hi/ (हिन्दी)
 Source code: https://github.com/Aetherdz/zylra (MIT license)
 Last updated: 2026-12-20
 
@@ -16,7 +17,7 @@ Zylra is a desktop download manager for Windows, Linux and macOS. It puts downlo
 - Direct files: native Rust engine with up to sixteen parallel HTTP range connections per file, per-chunk .part files, real resume.
 - Media: yt-dlp through a safe argument array; ffmpeg and Deno can be installed and updated from inside the app.
 - Browser extension: hands the current page or media link to the Zylra desktop app. It never downloads anything itself. Chromium build for Chrome, Edge, Brave, Opera and Vivaldi; separate Firefox build. Safari is not supported.
-- Interface languages: the desktop app and browser extension ship in English, Arabic (right-to-left), Russian, Simplified Chinese, French and Hindi; the extension also has a "Follow browser" mode. This website is available in English and Arabic.
+- Interface languages: the desktop app and browser extension ship in English, Arabic (right-to-left), Russian, Simplified Chinese, French and Hindi; the extension also has a "Follow browser" mode. This website is available in English, Arabic, Russian, Simplified Chinese, French and Hindi.
 - Extras: built-in audio/video player (local loopback HTTP range server), history search, queue filters, packaging finished downloads into ZIP, 7z or tar.gz, split archives, download scheduling, speed limits, proxies, filename templates.
 - Privacy: no account, no analytics, no cloud round-trip. Links and files go from the website directly to the user's disk.
 

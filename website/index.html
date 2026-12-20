@@ -44,10 +44,27 @@
         }
         root.dataset.accent =
           palette === "folio" || palette === "tenth" || palette === "argot" ? palette : "hum";
-        const lang = params.get("lang");
-        if (lang === "ar" || lang === "en") {
-          root.lang = lang;
-          root.dir = lang === "ar" ? "rtl" : "ltr";
+        const queryLang = params.get("lang");
+        if (queryLang) {
+          const code = queryLang.trim().toLowerCase();
+          const language =
+            code === "ar"
+              ? "ar"
+              : code === "ru"
+                ? "ru"
+                : code === "zh" || code === "zh-cn" || code === "zh-hans" || code === "cn"
+                  ? "zh-CN"
+                  : code === "fr"
+                    ? "fr"
+                    : code === "hi"
+                      ? "hi"
+                      : code === "en" || code === "en-us" || code === "en-gb"
+                        ? "en"
+                        : null;
+          if (language) {
+            root.lang = language;
+            root.dir = language === "ar" ? "rtl" : "ltr";
+          }
         }
       })();
     </script>

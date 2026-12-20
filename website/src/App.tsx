@@ -1,10 +1,23 @@
-import { type CSSProperties, useEffect, useMemo, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import DotField from "./DotField";
 import { BrandMark } from "./BrandMark";
 import { CountUp, SpotlightCard, TiltedPreview } from "./Motion";
 import { applyDocumentSeo } from "./seo";
-
-export type Lang = "en" | "ar";
+import {
+  COMPARE,
+  LANGUAGES,
+  LANGUAGE_HTML,
+  LANGUAGE_NATIVE,
+  LANGUAGE_SHORT,
+  TICKER,
+  copy,
+  directionFor,
+  langFromPath,
+  parseLang,
+  pathWithLang,
+  type Copy,
+  type Lang,
+} from "./i18n";
 type Theme = "light" | "dark";
 type ThemePref = Theme | "system";
 type Palette = "hum" | "folio" | "tenth" | "argot";
@@ -26,363 +39,6 @@ interface Release {
   html_url: string;
   assets: ReleaseAsset[];
 }
-
-const en = {
-  navLabel: "Sections",
-  navHow: "How it works",
-  navApp: "The app",
-  navExtension: "Extension",
-  navQuestions: "Questions",
-  navDownload: "Download",
-
-  themeLabel: "Theme",
-  paletteLabel: "Palette",
-  light: "Light",
-  dark: "Dark",
-  system: "System",
-  langLabel: "Language",
-  tickerLabel: "Highlights",
-
-  heroEyebrow: "Desktop app · Linux, Windows, macOS",
-  heroBadge: "Free",
-  heroTitle1: "Every site.",
-  heroTitle2: "One downloader.",
-  heroLead:
-    "Zylra is a download manager for your computer. It brings downloads from any site into one list, grabs big files in several pieces at once, and picks up where it stopped. No account, no cloud.",
-  downloadFor: "Download for",
-  addToBrowser: "Add to browser",
-  heroPlatformNote: "Grab the installer from GitHub Releases and you are ready to go.",
-  heroStat1: "connections per file",
-  heroStat2: "accounts required",
-  heroStat3: "folder on your computer",
-  heroReleaseLabel: "In the app",
-  heroReleaseState: "Preview",
-  heroPlateTitle: "One queue.",
-  heroSource: "Source on GitHub",
-  heroLicenseNote: "MIT · free to use",
-  repoAria: "Open Zylra on GitHub",
-  repoStarsLabel: "GitHub stars",
-
-  folioHow: "01 · How it works",
-  benefitsTitle: "What it does, without the pitch.",
-  benefitsLead: "Four things you will notice on the first large file.",
-  benefit1Title: "Big files stop crawling.",
-  benefit1Body:
-    "A direct file is fetched over up to sixteen connections at once, so a slow server no longer means a slow afternoon.",
-  benefit2Title: "One queue for everything.",
-  benefit2Body:
-    "Paste a link, import a list, or drop links on the window. They join the same queue, in the order you added them.",
-  benefit3Title: "Resume is real.",
-  benefit3Body:
-    "Each part of a file keeps its place on disk. Close the app mid-transfer and it continues from the last byte it wrote, not zero.",
-  benefit4Title: "Your disk is the cloud.",
-  benefit4Body:
-    "The list, history and settings live in one folder on your computer. No account, no sync, no tracking.",
-
-  folioApp: "02 · The app",
-  surfacesTitle: "Three screens. Nothing to learn.",
-  surfacesLead: "The first download is the tutorial.",
-  surface1Title: "Fig. 1 — The queue",
-  surface1Body:
-    "Every download in one list, in order. Each row shows the name, where it is going, how far along it is and how fast it is moving. Finished rows stay put, with open, reveal and play.",
-  surface2Title: "Fig. 2 — The browser button",
-  surface2Body:
-    "On a page with a file or video, press Zylra. The popup shows what that page offers and waits for you. It never starts a download on its own.",
-  surface3Title: "Fig. 3 — The history",
-  surface3Body:
-    "Every finished download stays in one local list. Search it by title, link or folder, then open the file, reveal it, copy its link or play a video in the built-in player. Clear history whenever you like; nothing leaves this computer.",
-  surfaceLiveLink: "Open the real interface in your browser",
-
-  folioExtension: "03 · Extension",
-  extTitle: "A button, not a second downloader.",
-  extLead:
-    "The extension finds the link and hands it to Zylra on your computer. It never downloads anything itself.",
-  matrixBrowser: "Browser",
-  matrixBuild: "Build",
-  matrixDownload: "Download",
-  matrixChromium: "Chromium",
-  matrixChromiumBrowsers: "Chrome, Edge, Brave, Opera, Vivaldi",
-  matrixFirefox: "Firefox",
-  matrixFirefoxBuild: "Firefox",
-  matrixSafari: "Safari",
-  matrixSafariNote: "Not supported. The desktop app still runs on macOS.",
-  matrixNone: "—",
-  extChromeZip: "Chromium zip",
-  extFirefoxZip: "Firefox zip",
-  extMatrixNote:
-    "Opera always takes the zip. Firefox keeps a temporary add-on only until the browser closes.",
-  extStep1Title: "Install the desktop app first.",
-  extStep1Body:
-    "The extension has nothing to talk to until Zylra is installed. Take the package for your system above, then come back.",
-  extStep2Title: "Download the zip for your browser.",
-  extStep2Body:
-    "The Chromium zip covers Chrome, Edge, Brave, Opera and Vivaldi. Firefox takes its own file. Both are hosted here — no store, no review queue.",
-  extStep3Title: "Load it in a Chromium browser.",
-  extStep3Body:
-    "Unzip the build. Open your browser's extensions page, turn on Developer mode, choose Load unpacked, and select the folder.",
-  extStep4Title: "Load it in Firefox.",
-  extStep4Body:
-    "Unzip the build. Open the debugging page, choose Load Temporary Add-on, and pick manifest.json inside the folder. Firefox keeps it until the browser closes, so load it again after a restart.",
-  extManagedTitle: "More than one machine.",
-  extManagedLead:
-    "A small script installs the app, registers the extension and approves it, so nobody has to load it by hand.",
-  extManagedNote:
-    "Asks for your password once on Linux and macOS. No administrator rights on Windows.",
-  commandLabel: "Install script",
-  extCopy: "Copy",
-  extCopied: "Copied",
-
-  folioDownload: "04 · Download",
-  dlTitleA: "Download",
-  dlTitleB: "Zylra",
-  dlLead:
-    "Installers for all three systems come from the same source. If the page guessed wrong, choose a package below.",
-  dlAll: "All releases",
-  dlNote:
-    "Every installer is built from the same public source, and every release is free to use.",
-  platformLinux: "Linux",
-  platformWindows: "Windows",
-  platformMac: "macOS",
-  platformAppImage: "Linux AppImage",
-  platformDeb: "Linux deb",
-  platformUnknown: "your system",
-
-  folioCompare: "05 · Compared",
-  compareTitle: "Built in, or built for the job.",
-  compareLead:
-    "A browser saves a link. Zylra is built around the file after the click.",
-  compareFeature: "What you get",
-  compareBrowser: "Browser downloader",
-  compareZylra: "Zylra",
-  folioFaq: "06 · Questions",
-  faqTitle: "Questions, answered plainly.",
-  faqLead: "If yours is missing, the issues are open on GitHub.",
-  faq1Q: "What does Zylra cost?",
-  faq1A:
-    "Nothing. It is open source under the MIT license, with no account, no trial and no paid tier.",
-  faq2Q: "Where do my links and downloads go?",
-  faq2A:
-    "They stay on your computer. Downloads go from the website to your disk, and the queue, history and settings sit in one local folder. There is no sync and no analytics.",
-  faq3Q: "Can I close the app during a download?",
-  faq3A:
-    "Yes. Each part of the file keeps its place on disk, and the next launch continues from there.",
-  faq4Q: "What can I download?",
-  faq4A:
-    "Any file you have a link for, however large. On video pages you can pick the quality you want, and save audio, playlists or subtitles when they are offered.",
-  faq5Q: "Which systems are supported?",
-  faq5A:
-    "Linux as .deb and AppImage, Windows as an installer, and macOS as a DMG. All three are built from the same source.",
-  faq6Q: "Do I need the browser extension?",
-  faq6A:
-    "No. Paste a link into the app and it downloads. The extension saves you the copy and paste and lets you choose from what a page offers.",
-  faq7Q: "How do I install the extension without a store?",
-  faq7A:
-    "Download the zip for your browser, unzip it, and load the folder from the browser's extensions page. Chromium browsers take the Chromium build; Firefox takes its own.",
-  faq8Q: "Does it work in Safari?",
-  faq8A:
-    "No. The extension is built for Chromium and Firefox. The desktop app still runs on macOS, so you can paste a link into it.",
-
-  footerTagline:
-    "A download manager that runs on your computer. English and Arabic.",
-  footerProduct: "Product",
-  footerResources: "Resources",
-  footerInstall: "Install",
-  footerDocs: "Documentation",
-  footerReleases: "Releases",
-  footerLicenseLink: "License",
-  footerIssues: "Issues",
-  footerOpenSource: "Free and open source",
-  footerRights: "Made for Linux, Windows and macOS.",
-} as const;
-
-type Copy = Record<keyof typeof en, string>;
-
-const ar: Copy = {
-  navLabel: "الأقسام",
-  navHow: "كيف يعمل",
-  navApp: "التطبيق",
-  navExtension: "الإضافة",
-  navQuestions: "أسئلة",
-  navDownload: "تحميل",
-
-  themeLabel: "المظهر",
-  paletteLabel: "لوحة الألوان",
-  light: "فاتح",
-  dark: "داكن",
-  system: "النظام",
-  langLabel: "اللغة",
-  tickerLabel: "أهم المزايا",
-
-  heroEyebrow: "تطبيق لسطح المكتب · لينكس وويندوز وماك",
-  heroBadge: "مجاني",
-  heroTitle1: "كل المواقع.",
-  heroTitle2: "برنامج تحميل واحد.",
-  heroLead:
-    "زيلرا مدير تنزيلات على حاسوبك. يجمع تنزيلات كل المواقع في قائمة واحدة، وينزّل الملفات الكبيرة على أجزاء في الوقت نفسه، ويكمل من حيث توقف. بلا حساب وبلا سحابة.",
-  downloadFor: "نزّل نسخة",
-  addToBrowser: "أضفها إلى المتصفح",
-  heroPlatformNote: "خذ المثبّت من صفحة الإصدارات على GitHub وابدأ مباشرة.",
-  heroStat1: "اتصالًا لكل ملف",
-  heroStat2: "حساب مطلوب",
-  heroStat3: "مجلد على حاسوبك",
-  heroReleaseLabel: "داخل التطبيق",
-  heroReleaseState: "معاينة",
-  heroPlateTitle: "قائمة واحدة.",
-  heroSource: "المصدر على GitHub",
-  heroLicenseNote: "رخصة MIT · مجاني",
-  repoAria: "افتح زيلرا على GitHub",
-  repoStarsLabel: "نجوم GitHub",
-
-  folioHow: "01 · كيف يعمل",
-  benefitsTitle: "ما يفعله، بلا كلام زائد.",
-  benefitsLead: "أربعة أشياء تلاحظها في أول ملف كبير.",
-  benefit1Title: "الملفات الكبيرة تتوقف عن الزحف",
-  benefit1Body:
-    "ينزّل زيلرا الملف عبر عدة اتصالات في الوقت نفسه، فلا يعني الموقع البطيء أن ينتظرك الملف طويلاً.",
-  benefit2Title: "قائمة واحدة لكل شيء",
-  benefit2Body:
-    "الصق رابطاً من أي تطبيق فيصل إلى القائمة نفسها. أوقف صفاً أو ألغِه أو دع القائمة كلها تكمل.",
-  benefit3Title: "يتذكر من أين توقف",
-  benefit3Body:
-    "أغلق الحاسوب في منتصف ملف. افتحه مرة أخرى فيكمل كل تنزيل من الموضع الذي وصل إليه.",
-  benefit4Title: "لا شيء يخرج من حاسوبك",
-  benefit4Body:
-    "بلا تسجيل ولا مزامنة ولا إحصاءات. روابطك وسجلك وإعداداتك في مجلد على قرصك.",
-
-  folioApp: "02 · التطبيق",
-  surfacesTitle: "ثلاث شاشات. بلا شيء تتعلمه.",
-  surfacesLead: "أول تنزيل هو الشرح.",
-  surface1Title: "شكل 1 — قائمة التنزيلات",
-  surface1Body:
-    "كل تنزيل في قائمة واحدة، بالترتيب الذي أضفته به. كل صف يعرض الاسم والمكان الذي سيصل إليه والمسافة المقطوعة والسرعة الآن. حين ينتهي الملف يبقى صفه في مكانه: افتحه أو أظهره في مدير الملفات أو شغّله في المشغّل المدمج، بلا بحث في مجلد التنزيلات.",
-  surface2Title: "شكل 2 — زر المتصفح",
-  surface2Body:
-    "على صفحة فيها ملف أو فيديو، اضغط زيلرا. تعرض النافذة ما تحمله الصفحة وتنتظرك. لا تبدأ تنزيلاً من نفسها. يذهب الرابط مباشرة إلى التطبيق على الجهاز نفسه. لا شيء في المنتصف ولا حساب.",
-  surface3Title: "شكل 3 — السجل",
-  surface3Body:
-    "كل تنزيل انتهى يبقى في قائمة محلية واحدة. ابحث فيه بالعنوان أو الرابط أو المجلد، ثم افتح الملف أو أظهره في مجلده أو انسخ رابطه أو شغّل الفيديو في المشغّل المدمج. امسح السجل متى شئت؛ لا شيء منه يغادر حاسوبك.",
-  surfaceLiveLink: "افتح الواجهة الحقيقية في متصفحك",
-
-  folioExtension: "03 · الإضافة",
-  extTitle: "زر، لا برنامج تنزيل ثانٍ.",
-  extLead:
-    "الإضافة تجد الرابط وتسلّمه إلى زيلرا على حاسوبك. لا تنزّل شيئاً بنفسها.",
-  matrixBrowser: "المتصفح",
-  matrixBuild: "النسخة",
-  matrixDownload: "التنزيل",
-  matrixChromium: "كروم",
-  matrixChromiumBrowsers: "كروم، إيدج، برايف، أوبرا، فيفالدي",
-  matrixFirefox: "فايرفوكس",
-  matrixFirefoxBuild: "فايرفوكس",
-  matrixSafari: "سفاري",
-  matrixSafariNote: "غير مدعوم. التطبيق المكتبي يعمل على ماك.",
-  matrixNone: "—",
-  extChromeZip: "ملف كروم",
-  extFirefoxZip: "ملف فايرفوكس",
-  extMatrixNote: "فايرفوكس له ملفه الخاص. وأوبرا تحتاج التثبيت اليدوي دائماً.",
-  extStep1Title: "ثبّت التطبيق أولاً",
-  extStep1Body:
-    "الإضافة تحتاج زيلرا على جهازك. خذ حزمة نظامك من هذه الصفحة ثم عُد.",
-  extStep2Title: "نزّل الملف المضغوط",
-  extStep2Body:
-    "ملف كروم يغطي كروم وإيدج وبرايف وأوبرا وفيفالدي. وفايرفوكس له الملف الآخر. الملفان على هذه الصفحة، لا في متجر.",
-  extStep3Title: "أضفه في متصفح كروم",
-  extStep3Body:
-    "فكّ ضغط ملف كروم. افتح صفحة الإضافات في متصفحك، شغّل وضع المطوّر، اختر «تحميل إضافة غير مضغوطة» وحدّد المجلد.",
-  extStep4Title: "أضفه في فايرفوكس",
-  extStep4Body:
-    "فكّ ضغط ملف فايرفوكس. افتح صفحة التصحيح، اختر «تحميل إضافة مؤقتة» وحدّد manifest.json داخل المجلد. يبقيها فايرفوكس حتى إغلاق المتصفح، فأضفه مرة أخرى بعد إعادة التشغيل.",
-  extManagedTitle: "لأكثر من جهاز",
-  extManagedLead:
-    "برنامج صغير يثبّت التطبيق ويضيف الإضافة إلى المتصفح ويسمح بها، فلا يضطر أحد إلى تحميلها بيده.",
-  extManagedNote:
-    "يطلب كلمة المرور مرة واحدة على لينكس وماك. وبلا صلاحيات مدير على ويندوز.",
-  commandLabel: "سكربت التثبيت",
-  extCopy: "انسخ",
-  extCopied: "تم النسخ",
-
-  folioDownload: "04 · التنزيل",
-  dlTitleA: "نزّل",
-  dlTitleB: "زيلرا",
-  dlLead:
-    "حزم الأنظمة الثلاثة من المصدر نفسه. وإن أخطأت الصفحة في تخمين نظامك فاختر حزمة أدناه.",
-  dlAll: "كل الإصدارات",
-  dlNote: "كل مثبّت مبني من المصدر العام نفسه، وكل إصدار مجاني.",
-  platformLinux: "لينكس",
-  platformWindows: "ويندوز",
-  platformMac: "ماك",
-  platformAppImage: "لينكس AppImage",
-  platformDeb: "لينكس deb",
-  platformUnknown: "نظامك",
-
-  folioCompare: "05 · مقارنة",
-  compareTitle: "مدمج في المتصفح، أم مبني للمهمة.",
-  compareLead: "المتصفح يحفظ رابطًا. زيلرا مبني حول الملف بعد النقر.",
-  compareFeature: "ما تحصل عليه",
-  compareBrowser: "تنزيل المتصفح",
-  compareZylra: "زيلرا",
-  folioFaq: "06 · الأسئلة",
-  faqTitle: "أسئلة بأجوبة واضحة",
-  faqLead: "وإن لم تجد سؤالك، فالمشاكل مفتوحة على GitHub.",
-  faq1Q: "كم يكلّف زيلرا؟",
-  faq1A:
-    "لا شيء. مفتوح المصدر برخصة MIT، بلا حساب وبلا نسخة تجريبية وبلا نسخة مدفوعة.",
-  faq2Q: "أين تذهب روابطي وتنزيلاتي؟",
-  faq2A:
-    "تبقى على حاسوبك. التنزيل يمرّ من الموقع إلى قرصك، والقائمة والسجل والإعدادات في مجلد محلي واحد. بلا مزامنة وبلا إحصاءات.",
-  faq3Q: "هل أستطيع إغلاق التطبيق أثناء التنزيل؟",
-  faq3A:
-    "نعم. كل جزء من الملف يحفظ موضعه على القرص، والتشغيل التالي يكمل من هناك. لا تبدأ من الصفر.",
-  faq4Q: "ماذا أستطيع أن أنزّل؟",
-  faq4A:
-    "أي ملف لديك رابطه، بأي حجم. وفي صفحات الفيديو تختار الجودة التي تريد، وتحفظ الصوت أو قوائم التشغيل أو الترجمات إن وُجدت.",
-  faq5Q: "أي الأنظمة مدعومة؟",
-  faq5A:
-    "لينكس بحزم .deb وAppImage، وويندوز بمثبّت، وماك بملف DMG. والثلاثة مبنية من المصدر نفسه وفي الوقت نفسه.",
-  faq6Q: "هل أحتاج إضافة المتصفح؟",
-  faq6A:
-    "لا. الصق الرابط في التطبيق وينزل. الإضافة توفّر عليك النسخ واللصق فقط، وتدعك تختار مما تعرضه الصفحة.",
-  faq7Q: "كيف أثبّت الإضافة بلا متجر؟",
-  faq7A:
-    "نزّل الملف المضغوط لمتصفحك من هذه الصفحة، فكّ ضغطه، ثم حمّل المجلد من صفحة الإضافات في المتصفح. متصفحات كروم تأخذ ملف كروم، وفايرفوكس له ملفه.",
-  faq8Q: "هل تعمل في سفاري؟",
-  faq8A:
-    "لا. الإضافة مبنية لكروم وفايرفوكس. والتطبيق المكتبي يعمل على ماك، فتستطيع لصق الرابط فيه.",
-
-  footerTagline: "مدير تنزيلات يعمل على حاسوبك. بالعربية والإنجليزية.",
-  footerProduct: "المنتج",
-  footerResources: "المصادر",
-  footerInstall: "التثبيت",
-  footerDocs: "التوثيق",
-  footerReleases: "الإصدارات",
-  footerLicenseLink: "الرخصة",
-  footerIssues: "المشاكل",
-  footerOpenSource: "مجاني ومفتوح المصدر",
-  footerRights: "مصنوع للينكس وويندوز وماك.",
-};
-
-export const copy: Record<Lang, Copy> = { en, ar };
-
-const TICKER: Record<Lang, string[]> = {
-  en: [
-    "Every site in one queue",
-    "Big files fetched in up to 16 parts",
-    "Picks up where it stopped",
-    "No account, no cloud",
-    "For Linux, Windows and macOS",
-    "Browser add-on for Chrome and Firefox",
-    "Free and open source",
-  ],
-  ar: [
-    "كل المواقع في قائمة واحدة",
-    "الملفات الكبيرة على 16 جزءًا",
-    "يكمل من حيث توقف",
-    "بلا حساب وبلا سحابة",
-    "لينكس وويندوز وماك",
-    "إضافة للمتصفح لكروم وفايرفوكس",
-    "مجاني ومفتوح المصدر",
-  ],
-};
 
 const INSTALL_COMMANDS = {
   linux: "curl -fsSL https://zylra.aether-dz.cv/extension/install-linux.sh | bash",
@@ -418,25 +74,6 @@ const FIREFOX_PATH = "about:debugging#/runtime/this-firefox";
 
 const SECTION_IDS = ["how", "app", "extension", "download", "faq"] as const;
 type SectionId = (typeof SECTION_IDS)[number];
-
-const COMPARE: Record<Lang, Array<[string, string, string]>> = {
-  en: [
-    ["Resume after a restart", "Sometimes", "From the last byte"],
-    ["Connections per file", "One", "Up to sixteen"],
-    ["One queue for everything", "No", "Yes"],
-    ["Grabs video on a page", "Link only", "Finds the media"],
-    ["Paste a list of links", "No", "Yes"],
-    ["Source code", "Closed", "MIT"],
-  ],
-  ar: [
-    ["الاستكمال بعد إعادة التشغيل", "أحيانًا", "من آخر بايت"],
-    ["الاتصالات لكل ملف", "اتصال واحد", "حتى ستة عشر"],
-    ["قائمة واحدة لكل شيء", "لا", "نعم"],
-    ["التقاط فيديو من صفحة", "الرابط فقط", "يجد الوسائط"],
-    ["استيراد قائمة روابط", "لا", "نعم"],
-    ["الشيفرة المصدرية", "مغلقة", "MIT"],
-  ],
-};
 
 const NAV: Array<{ id: SectionId; key: keyof Copy }> = [
   { id: "how", key: "navHow" },
@@ -735,13 +372,12 @@ function useReveal(resetKey?: string): void {
   }, [resetKey]);
 }
 
-/* The prerendered pages live at / (English) and /ar/ (Arabic); ?lang= still
-   wins for previews and the demo iframe. */
+/* The prerendered pages live at / (English) and /ar/, /ru/, /zh/, /fr/, /hi/;
+   ?lang= still wins for previews and the demo iframe. */
 function initialLangFromLocation(): Lang {
   if (typeof window === "undefined") return "en";
   const query = new URLSearchParams(window.location.search).get("lang");
-  if (query === "ar" || query === "en") return query;
-  return /\/ar\/?$/.test(window.location.pathname) ? "ar" : "en";
+  return parseLang(query) ?? langFromPath(window.location.pathname) ?? "en";
 }
 
 function storedTheme(): ThemePref | null {
@@ -838,6 +474,24 @@ function StarGlyph({ size = 12 }: { size?: number }) {
         fill="currentColor"
         d="M12 2.4l2.9 5.9 6.5.95-4.7 4.6 1.1 6.5L12 17.3l-5.8 3.05 1.1-6.5-4.7-4.6 6.5-.95L12 2.4Z"
       />
+    </svg>
+  );
+}
+
+function GlobeGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M3.5 12h17" />
+      <path d="M12 3.5c2.3 2.4 3.5 5.2 3.5 8.5s-1.2 6.1-3.5 8.5c-2.3-2.4-3.5-5.2-3.5-8.5s1.2-6.1 3.5-8.5Z" />
+    </svg>
+  );
+}
+
+function ChevronGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m4 6 4 4 4-4" />
     </svg>
   );
 }
@@ -1042,6 +696,8 @@ export default function App({ initialLang }: { initialLang?: Lang } = {}) {
   const [theme, setTheme] = useState<Theme>(() => resolveTheme(initialThemePref()));
   const [palette, setPalette] = useState<Palette>(storedPalette);
   const [copied, setCopied] = useState(false);
+  const [langOpen, setLangOpen] = useState(false);
+  const langMenuRef = useRef<HTMLDivElement>(null);
   const [installOs, setInstallOs] = useState<"linux" | "windows" | "macos">(() => {
     const detected = detectPlatform();
     return detected === "windows" || detected === "macos" ? detected : "linux";
@@ -1060,23 +716,34 @@ export default function App({ initialLang }: { initialLang?: Lang } = {}) {
   }, [lang]);
 
   const switchLang = (next: Lang) => {
+    setLangOpen(false);
+    if (next === lang) return;
     setLang(next);
-    const path = window.location.pathname;
-    const isArabicPath = /\/ar\/?$/.test(path);
-    let nextPath = path;
-    if (next === "ar" && !isArabicPath) {
-      nextPath = `${path.endsWith("/") ? path : `${path}/`}ar/`;
-    } else if (next === "en" && isArabicPath) {
-      nextPath = path.replace(/\/ar\/?$/, "/");
-    }
-    if (nextPath !== path) {
-      window.history.replaceState(
-        null,
-        "",
-        `${nextPath}${window.location.search}${window.location.hash}`,
-      );
-    }
+    const url = new URL(window.location.href);
+    url.searchParams.delete("lang");
+    const nextPath = pathWithLang(url.pathname, next);
+    window.history.replaceState(null, "", `${nextPath}${url.search}${url.hash}`);
   };
+
+  useEffect(() => {
+    if (!langOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!langMenuRef.current?.contains(event.target as Node)) {
+        setLangOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setLangOpen(false);
+      langMenuRef.current?.querySelector<HTMLButtonElement>(".lang-trigger")?.focus();
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [langOpen]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -1174,7 +841,7 @@ export default function App({ initialLang }: { initialLang?: Lang } = {}) {
   return (
     <div className="site">
       <a className="skip-link" href="#main">
-        {lang === "ar" ? "تجاوز إلى المحتوى" : "Skip to content"}
+        {t.skipToContent}
       </a>
 
       <div className="rail" aria-hidden="true">
@@ -1254,26 +921,49 @@ export default function App({ initialLang }: { initialLang?: Lang } = {}) {
               <ThemeGlyph pref={themePref} />
             </button>
 
-            <div className="lang-toggle" role="group" aria-label={t.langLabel}>
+            <div
+              className={`lang-picker${langOpen ? " is-open" : ""}`}
+              ref={langMenuRef}
+            >
               <button
                 type="button"
-                className={lang === "en" ? "active" : ""}
-                onClick={() => switchLang("en")}
-                aria-pressed={lang === "en"}
+                className="lang-trigger"
+                onClick={() => setLangOpen((open) => !open)}
+                aria-haspopup="listbox"
+                aria-expanded={langOpen}
+                aria-label={`${t.langLabel}: ${LANGUAGE_NATIVE[lang]}`}
+                title={`${t.langLabel}: ${LANGUAGE_NATIVE[lang]}`}
               >
-                EN
+                <GlobeGlyph />
+                <span className="lang-code">{LANGUAGE_SHORT[lang]}</span>
+                <span className="lang-caret" aria-hidden="true">
+                  <ChevronGlyph />
+                </span>
               </button>
-              <span className="lang-divider" aria-hidden="true">
-                │
-              </span>
-              <button
-                type="button"
-                className={lang === "ar" ? "active" : ""}
-                onClick={() => switchLang("ar")}
-                aria-pressed={lang === "ar"}
-              >
-                ع
-              </button>
+              {langOpen ? (
+                <div className="lang-menu" role="listbox" aria-label={t.langLabel}>
+                  {LANGUAGES.map((item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      role="option"
+                      aria-selected={item === lang}
+                      className={`lang-option${item === lang ? " is-active" : ""}`}
+                      onClick={() => switchLang(item)}
+                    >
+                      <span className="lang-option-code">{LANGUAGE_SHORT[item]}</span>
+                      <span className="lang-native" lang={LANGUAGE_HTML[item]} dir={directionFor(item)}>
+                        {LANGUAGE_NATIVE[item]}
+                      </span>
+                      {item === lang ? (
+                        <span className="lang-check" aria-hidden="true">
+                          <CheckGlyph />
+                        </span>
+                      ) : null}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
 
             <a className="header-cta" href="#download" aria-label={t.navDownload}>
