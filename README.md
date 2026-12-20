@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <a href="#why">Why Zylra</a> · <a href="#whats-new">0.6.1</a> · <a href="#compare">Compare</a> ·
+  <a href="#why">Why Zylra</a> · <a href="#whats-new">0.6.2</a> · <a href="#compare">Compare</a> ·
   <a href="#screenshots">Screenshots</a> · <a href="#install">Install</a> ·
   <a href="#build-from-source">Build</a> · <a href="#security-model">Security</a>
 </p>
@@ -47,6 +47,11 @@ The app and extension UI ship in English, Arabic (RTL), Russian, Simplified Chin
 French and Hindi; these docs in English, Chinese and Russian.
 
 <a id="whats-new"></a>
+## What's new in 0.6.2
+
+- **Re-adding the extension no longer disables the installed copy.** Chromium keeps an installed extension in a `<version>_0` folder such as `1.0.5_0`. The `_0` suffix was read as an older version, so every **Add to browser** deleted the working folder and asked for approval again: with the browser open it only opened the extensions page, and after a restart the extension was disabled. Zylra now strips that suffix when comparing versions, keeps the live `1.0.5_0` folder, and on Linux skips rewriting the policy when the current copy and a matching policy file are already in place: no `pkexec` prompt and, with the browser open, no extra window.
+- **Extension controls line up.** The browser picker, **Add to browser** and **Refresh** share one 30 px height, and **Refresh** stays beside **Add to browser** instead of dropping alone onto a second line.
+
 ## What's new in 0.6.1
 
 - **Fixes the Windows “Not written” extension install.** Zylra 0.6.0 tried to write the browser policy under `HKCU\Software\Policies`, which Windows reserves for Administrators and SYSTEM, so the write was denied. 0.6.1 asks for Administrator approval once through UAC, imports the policy into `HKLM\Software\Policies\<browser>\ExtensionSettings` (pinned extension id, signed update URL and `toolbar_pin: force_pinned`) and reads all three values back before reporting it as written. Cancelling the prompt now says the approval was cancelled instead of showing the generic registry error. The extension stays at 1.0.5 — only the desktop app changed.
@@ -156,7 +161,7 @@ a copy is deployed to GitHub Pages by `.github/workflows/pages.yml`.
 
 ### Browser extension
 
-Open Zylra → **Extension** → **Add to browser**. App `0.6.1` · extension `1.0.5` · native host `1.0.4`.
+Open Zylra → **Extension** → **Add to browser**. App `0.6.2` · extension `1.0.5` · native host `1.0.4`.
 
 - The app selects exactly one browser and opens only that one. Chrome is the default even when Brave or another Chromium browser is installed; Brave is used only when Chrome is absent. When more than one Chromium browser is available, the app shows an optional picker.
 - **Install bridge** registers `zylra-host` for every browser it finds without administrator rights. **Add to browser** writes the `ExtensionSettings` policy that force-installs and pins the signed CRX, then opens that browser: one `pkexec` prompt on Linux, one UAC prompt on Windows (`HKLM\Software\Policies\...`, read back to verify), a configuration profile on macOS. No other browser is configured, launched or kept running.

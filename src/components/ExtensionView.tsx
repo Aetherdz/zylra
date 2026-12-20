@@ -15,7 +15,10 @@ const BROWSERS = ["Chrome", "Edge", "Brave", "Opera", "Vivaldi", "Firefox"];
 /** Numeric version compare; anything unparsable counts as not older. */
 function versionOlder(installed: string, latest: string): boolean {
   if (!installed || !latest) return false;
-  const parse = (value: string) => value.split(/[.-]/).map((part) => Number.parseInt(part, 10));
+  // Chrome profile folders append `_0` to the version (`1.0.5_0`); it is the
+  // same version, not a lower one.
+  const parse = (value: string) =>
+    value.replace(/_\d+$/, "").split(/[.-]/).map((part) => Number.parseInt(part, 10));
   const left = parse(installed);
   const right = parse(latest);
   const length = Math.max(left.length, right.length);
@@ -253,26 +256,28 @@ export function ExtensionView({
               ))}
             </select>
           )}
-          <button
-            type="button"
-            className="btn primary small"
-            onClick={() => void addToBrowser()}
-            disabled={adding || installing}
-          >
-            {adding
-              ? t("extensionAdding")
-              : outdated.length > 0
-                ? t("extensionUpdateBrowser")
-                : t("extensionAddToBrowser")}
-          </button>
-          <button
-            type="button"
-            className="btn ghost small"
-            onClick={() => void refresh(true)}
-            disabled={checking}
-          >
-            {checking ? t("loading") : t("refresh")}
-          </button>
+          <div className="extension-hero-buttons">
+            <button
+              type="button"
+              className="btn primary small"
+              onClick={() => void addToBrowser()}
+              disabled={adding || installing}
+            >
+              {adding
+                ? t("extensionAdding")
+                : outdated.length > 0
+                  ? t("extensionUpdateBrowser")
+                  : t("extensionAddToBrowser")}
+            </button>
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={() => void refresh(true)}
+              disabled={checking}
+            >
+              {checking ? t("loading") : t("refresh")}
+            </button>
+          </div>
         </div>
       </section>
 

@@ -808,7 +808,7 @@ fn installed_in(roots: &[PathBuf], id: &str) -> Option<String> {
                     Some(current) => version_newer(&name, current),
                 };
                 if replace {
-                    best = Some(name);
+                    best = Some(clean_version(&name));
                 }
             }
         }
@@ -842,7 +842,7 @@ fn stale_version_dirs(roots: &[PathBuf], id: &str, latest: &str) -> Vec<(String,
                     continue;
                 }
                 if version_newer(latest, &name) {
-                    found.push((name, version.path()));
+                    found.push((clean_version(&name), version.path()));
                 }
             }
         }
@@ -943,15 +943,28 @@ fn extension_location(roots: &[PathBuf], id: &str) -> Option<i64> {
     None
 }
 
+/// Numeric parts of a version folder or string. Chrome stores installed
+/// copies in `<version>_0` folders (for example `1.0.5_0`); the suffix is not
+/// a lower version and must not make the live copy look older than `1.0.5`.
+fn version_parts(value: &str) -> Vec<u64> {
+    let base = value.split('_').next().unwrap_or(value);
+    base.split('.')
+        .map(|part| part.parse::<u64>().unwrap_or(0))
+        .collect()
+}
+
+/// User-facing version with Chrome's folder suffix removed.
+fn clean_version(value: &str) -> String {
+    value
+        .split_once('_')
+        .filter(|(_, suffix)| !suffix.is_empty() && suffix.chars().all(|ch| ch.is_ascii_digit()))
+        .map(|(base, _)| base.to_string())
+        .unwrap_or_else(|| value.to_string())
+}
+
 fn version_newer(candidate: &str, current: &str) -> bool {
-    let parse = |value: &str| -> Vec<u64> {
-        value
-            .split('.')
-            .map(|part| part.parse::<u64>().unwrap_or(0))
-            .collect()
-    };
-    let left = parse(candidate);
-    let right = parse(current);
+    let left = version_parts(candidate);
+    let right = version_parts(current);
     for index in 0..left.len().max(right.len()) {
         let left = left.get(index).copied().unwrap_or(0);
         let right = right.get(index).copied().unwrap_or(0);
@@ -969,6 +982,16 @@ fn write_direct(dir: &Path, body: &str) -> Result<PathBuf, String> {
     let file = dir.join(POLICY_FILE);
     std::fs::write(&file, body).map_err(|error| format!("{}: {error}", file.display()))?;
     Ok(file)
+}
+
+/// True when one managed-policy directory already holds this policy. Both
+/// files are compared as JSON so formatting and key order do not matter.
+#[cfg(target_os = "linux")]
+fn policy_file_matches(dir: &Path, expected: &Value) -> bool {
+    std::fs::read_to_string(dir.join(POLICY_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .is_some_and(|value| &value == expected)
 }
 
 /// Writes every policy through one `pkexec` prompt.
@@ -1045,16 +1068,33 @@ fn install(
     // headless browser is started to discover them, and no other browser's
     // policy is written.
     let dirs = candidate.fallback_dirs.clone();
+    let roots = candidate.roots(&base);
+    let latest = latest_version();
+    let expected: Value = serde_json::from_str(body).unwrap_or_default();
+    let current_copy = installed_in(&roots, CHROME_EXTENSION_ID)
+        .as_deref()
+        .is_some_and(|version| !version_newer(latest, version))
+        && extension_location(&roots, CHROME_EXTENSION_ID) != Some(4);
     let mut written_dir: Option<PathBuf> = None;
     let mut pending: Vec<PathBuf> = Vec::new();
-    for dir in &dirs {
-        match write_direct(dir, body) {
-            Ok(_) => {
-                if written_dir.is_none() {
-                    written_dir = Some(dir.clone());
+    if !dirs.is_empty()
+        && current_copy
+        && dirs.iter().all(|dir| policy_file_matches(dir, &expected))
+    {
+        // Re-adding an extension that is already current is a no-op for the
+        // policy: no pkexec prompt and no rewrite. The purge, open and wait
+        // below still report it and open a closed browser as before.
+        written_dir = dirs.first().cloned();
+    } else {
+        for dir in &dirs {
+            match write_direct(dir, body) {
+                Ok(_) => {
+                    if written_dir.is_none() {
+                        written_dir = Some(dir.clone());
+                    }
                 }
+                Err(_) => pending.push(dir.clone()),
             }
-            Err(_) => pending.push(dir.clone()),
         }
     }
 
@@ -1108,13 +1148,7 @@ fn install(
         .iter()
         .any(|entry| entry.status == InstallState::Installed)
     {
-        let latest = latest_version();
-        purge_stale_for(
-            &mut report.updated,
-            candidate.label,
-            &candidate.roots(&base),
-            latest,
-        );
+        purge_stale_for(&mut report.updated, candidate.label, &roots, latest);
         let updated_any = !report.updated.is_empty();
         let launcher = candidate.binary.display().to_string();
         let opened = open_selected(&mut report, candidate.label, &launcher, updated_any);
@@ -1135,7 +1169,7 @@ fn install(
             .and_then(|entry| entry.version.as_ref())
             .is_none()
         {
-            if extension_location(&candidate.roots(&base), CHROME_EXTENSION_ID) == Some(4) {
+            if extension_location(&roots, CHROME_EXTENSION_ID) == Some(4) {
                 report.warnings.push(format!(
                     "An unpacked copy of the extension is loaded in {}. Remove it from chrome://extensions, then add it again so the signed build can take over.",
                     candidate.label
@@ -2230,6 +2264,35 @@ mod tests {
     }
 
     #[test]
+    fn chrome_version_folder_suffix_is_current_not_stale() {
+        let root = std::env::temp_dir().join(format!("zylra-folder-suffix-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let folder = root
+            .join("Default")
+            .join("Extensions")
+            .join(CHROME_EXTENSION_ID);
+        for version in ["1.0.2_0", "1.0.5_0"] {
+            std::fs::create_dir_all(folder.join(version)).unwrap();
+        }
+
+        assert_eq!(
+            installed_in(std::slice::from_ref(&root), CHROME_EXTENSION_ID),
+            Some("1.0.5".to_string())
+        );
+        assert!(!version_newer("1.0.5", "1.0.5_0"));
+        assert!(version_newer("1.0.6", "1.0.5_0"));
+
+        // The live 1.0.5_0 folder must survive a re-add of 1.0.5; only the
+        // older 1.0.2_0 copy is stale.
+        let removed =
+            remove_stale_versions(std::slice::from_ref(&root), CHROME_EXTENSION_ID, "1.0.5");
+        assert_eq!(removed, vec!["1.0.2".to_string()]);
+        assert!(folder.join("1.0.5_0").is_dir());
+        assert!(!folder.join("1.0.2_0").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn unpacked_copy_is_visible_in_preferences() {
         let root = std::env::temp_dir().join(format!("zylra-prefs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -2246,6 +2309,28 @@ mod tests {
             extension_location(std::slice::from_ref(&root), CHROME_EXTENSION_ID),
             Some(4)
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn existing_policy_file_is_detected() {
+        let root = std::env::temp_dir().join(format!("zylra-policy-match-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let expected: Value = serde_json::from_str(&policy_json()).unwrap();
+        // Compact JSON with different whitespace still counts as the policy.
+        std::fs::write(
+            root.join(POLICY_FILE),
+            serde_json::to_string(&expected).unwrap(),
+        )
+        .unwrap();
+
+        assert!(policy_file_matches(&root, &expected));
+        assert!(!policy_file_matches(
+            &root,
+            &json!({"ExtensionSettings": {}})
+        ));
         let _ = std::fs::remove_dir_all(&root);
     }
 

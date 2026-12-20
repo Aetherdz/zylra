@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <a href="#why">为什么选择 Zylra</a> · <a href="#whats-new">0.6.1 更新</a> · <a href="#compare">对比</a> ·
+  <a href="#why">为什么选择 Zylra</a> · <a href="#whats-new">0.6.2 更新</a> · <a href="#compare">对比</a> ·
   <a href="#screenshots">截图</a> · <a href="#install">安装</a> ·
   <a href="#build-from-source">构建</a> · <a href="#security-model">安全</a>
 </p>
@@ -43,6 +43,11 @@ HTTP Range 连接上；媒体页面则通过安全的参数数组交给 `yt-dlp`
 应用与扩展界面提供英语、阿拉伯语（RTL）、俄语、简体中文、法语和印地语；本文档提供英语、中文和俄语版本。
 
 <a id="whats-new"></a>
+## 0.6.2 更新内容
+
+- **重新添加扩展不再破坏已安装的副本。** Chromium 将已安装的扩展放在 `<版本>_0` 文件夹中，例如 `1.0.5_0`。`_0` 后缀之前被误判为更旧的版本，导致每次 **Add to browser** 都会删掉正在使用的文件夹并再次请求授权：浏览器已打开时只会打开扩展程序页面，重启后扩展则被禁用。现在 Zylra 在比较版本时会去掉该后缀，保留正在使用的 `1.0.5_0` 文件夹，并在 Linux 上于当前副本和匹配的策略文件都已就位时跳过重写策略：不再请求 `pkexec`，浏览器已打开时也不会多开窗口。
+- **扩展页控件对齐。** 浏览器选择框、**Add to browser** 与 **Refresh** 统一为 30 px 高度，**Refresh** 与 **Add to browser** 并排显示，不再单独换到第二行。
+
 ## 0.6.1 更新内容
 
 - **修复 Windows 上“未写入”的扩展安装错误。** Zylra 0.6.0 曾尝试把浏览器策略写入 `HKCU\Software\Policies`，而 Windows 只为管理员和 SYSTEM 保留该位置，因此写入被拒绝。0.6.1 通过 UAC 请求一次管理员批准，把策略导入 `HKLM\Software\Policies\<browser>\ExtensionSettings`（固定的扩展 ID、已签名的更新地址和 `toolbar_pin: force_pinned`），并回读全部三个值后才报告写入成功。取消提示时会明确说明批准已取消，而不是只显示笼统的注册表错误。扩展仍是 1.0.5，只有桌面应用有变化。
@@ -151,7 +156,7 @@ Zylra 并不打算替代所有下载工具。它是一个桌面队列，让你�
 
 ### 浏览器扩展
 
-打开 Zylra → **Extension** → **Add to browser**。应用 `0.6.1` · 扩展 `1.0.5` · 原生宿主 `1.0.4`。
+打开 Zylra → **Extension** → **Add to browser**。应用 `0.6.2` · 扩展 `1.0.5` · 原生宿主 `1.0.4`。
 
 - 应用只会选择一个浏览器，也只打开这一个。即使安装了 Brave 或其他 Chromium 浏览器，默认仍是 Chrome；仅当 Chrome 不存在时才使用 Brave。可用 Chromium 浏览器多于一个时，应用会显示可选的选择器。
 - **Install bridge** 会为检测到的每个浏览器注册 `zylra-host`，无需管理员权限。**Add to browser** 写入 `ExtensionSettings` 策略，强制安装并固定已签名的 CRX，然后打开该浏览器：Linux 弹出一次 `pkexec` 授权提示，Windows 弹出一次 UAC 提示（写入 `HKLM\Software\Policies\...` 并回读校验），macOS 打开一份配置描述文件。不会配置、启动或保留其他浏览器进程。
