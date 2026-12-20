@@ -43,6 +43,7 @@ export default defineConfig({
             gecko: {
               id: 'zylra@zylra.app',
               strict_min_version: '121.0',
+              data_collection_permissions: { required: ['none'] },
             },
           }
         : undefined,
