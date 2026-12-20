@@ -91,3 +91,111 @@ A: No. The extension is built for Chromium and Firefox. The desktop app still ru
 
 س: هل تعمل في سفاري؟
 ج: لا. الإضافة مبنية لكروميوم وفايرفوكس. تطبيق سطح المكتب يعمل على ماك، فيمكنك لصق الرابط فيه.
+
+== Часто задаваемые вопросы (Русский) ==
+
+Вопрос: Сколько стоит Zylra?
+Ответ: Нисколько. Это открытый код под лицензией MIT: без аккаунта, без пробного периода и без платных тарифов.
+
+Вопрос: Куда уходят мои ссылки и загрузки?
+Ответ: Они остаются на вашем компьютере. Загрузки идут с сайта прямо на диск, а очередь, история и настройки лежат в одной локальной папке. Ни синхронизации, ни аналитики.
+
+Вопрос: Можно ли закрыть приложение во время загрузки?
+Ответ: Да. Каждая часть файла запоминает своё место на диске, и при следующем запуске загрузка продолжится оттуда.
+
+Вопрос: Что можно скачать?
+Ответ: Любой файл, на который у вас есть ссылка, любого размера. На страницах с видео можно выбрать качество и сохранить аудио, плейлисты или субтитры, если они доступны.
+
+Вопрос: Какие системы поддерживаются?
+Ответ: Linux — .deb и AppImage, Windows — установщик, macOS — DMG. Все три собираются из одного исходного кода.
+
+Вопрос: Нужно ли расширение для браузера?
+Ответ: Нет. Вставьте ссылку в приложение — и файл скачается. Расширение избавляет от копирования и вставки и позволяет выбрать нужное из того, что есть на странице.
+
+Вопрос: Как установить расширение без магазина?
+Ответ: Скачайте ZIP для своего браузера, распакуйте его и загрузите папку со страницы расширений. Браузерам на Chromium подходит сборка для Chromium, Firefox — своя.
+
+Вопрос: Работает ли это в Safari?
+Ответ: Нет. Расширение сделано для Chromium и Firefox. Приложение для компьютера при этом работает на macOS, так что ссылку можно вставить в него.
+
+
+== 常见问题 (简体中文) ==
+
+问： Zylra 收费吗？
+答： 完全免费。它基于 MIT 许可证开源，无需账号，没有试用期，也没有付费版本。
+
+问： 我的链接和下载内容会去哪里？
+答： 它们留在你的电脑上。下载直接从网站写到你的磁盘，队列、历史和设置都在本地的一个文件夹里。没有同步，也不做数据统计。
+
+问： 下载过程中可以关闭应用吗？
+答： 可以。文件的每一部分都会在磁盘上保留位置，下次启动时会从那里继续。
+
+问： 我能下载什么？
+答： 任何你有链接的文件，无论多大。在视频页面上，你可以选择想要的质量，并在支持时保存音频、播放列表或字幕。
+
+问： 支持哪些系统？
+答： Linux 提供 .deb 和 AppImage，Windows 提供安装程序，macOS 提供 DMG。三者都由同一份源码构建。
+
+问： 需要浏览器扩展吗？
+答： 不需要。把链接粘贴进应用就能下载。扩展只是省去复制粘贴，并让你从页面提供的内容中选择。
+
+问： 如何不通过应用商店安装扩展？
+答： 下载对应浏览器的压缩包，解压，然后从浏览器的扩展程序页面加载该文件夹。Chromium 浏览器使用 Chromium 版本，Firefox 使用自己的版本。
+
+问： 支持 Safari 吗？
+答： 不支持。扩展只针对 Chromium 和 Firefox 构建。桌面应用仍可在 macOS 上运行，你可以把链接粘贴进去。
+
+
+== Questions fréquentes (Français) ==
+
+Question : Combien coûte Zylra ?
+Réponse : Rien. Il est open source sous licence MIT, sans compte, sans version d'essai et sans offre payante.
+
+Question : Où vont mes liens et mes téléchargements ?
+Réponse : Ils restent sur votre ordinateur. Les fichiers passent directement du site à votre disque, et la file d'attente, l'historique et les réglages vivent dans un seul dossier local. Aucune synchronisation, aucune statistique d'usage.
+
+Question : Puis-je fermer l'application pendant un téléchargement ?
+Réponse : Oui. Chaque partie du fichier garde sa place sur le disque, et le prochain lancement reprend là où il s'est arrêté.
+
+Question : Que puis-je télécharger ?
+Réponse : Tout fichier dont vous avez le lien, quelle que soit sa taille. Sur les pages vidéo, choisissez la qualité souhaitée et enregistrez l'audio, les listes de lecture ou les sous-titres lorsqu'ils sont proposés.
+
+Question : Quels systèmes sont pris en charge ?
+Réponse : Linux en .deb et AppImage, Windows avec un installateur, macOS avec un DMG. Les trois sont compilés à partir de la même source.
+
+Question : Ai-je besoin de l'extension de navigateur ?
+Réponse : Non. Collez un lien dans l'application et elle le télécharge. L'extension vous épargne le copier-coller et vous laisse choisir parmi ce que propose la page.
+
+Question : Comment installer l'extension sans passer par un magasin ?
+Réponse : Téléchargez le zip pour votre navigateur, décompressez-le, puis chargez le dossier depuis la page des extensions du navigateur. Les navigateurs Chromium utilisent la version Chromium ; Firefox a la sienne.
+
+Question : Est-elle compatible avec Safari ?
+Réponse : Non. L'extension est conçue pour Chromium et Firefox. L'application de bureau fonctionne toujours sur macOS : vous pouvez y coller un lien.
+
+
+== अक्सर पूछे जाने वाले प्रश्न (हिन्दी) ==
+
+प्रश्न: Zylra की कीमत क्या है?
+उत्तर: कुछ नहीं। यह MIT लाइसेंस के तहत ओपन सोर्स है, कोई अकाउंट नहीं, कोई ट्रायल नहीं और कोई पेड टियर नहीं।
+
+प्रश्न: मेरे लिंक और डाउनलोड कहाँ जाते हैं?
+उत्तर: वे आपके कंप्यूटर पर ही रहते हैं। डाउनलोड वेबसाइट से सीधे आपकी डिस्क पर आते हैं, और कतार, इतिहास और सेटिंग्स एक स्थानीय फ़ोल्डर में रहते हैं। कोई सिंक नहीं और कोई एनालिटिक्स नहीं।
+
+प्रश्न: क्या डाउनलोड के दौरान ऐप बंद कर सकते हैं?
+उत्तर: हाँ। फ़ाइल का हर हिस्सा डिस्क पर अपनी जगह बनाए रखता है, और अगली बार खुलने पर वहीं से आगे बढ़ता है।
+
+प्रश्न: मैं क्या डाउनलोड कर सकता हूँ?
+उत्तर: कोई भी फ़ाइल जिसका लिंक आपके पास है, चाहे कितनी भी बड़ी हो। वीडियो पेज पर आप मनचाही क्वालिटी चुन सकते हैं, और जब उपलब्ध हों तो ऑडियो, प्लेलिस्ट या सब्टाइटल भी सहेज सकते हैं।
+
+प्रश्न: कौन-से सिस्टम समर्थित हैं?
+उत्तर: Linux के लिए .deb और AppImage, Windows के लिए इंस्टॉलर, और macOS के लिए DMG। तीनों एक ही स्रोत से बनते हैं।
+
+प्रश्न: क्या ब्राउज़र एक्सटेंशन ज़रूरी है?
+उत्तर: नहीं। ऐप में लिंक पेस्ट करें और वह डाउनलोड हो जाएगा। एक्सटेंशन सिर्फ़ कॉपी-पेस्ट से बचाता है और पेज पर उपलब्ध विकल्पों में से चुनने देता है।
+
+प्रश्न: स्टोर के बिना एक्सटेंशन कैसे इंस्टॉल करें?
+उत्तर: अपने ब्राउज़र का ज़िप डाउनलोड करें, अनज़िप करें, और ब्राउज़र के एक्सटेंशन पेज से फ़ोल्डर लोड करें। Chromium ब्राउज़र Chromium बिल्ड लेते हैं; Firefox की अपनी फ़ाइल है।
+
+प्रश्न: क्या यह Safari में चलता है?
+उत्तर: नहीं। एक्सटेंशन Chromium और Firefox के लिए बना है। डेस्कटॉप ऐप macOS पर फिर भी चलता है, इसलिए आप उसमें लिंक पेस्ट कर सकते हैं।
+
