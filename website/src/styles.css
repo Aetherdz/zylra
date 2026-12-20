@@ -191,7 +191,8 @@
   --font-display: "Instrument Sans", "Alexandria", "Noto Sans", "Noto Sans SC",
     "Noto Sans Devanagari", "PingFang SC", "Microsoft YaHei", "Nirmala UI",
     system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-mono: "JetBrains Mono", "Alexandria", "Noto Sans SC", "Noto Sans Devanagari",
+    "Noto Sans", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
   --wrap: 1200px;
