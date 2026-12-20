@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{broadcast, mpsc};
 
@@ -427,11 +427,9 @@ async fn dispatch(app: AppHandle, state: AppState, envelope: Value) -> Value {
             }
         }
         "openApp" => {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            // Rebuilds the main window too when close-to-tray destroyed it, so
+            // this brings the app up instead of being a no-op with no window.
+            crate::focus_main_window(&app);
             response_frame(id, "ok", json!({}))
         }
         other => fail("UNKNOWN_METHOD", format!("unknown method: {other}")),

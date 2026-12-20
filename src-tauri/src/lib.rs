@@ -107,6 +107,10 @@ fn tray_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::W
     )
 }
 
+/// Shows the main window, rebuilding it when it no longer exists. A close while
+/// `minimize_to_tray` is on destroys the window to free its WebView memory, so
+/// the tray menu, the tray icon and the single-instance callback reopen it
+/// through this single path.
 fn focus_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -123,8 +127,9 @@ fn focus_main_window(app: &tauri::AppHandle) {
     }
 }
 
-/// The window is built on demand instead of at launch, so a background start
-/// costs no webview memory until someone opens the app.
+/// The window is built on demand instead of at launch, and rebuilt after a
+/// close-to-tray destroyed it, so neither a background start nor a closed
+/// window keeps a WebView process in memory.
 fn build_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWindow> {
     tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("/".into()))
         .title("Zylra")
@@ -306,8 +311,15 @@ pub fn run() {
                     .map(|settings| settings.minimize_to_tray)
                     .unwrap_or(false);
                 if minimize {
+                    // Destroy instead of hide: a hidden window keeps its WebView
+                    // process and memory alive. Destroying releases them while the
+                    // tray, downloads and extension bridge keep running; the window
+                    // is rebuilt on demand by `focus_main_window`. `destroy` does
+                    // not emit CloseRequested, so this cannot loop back here.
                     api.prevent_close();
-                    let _ = window.hide();
+                    if let Err(error) = window.destroy() {
+                        eprintln!("could not destroy the main window for the tray: {error}");
+                    }
                 }
             }
         })
@@ -364,8 +376,9 @@ pub fn run() {
         .expect("error while building Zylra");
     app.run(|handle, event| match event {
         tauri::RunEvent::ExitRequested { api, code, .. } => {
-            // Closing the window keeps the bridge alive for the extension; only
-            // an explicit quit (tray menu) is allowed to end the process.
+            // A close-to-tray destroys the main window, so the app may have no
+            // windows at all: keep the bridge alive for the extension and only
+            // let an explicit quit (tray menu) end the process.
             if code.is_none() && handle.tray_by_id("main").is_some() {
                 api.prevent_exit();
             }
