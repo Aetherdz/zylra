@@ -6,7 +6,6 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use base64::Engine as _;
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
@@ -38,8 +37,9 @@ fn emit_history(app: &AppHandle) {
 }
 
 /// After a video finishes, grab one frame from the file in the background when
-/// no thumbnail came with the metadata. The JPEG is stored as a data URL on
-/// the queue row and its history entry, then the UI is told to refresh.
+/// no thumbnail came with the metadata. The JPEG is kept under the app data
+/// thumbnails folder and its path is stored on the queue row and its history
+/// entry, then the UI is told to refresh.
 fn schedule_thumbnail_enrichment(app: &AppHandle, state: &AppState, id: i64, file_path: &str) {
     let path = PathBuf::from(file_path);
     if !ytdlp::is_video_path(&path) || !path.is_file() {
@@ -57,12 +57,14 @@ fn schedule_thumbnail_enrichment(app: &AppHandle, state: &AppState, id: i64, fil
     let _ = thread::Builder::new()
         .name(format!("zylra-thumb-{id}"))
         .spawn(move || {
-            let Some(bytes) = ytdlp::extract_video_thumbnail(&app_data_dir, &path, id) else {
+            let Some(thumb_path) = ytdlp::extract_video_thumbnail(&app_data_dir, &path, id) else {
                 return;
             };
-            let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
-            let data_url = format!("data:image/jpeg;base64,{encoded}");
-            if db.set_completed_thumbnail(id, &data_url).is_ok() {
+            let thumb_path_string = thumb_path.to_string_lossy();
+            if db
+                .set_completed_thumbnail(id, thumb_path_string.as_ref())
+                .is_ok()
+            {
                 emit_queue(&app);
                 emit_history(&app);
             }

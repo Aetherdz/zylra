@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AddSummary,
@@ -29,6 +29,30 @@ import type {
 
 export const isTauri =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+const THUMBNAIL_URL_PREFIXES = [
+  "data:",
+  "http://",
+  "https://",
+  "blob:",
+  "asset:",
+];
+
+/**
+ * Maps a stored thumbnail value to an image source the WebView can load.
+ * Remote URLs and legacy data URLs pass through unchanged; local thumbnail
+ * files are served through Tauri's asset protocol in the desktop app.
+ */
+export function thumbnailSource(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  // Only inspect the first bytes so legacy base64 values are not copied whole.
+  const schemeHead = trimmed.slice(0, 8).toLowerCase();
+  if (THUMBNAIL_URL_PREFIXES.some((prefix) => schemeHead.startsWith(prefix))) {
+    return trimmed;
+  }
+  return isTauri ? convertFileSrc(trimmed) : trimmed;
+}
 
 async function call<T>(
   command: string,

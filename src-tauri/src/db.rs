@@ -1,4 +1,5 @@
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -12,6 +13,7 @@ use crate::ytdlp::ProgressUpdate;
 
 pub struct Db {
     conn: Mutex<Connection>,
+    data_dir: Option<PathBuf>,
 }
 
 pub fn now_secs() -> i64 {
@@ -418,6 +420,120 @@ fn migrate(conn: &Connection) -> Result<(), String> {
     Ok(())
 }
 
+/// Decodes a legacy `data:image/...;base64,` thumbnail into its raw bytes.
+/// Anything that is not a base64-encoded image data URL is ignored.
+fn decode_embedded_thumbnail(value: &str) -> Option<Vec<u8>> {
+    use base64::Engine as _;
+
+    let rest = value.trim().strip_prefix("data:")?;
+    let (header, payload) = rest.split_once(',')?;
+    let (mime, options) = header.split_once(';')?;
+    let is_base64 = options
+        .split(';')
+        .any(|part| part.trim().eq_ignore_ascii_case("base64"));
+    if !mime.trim().to_ascii_lowercase().starts_with("image/") || !is_base64 {
+        return None;
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(payload.trim())
+        .ok()?;
+    if bytes.is_empty() {
+        return None;
+    }
+    Some(bytes)
+}
+
+fn write_thumbnail_file(dir: &Path, file_name: &str, bytes: &[u8]) -> Option<PathBuf> {
+    std::fs::create_dir_all(dir).ok()?;
+    let path = dir.join(file_name);
+    std::fs::write(&path, bytes).ok()?;
+    Some(path)
+}
+
+fn save_thumbnail(thumbnails_dir: &Path, file_name: &str, thumbnail_url: &str) -> Option<String> {
+    let bytes = decode_embedded_thumbnail(thumbnail_url)?;
+    let path = write_thumbnail_file(thumbnails_dir, file_name, &bytes)?;
+    Some(path.to_string_lossy().into_owned())
+}
+
+/// Moves legacy base64 thumbnails out of SQLite. Older builds stored frame
+/// captures as `data:image/...;base64,` strings on the queue and history rows;
+/// writing them to `<data dir>/thumbnails/` and keeping only the file path
+/// keeps the database small. Runs on every init, but only selects rows that
+/// still hold a `data:` value, so it is idempotent. Rows that cannot be decoded
+/// or written are left untouched.
+fn migrate_embedded_thumbnails(conn: &Connection, data_dir: &Path) -> Result<(), String> {
+    let queue_rows: Vec<(i64, String)> = {
+        let mut statement = conn
+            .prepare(
+                "SELECT id, thumbnail_url FROM queue
+                 WHERE substr(thumbnail_url, 1, 5) = 'data:'
+                 ORDER BY id ASC",
+            )
+            .map_err(|error| format!("cannot prepare thumbnail migration query: {error}"))?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|error| format!("cannot read queue thumbnails: {error}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|error| format!("cannot read queue thumbnails: {error}"))?
+    };
+    let history_rows: Vec<(i64, Option<i64>, String)> = {
+        let mut statement = conn
+            .prepare(
+                "SELECT id, queue_id, thumbnail_url FROM history
+                 WHERE substr(thumbnail_url, 1, 5) = 'data:'
+                 ORDER BY id ASC",
+            )
+            .map_err(|error| format!("cannot prepare history thumbnail query: {error}"))?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, Option<i64>>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|error| format!("cannot read history thumbnails: {error}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|error| format!("cannot read history thumbnails: {error}"))?
+    };
+    if queue_rows.is_empty() && history_rows.is_empty() {
+        return Ok(());
+    }
+    let thumbnails_dir = data_dir.join("thumbnails");
+    let mut queue_paths: HashMap<i64, String> = HashMap::new();
+    for (queue_id, thumbnail_url) in queue_rows {
+        let file_name = format!("q{queue_id}.jpg");
+        let Some(path) = save_thumbnail(&thumbnails_dir, &file_name, &thumbnail_url) else {
+            continue;
+        };
+        conn.execute(
+            "UPDATE queue SET thumbnail_url = ?2 WHERE id = ?1",
+            params![queue_id, path],
+        )
+        .map_err(|error| format!("cannot migrate queue thumbnail: {error}"))?;
+        queue_paths.insert(queue_id, path);
+    }
+    for (history_id, queue_id, thumbnail_url) in history_rows {
+        let mut path = queue_id.and_then(|queue_id| queue_paths.get(&queue_id).cloned());
+        if path.is_none() {
+            let file_name = format!("h{history_id}.jpg");
+            path = save_thumbnail(&thumbnails_dir, &file_name, &thumbnail_url);
+        }
+        let Some(path) = path else {
+            continue;
+        };
+        conn.execute(
+            "UPDATE history SET thumbnail_url = ?2 WHERE id = ?1",
+            params![history_id, path],
+        )
+        .map_err(|error| format!("cannot migrate history thumbnail: {error}"))?;
+    }
+    Ok(())
+}
+
 const SETTINGS_SELECT: &str =
     "SELECT download_dir, language, preset, template, concurrent_fragments,
             sponsorblock_enabled, sponsorblock_mode, sponsorblock_categories,
@@ -536,16 +652,20 @@ impl Db {
     pub fn open(path: &Path) -> Result<Self, String> {
         let conn =
             Connection::open(path).map_err(|error| format!("cannot open database: {error}"))?;
-        Self::from_connection(conn)
+        let data_dir = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .map(Path::to_path_buf);
+        Self::from_connection(conn, data_dir)
     }
 
     pub fn in_memory() -> Result<Self, String> {
         let conn = Connection::open_in_memory()
             .map_err(|error| format!("cannot open in-memory database: {error}"))?;
-        Self::from_connection(conn)
+        Self::from_connection(conn, None)
     }
 
-    fn from_connection(conn: Connection) -> Result<Self, String> {
+    fn from_connection(conn: Connection, data_dir: Option<PathBuf>) -> Result<Self, String> {
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
              PRAGMA foreign_keys = ON;
@@ -554,6 +674,7 @@ impl Db {
         .map_err(|error| format!("cannot configure database: {error}"))?;
         Ok(Self {
             conn: Mutex::new(conn),
+            data_dir,
         })
     }
 
@@ -566,6 +687,9 @@ impl Db {
     pub fn init(&self, default_download_dir: &str) -> Result<(), String> {
         let conn = self.lock()?;
         migrate(&conn)?;
+        if let Some(data_dir) = self.data_dir.as_deref() {
+            migrate_embedded_thumbnails(&conn, data_dir)?;
+        }
 
         let defaults = Settings::defaults(default_download_dir.to_string());
         conn.execute(
@@ -1558,8 +1682,9 @@ impl Db {
         Ok(())
     }
 
-    /// Saves a preview produced after completion (a frame grabbed from the
-    /// finished file) on both the queue row and its history entry.
+    /// Saves a preview path produced after completion (a frame grabbed from the
+    /// finished file and kept under the app data thumbnails folder) on both the
+    /// queue row and its history entry.
     pub fn set_completed_thumbnail(
         &self,
         queue_id: i64,
@@ -1847,6 +1972,26 @@ fn map_archive_job(row: &Row<'_>) -> rusqlite::Result<crate::models::ArchiveJob>
 mod tests {
     use super::*;
     use crate::models::Settings;
+    use base64::Engine as _;
+
+    struct TempDir(PathBuf);
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn temp_dir(name: &str) -> TempDir {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let dir =
+            std::env::temp_dir().join(format!("zylra-db-{name}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        TempDir(dir)
+    }
 
     fn sample_item(url: &str) -> NewQueueItem {
         NewQueueItem {
@@ -2229,5 +2374,101 @@ mod tests {
         assert!(db.get_history(hist_id).unwrap().is_some());
         assert!(db.delete_history(hist_id).unwrap());
         assert!(db.get_history(hist_id).unwrap().is_none());
+    }
+
+    #[test]
+    fn init_moves_legacy_base64_thumbnails_to_files() {
+        let temp = temp_dir("thumbnail-migration");
+        let db_path = temp.0.join("zylra.db");
+        let db = Db::open(&db_path).unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+
+        let jpeg_bytes = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F'];
+        let data_url = format!(
+            "data:image/jpeg;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(&jpeg_bytes)
+        );
+
+        let mut legacy_item = sample_item("https://example.com/legacy-thumb");
+        legacy_item.title = "Legacy Frame".to_string();
+        legacy_item.extractor.clear();
+        legacy_item.video_id.clear();
+        legacy_item.thumbnail_url = data_url.clone();
+        let legacy_id = db.insert_queue(&legacy_item).unwrap();
+        let legacy_row = db.get_queue_row(legacy_id).unwrap().unwrap();
+        db.insert_history(legacy_id, &legacy_row).unwrap();
+
+        let mut remote_item = sample_item("https://example.com/remote-thumb");
+        remote_item.title = "Remote Frame".to_string();
+        remote_item.extractor.clear();
+        remote_item.video_id.clear();
+        remote_item.thumbnail_url = "https://img.example/remote.jpg".to_string();
+        let remote_id = db.insert_queue(&remote_item).unwrap();
+        let remote_row = db.get_queue_row(remote_id).unwrap().unwrap();
+        db.insert_history(remote_id, &remote_row).unwrap();
+
+        let mut orphan_item = sample_item("https://example.com/orphan-thumb");
+        orphan_item.title = "Orphan Frame".to_string();
+        orphan_item.extractor.clear();
+        orphan_item.video_id.clear();
+        let orphan_queue_id = db.insert_queue(&orphan_item).unwrap();
+        let mut orphan_row = db.get_queue_row(orphan_queue_id).unwrap().unwrap();
+        orphan_row.thumbnail_url = data_url.clone();
+        db.insert_history(9_999, &orphan_row).unwrap();
+
+        let mut broken_item = sample_item("https://example.com/broken-thumb");
+        broken_item.title = "Broken Frame".to_string();
+        broken_item.extractor.clear();
+        broken_item.video_id.clear();
+        broken_item.thumbnail_url = "data:image/jpeg;base64,%%%not-base64%%%".to_string();
+        let broken_id = db.insert_queue(&broken_item).unwrap();
+
+        // The first init created the schema; the next startup migrates the rows.
+        db.init("/tmp/zylra-downloads").unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+
+        let thumbnails_dir = temp.0.join("thumbnails");
+        let legacy_path = thumbnails_dir.join(format!("q{legacy_id}.jpg"));
+        assert_eq!(std::fs::read(&legacy_path).unwrap(), jpeg_bytes);
+        let legacy_path = legacy_path.to_string_lossy().into_owned();
+        let legacy_row = db.get_queue_row(legacy_id).unwrap().unwrap();
+        assert_eq!(legacy_row.thumbnail_url, legacy_path);
+        assert!(!legacy_row.thumbnail_url.starts_with("data:"));
+
+        let remote_row = db.get_queue_row(remote_id).unwrap().unwrap();
+        assert_eq!(remote_row.thumbnail_url, "https://img.example/remote.jpg");
+        let broken_row = db.get_queue_row(broken_id).unwrap().unwrap();
+        assert_eq!(
+            broken_row.thumbnail_url,
+            "data:image/jpeg;base64,%%%not-base64%%%"
+        );
+
+        let history = db.list_history().unwrap();
+        let legacy_history = history
+            .iter()
+            .find(|entry| entry.title == "Legacy Frame")
+            .unwrap();
+        assert_eq!(legacy_history.thumbnail_url, legacy_path);
+        assert!(!thumbnails_dir
+            .join(format!("h{}.jpg", legacy_history.id))
+            .exists());
+        let remote_history = history
+            .iter()
+            .find(|entry| entry.title == "Remote Frame")
+            .unwrap();
+        assert_eq!(
+            remote_history.thumbnail_url,
+            "https://img.example/remote.jpg"
+        );
+        let orphan_history = history
+            .iter()
+            .find(|entry| entry.title == "Orphan Frame")
+            .unwrap();
+        let orphan_path = thumbnails_dir.join(format!("h{}.jpg", orphan_history.id));
+        assert_eq!(std::fs::read(&orphan_path).unwrap(), jpeg_bytes);
+        assert_eq!(
+            orphan_history.thumbnail_url,
+            orphan_path.to_string_lossy().into_owned()
+        );
     }
 }

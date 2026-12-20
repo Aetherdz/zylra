@@ -239,7 +239,10 @@ export interface HistoryItem {
   videoId: string;
   filePath: string;
   completedAt: number;
-  /** Remote metadata thumbnail or a data-URL frame captured after download. */
+  /**
+   * Remote metadata URL, local thumbnail file path served through Tauri's
+   * asset protocol, or a legacy data URL.
+   */
   thumbnailUrl: string;
 }
 

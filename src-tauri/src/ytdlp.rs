@@ -544,13 +544,15 @@ pub fn is_video_path(path: &Path) -> bool {
 }
 
 /// Best-effort preview for a finished download: one scaled JPEG frame
-/// extracted with ffmpeg. Returns the bytes, or `None` when ffmpeg is missing
-/// or the file does not decode. The temp frame never remains on disk.
+/// extracted with ffmpeg and kept at `<app data>/thumbnails/q<queue_id>.jpg`
+/// so the database only stores its path instead of base64 bytes. Returns the
+/// saved file path, or `None` when ffmpeg is missing or the file does not
+/// decode; a rejected frame is removed instead of left on disk.
 pub fn extract_video_thumbnail(
     app_data_dir: &Path,
     file_path: &Path,
     queue_id: i64,
-) -> Option<Vec<u8>> {
+) -> Option<PathBuf> {
     if !is_video_path(file_path) || !file_path.is_file() {
         return None;
     }
@@ -558,7 +560,7 @@ pub fn extract_video_thumbnail(
     let scratch = app_data_dir.join("thumbnails");
     std::fs::create_dir_all(&scratch).ok()?;
     let output_path = scratch.join(format!("q{queue_id}.jpg"));
-    let mut bytes = None;
+    let mut saved = false;
     // A frame one second in avoids the black fade-in most videos start with;
     // very short clips fall back to the first frame.
     for seek in ["1", "0"] {
@@ -583,17 +585,21 @@ pub fn extract_video_thumbnail(
         let ok = run_with_timeout(&ffmpeg, &args, Duration::from_secs(12))
             .is_some_and(|output| output.status.success());
         if ok {
-            if let Ok(data) = std::fs::read(&output_path) {
+            if let Ok(metadata) = std::fs::metadata(&output_path) {
                 // Cap the stored preview (a 320px JPEG is normally ~15 KB).
-                if !data.is_empty() && data.len() <= 512 * 1024 {
-                    bytes = Some(data);
+                if metadata.is_file() && metadata.len() > 0 && metadata.len() <= 512 * 1024 {
+                    saved = true;
                     break;
                 }
             }
         }
     }
-    let _ = std::fs::remove_file(&output_path);
-    bytes
+    if saved {
+        Some(output_path)
+    } else {
+        let _ = std::fs::remove_file(&output_path);
+        None
+    }
 }
 
 /// Removes every audio stream from a finished media file with ffmpeg stream

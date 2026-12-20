@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { api, isTauri } from "../api";
+import { api, isTauri, thumbnailSource } from "../api";
 import { errorMessage } from "../errors";
 import { formatDate, truncateMiddle } from "../format";
 import type { TFunction } from "../i18n";
@@ -122,7 +122,11 @@ export function HistoryView({
             <li key={item.id} className="history-card card">
               <div className="history-thumb">
                 {item.thumbnailUrl ? (
-                  <img src={item.thumbnailUrl} alt="" loading="lazy" />
+                  <img
+                    src={thumbnailSource(item.thumbnailUrl)}
+                    alt=""
+                    loading="lazy"
+                  />
                 ) : (
                   <span className="history-thumb-fallback" aria-hidden="true">
                     {historyMark(item)}

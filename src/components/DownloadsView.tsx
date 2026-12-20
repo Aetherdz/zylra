@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, isTauri } from "../api";
+import { api, isTauri, thumbnailSource } from "../api";
 import { errorDetail, errorFromParts, errorMessage } from "../errors";
 import { sampleFilename, TEMPLATE_STYLES, templateForStyle } from "../filename";
 import { formatBytes, formatPercentOf, formatSpeed } from "../format";
@@ -1657,7 +1657,11 @@ export function DownloadsView({
                 >
                   <div className="download-thumb">
                     {item.thumbnailUrl ? (
-                      <img src={item.thumbnailUrl} alt="" loading="lazy" />
+                      <img
+                        src={thumbnailSource(item.thumbnailUrl)}
+                        alt=""
+                        loading="lazy"
+                      />
                     ) : (
                       <span className={`thumb-fallback ${categoryClass(item.category)}`}>
                         {thumbLabel(item)}

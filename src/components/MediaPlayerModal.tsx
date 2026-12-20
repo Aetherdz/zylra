@@ -7,7 +7,7 @@ import {
   type CSSProperties,
   type SyntheticEvent,
 } from "react";
-import { api } from "../api";
+import { api, thumbnailSource } from "../api";
 import { errorMessage } from "../errors";
 import type { TFunction } from "../i18n";
 import type { MediaStreamInfo } from "../types";
@@ -834,7 +834,11 @@ export function MediaPlayerModal({
                 aria-hidden="true"
               >
                 {media.thumbnail ? (
-                  <img className="audio-cover" src={media.thumbnail} alt="" />
+                  <img
+                    className="audio-cover"
+                    src={thumbnailSource(media.thumbnail)}
+                    alt=""
+                  />
                 ) : (
                   <PlayerIcon name="audio" size={48} />
                 )}
@@ -980,7 +984,7 @@ export function MediaPlayerModal({
                 mediaRef.current = node;
               }}
               src={media.url}
-              poster={media.thumbnail || undefined}
+              poster={thumbnailSource(media.thumbnail) || undefined}
               controls
               autoPlay
               playsInline
