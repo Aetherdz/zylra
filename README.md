@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <a href="#why">Why Zylra</a> · <a href="#whats-new">0.6.2</a> · <a href="#compare">Compare</a> ·
+  <a href="#why">Why Zylra</a> · <a href="#whats-new">0.6.3</a> · <a href="#compare">Compare</a> ·
   <a href="#screenshots">Screenshots</a> · <a href="#install">Install</a> ·
   <a href="#build-from-source">Build</a> · <a href="#security-model">Security</a>
 </p>
@@ -47,6 +47,10 @@ The app and extension UI ship in English, Arabic (RTL), Russian, Simplified Chin
 French and Hindi; these docs in English, Chinese and Russian.
 
 <a id="whats-new"></a>
+## What's new in 0.6.3
+
+- **Lower memory use on Linux.** Zylra now disables WebKitGTK's DMA-BUF renderer by default and falls back to software rendering. In local testing on Ubuntu 24.04 with WebKitGTK 2.52.6, the combined resident memory of Zylra and its WebKit processes fell from about 685 MiB to about 451 MiB (roughly a third); the interface and local video playback still worked. If you need hardware-accelerated compositing or video, launch Zylra with `ZYLRA_ENABLE_DMABUF_RENDERER=1`; explicit WebKitGTK renderer variables (such as `WEBKIT_DISABLE_DMABUF_RENDERER` or `WEBKIT_DMABUF_RENDERER_FORCE_SHM`) are also respected.
+
 ## What's new in 0.6.2
 
 - **Re-adding the extension no longer disables the installed copy.** Chromium keeps an installed extension in a `<version>_0` folder such as `1.0.5_0`. The `_0` suffix was read as an older version, so every **Add to browser** deleted the working folder and asked for approval again: with the browser open it only opened the extensions page, and after a restart the extension was disabled. Zylra now strips that suffix when comparing versions, keeps the live `1.0.5_0` folder, and on Linux skips rewriting the policy when the current copy and a matching policy file are already in place: no `pkexec` prompt and, with the browser open, no extra window.
@@ -161,7 +165,7 @@ a copy is deployed to GitHub Pages by `.github/workflows/pages.yml`.
 
 ### Browser extension
 
-Open Zylra → **Extension** → **Add to browser**. App `0.6.2` · extension `1.0.5` · native host `1.0.4`.
+Open Zylra → **Extension** → **Add to browser**. App `0.6.3` · extension `1.0.5` · native host `1.0.4`.
 
 - The app selects exactly one browser and opens only that one. Chrome is the default even when Brave or another Chromium browser is installed; Brave is used only when Chrome is absent. When more than one Chromium browser is available, the app shows an optional picker.
 - **Install bridge** registers `zylra-host` for every browser it finds without administrator rights. **Add to browser** writes the `ExtensionSettings` policy that force-installs and pins the signed CRX, then opens that browser: one `pkexec` prompt on Linux, one UAC prompt on Windows (`HKLM\Software\Policies\...`, read back to verify), a configuration profile on macOS. No other browser is configured, launched or kept running.
