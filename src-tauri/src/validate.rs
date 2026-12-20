@@ -15,10 +15,15 @@ const SPONSOR_CATEGORIES: &[&str] = &[
 ];
 
 pub fn normalize_language(raw: &str) -> Result<String, String> {
-    match raw.trim().to_ascii_lowercase().as_str() {
+    let normalized = raw.trim().to_ascii_lowercase().replace('_', "-");
+    match normalized.as_str() {
         "en" => Ok("en".to_string()),
         "ar" => Ok("ar".to_string()),
-        _ => Err("language must be either en or ar".to_string()),
+        "ru" => Ok("ru".to_string()),
+        "zh" | "zh-cn" | "zh-hans" => Ok("zh-CN".to_string()),
+        "fr" => Ok("fr".to_string()),
+        "hi" => Ok("hi".to_string()),
+        _ => Err("language must be one of en, ar, ru, zh-CN, fr or hi".to_string()),
     }
 }
 
@@ -696,6 +701,20 @@ pub fn duplicate_decision(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn language_codes_normalize() {
+        assert_eq!(normalize_language("en").unwrap(), "en");
+        assert_eq!(normalize_language(" AR ").unwrap(), "ar");
+        assert_eq!(normalize_language("ru").unwrap(), "ru");
+        assert_eq!(normalize_language("zh-cn").unwrap(), "zh-CN");
+        assert_eq!(normalize_language("zh_CN").unwrap(), "zh-CN");
+        assert_eq!(normalize_language("zh").unwrap(), "zh-CN");
+        assert_eq!(normalize_language("fr").unwrap(), "fr");
+        assert_eq!(normalize_language("hi").unwrap(), "hi");
+        assert!(normalize_language("de").is_err());
+        assert!(normalize_language("zh-TW").is_err());
+    }
 
     #[test]
     fn video_and_mode_preferences_normalize() {

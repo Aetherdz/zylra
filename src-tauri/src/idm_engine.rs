@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::{Mutex, Notify};
 
+use crate::errors;
 use crate::models::{DownloadTelemetry, SegmentRecord, SegmentTelemetry};
 use crate::util::sha256_file;
 
@@ -242,6 +243,13 @@ pub fn cached_probe(url: &str) -> Option<ProbeResult> {
         return None;
     }
     Some(probe.clone())
+}
+
+/// Drops a cached probe so a restart asks the server for fresh headers.
+pub fn forget_probe(url: &str) {
+    if let Ok(mut cache) = probe_cache().lock() {
+        cache.remove(url);
+    }
 }
 
 /// What we know about a URL that never answered a probe: enough to start a
@@ -609,6 +617,7 @@ impl Shared {
 enum ChunkError {
     Cancelled,
     RangeUnsupported,
+    RangeRejected,
     Message(String),
 }
 
@@ -699,9 +708,7 @@ async fn download_chunk(
         if done >= len {
             return Ok(());
         }
-        return Err(ChunkError::Message(
-            "server rejected a segment range".to_string(),
-        ));
+        return Err(ChunkError::RangeRejected);
     }
     if status == StatusCode::OK {
         return Err(ChunkError::RangeUnsupported);
@@ -832,27 +839,47 @@ async fn single_stream(
     let rate = RateLimiter::new(req.rate.clone());
     let mut existing = part_size(&part).await;
     let known_total = req.probe.content_length.unwrap_or(0);
-    if known_total > 0 && existing > known_total {
+    if known_total > 0 && existing >= known_total {
         let _ = tokio::fs::remove_file(&part).await;
         existing = 0;
     }
 
-    let mut request = client.get(&req.probe.final_url);
-    if existing > 0 {
-        request = request.header(RANGE, format!("bytes={existing}-"));
-        let etag = req.probe.etag.trim();
-        if etag.starts_with('"') {
-            request = request.header(reqwest::header::IF_RANGE, etag.to_string());
+    // A stale `.part` makes the resumed Range unsatisfiable (HTTP 416).
+    // Delete the partial file and fetch once from zero instead of looping on
+    // the same rejected range; a second rejection is a real server error.
+    let mut restarted_from_zero = false;
+    let response = loop {
+        let mut request = client.get(&req.probe.final_url);
+        if existing > 0 {
+            request = request.header(RANGE, format!("bytes={existing}-"));
+            let etag = req.probe.etag.trim();
+            if etag.starts_with('"') {
+                request = request.header(reqwest::header::IF_RANGE, etag.to_string());
+            }
         }
-    }
-    let response = request
-        .send()
-        .await
-        .map_err(|error| format!("download request failed: {error}"))?;
+        let response = request
+            .send()
+            .await
+            .map_err(|error| format!("download request failed: {error}"))?;
+        let status = response.status();
+        if !status.is_success() {
+            if status == StatusCode::RANGE_NOT_SATISFIABLE {
+                let _ = tokio::fs::remove_file(&part).await;
+                if existing > 0 && !restarted_from_zero {
+                    existing = 0;
+                    restarted_from_zero = true;
+                    continue;
+                }
+                return Err(errors::raise(
+                    "download.range_rejected",
+                    "server rejected the download range (HTTP 416)",
+                ));
+            }
+            return Err(format!("download failed with HTTP status {status}"));
+        }
+        break response;
+    };
     let status = response.status();
-    if !status.is_success() {
-        return Err(format!("download failed with HTTP status {status}"));
-    }
     let total = if status == StatusCode::PARTIAL_CONTENT {
         parse_total_from_content_range(&header_value(&response, CONTENT_RANGE))
             .unwrap_or(known_total)
@@ -1025,214 +1052,257 @@ where
         return single_stream(client, req, progress).await;
     }
 
-    // Resume only when the stored plan still matches the remote size.
-    let mut segments: Vec<PlannedSegment> = req
-        .resume
-        .iter()
-        .map(|record| PlannedSegment {
-            index: record.index,
-            start: record.start,
-            end: record.end,
-        })
-        .collect();
-    let resume_valid = !segments.is_empty()
-        && segments
+    let mut restart_from_zero = false;
+    loop {
+        // Resume only when the stored plan still matches the remote size and
+        // this attempt is not a clean restart from zero.
+        let resume_records: &[SegmentRecord] = if restart_from_zero { &[] } else { &req.resume };
+        let mut segments: Vec<PlannedSegment> = resume_records
             .iter()
-            .map(|segment| segment.end.saturating_sub(segment.start) + 1)
-            .sum::<u64>()
-            == total;
-    if !resume_valid {
-        segments = plan_segments(total, req.connections);
-    }
-
-    // Resume offsets come from the persisted records; the scratch file itself
-    // is sparse and no longer encodes progress through its length.
-    let store = segment_store_path(&req.dest);
-    let store_size = part_size(&store).await;
-    let mut resume_progress: std::collections::HashMap<u32, u64> = std::collections::HashMap::new();
-    if resume_valid && store_size == total {
-        for record in &req.resume {
-            resume_progress.insert(record.index, record.downloaded);
+            .map(|record| PlannedSegment {
+                index: record.index,
+                start: record.start,
+                end: record.end,
+            })
+            .collect();
+        let resume_valid = !restart_from_zero
+            && !segments.is_empty()
+            && segments
+                .iter()
+                .map(|segment| segment.end.saturating_sub(segment.start) + 1)
+                .sum::<u64>()
+                == total;
+        if !resume_valid {
+            segments = plan_segments(total, req.connections);
         }
-    } else {
-        // A missing or wrong-sized scratch file means the persisted offsets no
-        // longer describe real bytes; start from zero instead of trusting them.
-        let scratch = tokio::fs::File::create(&store)
-            .await
-            .map_err(|error| format!("cannot create scratch file: {error}"))?;
-        scratch
-            .set_len(total)
-            .await
-            .map_err(|error| format!("cannot preallocate scratch file: {error}"))?;
-    }
 
-    let mut initial_downloaded = 0_u64;
-    let mut live: Vec<Arc<LiveSegment>> = Vec::with_capacity(segments.len());
-    for segment in &segments {
-        let length = segment.end.saturating_sub(segment.start) + 1;
-        let existing = resume_progress
-            .get(&segment.index)
-            .copied()
-            .unwrap_or(0)
-            .min(length);
-        initial_downloaded += existing;
-        live.push(Arc::new(LiveSegment::new(
-            segment.index,
-            segment.start,
-            segment.end,
-            existing,
-        )));
-    }
+        // Resume offsets come from the persisted records; the scratch file itself
+        // is sparse and no longer encodes progress through its length.
+        let store = segment_store_path(&req.dest);
+        let store_size = if restart_from_zero {
+            0
+        } else {
+            part_size(&store).await
+        };
+        let mut resume_progress: std::collections::HashMap<u32, u64> =
+            std::collections::HashMap::new();
+        if resume_valid && store_size == total {
+            for record in resume_records {
+                resume_progress.insert(record.index, record.downloaded);
+            }
+        } else {
+            // A missing or wrong-sized scratch file means the persisted offsets no
+            // longer describe real bytes; start from zero instead of trusting them.
+            let scratch = tokio::fs::File::create(&store)
+                .await
+                .map_err(|error| format!("cannot create scratch file: {error}"))?;
+            scratch
+                .set_len(total)
+                .await
+                .map_err(|error| format!("cannot preallocate scratch file: {error}"))?;
+        }
 
-    let initial_len = live.len();
-    let shared = Arc::new(Shared {
-        total: AtomicU64::new(total),
-        downloaded: AtomicU64::new(initial_downloaded),
-        active: AtomicU64::new(0),
-        segments: std::sync::Mutex::new(live),
-        cancel: req.cancel.clone(),
-        done: AtomicBool::new(false),
-        done_notify: Notify::new(),
-        abort: AtomicBool::new(false),
-    });
-    let reporter = spawn_reporter(shared.clone(), progress.clone());
+        let mut initial_downloaded = 0_u64;
+        let mut live: Vec<Arc<LiveSegment>> = Vec::with_capacity(segments.len());
+        for segment in &segments {
+            let length = segment.end.saturating_sub(segment.start) + 1;
+            let existing = resume_progress
+                .get(&segment.index)
+                .copied()
+                .unwrap_or(0)
+                .min(length);
+            initial_downloaded += existing;
+            live.push(Arc::new(LiveSegment::new(
+                segment.index,
+                segment.start,
+                segment.end,
+                existing,
+            )));
+        }
 
-    let queue = Arc::new(Mutex::new(VecDeque::from_iter(0..initial_len)));
-    let mut handles = Vec::new();
-    let worker_count = (req.connections as usize).max(2).min(initial_len);
-    let rate = RateLimiter::new(req.rate.clone());
-    for _ in 0..worker_count {
-        let client = client.clone();
-        let url = req.probe.final_url.clone();
-        let etag = req.probe.etag.clone();
-        let dest = req.dest.clone();
-        let shared = shared.clone();
-        let queue = queue.clone();
-        let rate = rate.clone();
-        handles.push(tokio::spawn(async move {
-            loop {
-                if shared.abort.load(Ordering::Relaxed) || shared.cancel.load(Ordering::Relaxed) {
-                    break;
-                }
-                let next_index = { queue.lock().await.pop_front() };
-                let index = match next_index {
-                    Some(idx) => idx,
-                    None => match shared.steal_work(MIN_STEAL_BYTES) {
-                        Some(idx) => idx,
-                        None => break,
-                    },
-                };
-                if shared.cancel.load(Ordering::Relaxed) {
-                    break;
-                }
-                let mut attempt = 0_u32;
+        let initial_len = live.len();
+        let shared = Arc::new(Shared {
+            total: AtomicU64::new(total),
+            downloaded: AtomicU64::new(initial_downloaded),
+            active: AtomicU64::new(0),
+            segments: std::sync::Mutex::new(live),
+            cancel: req.cancel.clone(),
+            done: AtomicBool::new(false),
+            done_notify: Notify::new(),
+            abort: AtomicBool::new(false),
+        });
+        let reporter = spawn_reporter(shared.clone(), progress.clone());
+
+        let queue = Arc::new(Mutex::new(VecDeque::from_iter(0..initial_len)));
+        let mut handles = Vec::new();
+        let worker_count = (req.connections as usize).max(2).min(initial_len);
+        let rate = RateLimiter::new(req.rate.clone());
+        for _ in 0..worker_count {
+            let client = client.clone();
+            let url = req.probe.final_url.clone();
+            let etag = req.probe.etag.clone();
+            let dest = req.dest.clone();
+            let shared = shared.clone();
+            let queue = queue.clone();
+            let rate = rate.clone();
+            handles.push(tokio::spawn(async move {
                 loop {
-                    match download_chunk(&client, &url, &etag, &dest, &shared, index, &rate).await {
-                        Ok(()) => break,
-                        Err(ChunkError::Cancelled) => return Err(ChunkError::Cancelled),
-                        Err(ChunkError::RangeUnsupported) => {
-                            return Err(ChunkError::RangeUnsupported)
-                        }
-                        Err(ChunkError::Message(message)) => {
-                            attempt += 1;
-                            if attempt >= 3 || shared.cancel.load(Ordering::Relaxed) {
-                                shared.abort.store(true, Ordering::Relaxed);
-                                return Err(ChunkError::Message(message));
+                    if shared.abort.load(Ordering::Relaxed) || shared.cancel.load(Ordering::Relaxed)
+                    {
+                        break;
+                    }
+                    let next_index = { queue.lock().await.pop_front() };
+                    let index = match next_index {
+                        Some(idx) => idx,
+                        None => match shared.steal_work(MIN_STEAL_BYTES) {
+                            Some(idx) => idx,
+                            None => break,
+                        },
+                    };
+                    if shared.cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let mut attempt = 0_u32;
+                    loop {
+                        match download_chunk(&client, &url, &etag, &dest, &shared, index, &rate)
+                            .await
+                        {
+                            Ok(()) => break,
+                            Err(ChunkError::Cancelled) => return Err(ChunkError::Cancelled),
+                            Err(ChunkError::RangeUnsupported) => {
+                                return Err(ChunkError::RangeUnsupported)
                             }
-                            tokio::time::sleep(Duration::from_millis(
-                                400 * attempt as u64 * attempt as u64,
-                            ))
-                            .await;
+                            Err(ChunkError::RangeRejected) => {
+                                shared.abort.store(true, Ordering::Relaxed);
+                                return Err(ChunkError::RangeRejected);
+                            }
+                            Err(ChunkError::Message(message)) => {
+                                attempt += 1;
+                                if attempt >= 3
+                                    || shared.cancel.load(Ordering::Relaxed)
+                                    || shared.abort.load(Ordering::Relaxed)
+                                {
+                                    shared.abort.store(true, Ordering::Relaxed);
+                                    return Err(ChunkError::Message(message));
+                                }
+                                tokio::time::sleep(Duration::from_millis(
+                                    400 * attempt as u64 * attempt as u64,
+                                ))
+                                .await;
+                            }
                         }
                     }
                 }
-            }
-            Ok(())
-        }));
-    }
+                Ok(())
+            }));
+        }
 
-    let mut first_error: Option<ChunkError> = None;
-    for handle in handles {
-        match handle.await {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => {
-                if first_error.is_none() {
-                    first_error = Some(error);
+        let mut first_error: Option<ChunkError> = None;
+        let mut range_rejected = false;
+        for handle in handles {
+            match handle.await {
+                Ok(Ok(())) => {}
+                Ok(Err(ChunkError::RangeRejected)) => {
+                    range_rejected = true;
+                    if first_error.is_none() {
+                        first_error = Some(ChunkError::RangeRejected);
+                    }
                 }
-            }
-            Err(error) => {
-                if first_error.is_none() {
-                    first_error = Some(ChunkError::Message(format!(
-                        "segment worker panicked: {error}"
-                    )));
+                Ok(Err(error)) => {
+                    if first_error.is_none() {
+                        first_error = Some(error);
+                    }
+                }
+                Err(error) => {
+                    if first_error.is_none() {
+                        first_error = Some(ChunkError::Message(format!(
+                            "segment worker panicked: {error}"
+                        )));
+                    }
                 }
             }
         }
-    }
 
-    shared.done.store(true, Ordering::Relaxed);
-    shared.done_notify.notify_one();
-    let _ = reporter.await;
+        shared.done.store(true, Ordering::Relaxed);
+        shared.done_notify.notify_one();
+        let _ = reporter.await;
 
-    let cancelled = shared.cancel.load(Ordering::Relaxed);
-
-    if let Some(error) = first_error {
+        let cancelled = shared.cancel.load(Ordering::Relaxed);
         if cancelled {
             return Ok(IdmOutcome::Paused {
                 segments: shared.records(),
             });
         }
-        match error {
-            ChunkError::Cancelled => {
-                return Ok(IdmOutcome::Paused {
-                    segments: shared.records(),
-                })
+        if range_rejected {
+            // A segment range was rejected (HTTP 416) even though the stored
+            // plan and partial data looked valid. Delete every partial file and
+            // retry the transfer once from zero; a second rejection is final.
+            let mut stale = shared.records();
+            stale.extend_from_slice(&req.resume);
+            cleanup_segment_parts(&req.dest, &stale).await;
+            if restart_from_zero {
+                return Err(errors::raise(
+                    "download.range_rejected",
+                    "server rejected the download range (HTTP 416) even after restarting from zero",
+                ));
             }
-            ChunkError::RangeUnsupported => {
-                cleanup_segment_parts(&req.dest, &shared.records()).await;
-                return single_stream(client, req, progress).await;
-            }
-            ChunkError::Message(message) => return Err(message),
+            restart_from_zero = true;
+            continue;
         }
-    }
+        if let Some(error) = first_error {
+            match error {
+                ChunkError::Cancelled => {
+                    return Ok(IdmOutcome::Paused {
+                        segments: shared.records(),
+                    })
+                }
+                ChunkError::RangeUnsupported => {
+                    cleanup_segment_parts(&req.dest, &shared.records()).await;
+                    return single_stream(client, req, progress).await;
+                }
+                ChunkError::RangeRejected => {
+                    // Reported by at least one worker; handled above.
+                    return Err(errors::raise(
+                        "download.range_rejected",
+                        "server rejected the download range (HTTP 416)",
+                    ));
+                }
+                ChunkError::Message(message) => return Err(message),
+            }
+        }
 
-    if cancelled {
-        return Ok(IdmOutcome::Paused {
-            segments: shared.records(),
+        let final_segments = shared.segments.lock().unwrap().clone();
+        for segment in &final_segments {
+            let (downloaded, length) = segment.progress_pair();
+            if downloaded < length {
+                return Err(format!(
+                    "segment {} is incomplete ({downloaded}/{length} bytes)",
+                    segment.index
+                ));
+            }
+        }
+
+        // The scratch file is already byte-for-byte the final payload, so the
+        // rename below is instant instead of a full second copy.
+        {
+            let scratch = tokio::fs::OpenOptions::new()
+                .write(true)
+                .open(&store)
+                .await
+                .map_err(|error| format!("cannot reopen scratch file: {error}"))?;
+            scratch
+                .sync_all()
+                .await
+                .map_err(|error| format!("cannot flush scratch file: {error}"))?;
+        }
+
+        let (bytes, sha) = finalize(&req.dest, &store, req.expected_sha256.as_deref()).await?;
+        return Ok(IdmOutcome::Completed {
+            bytes,
+            sha256: sha,
+            resumed: initial_downloaded > 0,
         });
     }
-
-    let final_segments = shared.segments.lock().unwrap().clone();
-    for segment in &final_segments {
-        let (downloaded, length) = segment.progress_pair();
-        if downloaded < length {
-            return Err(format!(
-                "segment {} is incomplete ({downloaded}/{length} bytes)",
-                segment.index
-            ));
-        }
-    }
-
-    // The scratch file is already byte-for-byte the final payload, so the
-    // rename below is instant instead of a full second copy.
-    {
-        let scratch = tokio::fs::OpenOptions::new()
-            .write(true)
-            .open(&store)
-            .await
-            .map_err(|error| format!("cannot reopen scratch file: {error}"))?;
-        scratch
-            .sync_all()
-            .await
-            .map_err(|error| format!("cannot flush scratch file: {error}"))?;
-    }
-
-    let (bytes, sha) = finalize(&req.dest, &store, req.expected_sha256.as_deref()).await?;
-    Ok(IdmOutcome::Completed {
-        bytes,
-        sha256: sha,
-        resumed: initial_downloaded > 0,
-    })
 }
 
 pub fn telemetry_for(id: i64, progress: &IdmProgress) -> DownloadTelemetry {
@@ -1785,5 +1855,300 @@ mod tests {
         let cached = cached_probe(&probe.url).expect("cached probe");
         assert_eq!(cached.url, probe.url);
         assert_eq!(cached.file_name, "never-requested.zip");
+    }
+    fn read_request(stream: &mut std::net::TcpStream) -> String {
+        let mut request = Vec::new();
+        let mut buffer = [0_u8; 2048];
+        loop {
+            match stream.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(read) => {
+                    request.extend_from_slice(&buffer[..read]);
+                    if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        String::from_utf8_lossy(&request).into_owned()
+    }
+
+    fn request_range(text: &str) -> Option<(usize, usize)> {
+        let line = text.lines().find_map(|line| {
+            line.trim()
+                .to_ascii_lowercase()
+                .strip_prefix("range:")
+                .map(|value| value.trim().to_string())
+        })?;
+        let value = line.strip_prefix("bytes=")?;
+        let (start, end) = value.split_once('-')?;
+        let start = start.parse::<usize>().ok()?;
+        let end = if end.is_empty() {
+            usize::MAX
+        } else {
+            end.parse::<usize>().ok()?
+        };
+        Some((start, end))
+    }
+
+    fn manual_probe(url: &str, total: u64) -> ProbeResult {
+        let mut probe = minimal_probe(url);
+        probe.final_url = url.to_string();
+        probe.content_length = Some(total);
+        probe.accepts_ranges = true;
+        probe
+    }
+
+    /// Serves `body` for plain GETs, and answers every Range request (or every
+    /// request when `reject_plain`) with HTTP 416.
+    fn serve_416(body: Vec<u8>, reject_plain: bool) -> (String, Arc<AtomicU32>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let hits = Arc::new(AtomicU32::new(0));
+        let counter = hits.clone();
+        std::thread::spawn(move || {
+            for _ in 0..16 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let data = body.clone();
+                let counter = counter.clone();
+                std::thread::spawn(move || {
+                    let text = read_request(&mut stream);
+                    counter.fetch_add(1, Ordering::Relaxed);
+                    if request_range(&text).is_some() || reject_plain {
+                        let header = format!(
+                            "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                            data.len()
+                        );
+                        let _ = stream.write_all(header.as_bytes());
+                        return;
+                    }
+                    let header = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n",
+                        data.len()
+                    );
+                    if stream.write_all(header.as_bytes()).is_err() {
+                        return;
+                    }
+                    let _ = stream.write_all(&data);
+                });
+            }
+        });
+        (format!("http://{address}/file.bin"), hits)
+    }
+
+    /// Serves valid 206 slices until `reject_nonzero` non-zero start ranges were
+    /// rejected with 416, or rejects every such range when `None`.
+    fn serve_ranges_rejecting_nonzero(body: Vec<u8>, reject_nonzero: Option<usize>) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let rejected = Arc::new(AtomicU32::new(0));
+        let payload = Arc::new(body);
+        std::thread::spawn(move || {
+            for _ in 0..64 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let data = payload.clone();
+                let rejected = rejected.clone();
+                std::thread::spawn(move || {
+                    let text = read_request(&mut stream);
+                    let total = data.len();
+                    let Some((start, end)) = request_range(&text) else {
+                        let header = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n"
+                        );
+                        if stream.write_all(header.as_bytes()).is_err() {
+                            return;
+                        }
+                        let _ = stream.write_all(&data);
+                        return;
+                    };
+                    let start = start.min(total.saturating_sub(1));
+                    let end = end.min(total - 1);
+                    if start > 0 {
+                        let seen = rejected.fetch_add(1, Ordering::Relaxed);
+                        let reject = match reject_nonzero {
+                            Some(limit) => (seen as usize) < limit,
+                            None => true,
+                        };
+                        if reject {
+                            let header = format!(
+                                "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{total}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            );
+                            let _ = stream.write_all(header.as_bytes());
+                            return;
+                        }
+                    }
+                    let chunk = &data[start..=end];
+                    let header = format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {start}-{end}/{total}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n",
+                        chunk.len()
+                    );
+                    if stream.write_all(header.as_bytes()).is_err() {
+                        return;
+                    }
+                    let _ = stream.write_all(chunk);
+                });
+            }
+        });
+        format!("http://{address}/segmented.bin")
+    }
+
+    #[tokio::test]
+    async fn single_stream_restarts_from_zero_when_range_is_rejected() {
+        let body: Vec<u8> = (0..(256 * 1024)).map(|index| (index % 223) as u8).collect();
+        let (url, hits) = serve_416(body.clone(), false);
+        let dir = std::env::temp_dir().join(format!("zylra-idm-416-single-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("stale.bin");
+        let part = single_part_path(&dest);
+        std::fs::write(&part, b"stale partial bytes").unwrap();
+        let mut probe = minimal_probe(&url);
+        probe.final_url = url.clone();
+        probe.content_length = Some(body.len() as u64);
+        let outcome = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe,
+                connections: 1,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, .. } => assert_eq!(bytes, body.len() as u64),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), body);
+        assert!(!part.exists());
+        assert_eq!(
+            hits.load(Ordering::Relaxed),
+            2,
+            "one rejected range then one clean fetch from zero"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn persistent_range_rejection_returns_tagged_error() {
+        let body: Vec<u8> = (0..(128 * 1024)).map(|index| (index % 211) as u8).collect();
+        let (url, hits) = serve_416(body.clone(), true);
+        let dir = std::env::temp_dir().join(format!("zylra-idm-416-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("rejected.bin");
+        let part = single_part_path(&dest);
+        std::fs::write(&part, b"stale partial bytes").unwrap();
+        let mut probe = minimal_probe(&url);
+        probe.final_url = url.clone();
+        probe.content_length = Some(body.len() as u64);
+        let error = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe,
+                connections: 1,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+            },
+            |_| {},
+        )
+        .await
+        .expect_err("a persistent 416 must fail");
+        assert!(
+            error.starts_with("download.range_rejected:"),
+            "unexpected error: {error}"
+        );
+        assert!(!part.exists());
+        assert_eq!(hits.load(Ordering::Relaxed), 2);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn segmented_download_restarts_from_zero_after_416() {
+        let body: Vec<u8> = (0..(3 * 1024 * 1024))
+            .map(|index| (index % 257) as u8)
+            .collect();
+        let nonzero = plan_segments(body.len() as u64, 4)
+            .iter()
+            .filter(|segment| segment.start > 0)
+            .count();
+        assert!(nonzero >= 1);
+        let url = serve_ranges_rejecting_nonzero(body.clone(), Some(nonzero));
+        let dir = std::env::temp_dir().join(format!("zylra-idm-416-seg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("segmented.bin");
+        let outcome = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe: manual_probe(&url, body.len() as u64),
+                connections: 4,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, resumed, .. } => {
+                assert_eq!(bytes, body.len() as u64);
+                assert!(!resumed);
+            }
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), body);
+        assert!(!segment_store_path(&dest).exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn persistent_segmented_416_returns_tagged_error() {
+        let body: Vec<u8> = (0..(3 * 1024 * 1024))
+            .map(|index| (index % 251) as u8)
+            .collect();
+        let url = serve_ranges_rejecting_nonzero(body.clone(), None);
+        let dir =
+            std::env::temp_dir().join(format!("zylra-idm-416-segfail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("segmented-fail.bin");
+        let error = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe: manual_probe(&url, body.len() as u64),
+                connections: 4,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+            },
+            |_| {},
+        )
+        .await
+        .expect_err("a persistent segmented 416 must fail");
+        assert!(
+            error.starts_with("download.range_rejected:"),
+            "unexpected error: {error}"
+        );
+        assert!(!segment_store_path(&dest).exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

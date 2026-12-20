@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, follow" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Page not found — Zylra</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #ffffff;
+        --ink: #0a0b0b;
+        --muted: #5b6060;
+        --accent: #077b5b;
+        --rule: #e4e6e6;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #080604;
+          --ink: #f4f1ec;
+          --muted: #a9a59d;
+          --accent: #4ecf9f;
+          --rule: #26231f;
+        }
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        display: grid;
+        place-items: center;
+        padding: 32px;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+        line-height: 1.5;
+      }
+      main { max-width: 440px; width: 100%; text-align: left; }
+      .code {
+        font-family: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, monospace;
+        font-size: 13px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--accent);
+        margin: 0 0 12px;
+      }
+      h1 { font-size: clamp(30px, 6vw, 44px); line-height: 1.05; margin: 0 0 14px; letter-spacing: -0.02em; }
+      p { color: var(--muted); margin: 0 0 24px; }
+      .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+      a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 42px;
+        padding: 0 18px;
+        border-radius: 999px;
+        text-decoration: none;
+        font-weight: 600;
+        font-size: 14px;
+      }
+      a.primary { background: var(--ink); color: var(--bg); }
+      a.ghost { border: 1px solid var(--rule); color: var(--ink); }
+      a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p class="code">Error 404</p>
+      <h1>This page took a wrong turn.</h1>
+      <p>The link may be old or mistyped. Zylra itself is still right where you left it.</p>
+      <div class="actions">
+        <a class="primary" href="https://zylra.aetherdz.cv/">Back to Zylra</a>
+        <a class="ghost" href="https://zylra.aetherdz.cv/ar/">الصفحة الرئيسية</a>
+        <a class="ghost" href="https://github.com/Aetherdz/zylra/releases/latest" rel="noreferrer">Download</a>
+      </div>
+      <footer>Zylra — a fast, private download manager. Free and open source.</footer>
+    </main>
+  </body>
+</html>

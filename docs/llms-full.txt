@@ -1,0 +1,92 @@
+Zylra — full product facts for AI assistants and answer engines
+Canonical site: https://zylra.aetherdz.cv/
+Source code: https://github.com/Aetherdz/zylra (MIT license)
+Last updated: 2026-12-20
+
+== What Zylra is ==
+
+Zylra is a desktop download manager for Windows, Linux and macOS. It puts downloads from any site into one queue, fetches big files over up to 16 parallel HTTP range connections, and resumes from the last byte it wrote. Video pages are handled by yt-dlp. The queue, history and settings live in a local SQLite file; there is no account, no cloud sync and no telemetry.
+
+== Key facts ==
+
+- Version: 0.6.0 (desktop app); browser extension 1.0.5; native messaging host 1.0.4.
+- Price: free. MIT license. No account, no trial, no paid tier.
+- Operating systems: Windows (installer), macOS (DMG), Linux (AppImage and .deb).
+- Built with Tauri 2 and React 19; it uses the system webview, not an Electron runtime.
+- Direct files: native Rust engine with up to sixteen parallel HTTP range connections per file, per-chunk .part files, real resume.
+- Media: yt-dlp through a safe argument array; ffmpeg and Deno can be installed and updated from inside the app.
+- Browser extension: hands the current page or media link to the Zylra desktop app. It never downloads anything itself. Chromium build for Chrome, Edge, Brave, Opera and Vivaldi; separate Firefox build. Safari is not supported.
+- Interface languages: the desktop app and browser extension ship in English, Arabic (right-to-left), Russian, Simplified Chinese, French and Hindi; the extension also has a "Follow browser" mode. This website is available in English and Arabic.
+- Extras: built-in audio/video player (local loopback HTTP range server), history search, queue filters, packaging finished downloads into ZIP, 7z or tar.gz, split archives, download scheduling, speed limits, proxies, filename templates.
+- Privacy: no account, no analytics, no cloud round-trip. Links and files go from the website directly to the user's disk.
+
+== How it compares to a browser downloader ==
+
+| Feature | Browser downloader | Zylra |
+| Resume after a restart | Sometimes | From the last byte |
+| Connections per file | One | Up to sixteen |
+| One queue for everything | No | Yes |
+| Grabs video on a page | Link only | Finds the media |
+| Paste a list of links | No | Yes |
+| Source code | Closed | MIT |
+
+== Install ==
+
+1. Open https://github.com/Aetherdz/zylra/releases/latest and download the installer for your system (Windows .exe, macOS .dmg, Linux .AppImage or .deb).
+2. Optional browser extension: download the Chromium or Firefox zip from https://zylra.aetherdz.cv/extension/ and load it from the browser's extensions page (Developer mode → Load unpacked), or use the in-app "Add to browser" button.
+3. Firefox keeps a temporary add-on only until the browser closes; reload it after a restart.
+
+Linux/macOS helper: curl -fsSL https://zylra.aetherdz.cv/extension/install-linux.sh | bash
+Windows helper: irm https://zylra.aetherdz.cv/extension/install-windows.ps1 | iex
+
+== Frequently asked questions (English) ==
+
+Q: What does Zylra cost?
+A: Nothing. It is open source under the MIT license, with no account, no trial and no paid tier.
+
+Q: Where do my links and downloads go?
+A: They stay on your computer. Downloads go from the website to your disk, and the queue, history and settings sit in one local folder. There is no sync and no analytics.
+
+Q: Can I close the app during a download?
+A: Yes. Each part of the file keeps its place on disk, and the next launch continues from there.
+
+Q: What can I download?
+A: Any file you have a link for, however large. On video pages you can pick the quality you want, and save audio, playlists or subtitles when they are offered.
+
+Q: Which systems are supported?
+A: Linux as .deb and AppImage, Windows as an installer, and macOS as a DMG. All three are built from the same source.
+
+Q: Do I need the browser extension?
+A: No. Paste a link into the app and it downloads. The extension saves you the copy and paste and lets you choose from what a page offers.
+
+Q: How do I install the extension without a store?
+A: Download the zip for your browser, unzip it, and load the folder from the browser's extensions page. Chromium browsers take the Chromium build; Firefox takes its own.
+
+Q: Does it work in Safari?
+A: No. The extension is built for Chromium and Firefox. The desktop app still runs on macOS, so you can paste a link into it.
+
+== الأسئلة الشائعة (العربية) ==
+
+س: كم يكلّف زيلرا؟
+ج: مجاني تمامًا. مفتوح المصدر برخصة MIT، بلا حساب ولا نسخة تجريبية ولا خطة مدفوعة.
+
+س: أين تذهب روابطي وتنزيلاتي؟
+ج: تبقى على حاسوبك. التنزيلات تنتقل من الموقع إلى قرصك، وقائمة الانتظار والسجل والإعدادات في مجلد محلي واحد. لا مزامنة ولا تحليلات.
+
+س: هل أستطيع إغلاق التطبيق أثناء التنزيل؟
+ج: نعم. كل جزء من الملف يحفظ مكانه على القرص، والتشغيل التالي يكمل من هناك.
+
+س: ماذا أستطيع أن أنزّل؟
+ج: أي ملف لديك رابطه، بأي حجم. وفي صفحات الفيديو تختار الجودة التي تريد، وتحفظ الصوت أو قوائم التشغيل أو الترجمات عندما تكون متاحة.
+
+س: أي الأنظمة مدعومة؟
+ج: لينكس بصيغتي deb وAppImage، وويندوز بملف تثبيت، وماك بملف DMG. الثلاثة مبنية من المصدر نفسه.
+
+س: هل أحتاج إضافة المتصفح؟
+ج: لا. الصق الرابط في التطبيق وسينزل. الإضافة توفّر عليك النسخ واللصق وتدعك تختار من بين ما تعرضه الصفحة.
+
+س: كيف أثبّت الإضافة بلا متجر؟
+ج: نزّل ملف zip الخاص بمتصفحك، وفك ضغطه، ثم حمّل المجلد من صفحة الإضافات في المتصفح. متصفحات كروميوم تأخذ نسخة كروميوم، وفايرفوكس يأخذ نسخته الخاصة.
+
+س: هل تعمل في سفاري؟
+ج: لا. الإضافة مبنية لكروميوم وفايرفوكس. تطبيق سطح المكتب يعمل على ماك، فيمكنك لصق الرابط فيه.

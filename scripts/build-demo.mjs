@@ -22,4 +22,15 @@ for (const file of readdirSync(assets)) {
   writeFileSync(path, css.replaceAll("url(/fonts/", `url(${base}fonts/`));
 }
 
+// The demo is an interactive preview of the app, not indexable content: keep
+// it out of search results so the marketing page is the only entry point.
+const demoIndex = join("docs", "app", "index.html");
+const html = readFileSync(demoIndex, "utf8");
+if (!html.includes('name="robots"')) {
+  writeFileSync(
+    demoIndex,
+    html.replace("<head>", '<head>\n    <meta name="robots" content="noindex, nofollow" />'),
+  );
+}
+
 console.log(`demo built into docs/app with base ${base}`);

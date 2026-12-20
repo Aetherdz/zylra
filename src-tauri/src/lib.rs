@@ -323,6 +323,7 @@ pub fn run() {
             commands::pause_download,
             commands::resume_download,
             commands::retry_download,
+            commands::restart_download,
             commands::remove_download,
             commands::clear_finished,
             commands::clear_history,

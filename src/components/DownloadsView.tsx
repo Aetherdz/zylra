@@ -335,6 +335,7 @@ export function DownloadsView({
   const [previewing, setPreviewing] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
   const [pendingRemove, setPendingRemove] = useState<DownloadItem | null>(null);
+  const [pendingRestart, setPendingRestart] = useState<DownloadItem | null>(null);
   const [confirmClearFinished, setConfirmClearFinished] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [archiveEnabled, setArchiveEnabled] = useState(false);
@@ -1807,6 +1808,21 @@ export function DownloadsView({
                                   {t("retry")}
                                 </button>
                               )}
+                              {(item.status === "error" ||
+                                item.status === "canceled" ||
+                                item.status === "paused") && (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="more-menu-item"
+                                  onClick={() => {
+                                    setMenuFor(null);
+                                    setPendingRestart(item);
+                                  }}
+                                >
+                                  {t("restartFromZero")}
+                                </button>
+                              )}
                               {item.status === "completed" && item.filePath && (
                                 <>
                                   <button
@@ -2083,6 +2099,22 @@ export function DownloadsView({
             const id = pendingRemove.id;
             setPendingRemove(null);
             void act(() => api.removeDownload(id));
+          }}
+        />
+      )}
+
+      {pendingRestart && (
+        <ConfirmDialog
+          title={t("confirmTitle")}
+          body={t("confirmRestartBody")}
+          confirmLabel={t("restartFromZero")}
+          cancelLabel={t("confirmKeep")}
+          destructive
+          onCancel={() => setPendingRestart(null)}
+          onConfirm={() => {
+            const id = pendingRestart.id;
+            setPendingRestart(null);
+            void act(() => api.restartDownload(id));
           }}
         />
       )}

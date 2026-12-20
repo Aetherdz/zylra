@@ -1,3 +1,9 @@
+import type { Language } from "./types";
+import { ru } from "./locales/ru.ts";
+import { zhCN } from "./locales/zh-CN.ts";
+import { fr } from "./locales/fr.ts";
+import { hi } from "./locales/hi.ts";
+
 export const en = {
   appName: "Zylra",
   tagline: "Download studio",
@@ -8,6 +14,10 @@ export const en = {
   languageLabel: "Language",
   english: "English",
   arabic: "العربية",
+  russian: "Русский",
+  chinese: "简体中文",
+  french: "Français",
+  hindi: "हिन्दी",
   save: "Save",
   saved: "Saved",
   cancel: "Cancel",
@@ -84,6 +94,7 @@ export const en = {
   pause: "Pause",
   resume: "Resume",
   retry: "Retry",
+  restartFromZero: "Restart from zero",
   remove: "Remove",
   statusQueued: "Queued",
   statusDownloading: "Downloading",
@@ -103,6 +114,7 @@ export const en = {
   confirmClearFinished: "Remove every completed item from the queue?",
   confirmClearHistory: "Delete all history records?",
   confirmRemove: "Remove this download from the queue?",
+  confirmRestartBody: "Restart this download from zero? Partial data on disk will be deleted.",
 
   historyTitle: "History",
   historySubtitle: "Completed downloads, with quick actions to open or reveal each file.",
@@ -145,7 +157,7 @@ export const en = {
   networkTitle: "Network",
   networkHint: "Both values are optional and checked before they are used.",
   languageTitle: "Language",
-  languageHint: "The interface switches direction for Arabic.",
+  languageHint: "Arabic switches the interface to right-to-left. All six languages are available in the sidebar and here.",
 
   binariesTitle: "Download tools",
   binariesHint:
@@ -609,6 +621,10 @@ export const en = {
   "error.download.not_pausable": "Only queued or active downloads can be paused.",
   "error.download.not_resumable": "This download cannot be resumed. Start it again.",
   "error.download.not_retryable": "Only failed or canceled downloads can be retried.",
+  "error.download.not_restartable":
+    "Only failed, canceled or paused downloads can be restarted from zero.",
+  "error.download.range_rejected":
+    "The server rejected the download range (HTTP 416). Restart from zero to fetch the file again.",
   "error.download.not_found": "This download is no longer in the queue.",
   "error.setting.download_dir":
     "Choose an absolute download folder that exists or can be created.",
@@ -636,6 +652,10 @@ const ar: Record<TranslationKey, string> = {
   languageLabel: "اللغة",
   english: "English",
   arabic: "العربية",
+  russian: "الروسية",
+  chinese: "الصينية المبسّطة",
+  french: "الفرنسية",
+  hindi: "الهندية",
   save: "حفظ",
   saved: "تم الحفظ",
   cancel: "إلغاء",
@@ -714,6 +734,7 @@ const ar: Record<TranslationKey, string> = {
   pause: "إيقاف مؤقت",
   resume: "استئناف",
   retry: "إعادة المحاولة",
+  restartFromZero: "إعادة البدء من الصفر",
   remove: "إزالة",
   statusQueued: "في الانتظار",
   statusDownloading: "جارٍ التنزيل",
@@ -733,6 +754,7 @@ const ar: Record<TranslationKey, string> = {
   confirmClearFinished: "إزالة كل العناصر المكتملة من قائمة الانتظار؟",
   confirmClearHistory: "حذف جميع سجلات السجل؟",
   confirmRemove: "إزالة هذا التنزيل من قائمة الانتظار؟",
+  confirmRestartBody: "هل تريد إعادة بدء هذا التنزيل من الصفر؟ ستُحذف البيانات الجزئية من القرص.",
 
   historyTitle: "السجل",
   historySubtitle: "عمليات تنزيل مكتملة، مع إجراءات سريعة لفتح كل ملف أو إظهاره.",
@@ -774,7 +796,7 @@ const ar: Record<TranslationKey, string> = {
   networkTitle: "الشبكة",
   networkHint: "القيمتان اختياريتان ويُتحقق منهما قبل الاستخدام.",
   languageTitle: "اللغة",
-  languageHint: "يتغير اتجاه الواجهة عند اختيار العربية.",
+  languageHint: "تجعل العربية الواجهة من اليمين إلى اليسار. اللغات الست متاحة في الشريط الجانبي وهنا.",
 
   binariesTitle: "أدوات التنزيل",
   binariesHint:
@@ -1241,6 +1263,10 @@ const ar: Record<TranslationKey, string> = {
   "error.download.not_resumable": "لا يمكن استئناف هذا التنزيل. ابدأه من جديد.",
   "error.download.not_retryable":
     "يمكن إعادة محاولة التنزيلات الفاشلة أو الملغاة فقط.",
+  "error.download.not_restartable":
+    "يمكن إعادة بدء التنزيلات الفاشلة أو الملغاة أو المتوقفة مؤقتًا فقط من الصفر.",
+  "error.download.range_rejected":
+    "رفض الخادم نطاق التنزيل (HTTP 416). أعد البدء من الصفر لتنزيل الملف مرة أخرى.",
   "error.download.not_found": "هذا التنزيل لم يعد في قائمة الانتظار.",
   "error.setting.download_dir":
     "اختر مجلد تنزيل بمسار مطلق، موجودًا أو قابلًا للإنشاء.",
@@ -1257,9 +1283,63 @@ const ar: Record<TranslationKey, string> = {
   "error.error.generic": "حدث خطأ ما. تحقق من التفاصيل وحاول مرة أخرى.",
 };
 
-export const dictionaries: Record<"en" | "ar", Record<TranslationKey, string>> = {
+export const LANGUAGES: Language[] = ["en", "ar", "ru", "zh-CN", "fr", "hi"];
+
+export const LANGUAGE_NAMES: Record<Language, TranslationKey> = {
+  en: "english",
+  ar: "arabic",
+  ru: "russian",
+  "zh-CN": "chinese",
+  fr: "french",
+  hi: "hindi",
+};
+
+export const LANGUAGE_SHORT: Record<Language, string> = {
+  en: "EN",
+  ar: "ع",
+  ru: "RU",
+  "zh-CN": "中文",
+  fr: "FR",
+  hi: "हिं",
+};
+
+/** Native autonyms for the language pickers: each language is always shown in
+    its own script, whatever the active interface language is. */
+export const LANGUAGE_NATIVE: Record<Language, string> = {
+  en: "English",
+  ar: "العربية",
+  ru: "Русский",
+  "zh-CN": "简体中文",
+  fr: "Français",
+  hi: "हिन्दी",
+};
+
+/** Maps a stored code or locale tag onto a supported UI language. */
+export function parseLanguage(value: string | null | undefined): Language {
+  const normalized = (value ?? "").trim().toLowerCase().replaceAll("_", "-");
+  if (normalized === "ar") return "ar";
+  if (normalized === "ru") return "ru";
+  if (
+    normalized === "zh" ||
+    normalized === "zh-cn" ||
+    normalized === "zh-hans" ||
+    normalized.startsWith("zh-cn-") ||
+    normalized.startsWith("zh-hans-")
+  ) {
+    return "zh-CN";
+  }
+  if (normalized === "fr" || normalized.startsWith("fr-")) return "fr";
+  if (normalized === "hi" || normalized.startsWith("hi-")) return "hi";
+  return "en";
+}
+
+export const dictionaries: Record<Language, Record<TranslationKey, string>> = {
   en,
   ar,
+  ru,
+  "zh-CN": zhCN,
+  fr,
+  hi,
 };
 
 export type TFunction = (
@@ -1267,7 +1347,7 @@ export type TFunction = (
   vars?: Record<string, string | number>,
 ) => string;
 
-export function makeT(language: "en" | "ar"): TFunction {
+export function makeT(language: Language): TFunction {
   const dict = dictionaries[language];
   return (key, vars) => {
     // Locale fallback: active language -> English -> the key itself (Imp 10).
@@ -1283,6 +1363,6 @@ export function makeT(language: "en" | "ar"): TFunction {
   };
 }
 
-export function directionFor(language: "en" | "ar"): "ltr" | "rtl" {
+export function directionFor(language: Language): "ltr" | "rtl" {
   return language === "ar" ? "rtl" : "ltr";
 }

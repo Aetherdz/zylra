@@ -1,6 +1,12 @@
 import { browser } from 'wxt/browser';
 import { applyDirection, initI18n, t } from '../../lib/i18n';
-import { PRESET_OPTIONS, getSettings, saveSettings, type Preset } from '../../lib/settings';
+import {
+  PRESET_OPTIONS,
+  getSettings,
+  saveSettings,
+  type ExtensionLanguage,
+  type Preset,
+} from '../../lib/settings';
 import type { BackgroundResponse, StatusPayload } from '../../lib/messages';
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -160,7 +166,7 @@ async function save() {
     defaultPreset: presetSelect.value as Preset,
     defaultPlaylist: playlistSelect.value === 'all' ? 'all' : 'item',
     notifyOnComplete: notify.checked,
-    language: language.value as 'auto' | 'en' | 'ar',
+    language: language.value as 'auto' | ExtensionLanguage,
   });
   await initI18n();
   applyDirection();

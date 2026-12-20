@@ -1160,6 +1160,34 @@ pub fn retry_download(app: AppHandle, state: State<'_, AppState>, id: i64) -> Re
     }
 }
 
+/// Restarts an interrupted download from zero: stops any worker, deletes the
+/// partial files left on disk, resets the queue row and wakes the scheduler.
+/// Unlike retry, this also applies to paused items and discards every byte the
+/// previous attempt wrote, so a server-rejected range cannot repeat.
+#[tauri::command]
+pub fn restart_download(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    let id = validate::validate_id(id)?;
+    let row = state
+        .db
+        .get_queue_row(id)?
+        .ok_or_else(|| "download not found".to_string())?;
+    if !restartable_status(&row.status) {
+        return Err(
+            "only failed, canceled or paused downloads can be restarted from zero".to_string(),
+        );
+    }
+    cancel_idm(&state, id);
+    kill_child(&state, id);
+    if !row.file_path.trim().is_empty() {
+        cleanup_partial_files(Path::new(&row.file_path));
+    }
+    idm_engine::forget_probe(&row.url);
+    state.db.mark_retry(id)?;
+    state.scheduler.notify_one();
+    emit_queue(&app);
+    Ok(())
+}
+
 fn cleanup_partial_files(dest: &Path) {
     if dest.as_os_str().is_empty() {
         return;
@@ -1169,6 +1197,10 @@ fn cleanup_partial_files(dest: &Path) {
     for index in 0..64_u32 {
         let _ = std::fs::remove_file(idm_engine::segmented_part_path(dest, index));
     }
+}
+
+fn restartable_status(status: &str) -> bool {
+    matches!(status, "error" | "canceled" | "paused")
 }
 
 #[tauri::command]
@@ -2468,5 +2500,45 @@ mod salvage_tests {
         assert!(!looks_final_media(Path::new("/tmp/Song [abc].f137.mp4")));
         assert!(!looks_final_media(Path::new("/tmp/Song [abc].f251.webm")));
         assert!(!looks_final_media(Path::new("/tmp/Song [abc].ytdl")));
+    }
+}
+
+#[cfg(test)]
+mod restart_tests {
+    use super::{cleanup_partial_files, restartable_status};
+    use crate::idm_engine::{segment_store_path, segmented_part_path, single_part_path};
+    use std::path::Path;
+
+    #[test]
+    fn restartable_statuses_cover_failed_canceled_and_paused() {
+        assert!(restartable_status("error"));
+        assert!(restartable_status("canceled"));
+        assert!(restartable_status("paused"));
+        assert!(!restartable_status("downloading"));
+        assert!(!restartable_status("queued"));
+        assert!(!restartable_status("completed"));
+    }
+
+    #[test]
+    fn restart_cleanup_removes_every_partial_file() {
+        let dir =
+            std::env::temp_dir().join(format!("zylra-restart-cleanup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("movie.mp4");
+        std::fs::write(single_part_path(&dest), b"partial").unwrap();
+        std::fs::write(segment_store_path(&dest), b"segments").unwrap();
+        std::fs::write(segmented_part_path(&dest, 0), b"old").unwrap();
+        std::fs::write(segmented_part_path(&dest, 63), b"old").unwrap();
+        std::fs::write(&dest, b"complete file must survive").unwrap();
+
+        cleanup_partial_files(Path::new(&dest));
+
+        assert!(!single_part_path(&dest).exists());
+        assert!(!segment_store_path(&dest).exists());
+        assert!(!segmented_part_path(&dest, 0).exists());
+        assert!(!segmented_part_path(&dest, 63).exists());
+        assert!(dest.exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

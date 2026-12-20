@@ -1,6 +1,10 @@
 import { browser } from 'wxt/browser';
 import { shortError } from './format';
-import { getSettings } from './settings';
+import { getSettings, type ExtensionLanguage } from './settings';
+import { ru } from './locales/ru';
+import { zhCN } from './locales/zh-CN';
+import { fr } from './locales/fr';
+import { hi } from './locales/hi';
 
 type Dict = Record<string, string>;
 
@@ -62,6 +66,10 @@ const en: Dict = {
   langAuto: 'Follow browser',
   langEn: 'English',
   langAr: 'العربية',
+  langRu: 'Русский',
+  langZhCn: '简体中文',
+  langFr: 'Français',
+  langHi: 'हिन्दी',
   diagnostics: 'Diagnostics',
   hostVersion: 'Host version',
   appVersion: 'App version',
@@ -119,6 +127,10 @@ const en: Dict = {
   'error.download.not_pausable': 'Only queued or active downloads can be paused.',
   'error.download.not_resumable': 'This download cannot be resumed. Start it again.',
   'error.download.not_retryable': 'Only failed or canceled downloads can be retried.',
+  'error.download.not_restartable':
+    'Only failed, canceled or paused downloads can be restarted from zero.',
+  'error.download.range_rejected':
+    'The server rejected the download range (HTTP 416). Restart from zero to fetch the file again.',
   'error.download.not_found': 'This download is no longer in the queue.',
   'error.setting.download_dir': 'Choose an absolute download folder that exists or can be created.',
   'error.setting.proxy': 'The proxy URL is not valid. Use http, https, socks4, socks4a, socks5 or socks5h.',
@@ -189,6 +201,10 @@ const ar: Dict = {
   langAuto: 'حسب المتصفح',
   langEn: 'English',
   langAr: 'العربية',
+  langRu: 'الروسية',
+  langZhCn: 'الصينية المبسّطة',
+  langFr: 'الفرنسية',
+  langHi: 'الهندية',
   diagnostics: 'التشخيص',
   hostVersion: 'إصدار الجسر',
   appVersion: 'إصدار التطبيق',
@@ -243,6 +259,10 @@ const ar: Dict = {
   'error.download.not_pausable': 'يمكن إيقاف التنزيلات التي في الانتظار أو الجارية فقط.',
   'error.download.not_resumable': 'لا يمكن استئناف هذا التنزيل. ابدأه من جديد.',
   'error.download.not_retryable': 'يمكن إعادة محاولة التنزيلات الفاشلة أو الملغاة فقط.',
+  'error.download.not_restartable':
+    'يمكن إعادة بدء التنزيلات الفاشلة أو الملغاة أو المتوقفة مؤقتًا فقط من الصفر.',
+  'error.download.range_rejected':
+    'رفض الخادم نطاق التنزيل (HTTP 416). أعد البدء من الصفر لتنزيل الملف مرة أخرى.',
   'error.download.not_found': 'هذا التنزيل لم يعد في قائمة الانتظار.',
   'error.setting.download_dir': 'اختر مجلد تنزيل بمسار مطلق، موجودًا أو قابلًا للإنشاء.',
   'error.setting.proxy':
@@ -256,22 +276,43 @@ const ar: Dict = {
   'error.error.generic': 'حدث خطأ ما. تحقق من التفاصيل وحاول مرة أخرى.',
 };
 
-const dicts: Record<string, Dict> = { en, ar };
+export type ExtensionTranslationKey = keyof typeof en;
 
-let active: 'en' | 'ar' = 'en';
+const dicts: Record<string, Dict> = { en, ar, ru, 'zh-CN': zhCN, fr, hi };
 
-export function detectLanguage(): 'en' | 'ar' {
-  const raw = (browser.i18n.getUILanguage() || navigator.language || 'en').toLowerCase();
-  return raw.startsWith('ar') ? 'ar' : 'en';
+export const EXTENSION_LANGUAGES: ExtensionLanguage[] = ['en', 'ar', 'ru', 'zh-CN', 'fr', 'hi'];
+
+export function isExtensionLanguage(value: unknown): value is ExtensionLanguage {
+  return typeof value === 'string' && (EXTENSION_LANGUAGES as string[]).includes(value);
 }
 
-export async function initI18n(): Promise<'en' | 'ar'> {
+/** Maps a browser UI locale onto the closest supported extension language. */
+export function detectLanguage(): ExtensionLanguage {
+  const raw = (browser.i18n.getUILanguage() || navigator.language || 'en')
+    .toLowerCase()
+    .replaceAll('_', '-');
+  if (raw.startsWith('ar')) return 'ar';
+  if (raw.startsWith('ru')) return 'ru';
+  if (raw.startsWith('zh')) return 'zh-CN';
+  if (raw.startsWith('fr')) return 'fr';
+  if (raw.startsWith('hi')) return 'hi';
+  return 'en';
+}
+
+let active: ExtensionLanguage = 'en';
+
+export async function initI18n(): Promise<ExtensionLanguage> {
   const settings = await getSettings();
-  active = settings.language === 'auto' ? detectLanguage() : settings.language;
+  active =
+    settings.language === 'auto'
+      ? detectLanguage()
+      : isExtensionLanguage(settings.language)
+        ? settings.language
+        : 'en';
   return active;
 }
 
-export function language(): 'en' | 'ar' {
+export function language(): ExtensionLanguage {
   return active;
 }
 

@@ -2,8 +2,9 @@ import { type CSSProperties, useEffect, useMemo, useState } from "react";
 import DotField from "./DotField";
 import { BrandMark } from "./BrandMark";
 import { CountUp, SpotlightCard, TiltedPreview } from "./Motion";
+import { applyDocumentSeo } from "./seo";
 
-type Lang = "en" | "ar";
+export type Lang = "en" | "ar";
 type Theme = "light" | "dark";
 type ThemePref = Theme | "system";
 type Palette = "hum" | "folio" | "tenth" | "argot";
@@ -360,7 +361,7 @@ const ar: Copy = {
   footerRights: "مصنوع للينكس وويندوز وماك.",
 };
 
-const copy: Record<Lang, Copy> = { en, ar };
+export const copy: Record<Lang, Copy> = { en, ar };
 
 const TICKER: Record<Lang, string[]> = {
   en: [
@@ -471,6 +472,7 @@ const SURFACE_PREVIEWS = [
 ] as const;
 
 function detectPlatform(): "linux" | "windows" | "macos" | "unknown" {
+  if (typeof navigator === "undefined") return "unknown";
   const value = navigator.userAgent.toLowerCase();
   if (value.includes("win")) return "windows";
   if (value.includes("mac")) return "macos";
@@ -733,10 +735,13 @@ function useReveal(resetKey?: string): void {
   }, [resetKey]);
 }
 
-function initial<K extends string>(key: string, allowed: readonly K[], fallback: K): K {
-  if (typeof window === "undefined") return fallback;
-  const value = new URLSearchParams(window.location.search).get(key);
-  return allowed.includes(value as K) ? (value as K) : fallback;
+/* The prerendered pages live at / (English) and /ar/ (Arabic); ?lang= still
+   wins for previews and the demo iframe. */
+function initialLangFromLocation(): Lang {
+  if (typeof window === "undefined") return "en";
+  const query = new URLSearchParams(window.location.search).get("lang");
+  if (query === "ar" || query === "en") return query;
+  return /\/ar\/?$/.test(window.location.pathname) ? "ar" : "en";
 }
 
 function storedTheme(): ThemePref | null {
@@ -1031,8 +1036,8 @@ function SurfacePreview({
   );
 }
 
-export default function App() {
-  const [lang, setLang] = useState<Lang>(() => initial("lang", ["en", "ar"], "en"));
+export default function App({ initialLang }: { initialLang?: Lang } = {}) {
+  const [lang, setLang] = useState<Lang>(() => initialLang ?? initialLangFromLocation());
   const [themePref, setThemePref] = useState<ThemePref>(initialThemePref);
   const [theme, setTheme] = useState<Theme>(() => resolveTheme(initialThemePref()));
   const [palette, setPalette] = useState<Palette>(storedPalette);
@@ -1051,10 +1056,27 @@ export default function App() {
   useReveal(lang);
 
   useEffect(() => {
-    const root = document.documentElement;
-    root.lang = lang;
-    root.dir = lang === "ar" ? "rtl" : "ltr";
+    applyDocumentSeo(lang, copy[lang]);
   }, [lang]);
+
+  const switchLang = (next: Lang) => {
+    setLang(next);
+    const path = window.location.pathname;
+    const isArabicPath = /\/ar\/?$/.test(path);
+    let nextPath = path;
+    if (next === "ar" && !isArabicPath) {
+      nextPath = `${path.endsWith("/") ? path : `${path}/`}ar/`;
+    } else if (next === "en" && isArabicPath) {
+      nextPath = path.replace(/\/ar\/?$/, "/");
+    }
+    if (nextPath !== path) {
+      window.history.replaceState(
+        null,
+        "",
+        `${nextPath}${window.location.search}${window.location.hash}`,
+      );
+    }
+  };
 
   useEffect(() => {
     const root = document.documentElement;
@@ -1103,8 +1125,8 @@ export default function App() {
           : t.platformUnknown;
   const platforms = listPlatformAssets(release);
   const ext = extensionAssets(release);
-  const chromeZip = ext.chrome ?? `${BASE}extension/zylra-extension-1.0.4-chrome.zip`;
-  const firefoxZip = ext.firefox ?? `${BASE}extension/zylra-extension-1.0.4-firefox.zip`;
+  const chromeZip = ext.chrome ?? `${BASE}extension/zylra-extension-1.0.5-chrome.zip`;
+  const firefoxZip = ext.firefox ?? `${BASE}extension/zylra-extension-1.0.5-firefox.zip`;
   const demoHref = `${DEMO}?demo&theme=${theme}&lang=${lang}`;
   const themeLabel =
     themePref === "light" ? t.light : themePref === "dark" ? t.dark : t.system;
@@ -1236,7 +1258,7 @@ export default function App() {
               <button
                 type="button"
                 className={lang === "en" ? "active" : ""}
-                onClick={() => setLang("en")}
+                onClick={() => switchLang("en")}
                 aria-pressed={lang === "en"}
               >
                 EN
@@ -1247,7 +1269,7 @@ export default function App() {
               <button
                 type="button"
                 className={lang === "ar" ? "active" : ""}
-                onClick={() => setLang("ar")}
+                onClick={() => switchLang("ar")}
                 aria-pressed={lang === "ar"}
               >
                 ع

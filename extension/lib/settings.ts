@@ -3,12 +3,13 @@ import { browser } from 'wxt/browser';
 /** Canonical presets accepted by the Zylra engine (`validate_preset`). */
 export type Preset = 'best' | '1080p' | '720p' | 'audio_mp3' | 'audio_flac';
 export type PlaylistChoice = 'item' | 'all';
+export type ExtensionLanguage = 'en' | 'ar' | 'ru' | 'zh-CN' | 'fr' | 'hi';
 
 export interface Settings {
   defaultPreset: Preset;
   defaultPlaylist: PlaylistChoice;
   notifyOnComplete: boolean;
-  language: 'auto' | 'en' | 'ar';
+  language: 'auto' | ExtensionLanguage;
 }
 
 export const DEFAULTS: Settings = {

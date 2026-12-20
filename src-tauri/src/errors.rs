@@ -60,6 +60,13 @@ pub fn classify(raw: &str) -> (String, String) {
         || lower.contains("backend is not available")
     {
         "backend.unavailable"
+    } else if lower.contains("rejected the download range")
+        || lower.contains("rejected a segment range")
+        || lower.contains("range not satisfiable")
+        || lower.contains("range_not_satisfiable")
+        || lower.contains("download range rejected")
+    {
+        "download.range_rejected"
     } else if lower.contains("yt-dlp was not found") || lower.contains("yt-dlp is not available") {
         "tool.ytdlp_missing"
     } else if lower.contains("cannot start yt-dlp") || lower.contains("spawn yt-dlp") {
@@ -130,6 +137,11 @@ pub fn classify(raw: &str) -> (String, String) {
         "download.not_resumable"
     } else if lower.contains("can be retried") {
         "download.not_retryable"
+    } else if lower.contains("can be restarted")
+        || lower.contains("cannot be restarted")
+        || lower.contains("restarted from zero")
+    {
+        "download.not_restartable"
     } else if lower.contains("not found") || lower.contains("no longer in the queue") {
         "download.not_found"
     } else if lower.contains("download folder")
@@ -223,6 +235,18 @@ mod tests {
         assert_eq!(
             classify("only failed or canceled downloads can be retried").0,
             "download.not_retryable"
+        );
+        assert_eq!(
+            classify("only failed, canceled or paused downloads can be restarted from zero").0,
+            "download.not_restartable"
+        );
+        assert_eq!(
+            classify("server rejected a segment range").0,
+            "download.range_rejected"
+        );
+        assert_eq!(
+            classify("download.range_rejected: server rejected the download range (HTTP 416)").0,
+            "download.range_rejected"
         );
         assert_eq!(classify("unknown preset: ultra").0, "setting.invalid");
         assert_eq!(classify("download not found").0, "download.not_found");

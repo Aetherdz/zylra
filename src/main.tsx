@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { directionFor, parseLanguage } from "./i18n";
 import "./fonts.css";
 import "./styles.css";
 
@@ -10,11 +11,9 @@ if (storedTheme) {
 }
 const storedAccent = window.localStorage.getItem("zylra-accent");
 document.documentElement.dataset.accent = storedAccent || "amber";
-const stored = window.localStorage.getItem("zylra-language");
-if (stored === "ar") {
-  document.documentElement.lang = "ar";
-  document.documentElement.dir = "rtl";
-}
+const storedLanguage = parseLanguage(window.localStorage.getItem("zylra-language"));
+document.documentElement.lang = storedLanguage;
+document.documentElement.dir = directionFor(storedLanguage);
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

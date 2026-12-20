@@ -65,6 +65,7 @@ export const api = {
   pauseDownload: (id: number) => call<void>("pause_download", { id }),
   resumeDownload: (id: number) => call<void>("resume_download", { id }),
   retryDownload: (id: number) => call<void>("retry_download", { id }),
+  restartDownload: (id: number) => call<void>("restart_download", { id }),
   removeDownload: (id: number) => call<void>("remove_download", { id }),
   pauseAll: () => call<number>("pause_all"),
   resumeAll: () => call<number>("resume_all"),

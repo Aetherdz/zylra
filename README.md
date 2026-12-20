@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <a href="#why">Why Zylra</a> · <a href="#whats-new">0.5.9</a> · <a href="#compare">Compare</a> ·
+  <a href="#why">Why Zylra</a> · <a href="#whats-new">0.6.0</a> · <a href="#compare">Compare</a> ·
   <a href="#screenshots">Screenshots</a> · <a href="#install">Install</a> ·
   <a href="#build-from-source">Build</a> · <a href="#security-model">Security</a>
 </p>
@@ -38,19 +38,20 @@ Zylra reads the link instead of asking a question. A native Rust engine splits
 direct files across HTTP range connections; media pages go to `yt-dlp` through
 a safe argument array. Both feed structured progress into one SQLite-backed
 queue, history and settings file. An interrupted download resumes from its
-per-chunk `.part` files or `yt-dlp -c`, not from zero.
+per-chunk `.part` files or `yt-dlp -c`, not from zero; if a server rejects a
+stale resume range (HTTP 416), Zylra discards the rejected partial data and
+retries once from zero.
 
 No Electron shell, no Python sidecar, no account, telemetry or cloud round-trip.
-The app UI ships in English and Arabic (RTL); these docs in English, Chinese and Russian.
+The app and extension UI ship in English, Arabic (RTL), Russian, Simplified Chinese,
+French and Hindi; these docs in English, Chinese and Russian.
 
 <a id="whats-new"></a>
-## What's new in 0.5.9
+## What's new in 0.6.0
 
-- **One browser, one install.** **Add to browser** chooses exactly one browser and opens only that one. Chrome is the default even when Brave or another Chromium browser is installed; Brave is used only when Chrome is absent. With several Chromium browsers available, the app shows an optional picker. No other browser is configured, launched or kept running.
-- **Complete media by default.** Extension downloads request video and audio together; an explicit quality choice merges the best video with the best available audio instead of saving a video-only stream. The popup offers optional video preset/format and audio format selection, with MP3/FLAC extraction separate from video presets; background, context-menu and shortcut actions share the same mapping.
-- **Progress that adds up.** A per-download aggregator combines video and audio streams, merged outputs and multi-file jobs into one live total, keeping percentages and total size consistent through postprocessing and resume.
-- **A cleaner extension.** The popup, options and onboarding pages are refreshed in English and Arabic (RTL), with better formatting, truncation, an enqueue-race guard, a status pill and clearer diagnostics. The options page keeps selected presets and re-localizes live status when the language changes.
-- **Finish-line tolerant.** If `yt-dlp` fails on a postprocessing step (cover embed, subtitle, mux) after the complete media file exists on disk, Zylra keeps the complete file and adds it to history instead of discarding it.
+- **Recovers from rejected ranges.** When a stale partial file makes a server answer HTTP 416, Zylra deletes the rejected partial data and retries the transfer once from zero instead of repeating the same invalid range. A second rejection stops with the tagged `download.range_rejected` error so the queue explains what happened.
+- **Restart from zero.** Failed, canceled and paused downloads now have a **Restart from zero** action in their menu. After confirmation it stops any worker, removes leftover `.part`, `.part.seg` and segment files, clears the saved segments and queues a fresh transfer.
+- **Six interface languages.** The app and browser extension UI now ship in English, Arabic (RTL), Russian, Simplified Chinese, French and Hindi. A fresh install starts in English and remembers the language you choose; the extension also keeps **Follow browser** and detects the browser locale for all six languages. These READMEs remain in English, Chinese and Russian.
 
 <a id="compare"></a>
 ## How it compares
@@ -124,7 +125,7 @@ in demo mode at [zylra.aetherdz.cv](https://zylra.aetherdz.cv/#app).
 | **Built-in player** | Finished audio and video play inside Zylra through an authenticated loopback HTTP 206 range server, with playback speed and keyboard shortcuts. |
 | **Packaging** | Finished downloads can be packed into ZIP, 7z or tar.gz with streaming compression, optional password protection for ZIP and 7z, integrity checks and split archives. |
 | **Tools and updates** | One button installs or updates `yt-dlp`, `ffmpeg` and `deno`; a signed updater checks GitHub Releases and verifies checksums. |
-| **Interface** | React 19 desktop UI with five switchable palettes (Amber default), light/dark/system themes, English and Arabic (RTL), keyboard shortcuts and deep links. |
+| **Interface** | React 19 desktop UI with five switchable palettes (Amber default), light/dark/system themes, six UI languages (English, Arabic RTL, Russian, Simplified Chinese, French and Hindi), keyboard shortcuts and deep links. |
 | **Privacy and footprint** | No account, telemetry or cloud round-trip. The queue, history and settings stay in a local SQLite file; the app uses the system webview, not an Electron runtime. |
 
 <a id="install"></a>
@@ -146,7 +147,7 @@ a copy is deployed to GitHub Pages by `.github/workflows/pages.yml`.
 
 ### Browser extension
 
-Open Zylra → **Extension** → **Add to browser**. App `0.5.9` · extension `1.0.4` · native host `1.0.4`.
+Open Zylra → **Extension** → **Add to browser**. App `0.6.0` · extension `1.0.5` · native host `1.0.4`.
 
 - The app selects exactly one browser and opens only that one. Chrome is the default even when Brave or another Chromium browser is installed; Brave is used only when Chrome is absent. When more than one Chromium browser is available, the app shows an optional picker.
 - It registers `zylra-host` for that browser and writes the `ExtensionSettings` policy that force-installs and pins the signed CRX, then opens the browser. No other browser is configured, launched or kept running.
@@ -219,7 +220,7 @@ Store the full key in the `TAURI_SIGNING_PRIVATE_KEY` repository secret for GitH
 | `src-tauri/src/ext_install.rs` | Registration of the native-messaging host for the selected browser. |
 | `src-tauri/src/ext_policy.rs` | One-browser policy install for the signed CRX; Chrome default, Brave fallback. |
 | `src-tauri/src/app_updater.rs` | Signed updater flow, GitHub Releases fallback, checksum checks. |
-| `extension/` | MV3 extension (WXT + TypeScript), English and Arabic UI. |
+| `extension/` | MV3 extension (WXT + TypeScript), UI in English, Arabic, Russian, Simplified Chinese, French and Hindi. |
 | `native-host/` | `zylra-host`, the native messaging bridge; headless installers. |
 | `src/components/*` | React 19 views for downloads, history, settings and the player. |
 
@@ -280,7 +281,7 @@ on `v*` tags. The commands below are defined in the repository.
 - [x] Native `yt-dlp` pipeline with format inspection
 - [x] Signed updater and managed tool installation
 - [x] Built-in range-server media player
-- [x] English and Arabic with RTL layout
+- [x] English, Arabic (RTL), Russian, Chinese, French and Hindi
 - [ ] Automatic clipboard watcher
 - [x] Browser extension with a native bridge
 - [ ] Batch converter

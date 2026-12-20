@@ -1,0 +1,24 @@
+# Zylra
+
+> Zylra is a free, open-source (MIT) desktop download manager for Windows, Linux and macOS, with a browser extension for Chromium browsers and Firefox. It downloads direct files over up to 16 parallel HTTP range connections, resumes from the last written byte, and uses yt-dlp for video pages. Everything stays on the local computer: no account, no cloud, no telemetry.
+
+Key facts:
+- Platforms: Windows (installer), macOS (DMG), Linux (AppImage and .deb).
+- Engines: a native Rust multi-connection engine for direct files; yt-dlp with ffmpeg and Deno for media pages.
+- Browser extension: Chrome, Edge, Brave, Opera and Vivaldi (Chromium build) plus Firefox. Safari is not supported.
+- Desktop app and extension languages: English, Arabic (right-to-left), Russian, Simplified Chinese, French and Hindi. This website is in English and Arabic.
+- License: MIT. Price: free, no paid tier, no account.
+- Source code: https://github.com/Aetherdz/zylra
+- Latest release: https://github.com/Aetherdz/zylra/releases/latest
+
+## Pages
+
+- [Home (English)](https://zylra.aetherdz.cv/): product overview, how it works, the app, the extension, download links, a browser comparison and the FAQ.
+- [الصفحة الرئيسية (العربية)](https://zylra.aetherdz.cv/ar/): نظرة عامة على زيلرا، طريقة العمل، التطبيق، الإضافة، روابط التنزيل والمقارنة والأسئلة الشائعة.
+
+## Optional
+
+- [llms-full.txt](https://zylra.aetherdz.cv/llms-full.txt): full product facts, comparison and FAQ in plain text.
+- [Sitemap](https://zylra.aetherdz.cv/sitemap.xml)
+- [Documentation (README)](https://github.com/Aetherdz/zylra#readme)
+- [Releases](https://github.com/Aetherdz/zylra/releases)

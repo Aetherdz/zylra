@@ -1,8 +1,17 @@
 import type { Language } from "./types";
 
+const DATE_LOCALES: Record<Language, string> = {
+  en: "en-US",
+  ar: "ar-EG",
+  ru: "ru-RU",
+  "zh-CN": "zh-CN",
+  fr: "fr-FR",
+  hi: "hi-IN",
+};
+
 export function formatDate(unixSeconds: number, language: Language): string {
   if (!unixSeconds) return "—";
-  const locale = language === "ar" ? "ar-EG" : "en-US";
+  const locale = DATE_LOCALES[language] ?? "en-US";
   return new Intl.DateTimeFormat(locale, {
     dateStyle: "medium",
     timeStyle: "short",

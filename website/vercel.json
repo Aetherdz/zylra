@@ -1,0 +1,15 @@
+{
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "zylra.aether-dz.cv"
+        }
+      ],
+      "destination": "https://zylra.aetherdz.cv/:path*",
+      "permanent": true
+    }
+  ]
+}

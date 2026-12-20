@@ -4,7 +4,7 @@ import { errorMessage } from "../errors";
 import { sampleFilename, TEMPLATE_STYLES, templateForStyle } from "../filename";
 import { ExtensionTeaser } from "./ExtensionTeaser";
 import { Picker } from "./Picker";
-import type { TFunction } from "../i18n";
+import { LANGUAGES, LANGUAGE_NATIVE, LANGUAGE_SHORT, type TFunction } from "../i18n";
 import type {
   Accent,
   AppUpdateInfo,
@@ -447,13 +447,45 @@ export function SettingsView({
 
           <div className="field">
             <span className="field-label">{t("languageTitle")}</span>
-            <div className="segmented wide">
-              <button type="button" className={draft.language === "en" ? "active" : ""} onClick={() => saveImmediate({ language: "en" })}>
-                {t("english")}
-              </button>
-              <button type="button" className={draft.language === "ar" ? "active" : ""} onClick={() => saveImmediate({ language: "ar" })}>
-                {t("arabic")}
-              </button>
+            <div
+              className="language-grid"
+              role="group"
+              aria-label={t("languageTitle")}
+            >
+              {LANGUAGES.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={
+                    draft.language === value ? "language-card active" : "language-card"
+                  }
+                  aria-pressed={draft.language === value}
+                  onClick={() => saveImmediate({ language: value })}
+                >
+                  <span className="language-card-name" lang={value}>
+                    {LANGUAGE_NATIVE[value]}
+                  </span>
+                  <span className="language-card-code" dir="ltr">
+                    {LANGUAGE_SHORT[value]}
+                  </span>
+                  <span className="language-card-check" aria-hidden="true">
+                    {draft.language === value ? (
+                      <svg
+                        viewBox="0 0 24 24"
+                        width="12"
+                        height="12"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.6"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="m5 12.5 4.5 4.5L19 7" />
+                      </svg>
+                    ) : null}
+                  </span>
+                </button>
+              ))}
             </div>
             <span className="field-hint">{t("languageHint")}</span>
           </div>

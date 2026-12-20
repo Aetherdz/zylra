@@ -21,7 +21,14 @@ import { SpeedSparkline } from "./components/SpeedSparkline";
 import { Toast, type ToastAction, type ToastState } from "./components/Toast";
 import { UpdateModal } from "./components/UpdateModal";
 import { errorMessage } from "./errors";
-import { directionFor, makeT } from "./i18n";
+import {
+  LANGUAGES,
+  LANGUAGE_NATIVE,
+  LANGUAGE_SHORT,
+  directionFor,
+  makeT,
+  parseLanguage,
+} from "./i18n";
 import { demoSnapshot } from "./demo";
 import { formatSpeed } from "./format";
 import type {
@@ -83,9 +90,8 @@ const DEFAULT_SETTINGS: Settings = {
 };
 
 const storedLanguage: Language =
-  typeof window !== "undefined" &&
-  window.localStorage.getItem("zylra-language") === "ar"
-    ? "ar"
+  typeof window !== "undefined"
+    ? parseLanguage(window.localStorage.getItem("zylra-language"))
     : "en";
 
 const ACCENT_VALUES: Accent[] = ["amber", "hum", "folio", "tenth", "argot"];
@@ -353,6 +359,20 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
           <circle cx="12" cy="7.6" r="1" fill="currentColor" stroke="none" />
         </svg>
       );
+    case "globe":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M3 12h18" />
+          <path d="M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3Z" />
+        </svg>
+      );
+    case "chevron":
+      return (
+        <svg {...common}>
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      );
     default:
       return null;
   }
@@ -381,6 +401,7 @@ export default function App() {
   const [density, setDensity] = useState<Density>(storedDensity);
   const [navOpen, setNavOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [langOpen, setLangOpen] = useState(false);
   const [queueFilter, setQueueFilter] = useState<QueueFilter>("all");
   const [speedSeed, setSpeedSeed] = useState<number[] | null>(null);
 
@@ -452,7 +473,7 @@ export default function App() {
       if (!isTauri) {
         const params = new URLSearchParams(window.location.search);
         if (params.has("demo")) {
-          const languageParam = params.get("lang") === "ar" ? "ar" : "en";
+          const languageParam = parseLanguage(params.get("lang"));
           const themeParam = params.get("theme") === "dark" ? "dark" : "light";
           const accentValue = normalizeAccent(params.get("accent"));
           const snapshot = demoSnapshot({
@@ -693,10 +714,20 @@ export default function App() {
 
   const changeLanguage = useCallback(
     (next: Language) => {
+      setLangOpen(false);
       void saveSettings({ ...settings, language: next });
     },
     [saveSettings, settings],
   );
+
+  useEffect(() => {
+    if (!langOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setLangOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [langOpen]);
 
   const toggleTurtle = useCallback(async () => {
     if (!isTauri) return;
@@ -994,29 +1025,60 @@ export default function App() {
               ))}
             </div>
 
-            <div
-              className="segmented-mini lang"
-              role="group"
-              aria-label={t("languageLabel")}
-            >
+            <div className="lang-picker">
               <button
                 type="button"
-                className={language === "en" ? "active" : ""}
-                onClick={() => changeLanguage("en")}
-                aria-pressed={language === "en"}
-                title={t("english")}
+                className="lang-trigger"
+                onClick={() => setLangOpen((open) => !open)}
+                aria-haspopup="listbox"
+                aria-expanded={langOpen}
+                aria-label={`${t("languageLabel")}: ${LANGUAGE_NATIVE[language]}`}
+                title={t("languageLabel")}
               >
-                EN
+                <Icon name="globe" size={15} />
+                <span className="lang-trigger-name">{LANGUAGE_NATIVE[language]}</span>
+                <span className="lang-trigger-code" dir="ltr">
+                  {LANGUAGE_SHORT[language]}
+                </span>
+                <Icon name="chevron" size={13} />
               </button>
-              <button
-                type="button"
-                className={language === "ar" ? "active" : ""}
-                onClick={() => changeLanguage("ar")}
-                aria-pressed={language === "ar"}
-                title={t("arabic")}
-              >
-                ع
-              </button>
+              {langOpen && (
+                <>
+                  <button
+                    type="button"
+                    className="lang-scrim"
+                    aria-label={t("close")}
+                    tabIndex={-1}
+                    onClick={() => setLangOpen(false)}
+                  />
+                  <div
+                    className="lang-menu"
+                    role="listbox"
+                    aria-label={t("languageLabel")}
+                  >
+                    {LANGUAGES.map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        role="option"
+                        aria-selected={language === value}
+                        className={language === value ? "active" : ""}
+                        onClick={() => changeLanguage(value)}
+                      >
+                        <span className="lang-option-name">
+                          {LANGUAGE_NATIVE[value]}
+                        </span>
+                        <span className="lang-option-code" dir="ltr">
+                          {LANGUAGE_SHORT[value]}
+                        </span>
+                        <span className="lang-option-check" aria-hidden="true">
+                          {language === value ? <Icon name="check" size={12} /> : null}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </div>

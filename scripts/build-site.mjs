@@ -9,7 +9,7 @@ import { join } from "node:path";
 const root = process.cwd();
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 
-for (const name of ["assets", "index.html"]) {
+for (const name of ["assets", "index.html", "ar"]) {
   const target = join(root, "docs", name);
   if (existsSync(target)) rmSync(target, { recursive: true, force: true });
 }
