@@ -151,17 +151,20 @@ def make_handler(state: State):
                 time.sleep(args.latency_ms / 1000.0)
 
             path = self.path.split("?", 1)[0]
-            if path == "/big":
+            # The `.bin` aliases give the blobs a direct-download file
+            # extension so apps that route by extension (Zylra) pick their
+            # direct-download engine instead of yt-dlp.
+            if path in ("/big", "/big.bin"):
                 fd = state.big_fd
                 total = state.big_size
                 offset_base = 0
-            elif path == "/half":
+            elif path in ("/half", "/half.bin"):
                 fd = state.big_fd
                 total = state.big_size // 2
                 offset_base = 0
             elif path.startswith("/small/"):
                 try:
-                    index = int(path.rsplit("/", 1)[1])
+                    index = int(path.rsplit("/", 1)[1].removesuffix(".bin"))
                 except ValueError:
                     self.send_error(404)
                     return
