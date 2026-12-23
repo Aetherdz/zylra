@@ -1,11 +1,17 @@
 //! Dev-only headless driver for the real Zylra IDM engine.
 //!
 //! Compiles `src-tauri/src/idm_engine.rs` verbatim through `#[path]` with tiny
-//! shims for the three crate items it references (models, util, validate), so
-//! the benchmark runs the same code the app runs without Tauri.
+//! shims for the four crate items it references (errors, models, util,
+//! validate), so the benchmark runs the same code the app runs without Tauri.
 
 #[path = "../../../src-tauri/src/idm_engine.rs"]
 mod idm_engine;
+
+mod errors {
+    pub fn raise(code: &str, detail: impl AsRef<str>) -> String {
+        format!("{code}: {}", detail.as_ref().trim())
+    }
+}
 
 mod models {
     use serde::{Deserialize, Serialize};
