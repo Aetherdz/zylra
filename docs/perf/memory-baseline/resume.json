@@ -1,0 +1,23 @@
+[
+  {
+    "scenario": "server_killed_mid_transfer",
+    "first_outcomes": [
+      "error: segment request failed: error sending request for url (http://127.0.0.1:42793/file.bin)"
+    ],
+    "persisted_downloaded_before_resume": 6815744,
+    "resume_bytes_sent": 18350081,
+    "file_size": 25165824,
+    "resume_wall_ms": 4364,
+    "resumed": true,
+    "hash_ok": true
+  },
+  {
+    "scenario": "app_killed_mid_transfer",
+    "persisted_downloaded_before_kill": 5439488,
+    "first_run_bytes_sent": 5505025,
+    "resume_bytes_sent": 19988481,
+    "file_size": 25165824,
+    "resumed": true,
+    "hash_ok": true
+  }
+]

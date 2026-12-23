@@ -1,0 +1,1011 @@
+{
+  "schema": 1,
+  "platform": "linux",
+  "metric": "pss",
+  "app": "zylra",
+  "started_at": "2026-12-23T16:50:02.162703+00:00",
+  "duration_sec": 10.053,
+  "sample_interval_sec": 0.5,
+  "selection": {
+    "pids_requested": [],
+    "roots": [
+      19336
+    ],
+    "pids": [
+      19363,
+      19336,
+      19357,
+      19364
+    ]
+  },
+  "samples": [
+    {
+      "total_bytes": 266073088,
+      "processes": [
+        {
+          "pid": 19363,
+          "ppid": 19336,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 142697472,
+          "cpu_percent": null,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 20"
+        },
+        {
+          "pid": 19336,
+          "ppid": 19219,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 101200896,
+          "cpu_percent": null,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 19357,
+          "ppid": 19336,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21624832,
+          "cpu_percent": null,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 22"
+        },
+        {
+          "pid": 19364,
+          "ppid": 19219,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 549888,
+          "cpu_percent": null,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 0.022,
+      "timestamp": "2026-12-23T16:50:02.218623+00:00"
+    },
+    {
+      "total_bytes": 270714880,
+      "processes": [
+        {
+          "pid": 19363,
+          "ppid": 19336,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 147338240,
+          "cpu_percent": 89.24,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 20"
+        },
+        {
+          "pid": 19336,
+          "ppid": 19219,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 101192704,
+          "cpu_percent": 5.58,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 19357,
+          "ppid": 19336,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21634048,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 22"
+        },
+        {
+          "pid": 19364,
+          "ppid": 19219,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 549888,
+          "cpu_percent": 1.86,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 0.559,
+      "timestamp": "2026-12-23T16:50:02.776137+00:00"
+    },
+    {
+      "total_bytes": 272046080,
+      "processes": [
+        {
+          "pid": 19363,
+          "ppid": 19336,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 148661248,
+          "cpu_percent": 92.02,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 20"
+        },
+        {
+          "pid": 19336,
+          "ppid": 19219,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 101200896,
+          "cpu_percent": 9.02,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 19357,
+          "ppid": 19336,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21634048,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 22"
+        },
+        {
+          "pid": 19364,
+          "ppid": 19219,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 549888,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 1.114,
+      "timestamp": "2026-12-23T16:50:03.304020+00:00"
+    },
+    {
+      "total_bytes": 277628928,
+      "processes": [
+        {
+          "pid": 19363,
+          "ppid": 19336,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 154227712,
+          "cpu_percent": 119.35,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 20"
+        },
+        {
+          "pid": 19336,
+          "ppid": 19219,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 101217280,
+          "cpu_percent": 7.58,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 19357,
+          "ppid": 19336,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21634048,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 22"
+        },
+        {
+          "pid": 19364,
+          "ppid": 19219,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 549888,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 1.642,
+      "timestamp": "2026-12-23T16:50:03.826158+00:00"
+    },
+    {
+      "total_bytes": 265013248,
+      "processes": [
+        {
+          "pid": 19363,
+          "ppid": 19336,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 141562880,
+          "cpu_percent": 97.68,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 20"
+        },
+        {
+          "pid": 19336,
+          "ppid": 19219,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 101262336,
+          "cpu_percent": 7.66,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 19357,
+          "ppid": 19336,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21638144,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 22"
+        },
+        {
+          "pid": 19364,
+          "ppid": 19219,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 549888,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 2.164,
+      "timestamp": "2026-12-23T16:50:04.347680+00:00"
+    },
+    {
+      "total_bytes": 265512960,
+      "processes": [
+        {
+          "pid": 19363,
+          "ppid": 19336,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 141984768,
+          "cpu_percent": 99.71,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 20"
+        },
+        {
+          "pid": 19336,
+          "ppid": 19219,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 101340160,
+          "cpu_percent": 9.59,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 19357,
+          "ppid": 19336,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21638144,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 22"
+        },
+        {
+          "pid": 19364,
+          "ppid": 19219,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 549888,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 2.685,
+      "timestamp": "2026-12-23T16:50:04.869714+00:00"
+    },
+    {
+      "total_bytes": 266971136,
+      "processes": [
+        {
+          "pid": 19363,
+          "ppid": 19336,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 143508480,
+          "cpu_percent": 101.53,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 20"
+        },
+        {
+          "pid": 19336,
+          "ppid": 19219,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 101274624,
+          "cpu_percent": 9.58,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 19357,
+          "ppid": 19336,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21638144,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 22"
+        },
+        {
+          "pid": 19364,
+          "ppid": 19219,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 549888,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 3.207,
+      "timestamp": "2026-12-23T16:50:05.392393+00:00"
+    },
+    {
+      "total_bytes": 266713088,
+      "processes": [
+        {
+          "pid": 19363,
+          "ppid": 19336,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 143238144,
+          "cpu_percent": 99.49,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 20"
+        },
+        {
+          "pid": 19336,
+          "ppid": 19219,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 101286912,
+          "cpu_percent": 7.65,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 19357,
+          "ppid": 19336,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21638144,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 22"
+        },
+        {
+          "pid": 19364,
+          "ppid": 19219,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 549888,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 3.73,
+      "timestamp": "2026-12-23T16:50:05.918805+00:00"
+    },
+    {
+      "total_bytes": 267352064,
+      "processes": [
+        {
+          "pid": 19363,
+          "ppid": 19336,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 143873024,
+          "cpu_percent": 100.68,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 20"
+        },
+        {
+          "pid": 19336,
+          "ppid": 19219,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 101291008,
+          "cpu_percent": 9.5,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 19357,
+          "ppid": 19336,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21638144,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 22"
+        },
+        {
+          "pid": 19364,
+          "ppid": 19219,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 549888,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 4.256,
+      "timestamp": "2026-12-23T16:50:06.440721+00:00"
+    },
+    {
+      "total_bytes": 263285760,
+      "processes": [
+        {
+          "pid": 19363,
+          "ppid": 19336,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 139755520,
+          "cpu_percent": 101.55,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 20"
+        },
+        {
+          "pid": 19336,
+          "ppid": 19219,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 101309440,
+          "cpu_percent": 7.66,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 19357,
+          "ppid": 19336,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21670912,
+          "cpu_percent": 1.92,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 22"
+        },
+        {
+          "pid": 19364,
+          "ppid": 19219,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 549888,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 4.778,
+      "timestamp": "2026-12-23T16:50:06.965032+00:00"
+    },
+    {
+      "total_bytes": 269956096,
+      "processes": [
+        {
+          "pid": 19363,
+          "ppid": 19336,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 146418688,
+          "cpu_percent": 101.07,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 20"
+        },
+        {
+          "pid": 19336,
+          "ppid": 19219,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 101316608,
+          "cpu_percent": 9.54,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 19357,
+          "ppid": 19336,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21670912,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 22"
+        },
+        {
+          "pid": 19364,
+          "ppid": 19219,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 549888,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 5.303,
+      "timestamp": "2026-12-23T16:50:07.488119+00:00"
+    },
+    {
+      "total_bytes": 264512512,
+      "processes": [
+        {
+          "pid": 19363,
+          "ppid": 19336,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 141007872,
+          "cpu_percent": 101.34,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 20"
+        },
+        {
+          "pid": 19336,
+          "ppid": 19219,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 101283840,
+          "cpu_percent": 7.65,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 19357,
+          "ppid": 19336,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21670912,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 22"
+        },
+        {
+          "pid": 19364,
+          "ppid": 19219,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 549888,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 5.826,
+      "timestamp": "2026-12-23T16:50:08.019903+00:00"
+    },
+    {
+      "total_bytes": 267179008,
+      "processes": [
+        {
+          "pid": 19363,
+          "ppid": 19336,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 143625216,
+          "cpu_percent": 99.66,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 20"
+        },
+        {
+          "pid": 19336,
+          "ppid": 19219,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 101332992,
+          "cpu_percent": 9.4,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 19357,
+          "ppid": 19336,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21670912,
+          "cpu_percent": 1.88,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 22"
+        },
+        {
+          "pid": 19364,
+          "ppid": 19219,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 549888,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 6.357,
+      "timestamp": "2026-12-23T16:50:08.546728+00:00"
+    },
+    {
+      "total_bytes": 266777600,
+      "processes": [
+        {
+          "pid": 19363,
+          "ppid": 19336,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 143252480,
+          "cpu_percent": 96.81,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 20"
+        },
+        {
+          "pid": 19336,
+          "ppid": 19219,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 101304320,
+          "cpu_percent": 9.49,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 19357,
+          "ppid": 19336,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21670912,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 22"
+        },
+        {
+          "pid": 19364,
+          "ppid": 19219,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 549888,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 6.884,
+      "timestamp": "2026-12-23T16:50:09.069499+00:00"
+    },
+    {
+      "total_bytes": 268600320,
+      "processes": [
+        {
+          "pid": 19363,
+          "ppid": 19336,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 145058816,
+          "cpu_percent": 103.28,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 20"
+        },
+        {
+          "pid": 19336,
+          "ppid": 19219,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 101320704,
+          "cpu_percent": 7.65,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 19357,
+          "ppid": 19336,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21670912,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 22"
+        },
+        {
+          "pid": 19364,
+          "ppid": 19219,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 549888,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 7.407,
+      "timestamp": "2026-12-23T16:50:09.605288+00:00"
+    },
+    {
+      "total_bytes": 269140992,
+      "processes": [
+        {
+          "pid": 19363,
+          "ppid": 19336,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 145599488,
+          "cpu_percent": 97.05,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 20"
+        },
+        {
+          "pid": 19336,
+          "ppid": 19219,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 101316608,
+          "cpu_percent": 9.33,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 19357,
+          "ppid": 19336,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21675008,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 22"
+        },
+        {
+          "pid": 19364,
+          "ppid": 19219,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 549888,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 7.943,
+      "timestamp": "2026-12-23T16:50:10.128960+00:00"
+    },
+    {
+      "total_bytes": 272286720,
+      "processes": [
+        {
+          "pid": 19363,
+          "ppid": 19336,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 148745216,
+          "cpu_percent": 102.94,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 20"
+        },
+        {
+          "pid": 19336,
+          "ppid": 19219,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 101316608,
+          "cpu_percent": 7.62,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 19357,
+          "ppid": 19336,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21675008,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 22"
+        },
+        {
+          "pid": 19364,
+          "ppid": 19219,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 549888,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 8.467,
+      "timestamp": "2026-12-23T16:50:10.651471+00:00"
+    },
+    {
+      "total_bytes": 268956672,
+      "processes": [
+        {
+          "pid": 19363,
+          "ppid": 19336,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 145464320,
+          "cpu_percent": 101.62,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 20"
+        },
+        {
+          "pid": 19336,
+          "ppid": 19219,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 101267456,
+          "cpu_percent": 9.59,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 19357,
+          "ppid": 19336,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21675008,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 22"
+        },
+        {
+          "pid": 19364,
+          "ppid": 19219,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 549888,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 8.989,
+      "timestamp": "2026-12-23T16:50:11.188270+00:00"
+    },
+    {
+      "total_bytes": 264078336,
+      "processes": [
+        {
+          "pid": 19363,
+          "ppid": 19336,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 140536832,
+          "cpu_percent": 96.87,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 20"
+        },
+        {
+          "pid": 19336,
+          "ppid": 19219,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 101316608,
+          "cpu_percent": 7.45,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 19357,
+          "ppid": 19336,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21675008,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 22"
+        },
+        {
+          "pid": 19364,
+          "ppid": 19219,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 549888,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 9.526,
+      "timestamp": "2026-12-23T16:50:11.715300+00:00"
+    },
+    {
+      "total_bytes": 267392000,
+      "processes": [
+        {
+          "pid": 19363,
+          "ppid": 19336,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 143892480,
+          "cpu_percent": 98.67,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 20"
+        },
+        {
+          "pid": 19336,
+          "ppid": 19219,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 101269504,
+          "cpu_percent": 7.59,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 19357,
+          "ppid": 19336,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21680128,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 22"
+        },
+        {
+          "pid": 19364,
+          "ppid": 19219,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 549888,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 10.053,
+      "timestamp": "2026-12-23T16:50:12.242471+00:00"
+    }
+  ],
+  "summary": {
+    "sample_count": 20,
+    "median_total_bytes": 267265536,
+    "mean_total_bytes": 268009574,
+    "min_total_bytes": 263285760,
+    "max_total_bytes": 277628928,
+    "median_by_role": {
+      "app": 101288960,
+      "bridge-host": 549888,
+      "webview": 165403648
+    },
+    "median_ui_cpu_percent": 109.3,
+    "median_total_cpu_percent": 109.3,
+    "median_processes": [
+      {
+        "pid": 19363,
+        "name": "WebKitWebProces",
+        "role": "webview",
+        "median_bytes": 143749120,
+        "max_bytes": 154227712,
+        "median_cpu_percent": 99.71
+      },
+      {
+        "pid": 19336,
+        "name": "zylra",
+        "role": "app",
+        "median_bytes": 101288960,
+        "max_bytes": 101340160,
+        "median_cpu_percent": 7.66
+      },
+      {
+        "pid": 19357,
+        "name": "WebKitNetworkPr",
+        "role": "webview",
+        "median_bytes": 21670912,
+        "max_bytes": 21680128,
+        "median_cpu_percent": 0.0
+      },
+      {
+        "pid": 19364,
+        "name": "zylra-host-x86_",
+        "role": "bridge-host",
+        "median_bytes": 549888,
+        "max_bytes": 549888,
+        "median_cpu_percent": 0.0
+      }
+    ]
+  }
+}

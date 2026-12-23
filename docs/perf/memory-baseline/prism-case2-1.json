@@ -1,0 +1,592 @@
+{
+  "schema": 1,
+  "platform": "linux",
+  "metric": "pss",
+  "app": "prism",
+  "started_at": "2026-12-23T17:12:04.982960+00:00",
+  "duration_sec": 9.755,
+  "sample_interval_sec": 0.5,
+  "selection": {
+    "pids_requested": [],
+    "roots": [
+      22496
+    ],
+    "pids": [
+      22496,
+      22511
+    ]
+  },
+  "samples": [
+    {
+      "total_bytes": 162075648,
+      "processes": [
+        {
+          "pid": 22496,
+          "ppid": 22375,
+          "name": "prism",
+          "role": "app",
+          "bytes": 133937152,
+          "cpu_percent": null,
+          "method": "pss",
+          "command": "/tmp/opencode/prism/root/usr/bin/prism --background"
+        },
+        {
+          "pid": 22511,
+          "ppid": 22496,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 28138496,
+          "cpu_percent": null,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 14"
+        }
+      ],
+      "elapsed_sec": 0.007,
+      "timestamp": "2026-12-23T17:12:05.001890+00:00"
+    },
+    {
+      "total_bytes": 162075648,
+      "processes": [
+        {
+          "pid": 22496,
+          "ppid": 22375,
+          "name": "prism",
+          "role": "app",
+          "bytes": 133937152,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/prism/root/usr/bin/prism --background"
+        },
+        {
+          "pid": 22511,
+          "ppid": 22496,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 28138496,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 14"
+        }
+      ],
+      "elapsed_sec": 0.519,
+      "timestamp": "2026-12-23T17:12:05.514861+00:00"
+    },
+    {
+      "total_bytes": 162075648,
+      "processes": [
+        {
+          "pid": 22496,
+          "ppid": 22375,
+          "name": "prism",
+          "role": "app",
+          "bytes": 133937152,
+          "cpu_percent": 1.95,
+          "method": "pss",
+          "command": "/tmp/opencode/prism/root/usr/bin/prism --background"
+        },
+        {
+          "pid": 22511,
+          "ppid": 22496,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 28138496,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 14"
+        }
+      ],
+      "elapsed_sec": 1.032,
+      "timestamp": "2026-12-23T17:12:06.027076+00:00"
+    },
+    {
+      "total_bytes": 162075648,
+      "processes": [
+        {
+          "pid": 22496,
+          "ppid": 22375,
+          "name": "prism",
+          "role": "app",
+          "bytes": 133937152,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/prism/root/usr/bin/prism --background"
+        },
+        {
+          "pid": 22511,
+          "ppid": 22496,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 28138496,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 14"
+        }
+      ],
+      "elapsed_sec": 1.544,
+      "timestamp": "2026-12-23T17:12:06.538893+00:00"
+    },
+    {
+      "total_bytes": 162075648,
+      "processes": [
+        {
+          "pid": 22496,
+          "ppid": 22375,
+          "name": "prism",
+          "role": "app",
+          "bytes": 133937152,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/prism/root/usr/bin/prism --background"
+        },
+        {
+          "pid": 22511,
+          "ppid": 22496,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 28138496,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 14"
+        }
+      ],
+      "elapsed_sec": 2.056,
+      "timestamp": "2026-12-23T17:12:07.050933+00:00"
+    },
+    {
+      "total_bytes": 162075648,
+      "processes": [
+        {
+          "pid": 22496,
+          "ppid": 22375,
+          "name": "prism",
+          "role": "app",
+          "bytes": 133937152,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/prism/root/usr/bin/prism --background"
+        },
+        {
+          "pid": 22511,
+          "ppid": 22496,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 28138496,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 14"
+        }
+      ],
+      "elapsed_sec": 2.568,
+      "timestamp": "2026-12-23T17:12:07.564876+00:00"
+    },
+    {
+      "total_bytes": 162075648,
+      "processes": [
+        {
+          "pid": 22496,
+          "ppid": 22375,
+          "name": "prism",
+          "role": "app",
+          "bytes": 133937152,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/prism/root/usr/bin/prism --background"
+        },
+        {
+          "pid": 22511,
+          "ppid": 22496,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 28138496,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 14"
+        }
+      ],
+      "elapsed_sec": 3.082,
+      "timestamp": "2026-12-23T17:12:08.078907+00:00"
+    },
+    {
+      "total_bytes": 162075648,
+      "processes": [
+        {
+          "pid": 22496,
+          "ppid": 22375,
+          "name": "prism",
+          "role": "app",
+          "bytes": 133937152,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/prism/root/usr/bin/prism --background"
+        },
+        {
+          "pid": 22511,
+          "ppid": 22496,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 28138496,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 14"
+        }
+      ],
+      "elapsed_sec": 3.596,
+      "timestamp": "2026-12-23T17:12:08.590833+00:00"
+    },
+    {
+      "total_bytes": 162075648,
+      "processes": [
+        {
+          "pid": 22496,
+          "ppid": 22375,
+          "name": "prism",
+          "role": "app",
+          "bytes": 133937152,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/prism/root/usr/bin/prism --background"
+        },
+        {
+          "pid": 22511,
+          "ppid": 22496,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 28138496,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 14"
+        }
+      ],
+      "elapsed_sec": 4.108,
+      "timestamp": "2026-12-23T17:12:09.103312+00:00"
+    },
+    {
+      "total_bytes": 162075648,
+      "processes": [
+        {
+          "pid": 22496,
+          "ppid": 22375,
+          "name": "prism",
+          "role": "app",
+          "bytes": 133937152,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/prism/root/usr/bin/prism --background"
+        },
+        {
+          "pid": 22511,
+          "ppid": 22496,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 28138496,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 14"
+        }
+      ],
+      "elapsed_sec": 4.621,
+      "timestamp": "2026-12-23T17:12:09.613337+00:00"
+    },
+    {
+      "total_bytes": 162075648,
+      "processes": [
+        {
+          "pid": 22496,
+          "ppid": 22375,
+          "name": "prism",
+          "role": "app",
+          "bytes": 133937152,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/prism/root/usr/bin/prism --background"
+        },
+        {
+          "pid": 22511,
+          "ppid": 22496,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 28138496,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 14"
+        }
+      ],
+      "elapsed_sec": 5.131,
+      "timestamp": "2026-12-23T17:12:10.126163+00:00"
+    },
+    {
+      "total_bytes": 162075648,
+      "processes": [
+        {
+          "pid": 22496,
+          "ppid": 22375,
+          "name": "prism",
+          "role": "app",
+          "bytes": 133937152,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/prism/root/usr/bin/prism --background"
+        },
+        {
+          "pid": 22511,
+          "ppid": 22496,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 28138496,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 14"
+        }
+      ],
+      "elapsed_sec": 5.643,
+      "timestamp": "2026-12-23T17:12:10.639195+00:00"
+    },
+    {
+      "total_bytes": 162075648,
+      "processes": [
+        {
+          "pid": 22496,
+          "ppid": 22375,
+          "name": "prism",
+          "role": "app",
+          "bytes": 133937152,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/prism/root/usr/bin/prism --background"
+        },
+        {
+          "pid": 22511,
+          "ppid": 22496,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 28138496,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 14"
+        }
+      ],
+      "elapsed_sec": 6.157,
+      "timestamp": "2026-12-23T17:12:11.151025+00:00"
+    },
+    {
+      "total_bytes": 162075648,
+      "processes": [
+        {
+          "pid": 22496,
+          "ppid": 22375,
+          "name": "prism",
+          "role": "app",
+          "bytes": 133937152,
+          "cpu_percent": 1.95,
+          "method": "pss",
+          "command": "/tmp/opencode/prism/root/usr/bin/prism --background"
+        },
+        {
+          "pid": 22511,
+          "ppid": 22496,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 28138496,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 14"
+        }
+      ],
+      "elapsed_sec": 6.668,
+      "timestamp": "2026-12-23T17:12:11.664168+00:00"
+    },
+    {
+      "total_bytes": 162075648,
+      "processes": [
+        {
+          "pid": 22496,
+          "ppid": 22375,
+          "name": "prism",
+          "role": "app",
+          "bytes": 133937152,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/prism/root/usr/bin/prism --background"
+        },
+        {
+          "pid": 22511,
+          "ppid": 22496,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 28138496,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 14"
+        }
+      ],
+      "elapsed_sec": 7.181,
+      "timestamp": "2026-12-23T17:12:12.191811+00:00"
+    },
+    {
+      "total_bytes": 162075648,
+      "processes": [
+        {
+          "pid": 22496,
+          "ppid": 22375,
+          "name": "prism",
+          "role": "app",
+          "bytes": 133937152,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/prism/root/usr/bin/prism --background"
+        },
+        {
+          "pid": 22511,
+          "ppid": 22496,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 28138496,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 14"
+        }
+      ],
+      "elapsed_sec": 7.709,
+      "timestamp": "2026-12-23T17:12:12.701566+00:00"
+    },
+    {
+      "total_bytes": 162075648,
+      "processes": [
+        {
+          "pid": 22496,
+          "ppid": 22375,
+          "name": "prism",
+          "role": "app",
+          "bytes": 133937152,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/prism/root/usr/bin/prism --background"
+        },
+        {
+          "pid": 22511,
+          "ppid": 22496,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 28138496,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 14"
+        }
+      ],
+      "elapsed_sec": 8.219,
+      "timestamp": "2026-12-23T17:12:13.211225+00:00"
+    },
+    {
+      "total_bytes": 162075648,
+      "processes": [
+        {
+          "pid": 22496,
+          "ppid": 22375,
+          "name": "prism",
+          "role": "app",
+          "bytes": 133937152,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/prism/root/usr/bin/prism --background"
+        },
+        {
+          "pid": 22511,
+          "ppid": 22496,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 28138496,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 14"
+        }
+      ],
+      "elapsed_sec": 8.728,
+      "timestamp": "2026-12-23T17:12:13.724432+00:00"
+    },
+    {
+      "total_bytes": 162075648,
+      "processes": [
+        {
+          "pid": 22496,
+          "ppid": 22375,
+          "name": "prism",
+          "role": "app",
+          "bytes": 133937152,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/prism/root/usr/bin/prism --background"
+        },
+        {
+          "pid": 22511,
+          "ppid": 22496,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 28138496,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 14"
+        }
+      ],
+      "elapsed_sec": 9.242,
+      "timestamp": "2026-12-23T17:12:14.238163+00:00"
+    },
+    {
+      "total_bytes": 162075648,
+      "processes": [
+        {
+          "pid": 22496,
+          "ppid": 22375,
+          "name": "prism",
+          "role": "app",
+          "bytes": 133937152,
+          "cpu_percent": 1.95,
+          "method": "pss",
+          "command": "/tmp/opencode/prism/root/usr/bin/prism --background"
+        },
+        {
+          "pid": 22511,
+          "ppid": 22496,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 28138496,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 14"
+        }
+      ],
+      "elapsed_sec": 9.755,
+      "timestamp": "2026-12-23T17:12:14.750287+00:00"
+    }
+  ],
+  "summary": {
+    "sample_count": 20,
+    "median_total_bytes": 162075648,
+    "mean_total_bytes": 162075648,
+    "min_total_bytes": 162075648,
+    "max_total_bytes": 162075648,
+    "median_by_role": {
+      "app": 133937152,
+      "webview": 28138496
+    },
+    "median_ui_cpu_percent": 0.0,
+    "median_total_cpu_percent": 0.0,
+    "median_processes": [
+      {
+        "pid": 22496,
+        "name": "prism",
+        "role": "app",
+        "median_bytes": 133937152,
+        "max_bytes": 133937152,
+        "median_cpu_percent": 0.0
+      },
+      {
+        "pid": 22511,
+        "name": "WebKitNetworkPr",
+        "role": "webview",
+        "median_bytes": 28138496,
+        "max_bytes": 28138496,
+        "median_cpu_percent": 0.0
+      }
+    ]
+  }
+}
