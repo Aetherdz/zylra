@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, isTauri } from "../api";
 import type { TFunction } from "../i18n";
+import { useVisibleInterval } from "../useVisibleInterval";
 import type { ExtensionStatus } from "../types";
 
 /**
@@ -28,11 +29,8 @@ export function ExtensionTeaser({
 
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refresh();
-    }, 5000);
-    return () => window.clearInterval(timer);
   }, [refresh]);
+  useVisibleInterval(() => void refresh(), 5000);
 
   const connected = status?.connected ?? false;
   const installed = status?.hostInstalled ?? false;
