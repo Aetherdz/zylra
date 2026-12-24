@@ -1,12 +1,12 @@
-use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use reqwest::blocking::Client;
+use futures_util::StreamExt;
 use reqwest::header::{CONTENT_RANGE, RANGE};
 use reqwest::redirect::Policy;
 use reqwest::StatusCode;
+use tokio::io::AsyncWriteExt;
 use url::Url;
 
 #[allow(dead_code)]
@@ -25,8 +25,8 @@ pub fn part_path(dest: &Path) -> PathBuf {
 
 pub use crate::util::{is_sha256_hex, sha256_file, sha256_hex};
 
-pub fn build_client(require_https: bool) -> Result<Client, String> {
-    let builder = Client::builder()
+pub fn build_client(require_https: bool) -> Result<reqwest::Client, String> {
+    let builder = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(30))
         .user_agent("Zylra/0.1.0");
     let builder = if require_https {
@@ -48,7 +48,7 @@ pub fn build_client(require_https: bool) -> Result<Client, String> {
         .map_err(|error| format!("cannot build HTTP client: {error}"))
 }
 
-pub fn download(
+pub async fn download(
     url: &str,
     dest: &Path,
     expected_sha256: Option<&str>,
@@ -96,6 +96,7 @@ pub fn download(
     }
     let response = request
         .send()
+        .await
         .map_err(|error| format!("download request failed: {error}"))?;
 
     if require_https && response.url().scheme() != "https" {
@@ -128,18 +129,27 @@ pub fn download(
     }
 
     let mut file = if resumed {
-        OpenOptions::new()
+        tokio::fs::OpenOptions::new()
             .append(true)
             .open(&part)
+            .await
             .map_err(|error| format!("cannot open partial file: {error}"))?
     } else {
-        File::create(&part).map_err(|error| format!("cannot create partial file: {error}"))?
+        tokio::fs::File::create(&part)
+            .await
+            .map_err(|error| format!("cannot create partial file: {error}"))?
     };
 
-    let mut response = response;
-    std::io::copy(&mut response, &mut file)
-        .map_err(|error| format!("download interrupted, partial file kept: {error}"))?;
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk =
+            chunk.map_err(|error| format!("download interrupted, partial file kept: {error}"))?;
+        file.write_all(&chunk)
+            .await
+            .map_err(|error| format!("download interrupted, partial file kept: {error}"))?;
+    }
     file.flush()
+        .await
         .map_err(|error| format!("cannot flush partial file: {error}"))?;
     drop(file);
 
@@ -148,7 +158,10 @@ pub fn download(
         .len();
 
     if let Some(expected) = expected {
-        let actual = sha256_file(&part)?;
+        let hash_path = part.clone();
+        let actual = tokio::task::spawn_blocking(move || sha256_file(&hash_path))
+            .await
+            .map_err(|error| format!("cannot verify downloaded file: {error}"))??;
         if actual != expected {
             let _ = fs::remove_file(&part);
             return Err(format!(
@@ -169,6 +182,18 @@ pub fn download(
         resumed,
         final_path: dest.to_path_buf(),
     })
+}
+
+/// Runs [`download`] on Tauri's shared async runtime. Only call this from
+/// synchronous code running on a blocking or plain OS thread (tool updates);
+/// it must never be called from inside an async task.
+pub fn download_blocking(
+    url: &str,
+    dest: &Path,
+    expected_sha256: Option<&str>,
+    require_https: bool,
+) -> Result<DownloadOutcome, String> {
+    tauri::async_runtime::block_on(download(url, dest, expected_sha256, require_https))
 }
 
 #[cfg(test)]
@@ -263,13 +288,13 @@ mod tests {
         format!("http://{address}/file")
     }
 
-    #[test]
-    fn downloads_fresh_file() {
+    #[tokio::test]
+    async fn downloads_fresh_file() {
         let dir = test_dir();
         let dest = dir.join("file.bin");
         let body = b"hello zylra".to_vec();
         let url = serve(body.clone(), RangeMode::Honor);
-        let outcome = download(&url, &dest, None, false).unwrap();
+        let outcome = download(&url, &dest, None, false).await.unwrap();
         assert_eq!(fs::read(&dest).unwrap(), body);
         assert_eq!(outcome.bytes, body.len() as u64);
         assert!(!outcome.resumed);
@@ -277,67 +302,97 @@ mod tests {
         let _ = fs::remove_dir_all(dir);
     }
 
-    #[test]
-    fn resumes_from_part_file_with_range() {
+    #[tokio::test]
+    async fn resumes_from_part_file_with_range() {
         let dir = test_dir();
         let dest = dir.join("file.bin");
         let body = b"0123456789abcdefghij".to_vec();
         let part = part_path(&dest);
         fs::write(&part, &body[..7]).unwrap();
         let url = serve(body.clone(), RangeMode::Honor);
-        let outcome = download(&url, &dest, None, false).unwrap();
+        let outcome = download(&url, &dest, None, false).await.unwrap();
         assert!(outcome.resumed);
         assert_eq!(fs::read(&dest).unwrap(), body);
         assert!(!part.exists());
         let _ = fs::remove_dir_all(dir);
     }
 
-    #[test]
-    fn restarts_when_server_ignores_range() {
+    #[tokio::test]
+    async fn restarts_when_server_ignores_range() {
         let dir = test_dir();
         let dest = dir.join("file.bin");
         let body = b"abcdefghij".to_vec();
         let part = part_path(&dest);
         fs::write(&part, b"abc").unwrap();
         let url = serve(body.clone(), RangeMode::Ignore);
-        let outcome = download(&url, &dest, None, false).unwrap();
+        let outcome = download(&url, &dest, None, false).await.unwrap();
         assert!(!outcome.resumed);
         assert_eq!(fs::read(&dest).unwrap(), body);
         let _ = fs::remove_dir_all(dir);
     }
 
-    #[test]
-    fn verifies_sha256() {
+    #[tokio::test]
+    async fn verifies_sha256() {
         let dir = test_dir();
         let dest = dir.join("file.bin");
         let body = b"checksum me".to_vec();
         let digest = sha256_hex(&body);
         let url = serve(body.clone(), RangeMode::Honor);
-        download(&url, &dest, Some(&digest), false).unwrap();
+        download(&url, &dest, Some(&digest), false).await.unwrap();
         assert_eq!(fs::read(&dest).unwrap(), body);
         let _ = fs::remove_dir_all(dir);
     }
 
-    #[test]
-    fn rejects_bad_sha256_and_keeps_destination_absent() {
+    #[tokio::test]
+    async fn rejects_bad_sha256_and_keeps_destination_absent() {
         let dir = test_dir();
         let dest = dir.join("file.bin");
         let body = b"checksum me".to_vec();
         let url = serve(body, RangeMode::Honor);
         let wrong = "0".repeat(64);
-        assert!(download(&url, &dest, Some(&wrong), false).is_err());
+        assert!(download(&url, &dest, Some(&wrong), false).await.is_err());
         assert!(!dest.exists());
         assert!(!part_path(&dest).exists());
         let _ = fs::remove_dir_all(dir);
     }
 
-    #[test]
-    fn https_requirement_is_enforced() {
+    #[tokio::test]
+    async fn https_requirement_is_enforced() {
         let dir = test_dir();
         let dest = dir.join("file.bin");
         let url = serve(b"nope".to_vec(), RangeMode::Honor);
-        let error = download(&url, &dest, None, true).unwrap_err();
+        let error = download(&url, &dest, None, true).await.unwrap_err();
         assert!(error.contains("HTTPS"));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn download_blocking_runs_on_the_shared_runtime() {
+        let dir = test_dir();
+        let dest = dir.join("file.bin");
+        let body = b"blocking bridge".to_vec();
+        let url = serve(body.clone(), RangeMode::Honor);
+        let outcome = download_blocking(&url, &dest, None, false).unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), body);
+        assert_eq!(outcome.bytes, body.len() as u64);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn download_blocking_works_from_spawn_blocking() {
+        let dir = test_dir();
+        let dest = dir.join("file.bin");
+        let body = b"tool update worker".to_vec();
+        let url = serve(body.clone(), RangeMode::Honor);
+        let worker_dest = dest.clone();
+        let outcome = tauri::async_runtime::spawn_blocking(move || {
+            download_blocking(&url, &worker_dest, None, false)
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), body);
+        assert_eq!(outcome.bytes, body.len() as u64);
         let _ = fs::remove_dir_all(dir);
     }
 }

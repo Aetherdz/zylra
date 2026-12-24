@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::Arc;
-use zylra_lib::downloader::{download, part_path, sha256_file};
+use zylra_lib::downloader::{download_blocking, part_path, sha256_file};
 
 fn main() -> Result<(), String> {
     let data: Arc<Vec<u8>> = Arc::new(
@@ -59,7 +59,7 @@ fn main() -> Result<(), String> {
         fs::metadata(&part).map_err(|e| e.to_string())?.len()
     );
     let url = format!("http://127.0.0.1:{port}/file.bin");
-    let outcome = download(&url, &dest, None, false)?;
+    let outcome = download_blocking(&url, &dest, None, false)?;
     println!("SMOKE resumed={} bytes={}", outcome.resumed, outcome.bytes);
     println!(
         "SMOKE dest_exists={} part_exists={}",

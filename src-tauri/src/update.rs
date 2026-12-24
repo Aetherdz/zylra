@@ -77,25 +77,29 @@ fn https_url(raw: &str) -> bool {
 }
 
 pub fn check_update(app_data_dir: &Path) -> Result<UpdateCheck, String> {
-    let client = downloader::build_client(true)?;
-    let response = client
-        .get(RELEASE_API)
-        .header(ACCEPT, "application/vnd.github+json")
-        .timeout(Duration::from_secs(30))
-        .send()
-        .map_err(|error| format!("cannot check for updates: {error}"))?;
-    if !response.status().is_success() {
-        return Err(format!(
-            "update check failed with HTTP status {}",
-            response.status()
-        ));
-    }
-    if response.url().scheme() != "https" {
-        return Err("update check response was not HTTPS".to_string());
-    }
-    let payload: Value = response
-        .json()
-        .map_err(|error| format!("cannot parse release metadata: {error}"))?;
+    let payload: Value = tauri::async_runtime::block_on(async {
+        let client = downloader::build_client(true)?;
+        let response = client
+            .get(RELEASE_API)
+            .header(ACCEPT, "application/vnd.github+json")
+            .timeout(Duration::from_secs(30))
+            .send()
+            .await
+            .map_err(|error| format!("cannot check for updates: {error}"))?;
+        if !response.status().is_success() {
+            return Err(format!(
+                "update check failed with HTTP status {}",
+                response.status()
+            ));
+        }
+        if response.url().scheme() != "https" {
+            return Err("update check response was not HTTPS".to_string());
+        }
+        response
+            .json()
+            .await
+            .map_err(|error| format!("cannot parse release metadata: {error}"))
+    })?;
     let latest = payload
         .get("tag_name")
         .and_then(Value::as_str)
@@ -150,7 +154,7 @@ pub fn update(app_data_dir: &Path) -> Result<UpdateResult, String> {
 
     let sums_url = format!("{DOWNLOAD_BASE}{CHECKSUM_ASSET}");
     let sums_path = update_dir.join(CHECKSUM_ASSET);
-    downloader::download(&sums_url, &sums_path, None, true)?;
+    downloader::download_blocking(&sums_url, &sums_path, None, true)?;
     let sums = fs::read_to_string(&sums_path)
         .map_err(|error| format!("cannot read checksum file: {error}"))?;
     let expected = parse_sha256sums(&sums, asset)
@@ -158,7 +162,7 @@ pub fn update(app_data_dir: &Path) -> Result<UpdateResult, String> {
 
     let binary_url = format!("{DOWNLOAD_BASE}{asset}");
     let temp_binary = update_dir.join(asset);
-    downloader::download(&binary_url, &temp_binary, Some(&expected), true)?;
+    downloader::download_blocking(&binary_url, &temp_binary, Some(&expected), true)?;
 
     #[cfg(unix)]
     {
@@ -379,19 +383,23 @@ fn extract_from_tar_xz(
 }
 
 fn fetch_latest_github_tag(api_url: &str) -> Result<String, String> {
-    let client = downloader::build_client(true)?;
-    let response = client
-        .get(api_url)
-        .header(ACCEPT, "application/vnd.github+json")
-        .timeout(Duration::from_secs(30))
-        .send()
-        .map_err(|error| format!("cannot check latest tag: {error}"))?;
-    if !response.status().is_success() {
-        return Err(format!("release API returned HTTP {}", response.status()));
-    }
-    let payload: Value = response
-        .json()
-        .map_err(|error| format!("cannot parse release API JSON: {error}"))?;
+    let payload: Value = tauri::async_runtime::block_on(async {
+        let client = downloader::build_client(true)?;
+        let response = client
+            .get(api_url)
+            .header(ACCEPT, "application/vnd.github+json")
+            .timeout(Duration::from_secs(30))
+            .send()
+            .await
+            .map_err(|error| format!("cannot check latest tag: {error}"))?;
+        if !response.status().is_success() {
+            return Err(format!("release API returned HTTP {}", response.status()));
+        }
+        response
+            .json()
+            .await
+            .map_err(|error| format!("cannot parse release API JSON: {error}"))
+    })?;
     payload
         .get("tag_name")
         .and_then(Value::as_str)
@@ -430,7 +438,7 @@ pub fn update_deno(app_data_dir: &Path, force: bool) -> Result<ToolInstallOutcom
         .map_err(|error| format!("cannot create deno update dir: {error}"))?;
     let sum_url = format!("{DENO_DOWNLOAD_BASE}{asset}.sha256sum");
     let sum_path = update_dir.join("deno.sha256sum");
-    downloader::download(&sum_url, &sum_path, None, true)?;
+    downloader::download_blocking(&sum_url, &sum_path, None, true)?;
     let sum_text = fs::read_to_string(&sum_path)
         .map_err(|error| format!("cannot read deno checksum: {error}"))?;
     let expected = parse_first_sha256(&sum_text)
@@ -438,7 +446,7 @@ pub fn update_deno(app_data_dir: &Path, force: bool) -> Result<ToolInstallOutcom
 
     let zip_url = format!("{DENO_DOWNLOAD_BASE}{asset}");
     let zip_path = update_dir.join(asset);
-    downloader::download(&zip_url, &zip_path, Some(&expected), true)?;
+    downloader::download_blocking(&zip_url, &zip_path, Some(&expected), true)?;
 
     let bin_name = if cfg!(windows) { "deno.exe" } else { "deno" };
     let extracted = extract_from_zip(&zip_path, &[bin_name], &update_dir)?;
@@ -487,7 +495,7 @@ pub fn update_ffmpeg(app_data_dir: &Path, force: bool) -> Result<ToolInstallOutc
             fs::create_dir_all(&update_dir)
                 .map_err(|error| format!("cannot create ffmpeg update dir: {error}"))?;
             let zip_path = update_dir.join("ffmpeg.zip");
-            downloader::download(EVERMEET_FFMPEG_ZIP, &zip_path, None, true)?;
+            downloader::download_blocking(EVERMEET_FFMPEG_ZIP, &zip_path, None, true)?;
             let extracted = extract_from_zip(&zip_path, &["ffmpeg"], &update_dir)?;
             let Some((_, temp_bin)) = extracted.into_iter().next() else {
                 return Err("ffmpeg binary not found inside archive".to_string());
@@ -511,7 +519,7 @@ pub fn update_ffmpeg(app_data_dir: &Path, force: bool) -> Result<ToolInstallOutc
         .map_err(|error| format!("cannot create ffmpeg update dir: {error}"))?;
     let sums_url = format!("{FFMPEG_DOWNLOAD_BASE}{FFMPEG_CHECKSUMS}");
     let sums_path = update_dir.join(FFMPEG_CHECKSUMS);
-    downloader::download(&sums_url, &sums_path, None, true)?;
+    downloader::download_blocking(&sums_url, &sums_path, None, true)?;
     let sums_text = fs::read_to_string(&sums_path)
         .map_err(|error| format!("cannot read ffmpeg checksums: {error}"))?;
     let expected = parse_sha256sums(&sums_text, asset)
@@ -535,7 +543,7 @@ pub fn update_ffmpeg(app_data_dir: &Path, force: bool) -> Result<ToolInstallOutc
     let had_existing = managed.exists();
     let archive_url = format!("{FFMPEG_DOWNLOAD_BASE}{asset}");
     let archive_path = update_dir.join(asset);
-    downloader::download(&archive_url, &archive_path, Some(&expected), true)?;
+    downloader::download_blocking(&archive_url, &archive_path, Some(&expected), true)?;
 
     let target_names: &[&str] = if cfg!(windows) {
         &["ffmpeg.exe", "ffprobe.exe"]

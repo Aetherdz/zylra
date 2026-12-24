@@ -1,13 +1,12 @@
 use std::fs;
-use std::io::Read;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use reqwest::blocking::Client;
+use futures_util::StreamExt;
 use reqwest::redirect::Policy;
 use tauri::AppHandle;
 use url::{Host, Url};
@@ -102,15 +101,15 @@ fn is_public_ip(ip: IpAddr) -> bool {
 /// Validates one hop of the fetch: HTTPS only, then resolves the host and
 /// rejects any local, private, link-local, CGNAT, multicast or documentation
 /// address. Returns the domain to pin and every resolved socket address.
-fn resolve_public_endpoint(url: &Url) -> Result<(Option<String>, Vec<SocketAddr>), String> {
+async fn resolve_public_endpoint(url: &Url) -> Result<(Option<String>, Vec<SocketAddr>), String> {
     if url.scheme() != "https" {
         return Err("thumbnail URL must use HTTPS".to_string());
     }
     let port = url.port_or_known_default().unwrap_or(443);
     match url.host() {
         Some(Host::Domain(domain)) => {
-            let addrs: Vec<SocketAddr> = (domain, port)
-                .to_socket_addrs()
+            let addrs: Vec<SocketAddr> = tokio::net::lookup_host((domain, port))
+                .await
                 .map_err(|error| format!("cannot resolve thumbnail host: {error}"))?
                 .collect();
             if addrs.is_empty() {
@@ -142,8 +141,8 @@ fn build_client(
     timeout: Duration,
     domain: Option<&str>,
     addrs: &[SocketAddr],
-) -> Result<Client, String> {
-    let mut builder = Client::builder()
+) -> Result<reqwest::Client, String> {
+    let mut builder = reqwest::Client::builder()
         .redirect(Policy::none())
         .timeout(timeout)
         .connect_timeout(timeout);
@@ -166,12 +165,12 @@ fn build_client(
 /// Downloads one remote preview over HTTPS through the user's proxy, following
 /// at most three redirects, re-validating every hop and enforcing the response
 /// size cap and total deadline.
-pub(crate) fn fetch_remote_image(raw_url: &str, proxy: &str) -> Result<Vec<u8>, String> {
+pub(crate) async fn fetch_remote_image(raw_url: &str, proxy: &str) -> Result<Vec<u8>, String> {
     let deadline = Instant::now() + FETCH_TIMEOUT;
     let mut current =
         Url::parse(raw_url.trim()).map_err(|error| format!("invalid thumbnail URL: {error}"))?;
     for attempt in 0..=MAX_REDIRECTS {
-        let (domain, addrs) = resolve_public_endpoint(&current)?;
+        let (domain, addrs) = resolve_public_endpoint(&current).await?;
         let remaining = deadline
             .checked_duration_since(Instant::now())
             .filter(|left| !left.is_zero())
@@ -180,6 +179,7 @@ pub(crate) fn fetch_remote_image(raw_url: &str, proxy: &str) -> Result<Vec<u8>, 
         let response = client
             .get(current.clone())
             .send()
+            .await
             .map_err(|error| format!("thumbnail request failed: {error}"))?;
         let status = response.status();
         if status.is_redirection() {
@@ -204,16 +204,18 @@ pub(crate) fn fetch_remote_image(raw_url: &str, proxy: &str) -> Result<Vec<u8>, 
                 return Err("thumbnail response exceeds 5 MB".to_string());
             }
         }
-        let mut limited = response.take(MAX_THUMBNAIL_BYTES + 1);
+        let mut stream = response.bytes_stream();
         let mut bytes = Vec::new();
-        limited
-            .read_to_end(&mut bytes)
-            .map_err(|error| format!("cannot read thumbnail response: {error}"))?;
+        while let Some(chunk) = stream.next().await {
+            let chunk =
+                chunk.map_err(|error| format!("cannot read thumbnail response: {error}"))?;
+            if bytes.len() as u64 + chunk.len() as u64 > MAX_THUMBNAIL_BYTES {
+                return Err("thumbnail response exceeds 5 MB".to_string());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
         if bytes.is_empty() {
             return Err("empty thumbnail response".to_string());
-        }
-        if bytes.len() as u64 > MAX_THUMBNAIL_BYTES {
-            return Err("thumbnail response exceeds 5 MB".to_string());
         }
         return Ok(bytes);
     }
@@ -384,7 +386,8 @@ pub fn schedule_history(
 }
 
 fn process_job(job: &Job) {
-    let Ok(bytes) = fetch_remote_image(&job.source_url, &job.proxy) else {
+    let Ok(bytes) = tauri::async_runtime::block_on(fetch_remote_image(&job.source_url, &job.proxy))
+    else {
         return;
     };
     let thumbnails_dir = job.app_data_dir.join("thumbnails");
@@ -425,13 +428,13 @@ fn process_job(job: &Job) {
 mod tests {
     use super::*;
 
-    fn endpoint(raw: &str) -> Result<(Option<String>, Vec<SocketAddr>), String> {
+    async fn endpoint(raw: &str) -> Result<(Option<String>, Vec<SocketAddr>), String> {
         let url = Url::parse(raw).map_err(|error| error.to_string())?;
-        resolve_public_endpoint(&url)
+        resolve_public_endpoint(&url).await
     }
 
-    #[test]
-    fn rejects_non_https_and_local_or_private_hosts() {
+    #[tokio::test]
+    async fn rejects_non_https_and_local_or_private_hosts() {
         for rejected in [
             "http://93.184.216.34/thumb.jpg",
             "file:///etc/passwd",
@@ -447,9 +450,12 @@ mod tests {
             "https://[fe80::1]/thumb.jpg",
             "https://[::ffff:127.0.0.1]/thumb.jpg",
         ] {
-            assert!(endpoint(rejected).is_err(), "should reject {rejected}");
+            assert!(
+                endpoint(rejected).await.is_err(),
+                "should reject {rejected}"
+            );
         }
-        let (domain, addrs) = endpoint("https://93.184.216.34/thumb.jpg").unwrap();
+        let (domain, addrs) = endpoint("https://93.184.216.34/thumb.jpg").await.unwrap();
         assert!(domain.is_none());
         assert_eq!(addrs.len(), 1);
         assert_eq!(addrs[0].port(), 443);
