@@ -234,6 +234,8 @@ const QUEUE_COLUMNS_V9: &[(&str, &str)] = &[
 /// is what stops a changed file from being stitched onto stale partial bytes.
 const QUEUE_COLUMNS_V11: &[(&str, &str)] = &[("last_modified", "TEXT NOT NULL DEFAULT ''")];
 
+const QUEUE_COLUMNS_V13: &[(&str, &str)] = &[("mirrors", "TEXT NOT NULL DEFAULT '[]'")];
+
 const SCHEMA_V4_ARCHIVES: &str = "CREATE TABLE IF NOT EXISTS archive_jobs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         batch_id TEXT NOT NULL,
@@ -450,6 +452,14 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         )
         .map_err(|error| format!("cannot create history pagination index: {error}"))?;
         conn.pragma_update(None, "user_version", 12_i64)
+            .map_err(|error| format!("cannot record database schema version: {error}"))?;
+    }
+
+    if current < 13 {
+        for (column, declaration) in QUEUE_COLUMNS_V13 {
+            ensure_column(conn, "queue", column, declaration)?;
+        }
+        conn.pragma_update(None, "user_version", 13_i64)
             .map_err(|error| format!("cannot record database schema version: {error}"))?;
     }
 
@@ -936,7 +946,7 @@ impl Db {
                         allow_playlist, download_subtitles, subtitle_langs,
                         video_format_id, audio_format_id,
                         batch_id, group_id, playlist_title, archive_state, archive_path,
-                        not_before
+                        not_before, mirrors
                  FROM queue ORDER BY id DESC",
             )
             .map_err(|error| format!("cannot prepare queue query: {error}"))?;
@@ -961,7 +971,8 @@ impl Db {
                     category, etag, source_url, video_format_id, audio_format_id,
                     batch_id, group_id, playlist_title, archive_json, archive_state,
                     archive_path, not_before, download_mode, video_codec,
-                    video_container, embed_metadata, embed_thumbnail, last_modified
+                    video_container, embed_metadata, embed_thumbnail, last_modified,
+                    mirrors
              FROM queue WHERE id = ?1",
             params![id],
             map_queue_row,
@@ -1048,7 +1059,8 @@ impl Db {
                     category, etag, source_url, video_format_id, audio_format_id,
                     batch_id, group_id, playlist_title, archive_json, archive_state,
                     archive_path, not_before, download_mode, video_codec,
-                    video_container, embed_metadata, embed_thumbnail, last_modified
+                    video_container, embed_metadata, embed_thumbnail, last_modified,
+                    mirrors
              FROM queue WHERE {column} = ?1 ORDER BY id ASC"
         );
         let mut statement = conn
@@ -1552,6 +1564,56 @@ impl Db {
             ],
         )
         .map_err(|error| format!("cannot record engine metadata: {error}"))?;
+        Ok(())
+    }
+
+    /// Replaces the stored mirror list (JSON array) for a queue row.
+    pub fn set_queue_mirrors(&self, id: i64, mirrors_json: &str) -> Result<(), String> {
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE queue SET mirrors = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, mirrors_json, now_secs()],
+        )
+        .map_err(|error| format!("cannot store download mirrors: {error}"))?;
+        Ok(())
+    }
+
+    /// Points a queued, paused, canceled or failed row at a replacement URL
+    /// without touching its checkpointed segments. The caller has already
+    /// verified that the new source matches the saved file metadata.
+    #[allow(clippy::too_many_arguments)]
+    pub fn replace_queue_link(
+        &self,
+        id: i64,
+        url: &str,
+        source_url: &str,
+        etag: &str,
+        last_modified: &str,
+        total_bytes: u64,
+        connections: u32,
+    ) -> Result<(), String> {
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE queue SET url = ?2, source_url = ?3, etag = ?4, last_modified = ?5,
+                    total_bytes = ?6, connections = ?7, error = '', speed = '', eta = '',
+                    speed_bps = 0, retry_count = 0,
+                    status = CASE WHEN status IN ('error', 'paused', 'canceled')
+                                  THEN 'queued' ELSE status END,
+                    updated_at = ?8
+             WHERE id = ?1
+               AND status IN ('error', 'paused', 'canceled', 'queued', 'scheduled')",
+            params![
+                id,
+                url,
+                source_url,
+                etag,
+                last_modified,
+                total_bytes,
+                connections,
+                now_secs()
+            ],
+        )
+        .map_err(|error| format!("cannot replace download link: {error}"))?;
         Ok(())
     }
 
@@ -2106,6 +2168,7 @@ fn map_download_item(row: &Row<'_>) -> rusqlite::Result<DownloadItem> {
         not_before: row.get(34)?,
         scheduled: row.get::<_, String>(5)? == "scheduled",
         error_code,
+        mirrors: serde_json::from_str(&row.get::<_, String>(35)?).unwrap_or_default(),
     })
 }
 
@@ -2171,6 +2234,7 @@ fn map_queue_row(row: &Row<'_>) -> rusqlite::Result<QueueRow> {
         embed_metadata: row.get(53)?,
         embed_thumbnail: row.get(54)?,
         last_modified: row.get(55)?,
+        mirrors: row.get(56)?,
     })
 }
 
@@ -2407,7 +2471,7 @@ mod tests {
             .unwrap()
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 12);
+        assert_eq!(version, 13);
         let guard = db.conn.lock().unwrap();
         let index: i64 = guard
             .query_row(
@@ -2453,6 +2517,7 @@ mod tests {
         assert!(column_exists(&guard, "queue", "embed_metadata").unwrap());
         assert!(column_exists(&guard, "queue", "embed_thumbnail").unwrap());
         assert!(column_exists(&guard, "queue", "last_modified").unwrap());
+        assert!(column_exists(&guard, "queue", "mirrors").unwrap());
         assert!(table_exists(&guard, "archive_jobs"));
     }
 
@@ -2477,10 +2542,11 @@ mod tests {
             guard.pragma_update(None, "user_version", 10_i64).unwrap();
             migrate(&guard).unwrap();
             assert!(column_exists(&guard, "queue", "last_modified").unwrap());
+            assert!(column_exists(&guard, "queue", "mirrors").unwrap());
             let version: i64 = guard
                 .pragma_query_value(None, "user_version", |row| row.get(0))
                 .unwrap();
-            assert_eq!(version, 12);
+            assert_eq!(version, 13);
         }
         let history = db.history_page("", None, 100).unwrap();
         assert_eq!(history.items.len(), 1);
@@ -2549,7 +2615,7 @@ mod tests {
             let version: i64 = guard
                 .pragma_query_value(None, "user_version", |row| row.get(0))
                 .unwrap();
-            assert_eq!(version, 12);
+            assert_eq!(version, 13);
             guard
                 .execute("UPDATE settings SET theme = 'dark' WHERE id = 1", [])
                 .unwrap();
@@ -2993,5 +3059,49 @@ mod tests {
         let outside_id = db.insert_queue(&outside).unwrap();
         db.delete_queue(outside_id).unwrap();
         assert!(outside_path.exists());
+    }
+
+    #[test]
+    fn replace_link_keeps_segments_and_mirrors_round_trip() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        let id = db
+            .insert_queue(&sample_item("https://example.com/old"))
+            .unwrap();
+        db.update_segments(
+            id,
+            &[SegmentRecord {
+                index: 0,
+                start: 0,
+                end: 99,
+                downloaded: 40,
+            }],
+        )
+        .unwrap();
+        db.set_queue_mirrors(id, r#"["https://mirror.example.com/file"]"#)
+            .unwrap();
+        let row = db.get_queue_row(id).unwrap().unwrap();
+        assert_eq!(row.mirrors, r#"["https://mirror.example.com/file"]"#);
+        db.replace_queue_link(
+            id,
+            "https://example.com/new",
+            "https://cdn.example.com/new",
+            "\"v1\"",
+            "Wed, 01 Jan 2026 00:00:00 GMT",
+            100,
+            8,
+        )
+        .unwrap();
+        let row = db.get_queue_row(id).unwrap().unwrap();
+        assert_eq!(row.url, "https://example.com/new");
+        assert_eq!(row.source_url, "https://cdn.example.com/new");
+        assert_eq!(row.etag, "\"v1\"");
+        assert_eq!(row.last_modified, "Wed, 01 Jan 2026 00:00:00 GMT");
+        assert_eq!(row.total_bytes, 100);
+        assert_eq!(row.status, "queued");
+        assert_eq!(row.error, "");
+        let segments = db.load_segments(id).unwrap();
+        assert_eq!(segments.len(), 1);
+        assert_eq!(segments[0].downloaded, 40);
     }
 }

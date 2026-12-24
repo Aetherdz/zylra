@@ -28,6 +28,7 @@ function queueItems(): DownloadItem[] {
     fragmentCount: null,
     error: "",
     errorCode: "",
+    mirrors: [] as string[],
     retryCount: 0,
     allowPlaylist: false,
     downloadSubtitles: false,

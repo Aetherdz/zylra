@@ -92,6 +92,15 @@ export const fr: Record<TranslationKey, string> = {
   resume: "Reprendre",
   retry: "Réessayer",
   restartFromZero: "Relancer de zéro",
+  editLinks: "Lien et miroirs",
+  editLinksTitle: "Lien de téléchargement et miroirs",
+  primaryLinkLabel: "Lien principal",
+  mirrorLinksLabel: "Liens miroirs",
+  mirrorLinksHint:
+    "Une URL par ligne, jusqu’à 8. Changer le lien principal conserve la progression uniquement si le nouveau lien sert le même fichier.",
+  mirrorsCount: "{count} miroirs",
+  linksSaved: "Liens enregistrés.",
+  saving: "Enregistrement…",
   remove: "Retirer",
   statusQueued: "En attente",
   statusDownloading: "Téléchargement",
@@ -625,6 +634,12 @@ export const fr: Record<TranslationKey, string> = {
     "Ce site n’a pas fourni de vidéo téléchargeable. Vérifiez le lien ou essayez une autre page.",
   "error.network.failed": "La connexion a échoué. Vérifiez votre réseau ou votre proxy, puis réessayez.",
   "error.download.failed": "Le téléchargement a échoué. Réessayez.",
+  "error.download.link_expired":
+    "Le lien a expiré ou n’est plus disponible. Mettez-le à jour ou ajoutez un miroir, puis réessayez.",
+  "error.download.link_mismatch":
+    "Le nouveau lien sert un contenu différent. La progression existante a été conservée.",
+  "error.download.link_not_replaceable":
+    "Seuls les téléchargements en attente, en pause, annulés ou échoués peuvent changer de lien.",
   "error.url.too_many": "Trop de liens dans un lot. Ajoutez-en jusqu’à 200 à la fois.",
   "error.queue.duplicate": "Ce lien est déjà dans la file d’attente.",
   "error.download.not_pausable": "Seuls les téléchargements en attente ou actifs peuvent être mis en pause.",

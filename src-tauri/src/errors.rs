@@ -73,6 +73,12 @@ pub fn classify(raw: &str) -> (String, String) {
         "tool.spawn_failed"
     } else if lower.contains("no space left") {
         "disk.full"
+    } else if lower.contains("http status 401")
+        || lower.contains("http status 403")
+        || lower.contains("http status 410")
+        || lower.contains("http status 451")
+    {
+        "download.link_expired"
     } else if lower.contains("yt-dlp exited")
         || lower.contains("could not wait for yt-dlp")
         || lower.contains("cannot capture yt-dlp")
@@ -250,6 +256,10 @@ mod tests {
         );
         assert_eq!(classify("unknown preset: ultra").0, "setting.invalid");
         assert_eq!(classify("download not found").0, "download.not_found");
+        assert_eq!(
+            classify("download failed with HTTP status 410").0,
+            "download.link_expired"
+        );
         assert_eq!(
             classify("The proxy scheme is not supported").0,
             "setting.proxy"

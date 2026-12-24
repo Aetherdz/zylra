@@ -164,6 +164,10 @@ export const api = {
   resumeDownload: (id: number) => call<void>("resume_download", { id }),
   retryDownload: (id: number) => call<void>("retry_download", { id }),
   restartDownload: (id: number) => call<void>("restart_download", { id }),
+  setDownloadMirrors: (id: number, mirrors: string[]) =>
+    call<string[]>("set_download_mirrors", { id, mirrors }),
+  replaceDownloadUrl: (id: number, url: string) =>
+    call<void>("replace_download_url", { id, url }),
   removeDownload: (id: number) => call<void>("remove_download", { id }),
   pauseAll: () => call<number>("pause_all"),
   resumeAll: () => call<number>("resume_all"),

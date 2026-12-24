@@ -2228,6 +2228,7 @@ mod tests {
             video_container: "auto".to_string(),
             embed_metadata: false,
             embed_thumbnail: false,
+            mirrors: String::new(),
         };
         let args = build_download_args(&item, Path::new("/tmp/%(title)s.%(ext)s")).unwrap();
         let position = args.iter().position(|arg| arg == "--").unwrap();
@@ -2301,6 +2302,7 @@ mod tests {
             video_container: "auto".to_string(),
             embed_metadata: false,
             embed_thumbnail: false,
+            mirrors: String::new(),
         };
         let args = build_download_args(&item, Path::new("/tmp/out.mp4")).unwrap();
         let idx = args.iter().position(|a| a == "-f").unwrap();
@@ -2428,6 +2430,7 @@ mod tests {
             video_container: "auto".to_string(),
             embed_metadata: false,
             embed_thumbnail: false,
+            mirrors: String::new(),
         }
     }
 

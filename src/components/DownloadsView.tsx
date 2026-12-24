@@ -41,6 +41,7 @@ import type {
   VideoContainer,
 } from "../types";
 import { ConfirmDialog } from "./Dialog";
+import { LinksModal } from "./LinksModal";
 import { Icon } from "../App";
 
 /** Sidebar status chips collapse back to "all" when pressed twice. */
@@ -317,6 +318,7 @@ interface DownloadRowProps {
   onResume: (id: number) => void;
   onRetry: (id: number) => void;
   onRestart: (id: number) => void;
+  onEditLinks: (id: number) => void;
   onRemove: (id: number) => void;
   onPlay: (id: number) => void;
   onCopy: (url: string) => void;
@@ -445,6 +447,7 @@ const DownloadRow = memo(function DownloadRow({
   onResume,
   onRetry,
   onRestart,
+  onEditLinks,
   onRemove,
   onPlay,
   onCopy,
@@ -624,6 +627,21 @@ const DownloadRow = memo(function DownloadRow({
                       {t("restartFromZero")}
                     </button>
                   )}
+                  {item.status !== "completed" &&
+                    item.status !== "downloading" &&
+                    item.status !== "expanding" && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="more-menu-item"
+                        onClick={() => {
+                          onCloseMenu();
+                          onEditLinks(item.id);
+                        }}
+                      >
+                        {t("editLinks")}
+                      </button>
+                    )}
                   {item.status === "completed" && item.filePath && (
                     <>
                       <button
@@ -833,6 +851,7 @@ export function DownloadsView({
   const [previewing, setPreviewing] = useState(false);
   const [pendingRemove, setPendingRemove] = useState<DownloadItem | null>(null);
   const [pendingRestart, setPendingRestart] = useState<DownloadItem | null>(null);
+  const [editLinksFor, setEditLinksFor] = useState<DownloadItem | null>(null);
   const [confirmClearFinished, setConfirmClearFinished] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [archiveEnabled, setArchiveEnabled] = useState(false);
@@ -1509,6 +1528,10 @@ export function DownloadsView({
   const removeRow = useCallback((id: number) => {
     const target = itemsRef.current.find((item) => item.id === id);
     if (target) setPendingRemove(target);
+  }, []);
+  const editLinksRow = useCallback((id: number) => {
+    const target = itemsRef.current.find((item) => item.id === id);
+    if (target) setEditLinksFor(target);
   }, []);
   const packNowRow = useCallback(
     (id: number) => {
@@ -2350,6 +2373,7 @@ export function DownloadsView({
                   onResume={resumeRow}
                   onRetry={retryRow}
                   onRestart={restartRow}
+                  onEditLinks={editLinksRow}
                   onRemove={removeRow}
                   onPlay={onPlay}
                   onCopy={copy}
@@ -2468,6 +2492,19 @@ export function DownloadsView({
           <RailConnections t={t} />
         </aside>
       </div>
+
+      {editLinksFor && (
+        <LinksModal
+          t={t}
+          item={editLinksFor}
+          onClose={() => setEditLinksFor(null)}
+          onSaved={() => {
+            setEditLinksFor(null);
+            notify("success", t("linksSaved"));
+            onChanged();
+          }}
+        />
+      )}
 
       {pendingRemove && (
         <ConfirmDialog

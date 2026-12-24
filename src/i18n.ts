@@ -96,6 +96,15 @@ export const en = {
   resume: "Resume",
   retry: "Retry",
   restartFromZero: "Restart from zero",
+  editLinks: "Link & mirrors",
+  editLinksTitle: "Download link & mirrors",
+  primaryLinkLabel: "Primary link",
+  mirrorLinksLabel: "Mirror links",
+  mirrorLinksHint:
+    "One URL per line, up to 8. Changing the primary link keeps existing progress only when the new link serves the same file.",
+  mirrorsCount: "{count} mirrors",
+  linksSaved: "Links saved.",
+  saving: "Saving…",
   remove: "Remove",
   statusQueued: "Queued",
   statusDownloading: "Downloading",
@@ -633,6 +642,12 @@ export const en = {
     "This site did not provide a downloadable video. Check the link or try a different page.",
   "error.network.failed": "The connection failed. Check your network or proxy, then try again.",
   "error.download.failed": "The download failed. Try again.",
+  "error.download.link_expired":
+    "The link has expired or is no longer available. Update the link or add a mirror, then try again.",
+  "error.download.link_mismatch":
+    "The new link serves different content. Existing progress was kept.",
+  "error.download.link_not_replaceable":
+    "Only queued, paused, canceled or failed downloads can change their link.",
   "error.url.too_many": "Too many links in one batch. Add up to 200 at a time.",
   "error.queue.duplicate": "This link is already in the queue.",
   "error.download.not_pausable": "Only queued or active downloads can be paused.",
@@ -753,6 +768,15 @@ const ar: Record<TranslationKey, string> = {
   resume: "استئناف",
   retry: "إعادة المحاولة",
   restartFromZero: "إعادة البدء من الصفر",
+  editLinks: "الرابط والروابط البديلة",
+  editLinksTitle: "رابط التنزيل والروابط البديلة",
+  primaryLinkLabel: "الرابط الأساسي",
+  mirrorLinksLabel: "روابط بديلة",
+  mirrorLinksHint:
+    "رابط واحد في كل سطر، حتى 8 روابط. تغيير الرابط الأساسي يحافظ على التقدم فقط إذا كان الرابط الجديد يقدّم الملف نفسه.",
+  mirrorsCount: "{count} روابط بديلة",
+  linksSaved: "تم حفظ الروابط.",
+  saving: "جارٍ الحفظ…",
   remove: "إزالة",
   statusQueued: "في الانتظار",
   statusDownloading: "جارٍ التنزيل",
@@ -1290,6 +1314,12 @@ const ar: Record<TranslationKey, string> = {
   "error.network.failed":
     "فشل الاتصال. تحقق من الشبكة أو الوسيط ثم حاول مرة أخرى.",
   "error.download.failed": "فشل التنزيل. حاول مرة أخرى.",
+  "error.download.link_expired":
+    "انتهت صلاحية الرابط أو لم يعد متاحاً. حدّث الرابط أو أضف رابطاً بديلاً ثم حاول مرة أخرى.",
+  "error.download.link_mismatch":
+    "الرابط الجديد يقدّم محتوى مختلفاً. تم الاحتفاظ بالتقدم الحالي.",
+  "error.download.link_not_replaceable":
+    "يمكن تغيير الرابط فقط للتنزيلات المنتظرة أو المتوقفة مؤقتاً أو الملغاة أو الفاشلة.",
   "error.url.too_many": "روابط كثيرة في دفعة واحدة. أضف حتى 200 رابط في المرة.",
   "error.queue.duplicate": "هذا الرابط موجود مسبقًا في قائمة الانتظار.",
   "error.download.not_pausable":

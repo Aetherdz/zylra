@@ -92,6 +92,15 @@ export const hi: Record<TranslationKey, string> = {
   resume: "जारी रखें",
   retry: "पुनः प्रयास करें",
   restartFromZero: "शून्य से पुनः शुरू करें",
+  editLinks: "लिंक और मिरर",
+  editLinksTitle: "डाउनलोड लिंक और मिरर",
+  primaryLinkLabel: "मुख्य लिंक",
+  mirrorLinksLabel: "मिरर लिंक",
+  mirrorLinksHint:
+    "प्रति पंक्ति एक URL, अधिकतम 8। मुख्य लिंक बदलने पर प्रगति तभी बनी रहती है जब नया लिंक वही फ़ाइल देता हो।",
+  mirrorsCount: "{count} मिरर",
+  linksSaved: "लिंक सहेजे गए।",
+  saving: "सहेजा जा रहा है…",
   remove: "हटाएँ",
   statusQueued: "कतार में",
   statusDownloading: "डाउनलोड हो रहा है",
@@ -629,6 +638,12 @@ export const hi: Record<TranslationKey, string> = {
     "इस साइट ने कोई डाउनलोड करने योग्य वीडियो नहीं दिया। लिंक जाँचें या कोई दूसरा पेज आज़माएँ।",
   "error.network.failed": "कनेक्शन विफल रहा। नेटवर्क या प्रॉक्सी जाँचें, फिर दोबारा कोशिश करें।",
   "error.download.failed": "डाउनलोड विफल रहा। दोबारा कोशिश करें।",
+  "error.download.link_expired":
+    "लिंक की अवधि समाप्त हो गई या वह अब उपलब्ध नहीं है। लिंक अपडेट करें या मिरर जोड़ें, फिर दोबारा कोशिश करें।",
+  "error.download.link_mismatch":
+    "नया लिंक अलग सामग्री देता है। मौजूदा प्रगति सुरक्षित रखी गई है।",
+  "error.download.link_not_replaceable":
+    "केवल कतार में, रुके हुए, रद्द या विफल डाउनलोड का लिंक बदला जा सकता है।",
   "error.url.too_many": "एक बैच में बहुत ज़्यादा लिंक हैं। एक बार में अधिकतम 200 जोड़ें।",
   "error.queue.duplicate": "यह लिंक पहले से कतार में है।",
   "error.download.not_pausable": "केवल कतार में या सक्रिय डाउनलोड ही रोके जा सकते हैं।",

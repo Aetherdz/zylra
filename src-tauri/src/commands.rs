@@ -1509,6 +1509,87 @@ pub(crate) fn reveal_in_folder_internal(
         .map_err(|error| format!("cannot reveal item: {error}"))
 }
 
+/// Stores alternate source URLs for a download. Mirrors are tried, in order,
+/// when the primary link stops working; they must serve the same file to reuse
+/// partial data.
+#[tauri::command]
+pub fn set_download_mirrors(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+    mirrors: Vec<String>,
+) -> Result<Vec<String>, String> {
+    let id = validate::validate_id(id)?;
+    let row = state
+        .db
+        .get_queue_row(id)?
+        .ok_or_else(|| crate::errors::raise("download.not_found", "download not found"))?;
+    let cleaned = normalize_mirrors(&row.url, mirrors)?;
+    let json = serde_json::to_string(&cleaned)
+        .map_err(|error| format!("cannot encode mirror links: {error}"))?;
+    state.db.set_queue_mirrors(id, &json)?;
+    emit_queue(&app);
+    Ok(cleaned)
+}
+
+/// Replaces an expired or revoked download URL while keeping checkpointed
+/// segments. The new URL must probe to the same size and validator as the
+/// saved file when progress exists; otherwise the row is left untouched.
+#[tauri::command]
+pub async fn replace_download_url(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+    url: String,
+) -> Result<(), String> {
+    let id = validate::validate_id(id)?;
+    let row = state
+        .db
+        .get_queue_row(id)?
+        .ok_or_else(|| crate::errors::raise("download.not_found", "download not found"))?;
+    if !matches!(
+        row.status.as_str(),
+        "error" | "paused" | "canceled" | "queued" | "scheduled"
+    ) {
+        return Err(crate::errors::raise(
+            "download.link_not_replaceable",
+            "only queued, paused, canceled or failed downloads can change their link",
+        ));
+    }
+    let parsed = validate::validate_url(&url).map_err(crate::errors::tag)?;
+    let new_url = parsed.to_string();
+    let settings = state.db.get_settings()?;
+    let proxy = settings.proxy.trim();
+    let client =
+        idm_engine::build_client_with_proxy(if proxy.is_empty() { None } else { Some(proxy) })?;
+    let probe = idm_engine::probe_direct_url(&client, &new_url)
+        .await
+        .map_err(crate::errors::tag)?;
+    let resume = state.db.load_segments(id)?;
+    let progressed = resume.iter().any(|segment| segment.downloaded > 0);
+    if progressed
+        && !mirror_probe_compatible(row.total_bytes, &row.etag, &row.last_modified, &probe)
+    {
+        return Err(crate::errors::raise(
+            "download.link_mismatch",
+            "the new link does not serve the same file; existing progress was kept",
+        ));
+    }
+    idm_engine::remember_probe(&probe);
+    state.db.replace_queue_link(
+        id,
+        &new_url,
+        &probe.final_url,
+        &probe.etag,
+        &probe.last_modified,
+        probe.content_length.unwrap_or(row.total_bytes),
+        row.connections,
+    )?;
+    emit_queue(&app);
+    state.scheduler.notify_one();
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn probe_url_preview(
     state: State<'_, AppState>,
@@ -2055,6 +2136,106 @@ fn probe_invalidates_resume(
     false
 }
 
+/// Upper bound on stored alternate links per download.
+const MAX_MIRRORS: usize = 8;
+
+fn parse_mirror_list(raw: &str) -> Vec<String> {
+    serde_json::from_str::<Vec<String>>(raw).unwrap_or_default()
+}
+
+/// Validates and deduplicates a mirror list. The primary URL is never kept
+/// as its own mirror and only HTTP(S) URLs without embedded credentials pass.
+fn normalize_mirrors(primary: &str, raw: Vec<String>) -> Result<Vec<String>, String> {
+    let mut cleaned: Vec<String> = Vec::new();
+    for candidate in raw {
+        let trimmed = candidate.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let parsed = validate::validate_url(trimmed).map_err(crate::errors::tag)?;
+        let text = parsed.to_string();
+        if text == primary.trim() || cleaned.iter().any(|existing| existing == &text) {
+            continue;
+        }
+        if cleaned.len() >= MAX_MIRRORS {
+            return Err(crate::errors::raise(
+                "url.too_many",
+                format!("at most {MAX_MIRRORS} mirror links are allowed"),
+            ));
+        }
+        cleaned.push(text);
+    }
+    Ok(cleaned)
+}
+
+/// Ordered source URLs for an IDM transfer: the URL that last worked, the
+/// queue's primary link, then configured mirrors.
+fn source_candidates(row: &crate::models::QueueRow) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |raw: &str| {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        if !out.iter().any(|existing| existing == trimmed) {
+            out.push(trimmed.to_string());
+        }
+    };
+    push(&row.source_url);
+    push(&row.url);
+    for mirror in parse_mirror_list(&row.mirrors) {
+        push(&mirror);
+    }
+    if out.is_empty() {
+        out.push(row.url.trim().to_string());
+    }
+    out
+}
+
+/// True when a mirror or replacement probe describes the same file as the
+/// saved metadata. Partial bytes are only reused when the size and the saved
+/// validator agree: a different strong validator cannot prove it serves the
+/// same revision, so the candidate is skipped instead of mixing bytes.
+fn mirror_probe_compatible(
+    total_bytes: u64,
+    etag: &str,
+    last_modified: &str,
+    probe: &idm_engine::ProbeResult,
+) -> bool {
+    if total_bytes > 0 {
+        match probe.content_length {
+            Some(length) if length == total_bytes => {}
+            _ => return false,
+        }
+    }
+    let saved_etag = etag.trim();
+    let saved_lm = last_modified.trim();
+    if !saved_etag.is_empty() {
+        return !probe.etag.trim().is_empty() && probe.etag.trim().eq_ignore_ascii_case(saved_etag);
+    }
+    if !saved_lm.is_empty() {
+        return !probe.last_modified.trim().is_empty()
+            && probe.last_modified.trim().eq_ignore_ascii_case(saved_lm);
+    }
+    // No saved validator: a matching size is all that can be checked here;
+    // the engine still verifies tail bytes before trusting a resume.
+    true
+}
+
+/// HTTP statuses that usually mean an expiring or revoked link went stale.
+fn is_link_expired_error(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    [
+        "http status 401",
+        "http status 403",
+        "http status 404",
+        "http status 410",
+        "http status 451",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
 async fn run_idm(
     app: &AppHandle,
     state: &AppState,
@@ -2081,27 +2262,65 @@ async fn run_idm(
     // last saved ETag/Last-Modified/size are kept instead of being wiped.
     let has_saved =
         !row.etag.trim().is_empty() || !row.last_modified.trim().is_empty() || row.total_bytes > 0;
-    let (probe, authoritative, mut opening) = if has_saved {
-        let mut attempt = 0_u32;
-        loop {
-            match idm_engine::probe_direct_url(&client, &row.url).await {
-                Ok(probe) => {
-                    idm_engine::remember_probe(&probe);
-                    break (probe, true, None);
+    let initial_resume = state.db.load_segments(id)?;
+    let has_progress = initial_resume.iter().any(|segment| segment.downloaded > 0);
+    let candidates = source_candidates(&row);
+    let primary = row.url.trim().to_string();
+
+    // Choose the first usable source. The single-source zero-copy path keeps
+    // consuming the `Range: bytes=0-` opening response as segment zero. When a
+    // saved plan or mirrors exist, metadata probes decide which source matches
+    // the saved file so a dead primary link never blocks or corrupts progress.
+    let (mut probe, authoritative, mut opening, mut next_candidate) =
+        if !has_saved && candidates.len() == 1 {
+            let (probe, opening) = idm_engine::open_or_start(&client, &row.url).await;
+            (probe, true, opening, candidates.len())
+        } else {
+            let mut chosen: Option<(usize, idm_engine::ProbeResult)> = None;
+            for (index, candidate) in candidates.iter().enumerate() {
+                let mut attempt = 0_u32;
+                let probed = loop {
+                    match idm_engine::probe_direct_url(&client, candidate).await {
+                        Ok(probe) => break Ok(probe),
+                        Err(_) if attempt == 0 => {
+                            attempt = 1;
+                            tokio::time::sleep(Duration::from_millis(250)).await;
+                        }
+                        Err(error) => break Err(error),
+                    }
+                };
+                let Ok(candidate_probe) = probed else {
+                    continue;
+                };
+                let is_primary = candidate.trim() == primary;
+                if !is_primary
+                    && has_progress
+                    && !mirror_probe_compatible(
+                        row.total_bytes,
+                        &row.etag,
+                        &row.last_modified,
+                        &candidate_probe,
+                    )
+                {
+                    continue;
                 }
-                Err(_) if attempt == 0 => {
-                    attempt = 1;
-                    tokio::time::sleep(Duration::from_millis(250)).await;
-                }
-                Err(_) => break (stored_probe(&row), false, None),
+                idm_engine::remember_probe(&candidate_probe);
+                chosen = Some((index, candidate_probe));
+                break;
             }
-        }
-    } else {
-        // The probe is `Range: bytes=0-`: its response body is the first
-        // segment (or the single-stream body), not a discarded one-byte read.
-        let (probe, opening) = idm_engine::open_or_start(&client, &row.url).await;
-        (probe, true, opening)
-    };
+            match chosen {
+                Some((index, probe)) => (probe, true, None, index + 1),
+                None => {
+                    let probe = if has_saved {
+                        stored_probe(&row)
+                    } else {
+                        idm_engine::minimal_probe(&row.url)
+                    };
+                    (probe, false, None, candidates.len())
+                }
+            }
+        };
+
     let still_wanted = !cancel.load(Ordering::Relaxed)
         && state
             .db
@@ -2131,6 +2350,17 @@ async fn run_idm(
     let connections = row.connections.clamp(1, 16);
     let segmented =
         probe.accepts_ranges && probe.content_length.unwrap_or(0) > 0 && connections > 1;
+
+    // A changed validator or size invalidates any partial data from an older
+    // revision. When the probe failed transiently, keep the stored metadata so
+    // the transfer can still resume with its saved If-Range validator.
+    let mut resume = if has_progress {
+        initial_resume
+    } else {
+        state.db.load_segments(id)?
+    };
+    let changed = authoritative && probe_invalidates_resume(&row, &probe);
+
     // Reuse the path fixed on the first attempt so a resume lands on the same
     // `.part` files instead of a `name (1).ext` duplicate. A legacy duplicate
     // (two rows carrying the same path) gets a fresh name instead.
@@ -2147,16 +2377,11 @@ async fn run_idm(
         return Err(error);
     }
 
-    // A changed validator or size invalidates any partial data from an older
-    // revision. When the probe failed transiently, keep the stored metadata so
-    // the transfer can still resume with its saved If-Range validator.
-    let mut resume = state.db.load_segments(id)?;
     if resume.iter().any(|segment| segment.downloaded > 0) {
         // An opening response always starts at byte zero; resume bytes need
         // their own ranged requests from the persisted offsets.
         opening = None;
     }
-    let changed = authoritative && probe_invalidates_resume(&row, &probe);
     if changed {
         state.db.clear_segments(id)?;
         cleanup_partial_files(&dest);
@@ -2188,32 +2413,105 @@ async fn run_idm(
         Some(row.expected_sha256.clone())
     };
     let app_for_warning = app.clone();
-    let warn: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(move |code: &str| {
+    let warn: idm_engine::WarnHandle = Arc::new(move |code: &str| {
         let _ = app_for_warning.emit(
             "download-warning",
             serde_json::json!({ "id": id, "code": code }),
         );
     });
-    let request = IdmRequest {
-        dest: dest.clone(),
-        probe,
-        connections,
-        rate: state.rate.clone(),
-        proxy: settings.proxy.clone(),
-        expected_sha256: expected,
-        resume,
-        cancel,
-        warn: Some(warn),
-    };
 
-    let hub = state.progress.clone();
-    let progress = move |progress: idm_engine::IdmProgress| {
-        // Offsets in engine callbacks are durable checkpoints; the hub batches
-        // both the UI event and the SQLite upsert.
-        hub.record_idm(id, &progress);
-    };
+    let outcome: Result<IdmOutcome, String> = loop {
+        let request = IdmRequest {
+            dest: dest.clone(),
+            probe: probe.clone(),
+            connections,
+            rate: state.rate.clone(),
+            proxy: settings.proxy.clone(),
+            expected_sha256: expected.clone(),
+            resume: resume.clone(),
+            cancel: cancel.clone(),
+            warn: Some(warn.clone()),
+        };
 
-    let outcome = idm_engine::download_started(request, opening, progress).await;
+        let hub = state.progress.clone();
+        let progress = move |progress: idm_engine::IdmProgress| {
+            // Offsets in engine callbacks are durable checkpoints; the hub
+            // batches both the UI event and the SQLite upsert.
+            hub.record_idm(id, &progress);
+        };
+
+        match idm_engine::download_started(request, opening.take(), progress).await {
+            Ok(outcome) => break Ok(outcome),
+            Err(error) => {
+                // Persist the last durable checkpoints so a mirror attempt
+                // continues from them instead of byte zero.
+                state.progress.finish(&state.db, id);
+                let paused = state
+                    .db
+                    .get_queue_row(id)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|current| current.status == "paused");
+                if paused || cancel.load(Ordering::Relaxed) || !is_link_expired_error(&error) {
+                    break Err(error);
+                }
+                let mut switched = false;
+                let mut last_mismatch: Option<String> = None;
+                while next_candidate < candidates.len() && !cancel.load(Ordering::Relaxed) {
+                    let candidate = &candidates[next_candidate];
+                    next_candidate += 1;
+                    if candidate.trim() == probe.url.trim()
+                        || candidate.trim() == probe.final_url.trim()
+                    {
+                        continue;
+                    }
+                    let Ok(next_probe) = idm_engine::probe_direct_url(&client, candidate).await
+                    else {
+                        continue;
+                    };
+                    let last_segments = state.db.load_segments(id)?;
+                    let progressed = last_segments.iter().any(|segment| segment.downloaded > 0);
+                    let saved_total = probe.content_length.unwrap_or(row.total_bytes);
+                    if progressed
+                        && !mirror_probe_compatible(
+                            saved_total,
+                            &probe.etag,
+                            &probe.last_modified,
+                            &next_probe,
+                        )
+                    {
+                        last_mismatch = Some(crate::errors::raise(
+                            "download.link_mismatch",
+                            format!("mirror does not serve the same file: {candidate}"),
+                        ));
+                        continue;
+                    }
+                    let total_bytes = next_probe.content_length.unwrap_or(saved_total);
+                    state.db.set_engine_info(
+                        id,
+                        &db::EngineInfo {
+                            engine: "idm",
+                            etag: &next_probe.etag,
+                            last_modified: &next_probe.last_modified,
+                            source_url: &next_probe.final_url,
+                            total_bytes,
+                            connections: row.connections,
+                        },
+                    )?;
+                    idm_engine::remember_probe(&next_probe);
+                    probe = next_probe;
+                    opening = None;
+                    resume = last_segments;
+                    switched = true;
+                    break;
+                }
+                if switched {
+                    continue;
+                }
+                break Err(last_mismatch.unwrap_or(error));
+            }
+        }
+    };
     let _ = state
         .idm_cancels
         .lock()
@@ -2844,10 +3142,53 @@ mod salvage_tests {
 
 #[cfg(test)]
 mod restart_tests {
-    use super::{allocate_destination, cleanup_partial_files, restartable_status};
+    use super::{
+        allocate_destination, cleanup_partial_files, is_link_expired_error,
+        mirror_probe_compatible, normalize_mirrors, restartable_status, source_candidates,
+        MAX_MIRRORS,
+    };
     use crate::db::Db;
     use crate::idm_engine::{segment_store_path, segmented_part_path, single_part_path};
     use std::path::Path;
+
+    fn test_queue_item(url: &str) -> crate::models::NewQueueItem {
+        crate::models::NewQueueItem {
+            url: url.to_string(),
+            title: String::new(),
+            extractor: String::new(),
+            video_id: String::new(),
+            preset: "best".to_string(),
+            template: "%(title)s.%(ext)s".to_string(),
+            download_dir: "/tmp/zylra-downloads".to_string(),
+            concurrent_fragments: 4,
+            sponsorblock_enabled: false,
+            sponsorblock_mode: "mark".to_string(),
+            sponsorblock_categories: String::new(),
+            trim_start: String::new(),
+            trim_end: String::new(),
+            proxy: String::new(),
+            rate_limit: String::new(),
+            engine: "idm".to_string(),
+            thumbnail_url: String::new(),
+            connections: 4,
+            allow_playlist: false,
+            download_subtitles: false,
+            subtitle_langs: String::new(),
+            category: String::new(),
+            video_format_id: String::new(),
+            audio_format_id: String::new(),
+            batch_id: String::new(),
+            group_id: String::new(),
+            playlist_title: String::new(),
+            archive_json: String::new(),
+            not_before: 0,
+            download_mode: "auto".to_string(),
+            video_codec: "auto".to_string(),
+            video_container: "auto".to_string(),
+            embed_metadata: false,
+            embed_thumbnail: false,
+        }
+    }
 
     #[test]
     fn restartable_statuses_cover_failed_canceled_and_paused() {
@@ -2901,5 +3242,118 @@ mod restart_tests {
         assert_eq!(third, dir.join("setup (2).exe"));
         assert!(single_part_path(&third).exists());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn mirror_lists_are_validated_and_deduplicated() {
+        let primary = "https://example.com/file.bin";
+        let cleaned = normalize_mirrors(
+            primary,
+            vec![
+                " https://mirror.example.com/file.bin ".to_string(),
+                "https://mirror.example.com/file.bin".to_string(),
+                primary.to_string(),
+                "".to_string(),
+            ],
+        )
+        .unwrap();
+        assert_eq!(cleaned, vec!["https://mirror.example.com/file.bin"]);
+        assert!(
+            normalize_mirrors(primary, vec!["ftp://example.com/file.bin".to_string()]).is_err()
+        );
+        assert!(normalize_mirrors(primary, vec!["file:///etc/passwd".to_string()]).is_err());
+        let many: Vec<String> = (0..(MAX_MIRRORS + 1))
+            .map(|index| format!("https://mirror{index}.example.com/file.bin"))
+            .collect();
+        let error = normalize_mirrors(primary, many).unwrap_err();
+        assert!(
+            error.starts_with("url.too_many:"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn source_candidates_order_working_then_primary_then_mirrors() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        let id = db
+            .insert_queue(&test_queue_item("https://example.com/file.bin"))
+            .unwrap();
+        db.set_engine_info(
+            id,
+            &crate::db::EngineInfo {
+                engine: "idm",
+                etag: "\"abc\"",
+                last_modified: "",
+                source_url: "https://working.example.com/file.bin",
+                total_bytes: 10,
+                connections: 4,
+            },
+        )
+        .unwrap();
+        db.set_queue_mirrors(
+            id,
+            r#"["https://mirror1.example.com/file.bin","https://mirror2.example.com/file.bin"]"#,
+        )
+        .unwrap();
+        let row = db.get_queue_row(id).unwrap().unwrap();
+        assert_eq!(
+            source_candidates(&row),
+            vec![
+                "https://working.example.com/file.bin",
+                "https://example.com/file.bin",
+                "https://mirror1.example.com/file.bin",
+                "https://mirror2.example.com/file.bin",
+            ]
+        );
+    }
+
+    #[test]
+    fn mirror_probe_requires_matching_size_and_validator_for_progress() {
+        let probe = crate::idm_engine::ProbeResult {
+            url: "https://mirror.example.com/file.bin".to_string(),
+            final_url: "https://mirror.example.com/file.bin".to_string(),
+            content_length: Some(100),
+            accepts_ranges: true,
+            etag: "\"v1\"".to_string(),
+            last_modified: String::new(),
+            content_type: String::new(),
+            file_name: "file.bin".to_string(),
+            requires_https: true,
+        };
+        assert!(mirror_probe_compatible(100, "\"v1\"", "", &probe));
+        assert!(!mirror_probe_compatible(100, "\"v2\"", "", &probe));
+        assert!(!mirror_probe_compatible(101, "\"v1\"", "", &probe));
+        assert!(mirror_probe_compatible(100, "", "", &probe));
+        let mut no_length = probe.clone();
+        no_length.content_length = None;
+        assert!(!mirror_probe_compatible(100, "", "", &no_length));
+        assert!(mirror_probe_compatible(0, "\"v1\"", "", &no_length));
+        // Last-Modified is used only when no ETag was saved.
+        let by_date = crate::idm_engine::ProbeResult {
+            etag: String::new(),
+            last_modified: "Wed, 01 Jan 2026 00:00:00 GMT".to_string(),
+            ..probe.clone()
+        };
+        assert!(mirror_probe_compatible(
+            100,
+            "",
+            "Wed, 01 Jan 2026 00:00:00 GMT",
+            &by_date
+        ));
+    }
+
+    #[test]
+    fn expired_link_error_matches_http_statuses() {
+        assert!(is_link_expired_error(
+            "download failed with HTTP status 403"
+        ));
+        assert!(is_link_expired_error(
+            "segment 2 failed with http status 410"
+        ));
+        assert!(!is_link_expired_error(
+            "download failed with HTTP status 500"
+        ));
+        assert!(!is_link_expired_error("disk full"));
     }
 }

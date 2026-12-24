@@ -358,6 +358,8 @@ pub fn run() {
             commands::open_downloaded_file,
             commands::reveal_in_folder,
             commands::probe_url_preview,
+            commands::set_download_mirrors,
+            commands::replace_download_url,
             commands::extension_status,
             commands::install_extension_host,
             commands::install_browser_extension,

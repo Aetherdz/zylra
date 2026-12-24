@@ -338,6 +338,8 @@ pub struct DownloadItem {
     pub scheduled: bool,
     #[serde(default)]
     pub error_code: String,
+    #[serde(default)]
+    pub mirrors: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -398,6 +400,8 @@ pub struct QueueRow {
     pub video_container: String,
     pub embed_metadata: bool,
     pub embed_thumbnail: bool,
+    /// JSON array of alternative source URLs, normalized by the backend.
+    pub mirrors: String,
 }
 
 #[derive(Debug, Clone)]

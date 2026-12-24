@@ -214,6 +214,7 @@ export interface DownloadItem {
   notBefore: number;
   scheduled: boolean;
   errorCode: string;
+  mirrors: string[];
 }
 
 export interface AddResult {
