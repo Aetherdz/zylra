@@ -1,0 +1,211 @@
+{
+  "engine": "/tmp/opencode/target-bench/release/engine-bench",
+  "work": "/tmp/opencode/stage1-acceptance",
+  "scenarios": {
+    "reset_chaos": {
+      "ok": true,
+      "bytes": 16777216,
+      "wallMs": 687,
+      "resets": 9,
+      "requests": 27,
+      "wallSec": 1.12
+    },
+    "max_conns": {
+      "ok": true,
+      "bytes": 16777216,
+      "wallMs": 1066,
+      "rejectedConnections": 7,
+      "failures": 0,
+      "requests": 17,
+      "wallSec": 1.46
+    },
+    "sigkill": {
+      "ok": true,
+      "rounds": 20,
+      "resumedRounds": 8,
+      "results": [
+        {
+          "round": 0,
+          "delay": 0.698,
+          "killed": true,
+          "savedSegments": 8,
+          "savedBytes": 0,
+          "resumed": false,
+          "bytes": 8388608
+        },
+        {
+          "round": 1,
+          "delay": 1.421,
+          "killed": true,
+          "savedSegments": 8,
+          "savedBytes": 0,
+          "resumed": false,
+          "bytes": 8388608
+        },
+        {
+          "round": 2,
+          "delay": 2.961,
+          "killed": true,
+          "savedSegments": 8,
+          "savedBytes": 4784128,
+          "resumed": true,
+          "bytes": 8388608
+        },
+        {
+          "round": 3,
+          "delay": 1.684,
+          "killed": true,
+          "savedSegments": 8,
+          "savedBytes": 0,
+          "resumed": false,
+          "bytes": 8388608
+        },
+        {
+          "round": 4,
+          "delay": 1.742,
+          "killed": true,
+          "savedSegments": 8,
+          "savedBytes": 0,
+          "resumed": false,
+          "bytes": 8388608
+        },
+        {
+          "round": 5,
+          "delay": 0.48,
+          "killed": true,
+          "savedSegments": 8,
+          "savedBytes": 0,
+          "resumed": false,
+          "bytes": 8388608
+        },
+        {
+          "round": 6,
+          "delay": 2.631,
+          "killed": true,
+          "savedSegments": 8,
+          "savedBytes": 4784128,
+          "resumed": true,
+          "bytes": 8388608
+        },
+        {
+          "round": 7,
+          "delay": 2.328,
+          "killed": true,
+          "savedSegments": 8,
+          "savedBytes": 4784128,
+          "resumed": true,
+          "bytes": 8388608
+        },
+        {
+          "round": 8,
+          "delay": 0.841,
+          "killed": true,
+          "savedSegments": 8,
+          "savedBytes": 0,
+          "resumed": false,
+          "bytes": 8388608
+        },
+        {
+          "round": 9,
+          "delay": 1.861,
+          "killed": true,
+          "savedSegments": 8,
+          "savedBytes": 0,
+          "resumed": false,
+          "bytes": 8388608
+        },
+        {
+          "round": 10,
+          "delay": 0.4,
+          "killed": true,
+          "savedSegments": 8,
+          "savedBytes": 0,
+          "resumed": false,
+          "bytes": 8388608
+        },
+        {
+          "round": 11,
+          "delay": 0.615,
+          "killed": true,
+          "savedSegments": 8,
+          "savedBytes": 0,
+          "resumed": false,
+          "bytes": 8388608
+        },
+        {
+          "round": 12,
+          "delay": 2.935,
+          "killed": true,
+          "savedSegments": 8,
+          "savedBytes": 4784128,
+          "resumed": true,
+          "bytes": 8388608
+        },
+        {
+          "round": 13,
+          "delay": 2.277,
+          "killed": true,
+          "savedSegments": 8,
+          "savedBytes": 4784128,
+          "resumed": true,
+          "bytes": 8388608
+        },
+        {
+          "round": 14,
+          "delay": 2.218,
+          "killed": true,
+          "savedSegments": 8,
+          "savedBytes": 0,
+          "resumed": false,
+          "bytes": 8388608
+        },
+        {
+          "round": 15,
+          "delay": 2.75,
+          "killed": true,
+          "savedSegments": 8,
+          "savedBytes": 4784128,
+          "resumed": true,
+          "bytes": 8388608
+        },
+        {
+          "round": 16,
+          "delay": 1.708,
+          "killed": true,
+          "savedSegments": 8,
+          "savedBytes": 0,
+          "resumed": false,
+          "bytes": 8388608
+        },
+        {
+          "round": 17,
+          "delay": 2.918,
+          "killed": true,
+          "savedSegments": 8,
+          "savedBytes": 4784128,
+          "resumed": true,
+          "bytes": 8388608
+        },
+        {
+          "round": 18,
+          "delay": 2.061,
+          "killed": true,
+          "savedSegments": 8,
+          "savedBytes": 0,
+          "resumed": false,
+          "bytes": 8388608
+        },
+        {
+          "round": 19,
+          "delay": 2.865,
+          "killed": true,
+          "savedSegments": 8,
+          "savedBytes": 4784128,
+          "resumed": true,
+          "bytes": 8388608
+        }
+      ],
+      "wallSec": 115.24
+    }
+  }
+}
