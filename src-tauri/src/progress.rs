@@ -11,9 +11,20 @@ use crate::models::{DownloadTelemetry, SegmentRecord};
 use crate::ytdlp::ProgressUpdate;
 use crate::AppState;
 
-/// One app-wide batch event every 500 ms: at most two progress events per
-/// second no matter how many downloads or engine callbacks are active.
+/// One app-wide batch event every 500 ms while the window is focused, and at
+/// most one per second otherwise: at most two progress events per second no
+/// matter how many downloads or engine callbacks are active.
 pub const BATCH_INTERVAL: Duration = Duration::from_millis(500);
+
+/// Batches slow to one per second when the window is not focused and are
+/// suppressed entirely when it is hidden or missing.
+pub fn batch_interval(focused: bool) -> Duration {
+    if focused {
+        BATCH_INTERVAL
+    } else {
+        Duration::from_secs(1)
+    }
+}
 
 /// While downloads are active, their latest state is persisted in a single
 /// SQLite transaction at this cadence. Pause/completion/failure flush
@@ -335,6 +346,12 @@ fn window_can_receive(app: &AppHandle) -> bool {
     window.is_visible().unwrap_or(true)
 }
 
+fn window_focused(app: &AppHandle) -> bool {
+    app.get_webview_window("main")
+        .and_then(|window| window.is_focused().ok())
+        .unwrap_or(false)
+}
+
 /// Starts the single progress timer. It sends at most one `progress-batch`
 /// event every `BATCH_INTERVAL` and parks with no timer armed while the hub is
 /// empty (no active download), so an idle app schedules nothing.
@@ -354,7 +371,7 @@ pub fn start_timer(app: AppHandle, state: AppState) {
                 notified.await;
                 continue;
             }
-            tokio::time::sleep(BATCH_INTERVAL).await;
+            tokio::time::sleep(batch_interval(window_focused(&app))).await;
             let eligible = !hub.is_hidden() && window_can_receive(&app);
             if let Some(batch) = hub.tick(&db, eligible) {
                 #[cfg(debug_assertions)]
@@ -494,7 +511,9 @@ mod tests {
     #[test]
     fn timer_cadence_is_at_most_two_batches_per_second() {
         assert_eq!(BATCH_INTERVAL, Duration::from_millis(500));
-        assert!(Duration::from_secs(1).as_millis() / BATCH_INTERVAL.as_millis() <= 2);
+        assert_eq!(batch_interval(true), Duration::from_millis(500));
+        assert_eq!(batch_interval(false), Duration::from_secs(1));
+        assert!(Duration::from_secs(1).as_millis() / batch_interval(true).as_millis() <= 2);
     }
 
     #[test]
