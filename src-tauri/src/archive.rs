@@ -531,6 +531,18 @@ impl Level {
             Level::Maximum => 9,
         }
     }
+
+    /// LZMA2 dictionary size for 7z archives. The encoder allocates memory in
+    /// proportion to this value, so the smallest level gets the 4 KiB minimum
+    /// and higher levels trade memory for longer match distances.
+    fn lzma2_dict(self) -> u32 {
+        match self {
+            Level::Store => 1 << 12,
+            Level::Fast => 1 << 20,
+            Level::Normal => 8 << 20,
+            Level::Maximum => 32 << 20,
+        }
+    }
 }
 
 /// Runs one packaging job to completion.
@@ -1049,20 +1061,24 @@ fn write_sevenz(
     sink: &Arc<Sink>,
     cancel: &Arc<AtomicBool>,
 ) -> Result<(), Failure> {
-    use sevenz_rust::{Password, SevenZArchiveEntry, SevenZMethod, SevenZWriter};
+    use sevenz_rust::{
+        Password, SevenZArchiveEntry, SevenZMethod, SevenZMethodConfiguration, SevenZWriter,
+    };
 
     let file = File::create(path).map_err(|error| format!("cannot create archive: {error}"))?;
     let mut writer =
         SevenZWriter::new(file).map_err(|error| format!("cannot start 7z archive: {error}"))?;
-    // 7z only ships an LZMA2 encoder upstream, so the level toggle maps to
-    // LZMA2 for this format; zip and tar.gz honour Store exactly.
-    let _ = level;
+    // 7z only ships an LZMA2 encoder upstream and cannot write uncompressed
+    // entries, so every level uses LZMA2 with a dictionary sized by the level:
+    // smaller dictionaries cut encoder memory while maximum keeps long matches.
+    let lzma2 = SevenZMethodConfiguration::new(SevenZMethod::LZMA2)
+        .with_options(sevenz_rust::MethodOptions::from(level.lzma2_dict()));
+    let mut methods = Vec::with_capacity(2);
     if !password.is_empty() {
-        writer.set_content_methods(vec![
-            sevenz_rust::AesEncoderOptions::new(Password::from(password)).into(),
-            SevenZMethod::LZMA2.into(),
-        ]);
+        methods.push(sevenz_rust::AesEncoderOptions::new(Password::from(password)).into());
     }
+    methods.push(lzma2);
+    writer.set_content_methods(methods);
     writer.set_encrypt_header(!password.is_empty());
     let mut names = EntryName::new();
 
@@ -1672,6 +1688,37 @@ mod tests {
         .unwrap();
         verify_archive(&target, "sevenz", "pa55", &cancel).unwrap();
         assert!(verify_archive(&target, "sevenz", "", &cancel).is_err());
+    }
+
+    #[test]
+    fn sevenz_dictionary_size_follows_level() {
+        assert_eq!(Level::Store.lzma2_dict(), 4 * 1024);
+        assert_eq!(Level::Fast.lzma2_dict(), 1024 * 1024);
+        assert_eq!(Level::Normal.lzma2_dict(), 8 * 1024 * 1024);
+        assert_eq!(Level::Maximum.lzma2_dict(), 32 * 1024 * 1024);
+    }
+
+    #[test]
+    fn sevenz_roundtrip_at_every_level() {
+        for (index, level) in [Level::Store, Level::Fast, Level::Normal, Level::Maximum]
+            .into_iter()
+            .enumerate()
+        {
+            let dir = TempDir::new(&format!("sevenz-level-{index}"));
+            let sources = sample_sources(&dir.0);
+            let target = dir.0.join("bundle.7z");
+            let cancel = Arc::new(AtomicBool::new(false));
+            write_sevenz(
+                &target,
+                &sources,
+                level,
+                "",
+                &Sink::with_app(None, 20 + index as i64, 1),
+                &cancel,
+            )
+            .unwrap();
+            verify_archive(&target, "sevenz", "", &cancel).unwrap();
+        }
     }
 
     #[test]
