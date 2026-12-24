@@ -52,7 +52,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib progress::
 
 | Criterion | Measured | Result |
 | --- | --- | --- |
-| 3 active downloads, app-wide event rate | 22 emitted batches in 20.0 s = **1.1/s**; max **2** batches in any 1 s window; minimum gap **501 ms**; client received the same 22 batches (66 item updates = 3 items per batch) | pass (≤2/s) |
+| 3 active downloads, app-wide event rate | 22 emitted batches in 20.0 s = **1.1/s**; max **2** batches in any sliding 1 s window; minimum gap **501 ms**; client received 22 batches (63 item updates across the window) | pass (≤2/s) |
 | Idle 60 s, no downloads | `call()` IPC counter 9 before → 9 after (**delta 0**); progress batches 0 | pass |
 | Window minimised while 3 downloads active | 10 s minimised: **0** emitted batches, 0 client batches/items; restore produced a full snapshot (first batch after restore carries all 3 items; 2 batches / 6 item updates in the 2 s observation) | pass |
 | Final DB values after pause / complete / error | `progress::tests::final_writes_leave_correct_db_values_on_pause_complete_and_error` passes (paused keeps pending bytes and status `paused`; completed settles 100 %; error keeps last durable bytes with speed cleared) | pass |
@@ -68,6 +68,12 @@ Notes:
   dev-only localStorage mirror in `src/api.ts` (`zylra.dev.ipcCalls`,
   `zylra.dev.progressBatches`, `zylra.dev.progressTimes`, ...). Both are
   compiled out of release builds.
+- The emitted rate is the authoritative app-wide number because it is taken at
+  the single timer in Rust. Client receipt is subject to WebKit/Xvfb event
+  delivery jitter: the committed run recorded `client_received_min_gap_ms` 461
+  and 3 batches inside one client-side 1 s window, while Rust still emitted
+  every batch at least 501 ms apart (max 2 per second). The client batch count
+  matched the emitted count.
 - `bench/phase1_progress.py` seeds a scratch HOME, starts a local
   `bench/server.py` with `--per-conn-rate 100000`, adds three `big.bin` URLs
   through the loopback bridge, and drives minimise/restore with `xdotool`.
