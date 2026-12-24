@@ -155,29 +155,6 @@ impl From<&ArchiveOptions> for PersistedArchiveOptions {
     }
 }
 
-#[cfg(test)]
-mod archive_option_tests {
-    use super::*;
-
-    #[test]
-    fn archive_password_is_neither_persisted_nor_loaded() {
-        let value = ArchiveOptions {
-            enabled: true,
-            password: "private-secret".to_string(),
-            ..ArchiveOptions::default()
-        };
-        let encoded = serde_json::to_string(&PersistedArchiveOptions::from(&value)).unwrap();
-        assert!(!encoded.contains("password"));
-        assert!(!encoded.contains("private-secret"));
-
-        let loaded: ArchiveOptions = serde_json::from_str(
-            r#"{"enabled":true,"format":"zip","mode":"batch","level":"fast","deleteOriginals":false,"nameTemplate":"x","splitSize":"","password":"from-old-db"}"#,
-        )
-        .unwrap();
-        assert!(loaded.password.is_empty());
-    }
-}
-
 impl Default for ArchiveOptions {
     fn default() -> Self {
         Self {
@@ -743,4 +720,27 @@ pub struct ArchiveProgress {
     pub state: String,
     pub entries: u32,
     pub failures: Vec<String>,
+}
+
+#[cfg(test)]
+mod archive_option_tests {
+    use super::*;
+
+    #[test]
+    fn archive_password_is_neither_persisted_nor_loaded() {
+        let value = ArchiveOptions {
+            enabled: true,
+            password: "private-secret".to_string(),
+            ..ArchiveOptions::default()
+        };
+        let encoded = serde_json::to_string(&PersistedArchiveOptions::from(&value)).unwrap();
+        assert!(!encoded.contains("password"));
+        assert!(!encoded.contains("private-secret"));
+
+        let loaded: ArchiveOptions = serde_json::from_str(
+            r#"{"enabled":true,"format":"zip","mode":"batch","level":"fast","deleteOriginals":false,"nameTemplate":"x","splitSize":"","password":"from-old-db"}"#,
+        )
+        .unwrap();
+        assert!(loaded.password.is_empty());
+    }
 }
