@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   api,
   isTauri,
@@ -15,10 +23,6 @@ import {
 import { BrandMark } from "./components/BrandMark";
 import { Modal } from "./components/Dialog";
 import { DownloadsView, type QueueFilter } from "./components/DownloadsView";
-import { ExtensionView } from "./components/ExtensionView";
-import { HistoryView } from "./components/HistoryView";
-import { MediaPlayerModal } from "./components/MediaPlayerModal";
-import { SettingsView } from "./components/SettingsView";
 import { SpeedSparkline } from "./components/SpeedSparkline";
 import { Toast, type ToastAction, type ToastState } from "./components/Toast";
 import { UpdateModal } from "./components/UpdateModal";
@@ -54,6 +58,27 @@ import type {
   Settings,
   Theme,
 } from "./types";
+
+const HistoryView = lazy(() =>
+  import("./components/HistoryView").then((module) => ({
+    default: module.HistoryView,
+  })),
+);
+const SettingsView = lazy(() =>
+  import("./components/SettingsView").then((module) => ({
+    default: module.SettingsView,
+  })),
+);
+const ExtensionView = lazy(() =>
+  import("./components/ExtensionView").then((module) => ({
+    default: module.ExtensionView,
+  })),
+);
+const MediaPlayerModal = lazy(() =>
+  import("./components/MediaPlayerModal").then((module) => ({
+    default: module.MediaPlayerModal,
+  })),
+);
 
 type Tab = "downloads" | "history" | "extension" | "settings";
 
@@ -1258,47 +1283,51 @@ export default function App() {
 
         {!ready ? (
           <div className="loading">{t("loading")}</div>
-        ) : tab === "downloads" ? (
-          <DownloadsView
-            t={t}
-            settings={settings}
-            items={queue}
-            archiveJobs={archiveJobs}
-            onChanged={refreshAll}
-            onPlay={playQueue}
-            onSaveSettings={saveSettings}
-            queueFilter={queueFilter}
-            onQueueFilterChange={setQueueFilter}
-            notify={notify}
-          />
-        ) : tab === "history" ? (
-          <HistoryView
-            t={t}
-            language={language}
-            items={history}
-            loaded={historyLoaded}
-            onChanged={() => void refreshHistory()}
-            onPlay={playHistory}
-            notify={notify}
-          />
-        ) : tab === "extension" ? (
-          <ExtensionView t={t} notify={notify} />
         ) : (
-          <SettingsView
-            t={t}
-            settings={settings}
-            runtimeVersion={null}
-            onOpenExtension={() => setTab("extension")}
-            onSaved={(next) => {
-              setSettings(next);
-              setLanguage(next.language);
-              setAccent(next.accent);
-              setTheme(next.theme);
-              setDensity(next.density);
-              void refreshAll();
-            }}
-            notify={notify}
-          />
+          <Suspense fallback={<div className="loading">{t("loading")}</div>}>
+            {tab === "downloads" ? (
+              <DownloadsView
+                t={t}
+                settings={settings}
+                items={queue}
+                archiveJobs={archiveJobs}
+                onChanged={refreshAll}
+                onPlay={playQueue}
+                onSaveSettings={saveSettings}
+                queueFilter={queueFilter}
+                onQueueFilterChange={setQueueFilter}
+                notify={notify}
+              />
+            ) : tab === "history" ? (
+              <HistoryView
+                t={t}
+                language={language}
+                items={history}
+                loaded={historyLoaded}
+                onChanged={() => void refreshHistory()}
+                onPlay={playHistory}
+                notify={notify}
+              />
+            ) : tab === "extension" ? (
+              <ExtensionView t={t} notify={notify} />
+            ) : (
+              <SettingsView
+                t={t}
+                settings={settings}
+                runtimeVersion={null}
+                onOpenExtension={() => setTab("extension")}
+                onSaved={(next) => {
+                  setSettings(next);
+                  setLanguage(next.language);
+                  setAccent(next.accent);
+                  setTheme(next.theme);
+                  setDensity(next.density);
+                  void refreshAll();
+                }}
+                notify={notify}
+              />
+            )}
+          </Suspense>
         )}
       </main>
 
@@ -1372,13 +1401,15 @@ export default function App() {
       )}
 
       {playingMedia && (
-        <MediaPlayerModal
-          key={playingMedia.url}
-          t={t}
-          media={playingMedia}
-          onClose={() => setPlayingMedia(null)}
-          notify={notify}
-        />
+        <Suspense fallback={null}>
+          <MediaPlayerModal
+            key={playingMedia.url}
+            t={t}
+            media={playingMedia}
+            onClose={() => setPlayingMedia(null)}
+            notify={notify}
+          />
+        </Suspense>
       )}
 
       {toast && (
