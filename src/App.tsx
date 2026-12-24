@@ -49,6 +49,29 @@ import type {
 
 type Tab = "downloads" | "history" | "extension" | "settings";
 
+function sameTelemetry(current: Telemetry | null, next: Telemetry): boolean {
+  if (!current) return false;
+  if (
+    current.totalSpeedBps !== next.totalSpeedBps ||
+    current.activeCount !== next.activeCount ||
+    current.downloadedBytes !== next.downloadedBytes ||
+    current.totalBytes !== next.totalBytes ||
+    current.items.length !== next.items.length
+  ) {
+    return false;
+  }
+  return current.items.every((item, index) => {
+    const other = next.items[index];
+    return (
+      item.id === other.id &&
+      item.speedBps === other.speedBps &&
+      item.downloadedBytes === other.downloadedBytes &&
+      item.totalBytes === other.totalBytes &&
+      item.connections === other.connections
+    );
+  });
+}
+
 const DEFAULT_SETTINGS: Settings = {
   downloadDir: "",
   language: "en",
@@ -395,6 +418,7 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [queue, setQueue] = useState<DownloadItem[]>([]);
   const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
   const [telemetry, setTelemetry] = useState<Telemetry | null>(null);
   const [progress, setProgress] = useState<Record<number, DownloadTelemetry>>(
     {},
@@ -438,11 +462,16 @@ export default function App() {
   }, []);
 
   const refreshHistory = useCallback(async () => {
-    if (!isTauri) return;
+    if (!isTauri) {
+      setHistoryLoaded(true);
+      return;
+    }
     try {
       setHistory(await api.listHistory());
     } catch (error) {
       console.error(error);
+    } finally {
+      setHistoryLoaded(true);
     }
   }, []);
 
@@ -459,7 +488,8 @@ export default function App() {
     if (!isTauri) return;
     try {
       const next = await api.getTelemetry();
-      setTelemetry(next);
+      setTelemetry((current) => (sameTelemetry(current, next) ? current : next));
+      if (next.items.length === 0) return;
       setSparklines((current) => {
         const updated = { ...current };
         for (const item of next.items) {
@@ -474,13 +504,18 @@ export default function App() {
   }, []);
 
   const refreshAll = useCallback(async () => {
-    await Promise.all([
-      refreshQueue(),
-      refreshHistory(),
-      refreshTelemetry(),
-      refreshArchives(),
-    ]);
-  }, [refreshQueue, refreshHistory, refreshTelemetry, refreshArchives]);
+    await Promise.all([refreshQueue(), refreshTelemetry(), refreshArchives()]);
+  }, [refreshQueue, refreshTelemetry, refreshArchives]);
+
+  const refreshCurrent = useCallback(() => {
+    void refreshAll();
+    if (tab === "history") void refreshHistory();
+  }, [refreshAll, refreshHistory, tab]);
+
+  const tabRef = useRef(tab);
+  useEffect(() => {
+    tabRef.current = tab;
+  }, [tab]);
 
   useEffect(() => {
     let cancelled = false;
@@ -504,6 +539,7 @@ export default function App() {
           setDensity(snapshot.settings.density);
           setQueue(snapshot.queue);
           setHistory(snapshot.history);
+          setHistoryLoaded(true);
           setTelemetry(snapshot.telemetry);
           setProgress(snapshot.progress);
           setSparklines(snapshot.sparklines);
@@ -572,7 +608,7 @@ export default function App() {
       else unlistenQueue = fn;
     });
     void listenHistoryChanged(() => {
-      void refreshHistory();
+      if (tabRef.current === "history") void refreshHistory();
     }).then((fn) => {
       if (disposed) fn();
       else unlistenHistory = fn;
@@ -673,20 +709,22 @@ export default function App() {
   }, [refreshQueue, refreshHistory, refreshTelemetry, refreshArchives, language, notify]);
 
   // Fallback poll keeps totals and speeds fresh even if an event is missed.
+  // Depend on the boolean, not the queue array, so the interval is not torn
+  // down and re-armed on every queue refresh.
+  const hasActiveQueue = queue.some(
+    (item) =>
+      item.status === "downloading" || item.status === "queued" || item.status === "expanding",
+  );
   useEffect(() => {
     if (!isTauri) return;
-    const hasActive = queue.some(
-      (item) =>
-        item.status === "downloading" || item.status === "queued" || item.status === "expanding",
-    );
     const timer = window.setInterval(() => {
-      if (hasActive || tab === "downloads") {
+      if (hasActiveQueue || tab === "downloads") {
         void refreshQueue();
         void refreshTelemetry();
       }
-    }, hasActive ? 1200 : 4000);
+    }, hasActiveQueue ? 1200 : 4000);
     return () => window.clearInterval(timer);
-  }, [queue, tab, refreshQueue, refreshTelemetry]);
+  }, [hasActiveQueue, tab, refreshQueue, refreshTelemetry]);
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -897,7 +935,7 @@ export default function App() {
         }
         if (event.key === "r") {
           event.preventDefault();
-          void refreshAll();
+          refreshCurrent();
           return;
         }
       }
@@ -926,7 +964,7 @@ export default function App() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [refreshAll, playerOverlayOpen]);
+  }, [refreshCurrent, playerOverlayOpen]);
 
   return (
     <div className="app-shell">
@@ -1165,7 +1203,7 @@ export default function App() {
             <button
               type="button"
               className="icon-button"
-              onClick={() => void refreshAll()}
+              onClick={() => refreshCurrent()}
               title={t("refresh")}
               aria-label={t("refresh")}
             >
@@ -1202,7 +1240,8 @@ export default function App() {
             t={t}
             language={language}
             items={history}
-            onChanged={() => void refreshAll()}
+            loaded={historyLoaded}
+            onChanged={() => void refreshHistory()}
             onPlay={(id) => void openPlayer("history", id)}
             notify={notify}
           />
