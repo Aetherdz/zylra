@@ -908,6 +908,7 @@ export function MediaPlayerModal({
                     className="audio-cover"
                     src={coverSource}
                     alt=""
+                    decoding="async"
                   />
                 ) : (
                   <PlayerIcon name="audio" size={48} />
