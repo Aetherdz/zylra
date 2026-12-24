@@ -359,6 +359,10 @@ export function MediaPlayerModal({
   const mediaKey = media.filePath || media.url;
   const mediaKeyRef = useRef(mediaKey);
   mediaKeyRef.current = mediaKey;
+  const coverSource = useMemo(
+    () => thumbnailSource(media.thumbnail),
+    [media.thumbnail],
+  );
   const [restoredFrom, setRestoredFrom] = useState(0);
   const initial = useMemo(loadPrefs, []);
   const [speed, setSpeed] = useState(initial.speed);
@@ -899,10 +903,10 @@ export function MediaPlayerModal({
                 }
                 aria-hidden="true"
               >
-                {media.thumbnail ? (
+                {coverSource ? (
                   <img
                     className="audio-cover"
-                    src={thumbnailSource(media.thumbnail)}
+                    src={coverSource}
                     alt=""
                   />
                 ) : (
@@ -1052,7 +1056,7 @@ export function MediaPlayerModal({
                 mediaRef.current = node;
               }}
               src={media.url}
-              poster={thumbnailSource(media.thumbnail) || undefined}
+              poster={coverSource || undefined}
               controls
               autoPlay
               playsInline

@@ -240,8 +240,9 @@ export interface HistoryItem {
   filePath: string;
   completedAt: number;
   /**
-   * Remote metadata URL, local thumbnail file path served through Tauri's
-   * asset protocol, or a legacy data URL.
+   * Local thumbnail file path, legacy data URL, or a remote metadata URL
+   * awaiting conversion. Remote URLs are never loaded directly by the UI;
+   * only local files and in-app demo URLs are rendered.
    */
   thumbnailUrl: string;
 }

@@ -492,6 +492,48 @@ fn save_thumbnail(thumbnails_dir: &Path, file_name: &str, thumbnail_url: &str) -
     Some(path.to_string_lossy().into_owned())
 }
 
+/// Path of a stored preview file inside `<data dir>/thumbnails/`. Anything
+/// else (remote URLs, data URLs, user files) is never deleted by cleanup.
+fn thumbnail_file_in_data_dir(data_dir: &Path, thumbnail_url: &str) -> Option<PathBuf> {
+    let trimmed = thumbnail_url.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(trimmed);
+    let thumbnails_dir = data_dir.join("thumbnails");
+    if path.parent() != Some(thumbnails_dir.as_path()) {
+        return None;
+    }
+    let name = path.file_name()?.to_str()?;
+    let stem = name.strip_prefix('q').or_else(|| name.strip_prefix('h'))?;
+    let digits = stem.strip_suffix(".jpg")?;
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    Some(path)
+}
+
+/// Removes a preview file once no queue row or history row points at it.
+fn cleanup_thumbnail_file(conn: &Connection, data_dir: Option<&Path>, thumbnail_url: &str) {
+    let Some(data_dir) = data_dir else {
+        return;
+    };
+    let Some(path) = thumbnail_file_in_data_dir(data_dir, thumbnail_url) else {
+        return;
+    };
+    let still_used: i64 = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM queue WHERE thumbnail_url = ?1)
+                 OR EXISTS(SELECT 1 FROM history WHERE thumbnail_url = ?1)",
+            params![thumbnail_url],
+            |row| row.get(0),
+        )
+        .unwrap_or(1);
+    if still_used == 0 {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 /// Moves legacy base64 thumbnails out of SQLite. Older builds stored frame
 /// captures as `data:image/...;base64,` strings on the queue and history rows;
 /// writing them to `<data dir>/thumbnails/` and keeping only the file path
@@ -1670,29 +1712,80 @@ impl Db {
 
     pub fn delete_queue(&self, id: i64) -> Result<(), String> {
         let conn = self.lock()?;
+        let thumbnail: Option<String> = conn
+            .query_row(
+                "SELECT thumbnail_url FROM queue WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| format!("cannot read queue thumbnail: {error}"))?;
         conn.execute("DELETE FROM queue WHERE id = ?1", params![id])
             .map_err(|error| format!("cannot remove queue item: {error}"))?;
+        if let Some(thumbnail) = thumbnail {
+            cleanup_thumbnail_file(&conn, self.data_dir.as_deref(), &thumbnail);
+        }
         Ok(())
     }
 
     pub fn clear_finished(&self) -> Result<usize, String> {
         let conn = self.lock()?;
-        conn.execute(
-            "DELETE FROM queue WHERE status IN ('completed', 'canceled')
-             AND archive_state NOT IN ('queued', 'running', 'verifying')",
-            [],
-        )
-        .map_err(|error| format!("cannot clear finished items: {error}"))
+        let thumbnails: Vec<String> = {
+            let mut statement = conn
+                .prepare(
+                    "SELECT DISTINCT thumbnail_url FROM queue
+                     WHERE status IN ('completed', 'canceled')
+                       AND archive_state NOT IN ('queued', 'running', 'verifying')
+                       AND thumbnail_url <> ''",
+                )
+                .map_err(|error| format!("cannot prepare thumbnail cleanup: {error}"))?;
+            let rows = statement
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(|error| format!("cannot list finished thumbnails: {error}"))?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(|error| format!("cannot list finished thumbnails: {error}"))?
+        };
+        let affected = conn
+            .execute(
+                "DELETE FROM queue WHERE status IN ('completed', 'canceled')
+                 AND archive_state NOT IN ('queued', 'running', 'verifying')",
+                [],
+            )
+            .map_err(|error| format!("cannot clear finished items: {error}"))?;
+        for thumbnail in thumbnails {
+            cleanup_thumbnail_file(&conn, self.data_dir.as_deref(), &thumbnail);
+        }
+        Ok(affected)
     }
 
     pub fn clear_incomplete(&self) -> Result<usize, String> {
         let conn = self.lock()?;
-        conn.execute(
-            "DELETE FROM queue WHERE status IN ('queued', 'scheduled')
-             AND archive_state NOT IN ('queued', 'running', 'verifying')",
-            [],
-        )
-        .map_err(|error| format!("cannot clear queued items: {error}"))
+        let thumbnails: Vec<String> = {
+            let mut statement = conn
+                .prepare(
+                    "SELECT DISTINCT thumbnail_url FROM queue
+                     WHERE status IN ('queued', 'scheduled')
+                       AND archive_state NOT IN ('queued', 'running', 'verifying')
+                       AND thumbnail_url <> ''",
+                )
+                .map_err(|error| format!("cannot prepare thumbnail cleanup: {error}"))?;
+            let rows = statement
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(|error| format!("cannot list incomplete thumbnails: {error}"))?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(|error| format!("cannot list incomplete thumbnails: {error}"))?
+        };
+        let affected = conn
+            .execute(
+                "DELETE FROM queue WHERE status IN ('queued', 'scheduled')
+                 AND archive_state NOT IN ('queued', 'running', 'verifying')",
+                [],
+            )
+            .map_err(|error| format!("cannot clear queued items: {error}"))?;
+        for thumbnail in thumbnails {
+            cleanup_thumbnail_file(&conn, self.data_dir.as_deref(), &thumbnail);
+        }
+        Ok(affected)
     }
 
     pub fn recover_interrupted(&self) -> Result<usize, String> {
@@ -1865,16 +1958,47 @@ impl Db {
 
     pub fn delete_history(&self, id: i64) -> Result<bool, String> {
         let conn = self.lock()?;
+        let thumbnail: Option<String> = conn
+            .query_row(
+                "SELECT thumbnail_url FROM history WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| format!("cannot read history thumbnail: {error}"))?;
         let affected = conn
             .execute("DELETE FROM history WHERE id = ?1", params![id])
             .map_err(|error| format!("cannot delete history entry: {error}"))?;
+        if affected > 0 {
+            if let Some(thumbnail) = thumbnail {
+                cleanup_thumbnail_file(&conn, self.data_dir.as_deref(), &thumbnail);
+            }
+        }
         Ok(affected > 0)
     }
 
     pub fn clear_history(&self) -> Result<usize, String> {
         let conn = self.lock()?;
-        conn.execute("DELETE FROM history", [])
-            .map_err(|error| format!("cannot clear history: {error}"))
+        let thumbnails: Vec<String> = {
+            let mut statement = conn
+                .prepare(
+                    "SELECT DISTINCT thumbnail_url FROM history
+                     WHERE thumbnail_url <> ''",
+                )
+                .map_err(|error| format!("cannot prepare history thumbnail cleanup: {error}"))?;
+            let rows = statement
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(|error| format!("cannot list history thumbnails: {error}"))?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(|error| format!("cannot list history thumbnails: {error}"))?
+        };
+        let removed = conn
+            .execute("DELETE FROM history", [])
+            .map_err(|error| format!("cannot clear history: {error}"))?;
+        for thumbnail in thumbnails {
+            cleanup_thumbnail_file(&conn, self.data_dir.as_deref(), &thumbnail);
+        }
+        Ok(removed)
     }
 
     pub fn telemetry(&self) -> Result<Telemetry, String> {
@@ -2794,5 +2918,80 @@ mod tests {
             orphan_history.thumbnail_url,
             orphan_path.to_string_lossy().into_owned()
         );
+    }
+    #[test]
+    fn thumbnail_files_are_removed_when_the_last_owner_disappears() {
+        let temp = temp_dir("thumbnail-cleanup");
+        let db_path = temp.0.join("zylra.db");
+        let db = Db::open(&db_path).unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        let thumbnails_dir = temp.0.join("thumbnails");
+        std::fs::create_dir_all(&thumbnails_dir).unwrap();
+
+        // A queue row and its history entry share one local preview file.
+        let shared_path = thumbnails_dir.join("q1.jpg");
+        std::fs::write(&shared_path, b"queue-thumb").unwrap();
+        let mut item = sample_item("https://example.com/shared-thumb");
+        item.thumbnail_url = shared_path.to_string_lossy().into_owned();
+        let queue_id = db.insert_queue(&item).unwrap();
+        let row = db.get_queue_row(queue_id).unwrap().unwrap();
+        db.insert_history(queue_id, &row).unwrap();
+        let history_id = db
+            .history_page("", None, 100)
+            .unwrap()
+            .items
+            .first()
+            .unwrap()
+            .id;
+        db.delete_queue(queue_id).unwrap();
+        assert!(shared_path.exists(), "history still owns the preview");
+        assert!(db.delete_history(history_id).unwrap());
+        assert!(!shared_path.exists(), "last owner removed the preview");
+
+        // Clearing finished rows removes previews owned only by the queue.
+        let finished_path = thumbnails_dir.join("q2.jpg");
+        std::fs::write(&finished_path, b"finished-thumb").unwrap();
+        let mut finished = sample_item("https://example.com/finished-thumb");
+        finished.thumbnail_url = finished_path.to_string_lossy().into_owned();
+        let finished_id = db.insert_queue(&finished).unwrap();
+        db.mark_completed(finished_id, "/tmp/zylra-downloads/finished.mp4")
+            .unwrap();
+        let finished_row = db.get_queue_row(finished_id).unwrap().unwrap();
+        db.insert_history(finished_id, &finished_row).unwrap();
+        let finished_history_id = db
+            .history_page("", None, 100)
+            .unwrap()
+            .items
+            .first()
+            .unwrap()
+            .id;
+        db.delete_history(finished_history_id).unwrap();
+        assert!(finished_path.exists(), "queue still owns the preview");
+        assert_eq!(db.clear_finished().unwrap(), 1);
+        assert!(
+            !finished_path.exists(),
+            "clear_finished removed the preview"
+        );
+
+        // A history-only entry (its queue row is gone) is cleaned by clear_history.
+        let orphan_path = thumbnails_dir.join("h9999.jpg");
+        std::fs::write(&orphan_path, b"history-thumb").unwrap();
+        let orphan_source = sample_item("https://example.com/orphan-history-thumb");
+        let orphan_queue_id = db.insert_queue(&orphan_source).unwrap();
+        let mut orphan_row = db.get_queue_row(orphan_queue_id).unwrap().unwrap();
+        orphan_row.thumbnail_url = orphan_path.to_string_lossy().into_owned();
+        db.delete_queue(orphan_queue_id).unwrap();
+        db.insert_history(9_999, &orphan_row).unwrap();
+        assert_eq!(db.clear_history().unwrap(), 1);
+        assert!(!orphan_path.exists(), "clear_history removed the preview");
+
+        // Files outside `<data dir>/thumbnails/` are never deleted by cleanup.
+        let outside_path = temp.0.join("keep.txt");
+        std::fs::write(&outside_path, b"user-file").unwrap();
+        let mut outside = sample_item("https://example.com/outside-thumb");
+        outside.thumbnail_url = outside_path.to_string_lossy().into_owned();
+        let outside_id = db.insert_queue(&outside).unwrap();
+        db.delete_queue(outside_id).unwrap();
+        assert!(outside_path.exists());
     }
 }

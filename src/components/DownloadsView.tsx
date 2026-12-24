@@ -13,12 +13,13 @@ import {
   useVirtualizer,
   type Range,
 } from "@tanstack/react-virtual";
-import { api, isTauri, thumbnailSource } from "../api";
+import { api, isTauri } from "../api";
 import { bumpDevCounter, probeListSnapshot } from "../devProbe";
 import { errorDetail, errorFromParts, errorMessage } from "../errors";
 import { sampleFilename, TEMPLATE_STYLES, templateForStyle } from "../filename";
 import { formatBytes, formatPercentOf, formatSpeed } from "../format";
 import { Picker } from "./Picker";
+import { Thumb } from "./Thumb";
 import type { TFunction } from "../i18n";
 import { useLive, useSparkline, useTotals } from "../live";
 import type {
@@ -482,19 +483,15 @@ const DownloadRow = memo(function DownloadRow({
       className={`download-card card ${item.status}${preparingClass}`}
       style={{ transform: `translateY(${translateY}px)` }}
     >
-      <div className="download-thumb">
-        {item.thumbnailUrl ? (
-          <img
-            src={thumbnailSource(item.thumbnailUrl)}
-            alt=""
-            loading="lazy"
-          />
-        ) : (
+      <Thumb
+        className="download-thumb"
+        value={item.thumbnailUrl}
+        fallback={
           <span className={`thumb-fallback ${categoryClass(item.category)}`}>
             {thumbLabel(item)}
           </span>
-        )}
-      </div>
+        }
+      />
 
       <div className="download-body">
         <div className="download-top">

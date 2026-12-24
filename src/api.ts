@@ -31,24 +31,24 @@ import type {
 export const isTauri =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-const THUMBNAIL_URL_PREFIXES = [
-  "data:",
-  "http://",
-  "https://",
-  "blob:",
-  "asset:",
-];
+const THUMBNAIL_URL_PREFIXES = ["data:", "blob:", "asset:"];
 
 /**
  * Maps a stored thumbnail value to an image source the WebView can load.
- * Remote URLs and legacy data URLs pass through unchanged; local thumbnail
- * files are served through Tauri's asset protocol in the desktop app.
+ * Remote http(s) previews are never loaded directly: they resolve to an empty
+ * source so the list shows its fallback label until Rust downloads and resizes
+ * the image into a local file. Local thumbnail files are served through
+ * Tauri's asset protocol in the desktop app; demo data/blob/asset URLs pass
+ * through unchanged.
  */
 export function thumbnailSource(value: string): string {
   const trimmed = value.trim();
   if (!trimmed) return "";
   // Only inspect the first bytes so legacy base64 values are not copied whole.
   const schemeHead = trimmed.slice(0, 8).toLowerCase();
+  if (schemeHead.startsWith("http://") || schemeHead.startsWith("https://")) {
+    return "";
+  }
   if (THUMBNAIL_URL_PREFIXES.some((prefix) => schemeHead.startsWith(prefix))) {
     return trimmed;
   }

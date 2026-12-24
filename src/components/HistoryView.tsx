@@ -12,13 +12,14 @@ import {
   useVirtualizer,
   type Range,
 } from "@tanstack/react-virtual";
-import { api, isTauri, thumbnailSource } from "../api";
+import { api, isTauri } from "../api";
 import { probeListSnapshot } from "../devProbe";
 import { errorMessage } from "../errors";
 import { formatDate, truncateMiddle } from "../format";
 import type { TFunction } from "../i18n";
 import type { HistoryItem, Language } from "../types";
 import { ConfirmDialog } from "./Dialog";
+import { Thumb } from "./Thumb";
 
 type Notify = (kind: "info" | "error" | "success", text: string) => void;
 
@@ -66,19 +67,15 @@ const HistoryRow = memo(function HistoryRow({
       aria-setsize={total}
       style={{ transform: `translateY(${translateY}px)` }}
     >
-      <div className="history-thumb">
-        {item.thumbnailUrl ? (
-          <img
-            src={thumbnailSource(item.thumbnailUrl)}
-            alt=""
-            loading="lazy"
-          />
-        ) : (
+      <Thumb
+        className="history-thumb"
+        value={item.thumbnailUrl}
+        fallback={
           <span className="history-thumb-fallback" aria-hidden="true">
             {historyMark(item)}
           </span>
-        )}
-      </div>
+        }
+      />
       <div className="history-main">
         <strong title={item.title || item.url}>{item.title || item.url}</strong>
         <span className="muted small">
