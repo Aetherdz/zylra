@@ -52,6 +52,7 @@ import type {
   AppUpdateInfo,
   Density,
   DownloadItem,
+  HistoryCursor,
   HistoryItem,
   Language,
   MediaStreamInfo,
@@ -487,6 +488,15 @@ export default function App() {
   const [queue, setQueue] = useState<DownloadItem[]>([]);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [historyQuery, setHistoryQuery] = useState("");
+  const [historyHasMore, setHistoryHasMore] = useState(false);
+  const [historyLoadingMore, setHistoryLoadingMore] = useState(false);
+  const historyRequestRef = useRef(0);
+  const historyCursorRef = useRef<HistoryCursor | null>(null);
+  const historyQueryRef = useRef("");
+  const historyLoadingMoreRef = useRef(false);
+  const demoHistoryRef = useRef<HistoryItem[]>([]);
+  historyQueryRef.current = historyQuery;
   const [archiveJobs, setArchiveJobs] = useState<ArchiveJob[]>([]);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [pendingUpdate, setPendingUpdate] = useState<AppUpdateInfo | null>(null);
@@ -535,19 +545,85 @@ export default function App() {
     }
   }, []);
 
-  const refreshHistory = useCallback(async () => {
-    if (!isTauri) {
-      setHistoryLoaded(true);
-      return;
-    }
+  const filterDemoHistory = useCallback((query: string) => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return demoHistoryRef.current;
+    return demoHistoryRef.current.filter((item) =>
+      [item.title, item.url, item.extractor, item.videoId, item.filePath]
+        .join(" ")
+        .toLowerCase()
+        .includes(needle),
+    );
+  }, []);
+
+  const loadHistoryFirstPage = useCallback(
+    async (query: string) => {
+      const request = ++historyRequestRef.current;
+      historyLoadingMoreRef.current = false;
+      setHistoryLoadingMore(false);
+      historyCursorRef.current = null;
+      if (!isTauri) {
+        setHistory(filterDemoHistory(query));
+        setHistoryHasMore(false);
+        setHistoryLoaded(true);
+        return;
+      }
+      try {
+        const page = await api.listHistoryPage(query, null, 100);
+        if (request !== historyRequestRef.current) return;
+        setHistory(page.items);
+        historyCursorRef.current = page.nextCursor;
+        setHistoryHasMore(page.nextCursor !== null);
+        setHistoryLoaded(true);
+      } catch (error) {
+        console.error(error);
+        if (request === historyRequestRef.current) setHistoryLoaded(true);
+      }
+    },
+    [filterDemoHistory],
+  );
+
+  const loadMoreHistory = useCallback(async () => {
+    if (!isTauri) return;
+    if (historyLoadingMoreRef.current) return;
+    const cursor = historyCursorRef.current;
+    if (!cursor) return;
+    historyLoadingMoreRef.current = true;
+    setHistoryLoadingMore(true);
+    const request = historyRequestRef.current;
     try {
-      setHistory(await api.listHistory());
+      const page = await api.listHistoryPage(
+        historyQueryRef.current,
+        cursor,
+        100,
+      );
+      if (request !== historyRequestRef.current) return;
+      setHistory((current) => {
+        const seen = new Set(current.map((item) => item.id));
+        return [
+          ...current,
+          ...page.items.filter((item) => !seen.has(item.id)),
+        ];
+      });
+      historyCursorRef.current = page.nextCursor;
+      setHistoryHasMore(page.nextCursor !== null);
     } catch (error) {
       console.error(error);
     } finally {
-      setHistoryLoaded(true);
+      if (request === historyRequestRef.current) {
+        historyLoadingMoreRef.current = false;
+        setHistoryLoadingMore(false);
+      }
     }
   }, []);
+
+  const refreshHistory = useCallback(async () => {
+    await loadHistoryFirstPage(historyQueryRef.current);
+  }, [loadHistoryFirstPage]);
+
+  const refreshHistoryNow = useCallback(() => {
+    void refreshHistory();
+  }, [refreshHistory]);
 
   const refreshArchives = useCallback(async () => {
     if (!isTauri) return;
@@ -602,8 +678,7 @@ export default function App() {
           setAccent(snapshot.accent);
           setDensity(snapshot.settings.density);
           setQueue(snapshot.queue);
-          setHistory(snapshot.history);
-          setHistoryLoaded(true);
+          demoHistoryRef.current = snapshot.history;
           seedDemo(snapshot.progress, snapshot.sparklines, snapshot.telemetry);
           setSpeedSeed(totalSeries(snapshot.sparklines));
           setArchiveJobs(snapshot.archiveJobs);
@@ -813,9 +888,27 @@ export default function App() {
     window.localStorage.setItem("zylra-density", density);
   }, [density]);
 
+  // History is fetched only while its tab is open: entering the tab loads the
+  // first page for the current search (debounced), typing refetches, and
+  // leaving clears every page and the query.
   useEffect(() => {
-    if (tab === "history") void refreshHistory();
-  }, [tab, refreshHistory]);
+    if (tab !== "history") {
+      historyRequestRef.current += 1;
+      historyCursorRef.current = null;
+      historyLoadingMoreRef.current = false;
+      setHistory([]);
+      setHistoryLoaded(false);
+      setHistoryHasMore(false);
+      setHistoryLoadingMore(false);
+      setHistoryQuery("");
+      return;
+    }
+    setHistoryLoaded(false);
+    const timer = window.setTimeout(() => {
+      void loadHistoryFirstPage(historyQuery);
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [tab, historyQuery, loadHistoryFirstPage]);
 
   useEffect(() => {
     if (settings.language !== language) setLanguage(settings.language);
@@ -1304,7 +1397,12 @@ export default function App() {
                 language={language}
                 items={history}
                 loaded={historyLoaded}
-                onChanged={() => void refreshHistory()}
+                query={historyQuery}
+                onQueryChange={setHistoryQuery}
+                hasMore={historyHasMore}
+                loadingMore={historyLoadingMore}
+                onLoadMore={loadMoreHistory}
+                onChanged={refreshHistoryNow}
                 onPlay={playHistory}
                 notify={notify}
               />

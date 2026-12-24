@@ -3,7 +3,6 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type FocusEvent,
@@ -138,6 +137,11 @@ export function HistoryView({
   language,
   items,
   loaded = true,
+  query,
+  onQueryChange,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
   onChanged,
   onPlay,
   notify,
@@ -146,11 +150,15 @@ export function HistoryView({
   language: Language;
   items: HistoryItem[];
   loaded?: boolean;
+  query: string;
+  onQueryChange: (value: string) => void;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore: () => void | Promise<void>;
   onChanged: () => void;
   onPlay: (id: number) => void;
   notify: Notify;
 }) {
-  const [query, setQuery] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<HistoryItem | null>(null);
   const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
@@ -172,34 +180,7 @@ export function HistoryView({
     return () => scroller.removeEventListener("scroll", onScroll);
   }, [scroller]);
 
-  const trimmedQuery = query.trim().toLowerCase();
-  const hasQuery = trimmedQuery.length > 0;
-  // Build one lowercase haystack per row while a search is active, so typing
-  // only scans strings instead of re-joining and lowercasing every row on each
-  // keystroke.
-  const searchIndex = useMemo(() => {
-    if (!hasQuery) return null;
-    return items.map(
-      (item) =>
-        [
-          item,
-          [item.title, item.url, item.extractor, item.filePath]
-            .join(" ")
-            .toLowerCase(),
-        ] as const,
-    );
-  }, [items, hasQuery]);
-
-  const filtered = useMemo(() => {
-    if (!hasQuery || !searchIndex) return items;
-    const matches: HistoryItem[] = [];
-    for (const [item, haystack] of searchIndex) {
-      if (haystack.includes(trimmedQuery)) matches.push(item);
-    }
-    return matches;
-  }, [items, hasQuery, searchIndex, trimmedQuery]);
-
-  const total = filtered.length;
+  const total = items.length;
   const totalRef = useRef(total);
   totalRef.current = total;
 
@@ -225,7 +206,7 @@ export function HistoryView({
     gap: 8,
     scrollMargin,
     rangeExtractor,
-    getItemKey: (index) => filtered[index]?.id ?? index,
+    getItemKey: (index) => items[index]?.id ?? index,
   });
 
   const copy = useCallback(
@@ -321,6 +302,17 @@ export function HistoryView({
     if (target) target.scrollTop = 0;
   }, [query, scroller]);
 
+  const virtualItems = virtualizer.getVirtualItems();
+  const lastVirtualIndex =
+    virtualItems.length > 0 ? virtualItems[virtualItems.length - 1].index : -1;
+
+  // Infinite scroll: when the last virtual row is close to the end, ask the
+  // parent for the next keyset page.
+  useEffect(() => {
+    if (!hasMore || loadingMore || total === 0) return;
+    if (lastVirtualIndex >= total - 3) void onLoadMore();
+  }, [hasMore, loadingMore, lastVirtualIndex, total, onLoadMore]);
+
   useEffect(() => {
     if (focusedIndex !== null && focusedIndex >= total) setFocusedIndex(null);
   }, [focusedIndex, total]);
@@ -349,7 +341,7 @@ export function HistoryView({
             className="text-input"
             value={query}
             placeholder={t("historySearchPlaceholder")}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => onQueryChange(event.target.value)}
             aria-label={t("searchHistory")}
           />
         </div>
@@ -363,38 +355,45 @@ export function HistoryView({
           <div className="loading">{t("loading")}</div>
         ) : (
           <div className="empty card">
-            <p>{items.length === 0 ? t("historyEmpty") : t("historySearchEmpty")}</p>
+            <p>
+              {query.trim().length > 0
+                ? t("historySearchEmpty")
+                : t("historyEmpty")}
+            </p>
           </div>
         )
       ) : (
-        <ul
-          className="history-list"
-          ref={listRef}
-          style={{ height: virtualizer.getTotalSize() }}
-          onFocusCapture={handleFocus}
-          onBlurCapture={handleBlur}
-        >
-          {virtualizer.getVirtualItems().map((virtualRow) => {
-            const item = filtered[virtualRow.index];
-            if (!item) return null;
-            return (
-              <HistoryRow
-                key={item.id}
-                item={item}
-                index={virtualRow.index}
-                total={total}
-                measureRef={virtualizer.measureElement}
-                translateY={virtualRow.start - scrollMargin}
-                t={t}
-                language={language}
-                onPlay={onPlay}
-                copy={copy}
-                run={run}
-                onDelete={setPendingDelete}
-              />
-            );
-          })}
-        </ul>
+        <>
+          <ul
+            className="history-list"
+            ref={listRef}
+            style={{ height: virtualizer.getTotalSize() }}
+            onFocusCapture={handleFocus}
+            onBlurCapture={handleBlur}
+          >
+            {virtualItems.map((virtualRow) => {
+              const item = items[virtualRow.index];
+              if (!item) return null;
+              return (
+                <HistoryRow
+                  key={item.id}
+                  item={item}
+                  index={virtualRow.index}
+                  total={total}
+                  measureRef={virtualizer.measureElement}
+                  translateY={virtualRow.start - scrollMargin}
+                  t={t}
+                  language={language}
+                  onPlay={onPlay}
+                  copy={copy}
+                  run={run}
+                  onDelete={setPendingDelete}
+                />
+              );
+            })}
+          </ul>
+          {loadingMore && <div className="loading">{t("loading")}</div>}
+        </>
       )}
 
       {pendingDelete && (

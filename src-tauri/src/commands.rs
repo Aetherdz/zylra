@@ -16,9 +16,9 @@ use crate::db;
 use crate::idm_engine::{self, IdmOutcome, IdmRequest};
 use crate::models::{
     AddResult, AddSummary, AppUpdateInfo, AppUpdateInstallResult, ArchiveJob, ArchiveOptions,
-    BinariesReport, DiskUsage, DownloadItem, DownloadOptions, HistoryItem, MediaStreamInfo,
-    NewQueueItem, NormalizedOptions, RuntimeInfo, SegmentRecord, Settings, Telemetry, ToolInfo,
-    ToolsBootstrapReport, UpdateCheck, UpdateResult, UrlPreview,
+    BinariesReport, DiskUsage, DownloadItem, DownloadOptions, HistoryCursor, HistoryPage,
+    MediaStreamInfo, NewQueueItem, NormalizedOptions, RuntimeInfo, SegmentRecord, Settings,
+    Telemetry, ToolInfo, ToolsBootstrapReport, UpdateCheck, UpdateResult, UrlPreview,
 };
 use crate::router;
 use crate::update;
@@ -432,17 +432,20 @@ pub fn list_queue(state: State<'_, AppState>) -> Result<Vec<DownloadItem>, Strin
     state.db.list_queue()
 }
 
+/// One page of history (100 rows by default) with keyset cursor
+/// `(completed_at, id)`. The frontend fetches only while the history tab is
+/// open and clears the loaded pages when leaving it.
 #[tauri::command(async)]
-pub fn list_history(state: State<'_, AppState>) -> Result<Vec<HistoryItem>, String> {
-    state.db.list_history()
-}
-
-#[tauri::command(async)]
-pub fn search_history(
+pub fn list_history_page(
     state: State<'_, AppState>,
     query: String,
-) -> Result<Vec<HistoryItem>, String> {
-    state.db.search_history(&query)
+    cursor: Option<HistoryCursor>,
+    limit: Option<u32>,
+) -> Result<HistoryPage, String> {
+    let cursor = cursor.map(|value| (value.completed_at, value.id));
+    state
+        .db
+        .history_page(&query, cursor, limit.unwrap_or(100) as usize)
 }
 
 #[tauri::command(async)]

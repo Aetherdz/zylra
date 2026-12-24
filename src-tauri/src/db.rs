@@ -6,8 +6,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
 use crate::models::{
-    DownloadItem, HistoryItem, NewQueueItem, QueueRow, SegmentRecord, Settings, Telemetry,
-    TelemetryItem,
+    DownloadItem, HistoryCursor, HistoryItem, HistoryPage, NewQueueItem, QueueRow, SegmentRecord,
+    Settings, Telemetry, TelemetryItem,
 };
 
 /// Segment checkpoints use an upsert instead of delete-and-reinsert so quiet
@@ -437,6 +437,19 @@ fn migrate(conn: &Connection) -> Result<(), String> {
             ensure_column(conn, "queue", column, declaration)?;
         }
         conn.pragma_update(None, "user_version", 11_i64)
+            .map_err(|error| format!("cannot record database schema version: {error}"))?;
+    }
+
+    if current < 12 {
+        // Keyset pagination walks (completed_at DESC, id DESC); the single
+        // column index cannot resolve the id tie-breaker.
+        conn.execute_batch(
+            "DROP INDEX IF EXISTS history_completed_idx;
+             CREATE INDEX IF NOT EXISTS history_completed_id_idx
+                 ON history(completed_at DESC, id DESC);",
+        )
+        .map_err(|error| format!("cannot create history pagination index: {error}"))?;
+        conn.pragma_update(None, "user_version", 12_i64)
             .map_err(|error| format!("cannot record database schema version: {error}"))?;
     }
 
@@ -1750,44 +1763,57 @@ impl Db {
         Ok(())
     }
 
-    pub fn list_history(&self) -> Result<Vec<HistoryItem>, String> {
-        let conn = self.lock()?;
-        let mut statement = conn
-            .prepare(
-                "SELECT id, url, title, extractor, video_id, file_path, completed_at, thumbnail_url
-                 FROM history ORDER BY completed_at DESC, id DESC",
-            )
-            .map_err(|error| format!("cannot prepare history query: {error}"))?;
-        let rows = statement
-            .query_map([], map_history)
-            .map_err(|error| format!("cannot read history: {error}"))?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|error| format!("cannot map history: {error}"))
-    }
-
-    pub fn search_history(&self, query: &str) -> Result<Vec<HistoryItem>, String> {
+    /// One page of history ordered by `(completed_at DESC, id DESC)`. The
+    /// optional cursor is the last row of the previous page; `next_cursor` is
+    /// `None` once the last page is reached. The search filter matches the
+    /// same columns as the old unpaginated search.
+    pub fn history_page(
+        &self,
+        query: &str,
+        cursor: Option<(i64, i64)>,
+        limit: usize,
+    ) -> Result<HistoryPage, String> {
+        let limit = limit.clamp(1, 500);
         let needle = query.trim();
-        if needle.is_empty() {
-            return self.list_history();
-        }
+        let (cursor_at, cursor_id) = match cursor {
+            Some((completed_at, id)) => (Some(completed_at), Some(id)),
+            None => (None, None),
+        };
         let conn = self.lock()?;
         let mut statement = conn
             .prepare(
                 "SELECT id, url, title, extractor, video_id, file_path, completed_at, thumbnail_url
                  FROM history
-                 WHERE instr(lower(title), lower(?1)) > 0
-                    OR instr(lower(url), lower(?1)) > 0
-                    OR instr(lower(extractor), lower(?1)) > 0
-                    OR instr(lower(video_id), lower(?1)) > 0
-                    OR instr(lower(file_path), lower(?1)) > 0
-                 ORDER BY completed_at DESC, id DESC",
+                 WHERE (?1 = ''
+                        OR instr(lower(title), lower(?1)) > 0
+                        OR instr(lower(url), lower(?1)) > 0
+                        OR instr(lower(extractor), lower(?1)) > 0
+                        OR instr(lower(video_id), lower(?1)) > 0
+                        OR instr(lower(file_path), lower(?1)) > 0)
+                   AND (?2 IS NULL
+                        OR completed_at < ?2
+                        OR (completed_at = ?2 AND id < ?3))
+                 ORDER BY completed_at DESC, id DESC
+                 LIMIT ?4",
             )
-            .map_err(|error| format!("cannot prepare history search: {error}"))?;
+            .map_err(|error| format!("cannot prepare history page: {error}"))?;
+        let fetch = (limit + 1) as i64;
         let rows = statement
-            .query_map(params![needle], map_history)
-            .map_err(|error| format!("cannot search history: {error}"))?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|error| format!("cannot map history search: {error}"))
+            .query_map(params![needle, cursor_at, cursor_id, fetch], map_history)
+            .map_err(|error| format!("cannot read history page: {error}"))?;
+        let mut items = rows
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| format!("cannot map history page: {error}"))?;
+        let next_cursor = if items.len() > limit {
+            items.truncate(limit);
+            items.last().map(|last| HistoryCursor {
+                completed_at: last.completed_at,
+                id: last.id,
+            })
+        } else {
+            None
+        };
+        Ok(HistoryPage { items, next_cursor })
     }
 
     pub fn get_history(&self, id: i64) -> Result<Option<HistoryItem>, String> {
@@ -2213,7 +2239,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_reaches_v11_and_adds_columns() {
+    fn migration_reaches_v12_and_adds_columns() {
         let db = Db::in_memory().unwrap();
         db.init("/tmp/zylra-downloads").unwrap();
         let version: i64 = db
@@ -2222,8 +2248,26 @@ mod tests {
             .unwrap()
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 11);
+        assert_eq!(version, 12);
         let guard = db.conn.lock().unwrap();
+        let index: i64 = guard
+            .query_row(
+                "SELECT count(*) FROM sqlite_master
+                 WHERE type = 'index' AND name = 'history_completed_id_idx'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(index, 1);
+        let legacy_index: i64 = guard
+            .query_row(
+                "SELECT count(*) FROM sqlite_master
+                 WHERE type = 'index' AND name = 'history_completed_idx'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(legacy_index, 0);
         assert!(column_exists(&guard, "history", "thumbnail_url").unwrap());
         assert!(column_exists(&guard, "queue", "engine").unwrap());
         assert!(column_exists(&guard, "queue", "video_format_id").unwrap());
@@ -2259,11 +2303,17 @@ mod tests {
         db.init("/tmp/zylra-downloads").unwrap();
         let item = sample_item("https://example.com/legacy");
         let id = db.insert_queue(&item).unwrap();
+        let legacy_row = db.get_queue_row(id).unwrap().unwrap();
+        db.insert_history(id, &legacy_row).unwrap();
         {
             let guard = db.conn.lock().unwrap();
             // Recreate the exact 0.6.3 schema: no last_modified column yet.
             guard
-                .execute_batch("ALTER TABLE queue DROP COLUMN last_modified;")
+                .execute_batch(
+                    "ALTER TABLE queue DROP COLUMN last_modified;
+                     DROP INDEX IF EXISTS history_completed_id_idx;
+                     CREATE INDEX history_completed_idx ON history(completed_at DESC);",
+                )
                 .unwrap();
             guard.pragma_update(None, "user_version", 10_i64).unwrap();
             migrate(&guard).unwrap();
@@ -2271,8 +2321,11 @@ mod tests {
             let version: i64 = guard
                 .pragma_query_value(None, "user_version", |row| row.get(0))
                 .unwrap();
-            assert_eq!(version, 11);
+            assert_eq!(version, 12);
         }
+        let history = db.history_page("", None, 100).unwrap();
+        assert_eq!(history.items.len(), 1);
+        assert_eq!(history.items[0].url, "https://example.com/legacy");
         let row = db.get_queue_row(id).unwrap().unwrap();
         assert_eq!(row.url, "https://example.com/legacy");
         assert_eq!(row.last_modified, "");
@@ -2337,7 +2390,7 @@ mod tests {
             let version: i64 = guard
                 .pragma_query_value(None, "user_version", |row| row.get(0))
                 .unwrap();
-            assert_eq!(version, 11);
+            assert_eq!(version, 12);
             guard
                 .execute("UPDATE settings SET theme = 'dark' WHERE id = 1", [])
                 .unwrap();
@@ -2373,9 +2426,22 @@ mod tests {
                 .as_deref(),
             Some("Example")
         );
-        assert_eq!(db.search_history("EXAMPLE").unwrap().len(), 1);
-        assert_eq!(db.search_history("example.com").unwrap().len(), 1);
-        assert!(db.search_history("no-such-title").unwrap().is_empty());
+        assert_eq!(
+            db.history_page("EXAMPLE", None, 100).unwrap().items.len(),
+            1
+        );
+        assert_eq!(
+            db.history_page("example.com", None, 100)
+                .unwrap()
+                .items
+                .len(),
+            1
+        );
+        assert!(db
+            .history_page("no-such-title", None, 100)
+            .unwrap()
+            .items
+            .is_empty());
     }
 
     #[test]
@@ -2495,7 +2561,7 @@ mod tests {
 
         db.insert_history(id1, &db.get_queue_row(id1).unwrap().unwrap())
             .unwrap();
-        let list = db.list_history().unwrap();
+        let list = db.history_page("", None, 100).unwrap().items;
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].thumbnail_url, "https://img/1.jpg");
         let hist_id = list[0].id;
@@ -2513,6 +2579,90 @@ mod tests {
         assert!(db.get_history(hist_id).unwrap().is_some());
         assert!(db.delete_history(hist_id).unwrap());
         assert!(db.get_history(hist_id).unwrap().is_none());
+    }
+
+    #[test]
+    fn history_page_walks_cursor_without_duplicates_and_filters() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        let timestamps = [100_i64, 100, 90, 90, 80];
+        for (index, _completed_at) in timestamps.into_iter().enumerate() {
+            let mut item = sample_item(&format!("https://example.com/page/{index}"));
+            item.title = format!("Entry {index}");
+            item.extractor.clear();
+            item.video_id.clear();
+            let id = db.insert_queue(&item).unwrap();
+            let row = db.get_queue_row(id).unwrap().unwrap();
+            db.insert_history(id, &row).unwrap();
+        }
+        {
+            let guard = db.conn.lock().unwrap();
+            for (index, completed_at) in timestamps.into_iter().enumerate() {
+                guard
+                    .execute(
+                        "UPDATE history SET completed_at = ?2 WHERE url = ?1",
+                        params![format!("https://example.com/page/{index}"), completed_at],
+                    )
+                    .unwrap();
+            }
+        }
+        let mut seen: Vec<i64> = Vec::new();
+        let mut cursor: Option<(i64, i64)> = None;
+        let mut pages = 0;
+        loop {
+            let page = db.history_page("", cursor, 2).unwrap();
+            pages += 1;
+            for item in &page.items {
+                assert!(
+                    !seen.contains(&item.id),
+                    "duplicate history id across pages"
+                );
+                seen.push(item.id);
+            }
+            match page.next_cursor {
+                Some(next) => cursor = Some((next.completed_at, next.id)),
+                None => break,
+            }
+            assert!(pages < 10, "pagination did not terminate");
+        }
+        assert_eq!(pages, 3);
+        assert_eq!(seen.len(), 5);
+        let first_page = db.history_page("", None, 2).unwrap();
+        assert_eq!(first_page.items.len(), 2);
+        assert_eq!(first_page.items[0].completed_at, 100);
+        assert!(first_page.items[0].id > first_page.items[1].id);
+        assert_eq!(first_page.next_cursor.as_ref().unwrap().completed_at, 100);
+        let second_page = db
+            .history_page(
+                "",
+                first_page.next_cursor.map(|c| (c.completed_at, c.id)),
+                2,
+            )
+            .unwrap();
+        assert_eq!(second_page.items.len(), 2);
+        assert_eq!(second_page.items[0].completed_at, 90);
+        assert!(second_page.items[0].id > second_page.items[1].id);
+        let last_page = db
+            .history_page(
+                "",
+                second_page.next_cursor.map(|c| (c.completed_at, c.id)),
+                2,
+            )
+            .unwrap();
+        assert_eq!(last_page.items.len(), 1);
+        assert_eq!(last_page.items[0].completed_at, 80);
+        assert!(last_page.next_cursor.is_none());
+
+        let filtered = db.history_page("entry 3", None, 100).unwrap();
+        assert_eq!(filtered.items.len(), 1);
+        assert_eq!(filtered.items[0].title, "Entry 3");
+        assert!(filtered.next_cursor.is_none());
+        let url_match = db.history_page("page/4", None, 100).unwrap();
+        assert_eq!(url_match.items.len(), 1);
+        assert_eq!(url_match.items[0].title, "Entry 4");
+        let filtered_page = db.history_page("entry", None, 2).unwrap();
+        assert_eq!(filtered_page.items.len(), 2);
+        assert!(filtered_page.next_cursor.is_some());
     }
 
     #[test]
@@ -2582,7 +2732,7 @@ mod tests {
             "data:image/jpeg;base64,%%%not-base64%%%"
         );
 
-        let history = db.list_history().unwrap();
+        let history = db.history_page("", None, 100).unwrap().items;
         let legacy_history = history
             .iter()
             .find(|entry| entry.title == "Legacy Frame")

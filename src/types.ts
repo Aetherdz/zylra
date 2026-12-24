@@ -246,6 +246,17 @@ export interface HistoryItem {
   thumbnailUrl: string;
 }
 
+/** Keyset cursor for history pagination: the last row of the previous page. */
+export interface HistoryCursor {
+  completedAt: number;
+  id: number;
+}
+
+export interface HistoryPage {
+  items: HistoryItem[];
+  nextCursor: HistoryCursor | null;
+}
+
 export interface ToolInfo {
   name: string;
   found: boolean;
