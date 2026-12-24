@@ -73,6 +73,11 @@ browser ignores it, Zylra stages the extension folder for a one-time **Load unpa
 Manual install, Firefox and managed-fleet scripts: [`extension/README.md`](extension/README.md)
 and [`policy/README.md`](policy/README.md).
 
+Browser capture is opt-in: enabling it asks for the optional downloads, cookies and host
+permissions, passes the browser's Referer, User-Agent and cookies to the engine (in memory only)
+so signed-in or referer-checked links work, and leaves the browser download untouched unless
+the app confirms it accepted the job.
+
 ## Screenshots
 
 | Downloads — dark | Downloads — Arabic, RTL |
@@ -166,7 +171,10 @@ Store the private key in the `TAURI_SIGNING_PRIVATE_KEY` repository secret for G
 - Processes are spawned with an argument array and no shell string; URLs go after `--`.
 - Non-HTTP(S) URLs are rejected; deep links and every user input are validated in Rust.
 - The extension never makes HTTP requests. It reaches the app through a per-user socket or named
-  pipe with a `0600` token, and requests no cookies, tab access or `<all_urls>` permission.
+  pipe with a `0600` token. It asks for no cookies, tab access or `<all_urls>` permission unless
+  you explicitly enable browser capture; those permissions are optional and requested only at
+  that moment. Capture cookies stay in app memory for the job, are stripped on cross-origin
+  redirects, and are never written to the database or logs.
 - Archive passwords are used only for the current add request and are never stored in the queue.
   Existing files are never overwritten; split archives are verified before publication.
 - The Tauri capability grants only the window, dialog, opener, notification, process and updater

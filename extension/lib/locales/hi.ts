@@ -101,6 +101,29 @@ export const hi: Record<ExtensionTranslationKey, string> = {
   duration: "अवधि",
   playlistItems: "{count} आइटम",
   unknownExtractor: "यह साइट",
+  captureSection: "ब्राउज़र डाउनलोड कैप्चर",
+  captureEnabled: "ब्राउज़र डाउनलोड कैप्चर करें",
+  captureEnabledHint:
+    "सक्षम करने पर «डाउनलोड», «कुकीज़» और वेबसाइट एक्सेस की अनुमतियाँ माँगता है। Zylra केवल स्वीकार किए गए डाउनलोड को ही रद्द करता है; अन्यथा ब्राउज़र सामान्य रूप से डाउनलोड जारी रखता है।",
+  capturePaused: "कैप्चर रोकें",
+  capturePausedHint:
+    "अस्थायी रूप से ब्राउज़र डाउनलोड को Zylra के बिना चलने दें। रोक हटाने पर कैप्चर फिर शुरू होगा।",
+  captureMinSize: "न्यूनतम फ़ाइल आकार (MB)",
+  captureMinSizeHint:
+    "इस आकार से छोटे ब्राउज़र डाउनलोड छोड़ें। सीमा बंद करने के लिए 0 दर्ज करें।",
+  captureExclusions: "बाहर रखी गई साइटें",
+  captureExclusionsHint:
+    "प्रति पंक्ति एक पैटर्न: डोमेन, वाइल्डकार्ड डोमेन, URL उपसर्ग या फ़ाइल प्रकार, जैसे example.com, *.example.org/private या *.iso।",
+  captureExclusionsPlaceholder: "example.com\n*.example.org/private\n*.iso",
+  capturePermissionDenied: "अनुमतियाँ नहीं मिलीं। ब्राउज़र कैप्चर बंद रहेगा।",
+  capturePermissionMissing:
+    "कैप्चर सक्षम है पर कुछ अनुमतियाँ नहीं हैं। उन्हें देने के लिए इसे बंद कर फिर से चालू करें।",
+  captureToggleOn: "ब्राउज़र कैप्चर चालू है — रोकने के लिए दबाएँ",
+  captureTogglePaused: "ब्राउज़र कैप्चर रुका है — फिर से शुरू करने के लिए दबाएँ",
+  captureToggleOff: "ब्राउज़र कैप्चर बंद है — सेटअप के लिए दबाएँ",
+  captureAuthTitle: "Zylra यह डाउनलोड कैप्चर नहीं कर सका",
+  captureAuthBody:
+    "यह लिंक वेब पेज लौटाया या साइन-इन की माँग करता है। साइट पर साइन इन करें और फिर कोशिश करें, या ब्राउज़र को सामान्य रूप से डाउनलोड करने दें।",
   "error.backend.unavailable":
     "Zylra बैकएंड उपलब्ध नहीं है। डेस्कटॉप ऐप खोलें और दोबारा कोशिश करें।",
   "error.tool.ytdlp_missing": "yt-dlp नहीं मिला। इसे Zylra में सेटिंग्स → मीडिया टूल्स से इंस्टॉल करें।",

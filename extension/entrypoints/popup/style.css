@@ -189,6 +189,20 @@ body::-webkit-scrollbar-thumb {
   cursor: default;
 }
 
+.ghost[data-state="on"],
+.ghost[data-state="on"]:hover {
+  color: var(--ok);
+}
+
+.ghost[data-state="paused"],
+.ghost[data-state="paused"]:hover {
+  color: var(--warn);
+}
+
+.ghost[data-state="off"] {
+  opacity: 0.55;
+}
+
 .ghost svg {
   width: 16px;
   height: 16px;

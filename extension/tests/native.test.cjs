@@ -25,6 +25,8 @@ const {
   BRIDGE_HINTS,
   classifyHostError,
   BRIDGE_DID_NOT_ANSWER,
+  capture,
+  native,
 } = nativeLib;
 
 function makePort({ onPost } = {}) {
@@ -307,7 +309,7 @@ test('passive: readyPassive sends hello with passive:true and reports appRunning
   const hellos = port.posted.filter((msg) => msg.type === 'hello');
   assert.equal(hellos.length, 1);
   assert.equal(hellos[0].payload.passive, true);
-  assert.equal(hellos[0].payload.protocol, 1);
+  assert.equal(hellos[0].payload.protocol, 2);
   assert.equal(client.appRunning, false);
   assert.equal(client.appStarting, false);
   assert.equal(client.connected, true);
@@ -514,4 +516,308 @@ test('Imp 5: drop() during a passive->active chain rejects the active caller', a
   assert.equal(await passiveResult, 'rejected');
   assert.equal(await activeResult, 'rejected');
   assert.equal(first.disconnected, true);
+});
+
+test('protocol: ack {min:1,max:2} negotiates 2 and keeps envelope v 1', async () => {
+  let connects = 0;
+  const port = makePort({
+    onPost(msg, p) {
+      if (msg.type === 'hello') respond(p, msg, helloAck({ protocol: { min: 1, max: 2 } }));
+    },
+  });
+  runtime.connectNative = () => {
+    connects += 1;
+    return port;
+  };
+  const client = new NativeClient();
+  assert.equal(client.protocolVersion, 1);
+  await client.ready();
+  const hellos = port.posted.filter((msg) => msg.type === 'hello');
+  assert.equal(connects, 1);
+  assert.equal(hellos.length, 1);
+  assert.equal(hellos[0].v, 1);
+  assert.equal(hellos[0].payload.protocol, 2);
+  assert.equal(client.protocolVersion, 2);
+  assert.equal(client.appRunning, true);
+});
+
+test('protocol: ack {min:1,max:1} negotiates 1 without retrying hello', async () => {
+  let connects = 0;
+  const port = makePort({
+    onPost(msg, p) {
+      if (msg.type === 'hello') respond(p, msg, helloAck({ protocol: { min: 1, max: 1 } }));
+    },
+  });
+  runtime.connectNative = () => {
+    connects += 1;
+    return port;
+  };
+  const client = new NativeClient();
+  await client.ready();
+  assert.equal(connects, 1);
+  assert.equal(port.posted.filter((msg) => msg.type === 'hello').length, 1);
+  assert.equal(client.protocolVersion, 1);
+});
+
+test('protocol: invalid or too-new ack falls back to 1', async () => {
+  const cases = [
+    undefined,
+    null,
+    {},
+    { min: 1 },
+    { min: '1', max: 2 },
+    { min: 3, max: 3 },
+    { min: 2, max: 1 },
+  ];
+  for (const protocol of cases) {
+    const ack = helloAck();
+    delete ack.protocol;
+    if (protocol !== undefined) ack.protocol = protocol;
+    const port = makePort({
+      onPost(msg, p) {
+        if (msg.type === 'hello') respond(p, msg, ack);
+      },
+    });
+    runtime.connectNative = () => port;
+    const client = new NativeClient();
+    await client.ready();
+    assert.equal(client.protocolVersion, 1, JSON.stringify(protocol));
+  }
+});
+
+test('protocol: PROTOCOL_UNSUPPORTED falls back to protocol 1 on the same port (active)', async () => {
+  let connects = 0;
+  const hellos = [];
+  const port = makePort({
+    onPost(msg, p) {
+      if (msg.type !== 'hello') return;
+      hellos.push(msg);
+      if (msg.payload.protocol === 2) {
+        p.emit({
+          v: 1,
+          type: 'error',
+          id: msg.id,
+          payload: { code: 'PROTOCOL_UNSUPPORTED', message: 'protocol 2 is not supported' },
+        });
+      } else {
+        respond(p, msg, helloAck({ protocol: { min: 1, max: 1 } }));
+      }
+    },
+  });
+  runtime.connectNative = () => {
+    connects += 1;
+    return port;
+  };
+  const client = new NativeClient();
+  await client.ready();
+  assert.equal(connects, 1);
+  assert.equal(hellos.length, 2);
+  assert.equal(hellos[0].v, 1);
+  assert.equal(hellos[0].payload.protocol, 2);
+  assert.equal(hellos[1].payload.protocol, 1);
+  assert.equal('passive' in hellos[1].payload, false);
+  assert.equal(client.protocolVersion, 1);
+  assert.equal(client.appRunning, true);
+});
+
+test('protocol: PROTOCOL_UNSUPPORTED fallback also works for passive and rehandshake', async () => {
+  let connects = 0;
+  const hellos = [];
+  const port = makePort({
+    onPost(msg, p) {
+      if (msg.type !== 'hello') return;
+      hellos.push(msg);
+      if (msg.payload.protocol === 2) {
+        p.emit({
+          v: 1,
+          type: 'error',
+          id: msg.id,
+          payload: { code: 'PROTOCOL_UNSUPPORTED', message: 'protocol 2 is not supported' },
+        });
+      } else {
+        respond(p, msg, helloAck({ protocol: { min: 1, max: 1 } }));
+      }
+    },
+  });
+  runtime.connectNative = () => {
+    connects += 1;
+    return port;
+  };
+  const client = new NativeClient();
+  await client.readyPassive();
+  assert.equal(connects, 1);
+  assert.equal(hellos.length, 2);
+  assert.ok(hellos.every((msg) => msg.payload.passive === true));
+  assert.equal(hellos[1].payload.protocol, 1);
+  assert.equal(client.protocolVersion, 1);
+
+  // appClosed clears hello/protocol; the next passive handshake falls back again.
+  port.emit({ v: 1, type: 'appClosed', payload: {} });
+  assert.equal(client.protocolVersion, 1);
+  await client.readyPassive();
+  assert.equal(connects, 1);
+  assert.equal(hellos.length, 4);
+  assert.equal(hellos[2].payload.protocol, 2);
+  assert.equal(hellos[3].payload.protocol, 1);
+  assert.equal(client.protocolVersion, 1);
+});
+
+test('protocol: retry failure with PROTOCOL_UNSUPPORTED propagates once', async () => {
+  let connects = 0;
+  const hellos = [];
+  const port = makePort({
+    onPost(msg, p) {
+      if (msg.type !== 'hello') return;
+      hellos.push(msg);
+      p.emit({
+        v: 1,
+        type: 'error',
+        id: msg.id,
+        payload: { code: 'PROTOCOL_UNSUPPORTED', message: 'unsupported' },
+      });
+    },
+  });
+  runtime.connectNative = () => {
+    connects += 1;
+    return port;
+  };
+  const client = new NativeClient();
+  await assert.rejects(() => client.ready(), (error) => {
+    assert.equal(error.code, 'PROTOCOL_UNSUPPORTED');
+    return true;
+  });
+  assert.equal(connects, 1);
+  assert.equal(hellos.length, 2);
+  assert.equal(client.protocolVersion, 1);
+});
+
+test('protocol: drop and disconnect reset protocolVersion to 1', async () => {
+  let connects = 0;
+  const port = makePort({
+    onPost(msg, p) {
+      if (msg.type === 'hello') respond(p, msg, helloAck({ protocol: { min: 1, max: 2 } }));
+    },
+  });
+  runtime.connectNative = () => {
+    connects += 1;
+    return port;
+  };
+  const client = new NativeClient();
+  await client.ready();
+  assert.equal(client.protocolVersion, 2);
+  client.drop();
+  assert.equal(client.protocolVersion, 1);
+  await client.ready();
+  assert.equal(client.protocolVersion, 2);
+  runtime.lastError = { message: 'Native host has exited.' };
+  port.fireDisconnect();
+  runtime.lastError = undefined;
+  assert.equal(client.protocolVersion, 1);
+});
+
+test('requestPassive: rejects when app is not running, otherwise sends without active hello', async () => {
+  let running = false;
+  let connects = 0;
+  const port = makePort({
+    onPost(msg, p) {
+      if (msg.type === 'hello') {
+        respond(
+          p,
+          msg,
+          helloAck({
+            protocol: { min: 1, max: 2 },
+            appRunning: running,
+            appVersion: running ? '0.5.4' : '',
+          }),
+        );
+      } else if (msg.type === 'listJobs') {
+        respond(p, msg, { jobs: [] });
+      }
+    },
+  });
+  runtime.connectNative = () => {
+    connects += 1;
+    return port;
+  };
+  const client = new NativeClient();
+  await assert.rejects(() => client.requestPassive('listJobs'), (error) => {
+    assert.ok(error instanceof AppUnavailableError);
+    assert.equal(error.message, 'the desktop app is not running');
+    return true;
+  });
+  assert.equal(client.protocolVersion, 2);
+
+  running = true;
+  const result = await client.requestPassive('listJobs');
+  assert.deepEqual(result, { jobs: [] });
+  assert.equal(connects, 1);
+  const hellos = port.posted.filter((msg) => msg.type === 'hello');
+  assert.equal(hellos.length, 2);
+  assert.equal(hellos[1].payload.passive, true);
+  const jobs = port.posted.filter((msg) => msg.type === 'listJobs');
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0].v, 1);
+});
+
+test('capture: rejects when the app is not running', async () => {
+  native.drop();
+  const port = makePort({
+    onPost(msg, p) {
+      if (msg.type === 'hello') {
+        respond(p, msg, helloAck({ appRunning: false, appStarting: false, appVersion: '' }));
+      }
+    },
+  });
+  runtime.connectNative = () => port;
+  await assert.rejects(() => capture({ url: 'https://example.com/file.zip' }), (error) => {
+    assert.ok(error instanceof AppUnavailableError);
+    assert.equal(error.message, 'the desktop app is not running');
+    return true;
+  });
+  assert.equal(port.posted.filter((msg) => msg.type === 'capture').length, 0);
+  native.drop();
+});
+
+test('capture: rejects with a newer-app message when negotiated protocol < 2', async () => {
+  native.drop();
+  const port = makePort({
+    onPost(msg, p) {
+      if (msg.type === 'hello') respond(p, msg, helloAck({ protocol: { min: 1, max: 1 } }));
+    },
+  });
+  runtime.connectNative = () => port;
+  await assert.rejects(() => capture({ url: 'https://example.com/file.zip' }), (error) => {
+    assert.ok(error instanceof AppUnavailableError);
+    assert.equal(error.message, 'browser capture needs a newer Zylra app');
+    return true;
+  });
+  assert.equal(native.protocolVersion, 1);
+  assert.equal(port.posted.filter((msg) => msg.type === 'capture').length, 0);
+  native.drop();
+});
+
+test('capture: sends the request on protocol 2 and returns the result', async () => {
+  native.drop();
+  const resultPayload = { captured: true, jobId: 42, fileName: 'file.zip', sizeBytes: 5000000 };
+  const port = makePort({
+    onPost(msg, p) {
+      if (msg.type === 'hello') respond(p, msg, helloAck({ protocol: { min: 1, max: 2 } }));
+      else if (msg.type === 'capture') respond(p, msg, resultPayload);
+    },
+  });
+  runtime.connectNative = () => port;
+  const request = {
+    url: 'https://example.com/file.zip',
+    referrer: 'https://example.com/',
+    cookie: 'sid=abc',
+    minSizeBytes: 1048576,
+  };
+  const result = await capture(request);
+  assert.deepEqual(result, resultPayload);
+  const captures = port.posted.filter((msg) => msg.type === 'capture');
+  assert.equal(captures.length, 1);
+  assert.equal(captures[0].v, 1);
+  assert.deepEqual(captures[0].payload, request);
+  assert.equal(native.protocolVersion, 2);
+  native.drop();
 });

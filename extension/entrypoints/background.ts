@@ -1,11 +1,19 @@
 import { defineBackground } from 'wxt/utils/define-background';
-import { browser } from 'wxt/browser';
+import { browser, type Browser } from 'wxt/browser';
 import { errorText, t, initI18n } from '../lib/i18n';
 import { getSettings } from '../lib/settings';
+import {
+  buildCaptureRequest,
+  captureDecision,
+  minSizeBytes,
+  normalizeMinSizeMb,
+  type CookieLike,
+} from '../lib/capture';
 import { isDownloadableUrl, pickUrl } from '../lib/download';
 import { createAutoConnect } from '../lib/autoconnect';
 import {
   AppUnavailableError,
+  capture,
   HostForbiddenError,
   HostMissingError,
   ProtocolTimeoutError,
@@ -38,6 +46,7 @@ const RECENT_KEY = 'recent';
 const RECENT_LIMIT = 8;
 const STATUS_KEY = 'status';
 const AUTOCONNECT_ALARM = 'zylra-autoconnect';
+const CAPTURE_AUTH_NOTIFICATION_ID = 'zylra-capture-auth';
 /** Fast enough to notice the app, sparse enough not to spawn the host constantly. */
 const AUTOCONNECT_PERIOD_MINUTES = 1;
 
@@ -76,6 +85,103 @@ async function notify(title: string, message: string) {
     });
   } catch {
     // Notifications are optional; never fail a job because of them.
+  }
+}
+
+/** Fixed id replaces an earlier auth notice instead of stacking duplicates. */
+async function notifyCaptureAuth() {
+  try {
+    await initI18n();
+    await browser.notifications.create(CAPTURE_AUTH_NOTIFICATION_ID, {
+      type: 'basic',
+      iconUrl: browser.runtime.getURL('/icon/128.png'),
+      title: t('captureAuthTitle'),
+      message: t('captureAuthBody'),
+    });
+  } catch {
+    // Notifications are optional; never fail a download because of them.
+  }
+}
+
+async function handleCapturedDownload(item: Browser.downloads.DownloadItem) {
+  try {
+    const settings = await getSettings();
+    if (!settings.captureEnabled) return;
+    const candidate = {
+      id: item.id,
+      url: item.url,
+      finalUrl: item.finalUrl,
+      mime: item.mime,
+      totalBytes: item.totalBytes,
+      fileSize: item.fileSize,
+      filename: item.filename,
+      referrer: item.referrer,
+      byExtensionId: item.byExtensionId,
+    };
+    const decision = captureDecision(candidate, settings, {
+      extensionId: browser.runtime.id,
+    });
+    if (!decision.capture || !decision.url) return;
+
+    let cookies: CookieLike[] = [];
+    try {
+      if (browser.cookies) {
+        cookies = await browser.cookies.getAll({ url: decision.url });
+      }
+    } catch {
+      // Cookies are optional; a download without them can still be captured.
+    }
+    const min = minSizeBytes(normalizeMinSizeMb(settings.captureMinSizeMb));
+    const request = buildCaptureRequest(
+      decision.url,
+      { filename: item.filename, referrer: item.referrer },
+      {
+        cookies,
+        userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : undefined,
+        minSizeBytes: min > 0 ? min : undefined,
+      },
+    );
+    let result;
+    try {
+      result = await capture(request);
+    } catch {
+      // App unavailable, older app/protocol or timeout: leave the browser download alone.
+      return;
+    }
+    if (!result.captured) {
+      if (result.reason === 'html' || result.reason === 'auth') {
+        await notifyCaptureAuth();
+      }
+      return;
+    }
+    // Only cancel the browser download once Zylra confirmed the capture.
+    try {
+      await browser.downloads.cancel(item.id);
+    } catch {
+      // The download may already have completed or been cancelled by the user.
+    }
+    try {
+      await browser.downloads.erase({ id: item.id });
+    } catch {
+      // Removing the history entry is best effort.
+    }
+  } catch {
+    // A capture failure must never break background features.
+  }
+}
+
+let captureListenerAttached = false;
+
+function attachCaptureListener() {
+  if (captureListenerAttached) return;
+  try {
+    if (!browser.downloads?.onCreated) return;
+    browser.downloads.onCreated.addListener((item) => {
+      void handleCapturedDownload(item);
+    });
+    captureListenerAttached = true;
+  } catch {
+    // The downloads API is unavailable until the optional permission is granted.
   }
 }
 
@@ -272,6 +378,15 @@ async function handleRequest(request: BackgroundRequest): Promise<unknown> {
 export default defineBackground(() => {
   void buildMenus();
   kickAutoConnect();
+  attachCaptureListener();
+
+  try {
+    browser.permissions.onAdded.addListener(() => {
+      attachCaptureListener();
+    });
+  } catch {
+    // Optional permissions are best effort.
+  }
 
   browser.runtime.onInstalled.addListener((details) => {
     void buildMenus();

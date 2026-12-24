@@ -1,6 +1,7 @@
 /** Wire protocol shared with the Zylra native host (`native-host/`). */
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_MIN = 1;
 export const HOST_NAME = 'com.zylra.bridge';
 
 export interface Envelope<T = unknown> {
@@ -94,4 +95,25 @@ export interface JobErrorEvent {
   message: string;
   code?: string;
   title: string;
+}
+
+export interface CaptureRequest {
+  url: string;
+  referrer?: string;
+  userAgent?: string;
+  cookie?: string;
+  filename?: string;
+  minSizeBytes?: number;
+}
+
+export type CaptureReason = 'html' | 'auth' | 'too_small' | 'invalid' | 'unavailable';
+
+export interface CaptureResult {
+  captured: boolean;
+  reason?: CaptureReason;
+  jobId?: number;
+  duplicate?: boolean;
+  fileName?: string;
+  sizeBytes?: number;
+  message?: string;
 }

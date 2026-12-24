@@ -2,7 +2,10 @@ import { browser } from 'wxt/browser';
 import type { Browser } from 'wxt/browser';
 import {
   HOST_NAME,
+  PROTOCOL_MIN,
   PROTOCOL_VERSION,
+  type CaptureRequest,
+  type CaptureResult,
   type Envelope,
   type HelloAck,
   type Job,
@@ -98,6 +101,22 @@ function randomId(): string {
 
 type ConnectMode = 'active' | 'passive';
 
+function negotiateProtocol(ack: HelloAck | undefined | null, offered: number): number {
+  const range = ack?.protocol;
+  if (!range || typeof range !== 'object') return 1;
+  const { min, max } = range;
+  if (
+    typeof min !== 'number' ||
+    !Number.isFinite(min) ||
+    typeof max !== 'number' ||
+    !Number.isFinite(max)
+  ) {
+    return 1;
+  }
+  if (min > offered || min > max) return 1;
+  return Math.min(offered, Math.max(PROTOCOL_MIN, max));
+}
+
 export class NativeClient {
   private port: Browser.runtime.Port | null = null;
   private connecting: Promise<void> | null = null;
@@ -106,6 +125,7 @@ export class NativeClient {
   private listeners = new Set<EventListener>();
   private lastErrorText = '';
   private hello: HelloAck | null = null;
+  private protocol = 1;
   private failureKind: HostFailure | null = null;
   private hostSeen = false;
   /** Bumped by drop() so a late open() can never clobber newer state (Imp 5). */
@@ -117,6 +137,11 @@ export class NativeClient {
 
   get helloInfo(): HelloAck | null {
     return this.hello;
+  }
+
+  /** Negotiated protocol version: 1 before hello and when the peer is v1-only. */
+  get protocolVersion(): number {
+    return this.protocol;
   }
 
   get appRunning(): boolean {
@@ -167,6 +192,7 @@ export class NativeClient {
     if (this.port !== port) return;
     this.port = null;
     this.hello = null;
+    this.protocol = 1;
     this.hostSeen = false;
     try {
       port.disconnect();
@@ -203,6 +229,7 @@ export class NativeClient {
       // D7: clear stale appRunning before anyone sees the event.
       if (envelope.type === 'appClosed' || envelope.type === 'disconnected') {
         this.hello = null;
+        this.protocol = 1;
       }
       this.emit(envelope);
     });
@@ -217,6 +244,7 @@ export class NativeClient {
       this.connecting = null;
       this.connectingMode = null;
       this.hello = null;
+      this.protocol = 1;
       this.hostSeen = false;
       this.failureKind = kind;
       this.failAll(kind === 'unknown' ? BRIDGE_DID_NOT_ANSWER : message);
@@ -240,7 +268,7 @@ export class NativeClient {
       }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       try {
-        port.postMessage({ v: PROTOCOL_VERSION, id, type, payload });
+        port.postMessage({ v: 1, id, type, payload });
       } catch (error) {
         clearTimeout(timer);
         this.pending.delete(id);
@@ -259,21 +287,35 @@ export class NativeClient {
     port: Browser.runtime.Port,
     gen: number,
     passive: boolean,
-  ): Promise<HelloAck> {
+  ): Promise<{ ack: HelloAck; protocol: number }> {
     // Active hellos omit `passive` entirely and keep the v1 behaviour: the host
     // may launch the app and report `appStarting`. Passive hellos ask the host
     // to connect only to an app that is already reachable.
-    const payload = {
+    const helloPayload = (protocol: number) => ({
       extVersion: browser.runtime.getManifest().version,
       browser: navigator.userAgent.includes('Firefox') ? 'firefox' : 'chromium',
-      protocol: PROTOCOL_VERSION,
+      protocol,
       ...(passive ? { passive: true } : {}),
-    };
-    const ack = (await this.sendOn(port, 'hello', payload, HELLO_TIMEOUT_MS)) as HelloAck;
+    });
+    let offered = PROTOCOL_VERSION;
+    let ack: HelloAck;
+    try {
+      ack = (await this.sendOn(port, 'hello', helloPayload(offered), HELLO_TIMEOUT_MS)) as HelloAck;
+    } catch (error) {
+      const code = (error as Error & { code?: string } | null)?.code;
+      if (code !== 'PROTOCOL_UNSUPPORTED' || offered <= PROTOCOL_MIN) throw error;
+      if (gen !== this.generation || this.port !== port) {
+        throw new AppUnavailableError('connection was replaced');
+      }
+      // An older native host only accepts protocol 1: retry once on the same
+      // port and record the negotiated fallback version for this handshake.
+      offered = PROTOCOL_MIN;
+      ack = (await this.sendOn(port, 'hello', helloPayload(offered), HELLO_TIMEOUT_MS)) as HelloAck;
+    }
     if (gen !== this.generation || this.port !== port) {
       throw new AppUnavailableError('connection was replaced');
     }
-    return ack;
+    return { ack, protocol: negotiateProtocol(ack, offered) };
   }
 
   /** Throws the classified error and records the host state (never returns). */
@@ -307,9 +349,10 @@ export class NativeClient {
     this.port = port;
     this.attach(port);
     try {
-      const ack = await this.handshake(port, gen, passive);
+      const { ack, protocol } = await this.handshake(port, gen, passive);
       if (gen !== this.generation || this.port !== port) return;
       this.hello = ack;
+      this.protocol = protocol;
       this.lastErrorText = '';
       this.failureKind = null;
       this.hostSeen = true;
@@ -324,6 +367,9 @@ export class NativeClient {
         }
         throw error;
       }
+      // A host that rejects both protocol 2 and the protocol 1 fallback keeps
+      // its own error code so callers can tell it apart from a dead bridge.
+      if ((error as Error & { code?: string })?.code === 'PROTOCOL_UNSUPPORTED') throw error;
       const message = error instanceof Error ? error.message : String(error);
       const kind = classifyHostError(message);
       // missing / forbidden: the host is unusable; unknown: the bridge is
@@ -340,14 +386,16 @@ export class NativeClient {
     if (!port) return;
     const gen = this.generation;
     try {
-      const ack = await this.handshake(port, gen, passive);
+      const { ack, protocol } = await this.handshake(port, gen, passive);
       if (gen !== this.generation || this.port !== port) return;
       this.hello = ack;
+      this.protocol = protocol;
       this.lastErrorText = '';
       this.failureKind = null;
       this.hostSeen = true;
     } catch (error) {
       if (gen !== this.generation || this.port !== port) throw error;
+      if ((error as Error & { code?: string })?.code === 'PROTOCOL_UNSUPPORTED') throw error;
       const message = error instanceof Error ? error.message : String(error);
       const kind = classifyHostError(message);
       if (kind === 'missing' || kind === 'forbidden') this.clearPort(port);
@@ -417,11 +465,19 @@ export class NativeClient {
     return (await this.send(type, payload, timeoutMs)) as T;
   }
 
+  /** Passive request: never launches the app, only talks to a running one. */
+  async requestPassive<T>(type: string, payload?: unknown, timeoutMs = 15000): Promise<T> {
+    await this.readyPassive();
+    if (!this.appRunning) throw new AppUnavailableError('the desktop app is not running');
+    return (await this.send(type, payload, timeoutMs)) as T;
+  }
+
   drop() {
     this.generation += 1;
     const port = this.port;
     this.port = null;
     this.hello = null;
+    this.protocol = 1;
     this.connecting = null;
     this.connectingMode = null;
     this.lastErrorText = '';
@@ -465,6 +521,16 @@ export async function revealFile(jobId: number): Promise<void> {
 
 export async function openApp(): Promise<void> {
   await native.request('openApp', undefined, 15000);
+}
+
+/** Browser-initiated capture of a completed download (protocol v2 only). */
+export async function capture(request: CaptureRequest): Promise<CaptureResult> {
+  await native.readyPassive();
+  if (!native.appRunning) throw new AppUnavailableError('the desktop app is not running');
+  if (native.protocolVersion < 2) {
+    throw new AppUnavailableError('browser capture needs a newer Zylra app');
+  }
+  return (await native.requestPassive<CaptureResult>('capture', request, 25000));
 }
 
 export type { Job, JobDoneEvent, JobErrorEvent, ProbeResult };

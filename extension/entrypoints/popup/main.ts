@@ -1,6 +1,6 @@
 import { browser } from 'wxt/browser';
 import { applyDirection, errorText, initI18n, t } from '../../lib/i18n';
-import { PRESET_OPTIONS, getSettings, isPreset } from '../../lib/settings';
+import { PRESET_OPTIONS, getSettings, isPreset, saveSettings } from '../../lib/settings';
 import { isDownloadableUrl, resolveChoice } from '../../lib/download';
 import { humanBytes, humanDuration, shortError } from '../../lib/format';
 import type {
@@ -57,6 +57,7 @@ const dom = {
   recentSection: el<HTMLElement>('recent-section'),
   recent: el<HTMLUListElement>('recent'),
   recentHeading: el<HTMLElement>('recent-heading'),
+  capture: el<HTMLButtonElement>('btn-capture'),
   settings: el<HTMLButtonElement>('btn-settings'),
   openApp: el<HTMLButtonElement>('btn-open-app'),
   foot: el<HTMLElement>('foot-text'),
@@ -383,6 +384,27 @@ function applyStaticText() {
   }
   const label = dom.playlistField.querySelector('.label');
   if (label) label.textContent = t('playlist');
+}
+
+function applyCaptureState(enabled: boolean, paused: boolean) {
+  const state = !enabled ? 'off' : paused ? 'paused' : 'on';
+  const label = !enabled
+    ? t('captureToggleOff')
+    : paused
+      ? t('captureTogglePaused')
+      : t('captureToggleOn');
+  dom.capture.dataset.state = state;
+  dom.capture.title = label;
+  dom.capture.setAttribute('aria-label', label);
+}
+
+async function refreshCaptureState() {
+  try {
+    const settings = await getSettings();
+    applyCaptureState(settings.captureEnabled, settings.capturePaused);
+  } catch {
+    // Storage is optional; keep the previous button state.
+  }
 }
 
 function formatLabel(format: ProbeFormat): string {
@@ -831,6 +853,26 @@ async function init() {
   );
   if (playlistInput) playlistInput.checked = true;
 
+  void refreshCaptureState();
+  browser.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.settings) void refreshCaptureState();
+  });
+  window.addEventListener('online', () => void refreshCaptureState());
+
+  dom.capture.addEventListener('click', async () => {
+    const settings = await getSettings();
+    if (!settings.captureEnabled) {
+      void browser.runtime.openOptionsPage();
+      return;
+    }
+    const nextPaused = !settings.capturePaused;
+    applyCaptureState(true, nextPaused);
+    try {
+      await saveSettings({ capturePaused: nextPaused });
+    } catch {
+      void refreshCaptureState();
+    }
+  });
   dom.settings.addEventListener('click', () => {
     void browser.runtime.openOptionsPage();
   });

@@ -1,4 +1,5 @@
 import { defineConfig } from 'wxt';
+import type { Browser } from 'wxt/browser';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -29,6 +30,22 @@ export default defineConfig({
       'notifications',
       'alarms',
     ],
+    // Capture permissions are optional and requested only when the user enables
+    // browser capture. Firefox < 128 does not support optional_host_permissions,
+    // so host match patterns live in optional_permissions there.
+    ...(browser === 'firefox'
+      ? {
+          optional_permissions: [
+            'downloads',
+            'cookies',
+            'http://*/*',
+            'https://*/*',
+          ] as Browser.runtime.ManifestOptionalPermission[],
+        }
+      : {
+          optional_permissions: ['downloads', 'cookies'],
+          optional_host_permissions: ['http://*/*', 'https://*/*'],
+        }),
     action: {
       default_title: '__MSG_actionTitle__',
     },

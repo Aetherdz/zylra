@@ -42,7 +42,7 @@ const MAX_TO_BROWSER: usize = 1024 * 1024;
 const MAX_APP_FRAME: usize = 4 * 1024 * 1024;
 
 const PROTOCOL_MIN: u32 = 1;
-const PROTOCOL_MAX: u32 = 1;
+const PROTOCOL_MAX: u32 = 2;
 
 const HOST_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// How long a cold app start may take before the host gives up.
@@ -60,6 +60,7 @@ const RELAUNCH_COOLDOWN: Duration = Duration::from_secs(20);
 const HELLO_DEADLINE: Duration = Duration::from_secs(3);
 const PROBE_DEADLINE: Duration = Duration::from_secs(20);
 const ENQUEUE_DEADLINE: Duration = Duration::from_secs(20);
+const CAPTURE_DEADLINE: Duration = Duration::from_secs(20);
 const SHORT_JOB_DEADLINE: Duration = Duration::from_secs(12);
 /// Bounded FIFO queue between the stdin reader and the single job worker (Imp 4).
 const QUEUE_CAPACITY: usize = 64;
@@ -720,6 +721,7 @@ fn deadline_for(kind: &str) -> Duration {
     match kind {
         "probe" => PROBE_DEADLINE,
         "enqueue" => ENQUEUE_DEADLINE,
+        "capture" => CAPTURE_DEADLINE,
         _ => SHORT_JOB_DEADLINE,
     }
 }
@@ -987,8 +989,9 @@ fn send_hello_without_app(shared: &Shared, id: Option<&str>, starting: bool) {
     }
 }
 
-/// Imp 3: the extension sends `protocol: 1` in the hello payload; compare it
-/// with the host's advertised range instead of advertising it unused.
+/// Imp 3: the extension sends its offered `protocol` version in the hello
+/// payload; compare it with the host's advertised range instead of advertising
+/// it unused.
 fn check_hello_protocol(outbound: &Value) -> Result<(), String> {
     let offered = outbound
         .pointer("/payload/protocol")
@@ -1427,9 +1430,36 @@ mod tests {
             envelope
         };
         assert!(check_hello_protocol(&hello(Some(1))).is_ok());
+        assert!(check_hello_protocol(&hello(Some(2))).is_ok());
         assert!(check_hello_protocol(&hello(Some(0))).is_err());
-        assert!(check_hello_protocol(&hello(Some(2))).is_err());
+        assert!(check_hello_protocol(&hello(Some(3))).is_err());
         assert!(check_hello_protocol(&hello(None)).is_err());
+    }
+
+    #[test]
+    fn hello_self_answer_advertises_protocol_range_without_token() {
+        let dir = std::env::temp_dir().join(format!("zylra-host-proto-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let token = "a".repeat(64);
+        std::fs::write(dir.join(TOKEN_FILE), &token).unwrap();
+        let (shared, buffer) = test_shared_with_dir(dir.clone());
+        send_hello_without_app(&shared, Some("req-proto"), false);
+        let frames = browser_frames(&buffer);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0]["payload"]["protocol"]["min"], PROTOCOL_MIN);
+        assert_eq!(frames[0]["payload"]["protocol"]["max"], PROTOCOL_MAX);
+        assert_eq!(frames[0]["payload"]["protocol"]["min"], 1);
+        assert_eq!(frames[0]["payload"]["protocol"]["max"], 2);
+        assert!(frames[0]["payload"].get("token").is_none());
+        assert!(!String::from_utf8_lossy(&buffer.lock().unwrap()).contains(&token));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn capture_and_enqueue_deadlines_are_twenty_seconds() {
+        assert_eq!(deadline_for("capture"), Duration::from_secs(20));
+        assert_eq!(deadline_for("enqueue"), Duration::from_secs(20));
     }
 
     #[test]

@@ -109,6 +109,29 @@ const en: Dict = {
   duration: 'Duration',
   playlistItems: '{count} items',
   unknownExtractor: 'this site',
+  captureSection: 'Browser capture',
+  captureEnabled: 'Capture browser downloads',
+  captureEnabledHint:
+    'Asks for “downloads”, “cookies” and website access permissions when enabled. Zylra only replaces a download after accepting it; otherwise the browser download continues normally.',
+  capturePaused: 'Pause browser capture',
+  capturePausedHint:
+    'Temporarily let browser downloads run without Zylra. Captures resume when you unpause.',
+  captureMinSize: 'Minimum file size (MB)',
+  captureMinSizeHint:
+    'Skip browser downloads smaller than this size. Set 0 to disable the size limit.',
+  captureExclusions: 'Excluded sites',
+  captureExclusionsHint:
+    'One pattern per line: hostnames, wildcard domains, URL prefixes, or file types such as example.com, *.example.org/private or *.iso.',
+  captureExclusionsPlaceholder: 'example.com\n*.example.org/private\n*.iso',
+  capturePermissionDenied: 'Permissions were not granted. Browser capture stays off.',
+  capturePermissionMissing:
+    'Capture is enabled, but some permissions are missing. Turn it off and on again to grant them.',
+  captureToggleOn: 'Browser capture is on — click to pause',
+  captureTogglePaused: 'Browser capture is paused — click to resume',
+  captureToggleOff: 'Browser capture is off — click to configure',
+  captureAuthTitle: 'Zylra could not capture this download',
+  captureAuthBody:
+    'This link returned a webpage or requires signing in. Sign in to the site and try again, or let the browser download it normally.',
   'error.backend.unavailable':
     'The Zylra backend is not available. Open the desktop app and try again.',
   'error.tool.ytdlp_missing': 'yt-dlp is missing. Install it in Zylra under Settings → Media tools.',
@@ -243,6 +266,29 @@ const ar: Dict = {
   duration: 'المدة',
   playlistItems: '{count} عنصراً',
   unknownExtractor: 'هذا الموقع',
+  captureSection: 'التقاط تنزيلات المتصفح',
+  captureEnabled: 'التقاط تنزيلات المتصفح',
+  captureEnabledHint:
+    'يطلب أذونات «التنزيلات» و«ملفات تعريف الارتباط» والوصول إلى المواقع عند التفعيل. لا يستبدل زيلرا التنزيل إلا بعد قبوله؛ وإلا يكمل المتصفح التنزيل بشكل طبيعي.',
+  capturePaused: 'إيقاف الالتقاط مؤقتاً',
+  capturePausedHint:
+    'يسمح مؤقتاً بتنزيلات المتصفح دون زيلرا. يُستأنف الالتقاط عند إلغاء الإيقاف المؤقت.',
+  captureMinSize: 'الحد الأدنى لحجم الملف (ميغابايت)',
+  captureMinSizeHint:
+    'تجاهل تنزيلات المتصفح الأصغر من هذا الحجم. اضبط القيمة على 0 لتعطيل حد الحجم.',
+  captureExclusions: 'المواقع المستثناة',
+  captureExclusionsHint:
+    'نمط واحد في كل سطر: أسماء نطاقات أو نطاقات مع أحرف بديلة أو بادئات روابط أو أنواع ملفات، مثل example.com أو *.example.org/private أو *.iso.',
+  captureExclusionsPlaceholder: 'example.com\n*.example.org/private\n*.iso',
+  capturePermissionDenied: 'لم تُمنح الأذونات. يبقى التقاط المتصفح متوقفاً.',
+  capturePermissionMissing:
+    'الالتقاط مُفعّل لكن بعض الأذونات مفقودة. أوقفه ثم فعّله مجدداً لمنحها.',
+  captureToggleOn: 'التقاط المتصفح مُفعّل — اضغط للإيقاف المؤقت',
+  captureTogglePaused: 'التقاط المتصفح متوقف مؤقتاً — اضغط للاستئناف',
+  captureToggleOff: 'التقاط المتصفح متوقف — اضغط للإعداد',
+  captureAuthTitle: 'لم يتمكن زيلرا من التقاط هذا التنزيل',
+  captureAuthBody:
+    'أعاد هذا الرابط صفحة ويب أو يتطلب تسجيل الدخول. سجّل الدخول إلى الموقع ثم حاول مجدداً، أو دع المتصفح ينزّله بشكل طبيعي.',
   'error.backend.unavailable': 'خلفية زيلرا غير متاحة. افتح التطبيق المكتبي وحاول مرة أخرى.',
   'error.tool.ytdlp_missing': 'أداة yt-dlp غير مثبتة. ثبّتها من زيلرا عبر الإعدادات ← أدوات الوسائط.',
   'error.tool.ffmpeg_missing':
