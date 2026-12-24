@@ -5,19 +5,19 @@
     "reset_chaos": {
       "ok": true,
       "bytes": 16777216,
-      "wallMs": 687,
+      "wallMs": 890,
       "resets": 9,
-      "requests": 27,
-      "wallSec": 1.12
+      "requests": 26,
+      "wallSec": 1.35
     },
     "max_conns": {
       "ok": true,
       "bytes": 16777216,
-      "wallMs": 1066,
-      "rejectedConnections": 7,
+      "wallMs": 1050,
+      "rejectedConnections": 1,
       "failures": 0,
-      "requests": 17,
-      "wallSec": 1.46
+      "requests": 19,
+      "wallSec": 1.48
     },
     "sigkill": {
       "ok": true,
@@ -47,7 +47,7 @@
           "delay": 2.961,
           "killed": true,
           "savedSegments": 8,
-          "savedBytes": 4784128,
+          "savedBytes": 4587520,
           "resumed": true,
           "bytes": 8388608
         },
@@ -83,7 +83,7 @@
           "delay": 2.631,
           "killed": true,
           "savedSegments": 8,
-          "savedBytes": 4784128,
+          "savedBytes": 4587520,
           "resumed": true,
           "bytes": 8388608
         },
@@ -92,7 +92,7 @@
           "delay": 2.328,
           "killed": true,
           "savedSegments": 8,
-          "savedBytes": 4784128,
+          "savedBytes": 4587520,
           "resumed": true,
           "bytes": 8388608
         },
@@ -137,7 +137,7 @@
           "delay": 2.935,
           "killed": true,
           "savedSegments": 8,
-          "savedBytes": 4784128,
+          "savedBytes": 4587520,
           "resumed": true,
           "bytes": 8388608
         },
@@ -146,7 +146,7 @@
           "delay": 2.277,
           "killed": true,
           "savedSegments": 8,
-          "savedBytes": 4784128,
+          "savedBytes": 4587520,
           "resumed": true,
           "bytes": 8388608
         },
@@ -164,7 +164,7 @@
           "delay": 2.75,
           "killed": true,
           "savedSegments": 8,
-          "savedBytes": 4784128,
+          "savedBytes": 4587520,
           "resumed": true,
           "bytes": 8388608
         },
@@ -182,7 +182,7 @@
           "delay": 2.918,
           "killed": true,
           "savedSegments": 8,
-          "savedBytes": 4784128,
+          "savedBytes": 4587520,
           "resumed": true,
           "bytes": 8388608
         },
@@ -200,12 +200,12 @@
           "delay": 2.865,
           "killed": true,
           "savedSegments": 8,
-          "savedBytes": 4784128,
+          "savedBytes": 4587520,
           "resumed": true,
           "bytes": 8388608
         }
       ],
-      "wallSec": 115.24
+      "wallSec": 99.92
     }
   }
 }
