@@ -1,0 +1,116 @@
+{
+  "date": "2026-12-24",
+  "binary": "/tmp/opencode/target-ci/debug/zylra",
+  "render_isolation": {
+    "active_ids": [
+      1,
+      2,
+      3
+    ],
+    "queued_ids": [
+      4
+    ],
+    "window_seconds": 5.0,
+    "progress_batches": 6,
+    "progress_items": 16,
+    "render_deltas": {
+      "app": 0,
+      "downloads": 0,
+      "live.1": 6,
+      "live.2": 6,
+      "live.3": 4,
+      "live.4": 0,
+      "row.1": 0,
+      "row.2": 0,
+      "row.3": 0,
+      "row.4": 0
+    },
+    "active_live_deltas": {
+      "live.1": 6,
+      "live.2": 6,
+      "live.3": 4
+    },
+    "queued_live_deltas": {
+      "live.4": 0
+    },
+    "row_deltas": {
+      "row.1": 0,
+      "row.2": 0,
+      "row.3": 0,
+      "row.4": 0
+    },
+    "passed_isolation": true,
+    "hidden_pause": {
+      "app_hidden_after_minimize": 1,
+      "animations_total": 0,
+      "animations_running": 0,
+      "animations_paused": 0,
+      "transitions_total": 3,
+      "transitions_running": 3,
+      "progress_batches": 0,
+      "render_deltas": {
+        "app": 0,
+        "downloads": 0,
+        "live.1": 0,
+        "live.2": 0,
+        "live.3": 0,
+        "live.4": 0,
+        "row.1": 0,
+        "row.2": 0,
+        "row.3": 0,
+        "row.4": 0
+      },
+      "app_hidden_after_restore": 0,
+      "restore_batches": 3,
+      "restore_render_deltas": {
+        "app": 1,
+        "downloads": 1,
+        "live.1": 4,
+        "live.2": 4,
+        "live.3": 4,
+        "live.4": 0,
+        "row.1": 1,
+        "row.2": 1,
+        "row.3": 1,
+        "row.4": 0
+      },
+      "passed": true
+    }
+  },
+  "s4_webview_memory": {
+    "minutes": 15.0,
+    "elapsed_seconds": 886.1,
+    "downloads_status_at_end": {
+      "downloading": 6
+    },
+    "minute2_elapsed_sec": 120.138,
+    "minute15_elapsed_sec": 885.966,
+    "webview_pss_minute2_bytes": 179584000,
+    "webview_pss_minute15_bytes": 182951936,
+    "webview_growth_bytes": 3367936,
+    "webview_growth_mb": 3.21,
+    "tree_pss_minute2_bytes": 305976320,
+    "tree_pss_minute15_bytes": 309567488,
+    "tree_growth_mb": 3.42,
+    "render_deltas_over_run": {
+      "app": 1,
+      "downloads": 1,
+      "live.1": 563,
+      "live.2": 560,
+      "live.3": 563,
+      "live.4": 566,
+      "live.5": 573,
+      "live.6": 556,
+      "row.1": 1,
+      "row.2": 1,
+      "row.3": 1,
+      "row.4": 1,
+      "row.5": 1,
+      "row.6": 1
+    },
+    "sample_count": 60,
+    "passed": true,
+    "sampler_report": "/tmp/zylra-phase2/memory-measure.json"
+  },
+  "passed": true
+}
