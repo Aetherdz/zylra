@@ -664,24 +664,73 @@ struct Shared {
     done_notify: Notify,
     abort: AtomicBool,
     worker_limit: AtomicUsize,
+    /// Upper bound for `worker_limit`: the requested connections or a remembered
+    /// host limit, raised only when an extra-connection probe succeeds.
+    ceiling: AtomicUsize,
+    limit_notify: Notify,
+    overload_seq: AtomicU64,
     writer_error: StdMutex<Option<String>>,
 }
 
 impl Shared {
-    fn halve_worker_limit(&self) -> usize {
+    /// Lowers the connection limit by one step after an overload or refusal.
+    /// Only the first overload of an epoch adjusts, so a burst of concurrent
+    /// refusals from one ramp step lowers the limit once instead of once per
+    /// worker. Returns the new limit, or `None` when another worker already
+    /// adjusted the limit for this epoch.
+    fn note_overload(&self, epoch: u64) -> Option<usize> {
+        if self
+            .overload_seq
+            .compare_exchange(
+                epoch,
+                epoch.wrapping_add(1),
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            )
+            .is_err()
+        {
+            return None;
+        }
         let mut current = self.worker_limit.load(Ordering::Relaxed).max(1);
         loop {
-            let next = (current / 2).max(1);
+            let next = current.saturating_sub(1).max(1);
             match self.worker_limit.compare_exchange_weak(
                 current,
                 next,
                 Ordering::Relaxed,
                 Ordering::Relaxed,
             ) {
-                Ok(_) => return next,
+                Ok(_) => {
+                    self.ceiling.fetch_min(next, Ordering::Relaxed);
+                    self.limit_notify.notify_waiters();
+                    return Some(next);
+                }
                 Err(actual) => current = actual.max(1),
             }
         }
+    }
+
+    /// Streamed bytes on every segment except `index`. Used to tell a
+    /// connection-limit refusal (other connections are progressing) from a real
+    /// authorization failure.
+    fn progress_except(&self, index: usize) -> u64 {
+        let segments = self.segments.lock().unwrap();
+        segments
+            .iter()
+            .enumerate()
+            .filter(|(position, _)| *position != index)
+            .map(|(_, segment)| segment.progress_pair().0)
+            .sum()
+    }
+
+    fn has_pending_work(&self) -> bool {
+        let Ok(segments) = self.segments.lock() else {
+            return false;
+        };
+        segments.iter().any(|segment| {
+            let (received, length) = segment.progress_pair();
+            received < length
+        })
     }
 
     fn set_writer_error(&self, message: String) {
@@ -788,6 +837,9 @@ enum ChunkError {
         message: String,
         retry_after: Option<Duration>,
     },
+    Refused {
+        message: String,
+    },
     ValidatorChanged {
         etag: String,
         last_modified: String,
@@ -797,8 +849,41 @@ enum ChunkError {
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 const WHOLE_JOB_RETRIES: u32 = 5;
-const HOST_LIMIT_TTL: Duration = Duration::from_secs(10 * 60);
+const HOST_LIMIT_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 const HOST_LIMIT_CAP: usize = 256;
+const START_CONNECTIONS: usize = 4;
+const EXTRA_PROBE_INITIAL_SECS: u64 = 20;
+const PROBE_EXTRA_MAX: Duration = Duration::from_secs(5 * 60);
+const PROBE_EXTRA_INITIAL: Duration = Duration::from_secs(EXTRA_PROBE_INITIAL_SECS);
+#[cfg(test)]
+const RAMP_INTERVAL: Duration = Duration::from_millis(25);
+#[cfg(not(test))]
+const RAMP_INTERVAL: Duration = Duration::from_millis(500);
+#[cfg(test)]
+const RAMP_POLL: Duration = Duration::from_millis(2);
+#[cfg(not(test))]
+const RAMP_POLL: Duration = Duration::from_millis(100);
+#[cfg(test)]
+const PROBE_CONFIRM: Duration = Duration::from_millis(20);
+#[cfg(not(test))]
+const PROBE_CONFIRM: Duration = Duration::from_millis(1500);
+
+/// Connections spawned and the starting limit/ceiling. A job starts at four
+/// connections and ramps up to the requested count, never above a remembered
+/// host limit.
+fn initial_connection_plan(
+    requested: usize,
+    segments: usize,
+    remembered: Option<usize>,
+) -> (usize, usize, usize) {
+    let workers = requested.max(2).min(segments).max(1);
+    let ceiling = match remembered {
+        Some(limit) => workers.min(limit.max(1)),
+        None => workers,
+    };
+    let start = ceiling.clamp(1, START_CONNECTIONS);
+    (workers, start, ceiling)
+}
 
 fn retry_after_from_headers(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
     let raw = headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?;
@@ -846,8 +931,16 @@ fn local_write_error(context: &str, error: &std::io::Error) -> ChunkError {
     }
 }
 
-fn host_limits() -> &'static StdMutex<HashMap<String, (usize, Instant)>> {
-    static MAP: OnceLock<StdMutex<HashMap<String, (usize, Instant)>>> = OnceLock::new();
+#[derive(Clone, Copy)]
+struct HostLimitState {
+    limit: usize,
+    at: Instant,
+    probe_delay: Duration,
+    next_probe: Instant,
+}
+
+fn host_limits() -> &'static StdMutex<HashMap<String, HostLimitState>> {
+    static MAP: OnceLock<StdMutex<HashMap<String, HostLimitState>>> = OnceLock::new();
     MAP.get_or_init(|| StdMutex::new(HashMap::new()))
 }
 
@@ -862,13 +955,26 @@ fn remembered_host_limit(url: &str) -> Option<usize> {
     let key = host_limit_key(url)?;
     let mut map = host_limits().lock().ok()?;
     let now = Instant::now();
-    if let Some((limit, at)) = map.get(&key).copied() {
-        if now.duration_since(at) < HOST_LIMIT_TTL {
-            return Some(limit.max(1));
+    if let Some(entry) = map.get(&key).copied() {
+        if now.duration_since(entry.at) < HOST_LIMIT_TTL {
+            return Some(entry.limit.max(1));
         }
     }
     map.remove(&key);
     None
+}
+
+fn host_probe_due(url: &str) -> bool {
+    let Some(key) = host_limit_key(url) else {
+        return false;
+    };
+    let Ok(map) = host_limits().lock() else {
+        return false;
+    };
+    let now = Instant::now();
+    map.get(&key).is_some_and(|entry| {
+        now.duration_since(entry.at) < HOST_LIMIT_TTL && now >= entry.next_probe
+    })
 }
 
 fn remember_host_limit(url: &str, limit: usize) {
@@ -880,21 +986,153 @@ fn remember_host_limit(url: &str, limit: usize) {
     };
     let now = Instant::now();
     if map.len() >= HOST_LIMIT_CAP {
-        map.retain(|_, (_, at)| now.duration_since(*at) < HOST_LIMIT_TTL);
+        map.retain(|_, entry| now.duration_since(entry.at) < HOST_LIMIT_TTL);
         if map.len() >= HOST_LIMIT_CAP {
             map.clear();
         }
     }
     let limit = limit.max(1);
     match map.get_mut(&key) {
-        Some((stored, at)) if now.duration_since(*at) < HOST_LIMIT_TTL => {
-            *stored = (*stored).min(limit).max(1);
-            *at = now;
+        Some(entry) if now.duration_since(entry.at) < HOST_LIMIT_TTL => {
+            entry.limit = entry.limit.min(limit).max(1);
+            entry.at = now;
+            entry.probe_delay = (entry.probe_delay * 2).min(PROBE_EXTRA_MAX);
+            entry.next_probe = now + entry.probe_delay;
         }
         _ => {
-            map.insert(key, (limit, now));
+            map.insert(
+                key,
+                HostLimitState {
+                    limit,
+                    at: now,
+                    probe_delay: PROBE_EXTRA_INITIAL,
+                    next_probe: now + PROBE_EXTRA_INITIAL,
+                },
+            );
         }
     }
+}
+
+/// Records that an extra-connection probe succeeded. The remembered limit is
+/// raised to the probed count and the probe delay returns to its initial value.
+fn confirm_host_limit(url: &str, limit: usize) {
+    let Some(key) = host_limit_key(url) else {
+        return;
+    };
+    let Ok(mut map) = host_limits().lock() else {
+        return;
+    };
+    let now = Instant::now();
+    let limit = limit.max(1);
+    if let Some(entry) = map.get_mut(&key) {
+        if now.duration_since(entry.at) < HOST_LIMIT_TTL {
+            entry.limit = limit;
+            entry.at = now;
+            entry.probe_delay = PROBE_EXTRA_INITIAL;
+            entry.next_probe = now + entry.probe_delay;
+            return;
+        }
+        map.remove(&key);
+    }
+    map.insert(
+        key,
+        HostLimitState {
+            limit,
+            at: now,
+            probe_delay: PROBE_EXTRA_INITIAL,
+            next_probe: now + PROBE_EXTRA_INITIAL,
+        },
+    );
+}
+
+#[cfg(test)]
+fn forget_host_limit(url: &str) {
+    if let Some(key) = host_limit_key(url) {
+        if let Ok(mut map) = host_limits().lock() {
+            map.remove(&key);
+        }
+    }
+}
+
+/// Ramps the active worker count one connection per healthy interval up to the
+/// ceiling. When a remembered host limit caps the ceiling, one extra connection
+/// is probed after the host's backoff delay; success remembers the probed limit
+/// and returns the delay to its initial value, refusal doubles the delay up to
+/// five minutes.
+fn spawn_ramp(shared: Arc<Shared>, url: String, max_workers: usize) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut probe_pending: Option<(usize, u64)> = None;
+        loop {
+            if shared.abort.load(Ordering::Relaxed) || shared.cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            if let Some((target, seq)) = probe_pending {
+                if shared.overload_seq.load(Ordering::Relaxed) != seq {
+                    probe_pending = None;
+                } else if shared.worker_limit.load(Ordering::Relaxed) >= target {
+                    tokio::time::sleep(PROBE_CONFIRM).await;
+                    if shared.overload_seq.load(Ordering::Relaxed) == seq
+                        && shared.worker_limit.load(Ordering::Relaxed) >= target
+                        && !shared.abort.load(Ordering::Relaxed)
+                    {
+                        confirm_host_limit(&url, target);
+                        shared.ceiling.store(target, Ordering::Relaxed);
+                        shared.limit_notify.notify_waiters();
+                    }
+                    probe_pending = None;
+                    continue;
+                }
+            }
+            let ceiling_now = shared.ceiling.load(Ordering::Relaxed).clamp(1, max_workers);
+            if shared.worker_limit.load(Ordering::Relaxed).max(1) < ceiling_now {
+                let mut current = shared.worker_limit.load(Ordering::Relaxed).max(1);
+                let mut raised = false;
+                while current < ceiling_now {
+                    match shared.worker_limit.compare_exchange_weak(
+                        current,
+                        current + 1,
+                        Ordering::Relaxed,
+                        Ordering::Relaxed,
+                    ) {
+                        Ok(_) => {
+                            raised = true;
+                            break;
+                        }
+                        Err(actual) => current = actual.max(1),
+                    }
+                }
+                if raised {
+                    shared.limit_notify.notify_waiters();
+                    // An overload during the interval wakes the ramp early so
+                    // the lowered ceiling is visible before the next raise.
+                    tokio::select! {
+                        _ = tokio::time::sleep(RAMP_INTERVAL) => {}
+                        _ = shared.limit_notify.notified() => {}
+                    }
+                } else {
+                    tokio::time::sleep(RAMP_POLL).await;
+                }
+                continue;
+            }
+            if ceiling_now < max_workers && host_probe_due(&url) && shared.has_pending_work() {
+                let target = ceiling_now + 1;
+                let seq = shared.overload_seq.load(Ordering::Relaxed);
+                let current = shared.worker_limit.load(Ordering::Relaxed).max(1);
+                if shared
+                    .worker_limit
+                    .compare_exchange(current, target, Ordering::Relaxed, Ordering::Relaxed)
+                    .is_ok()
+                {
+                    shared.ceiling.store(target, Ordering::Relaxed);
+                    shared.limit_notify.notify_waiters();
+                    probe_pending = Some((target, seq));
+                    tokio::time::sleep(RAMP_INTERVAL).await;
+                    continue;
+                }
+            }
+            tokio::time::sleep(RAMP_POLL).await;
+        }
+    })
 }
 
 fn mix64(mut x: u64) -> u64 {
@@ -1476,8 +1714,7 @@ async fn download_chunk(
         Ok(response) => response,
         Err(error) => {
             let message = format!("segment request failed: {error}");
-            let (done, _) = segment.progress_pair();
-            if error.is_connect() || done == existing {
+            if error.is_connect() {
                 return Err(ChunkError::Overloaded {
                     message,
                     retry_after: None,
@@ -1491,6 +1728,11 @@ async fn download_chunk(
     };
 
     let status = response.status();
+    if status == StatusCode::FORBIDDEN {
+        return Err(ChunkError::Refused {
+            message: format!("segment failed with HTTP {status}"),
+        });
+    }
     if status == StatusCode::RANGE_NOT_SATISFIABLE {
         let (done, len) = segment.progress_pair();
         if done >= len {
@@ -1932,6 +2174,9 @@ async fn single_stream_attempt(
         done_notify: Notify::new(),
         abort: AtomicBool::new(false),
         worker_limit: AtomicUsize::new(1),
+        ceiling: AtomicUsize::new(1),
+        limit_notify: Notify::new(),
+        overload_seq: AtomicU64::new(0),
         writer_error: StdMutex::new(None),
     });
     let (writer, writer_handle) = spawn_writer(file, shared_arc.clone());
@@ -2114,6 +2359,7 @@ async fn single_stream(
                 message,
                 retry_after,
             }) => (message, retry_after),
+            Err(ChunkError::Refused { message }) => return Err(message),
         };
         let (message, retry_after) = failure;
         let after = part_size(&part).await;
@@ -2297,7 +2543,8 @@ where
                     Err(ChunkError::ValidatorChanged { .. }) => false,
                     Err(ChunkError::Fatal(message)) => return Err(message),
                     Err(ChunkError::Transient { message, .. })
-                    | Err(ChunkError::Overloaded { message, .. }) => return Err(message),
+                    | Err(ChunkError::Overloaded { message, .. })
+                    | Err(ChunkError::Refused { message }) => return Err(message),
                 };
                 if verified {
                     warn_resume_unverified(&req, &warned_once);
@@ -2349,11 +2596,9 @@ where
 
         let initial_len = live.len();
         let requested_workers = (req.connections as usize).max(2);
-        let capped_workers = match remembered_host_limit(&req.probe.final_url) {
-            Some(limit) => requested_workers.min(limit.max(1)),
-            None => requested_workers,
-        };
-        let worker_count = capped_workers.min(initial_len).max(1);
+        let remembered = remembered_host_limit(&req.probe.final_url);
+        let (worker_count, start_limit, ceiling) =
+            initial_connection_plan(requested_workers, initial_len, remembered);
         let shared = Arc::new(Shared {
             total: AtomicU64::new(total),
             downloaded: AtomicU64::new(initial_downloaded),
@@ -2363,11 +2608,15 @@ where
             done: AtomicBool::new(false),
             done_notify: Notify::new(),
             abort: AtomicBool::new(false),
-            worker_limit: AtomicUsize::new(worker_count),
+            worker_limit: AtomicUsize::new(start_limit),
+            ceiling: AtomicUsize::new(ceiling),
+            limit_notify: Notify::new(),
+            overload_seq: AtomicU64::new(0),
             writer_error: StdMutex::new(None),
         });
         let (writer, writer_handle) = spawn_writer(scratch, shared.clone());
         let reporter = spawn_reporter(shared.clone(), progress.clone());
+        let ramp_handle = spawn_ramp(shared.clone(), req.probe.final_url.clone(), worker_count);
 
         let queue = Arc::new(Mutex::new(VecDeque::from_iter(0..initial_len)));
         let mut handles = Vec::new();
@@ -2389,19 +2638,38 @@ where
                     last_modified: &last_modified,
                 };
                 'worker: loop {
-                    if shared.abort.load(Ordering::Relaxed) || shared.cancel.load(Ordering::Relaxed)
-                    {
-                        break 'worker;
-                    }
-                    if worker_id >= shared.worker_limit.load(Ordering::Relaxed) {
-                        break 'worker;
+                    // Wait for the ramp before taking work; a lowered limit
+                    // pauses higher workers instead of discarding them.
+                    loop {
+                        if shared.abort.load(Ordering::Relaxed)
+                            || shared.cancel.load(Ordering::Relaxed)
+                        {
+                            break 'worker;
+                        }
+                        if worker_id < shared.worker_limit.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        if !shared.has_pending_work() {
+                            break 'worker;
+                        }
+                        let _ =
+                            tokio::time::timeout(RAMP_POLL, shared.limit_notify.notified()).await;
                     }
                     let next_index = { queue.lock().await.pop_front() };
                     let index = match next_index {
                         Some(idx) => idx,
                         None => match shared.steal_work(MIN_STEAL_BYTES) {
                             Some(idx) => idx,
-                            None => break 'worker,
+                            None => {
+                                // Another worker may be retrying or paused with
+                                // unfinished work; stay available instead of
+                                // exiting and stranding that segment.
+                                if shared.has_pending_work() {
+                                    tokio::time::sleep(RAMP_POLL).await;
+                                    continue 'worker;
+                                }
+                                break 'worker;
+                            }
                         },
                     };
                     let mut attempt = 0_u32;
@@ -2413,96 +2681,114 @@ where
                         }
                         if worker_id >= shared.worker_limit.load(Ordering::Relaxed) {
                             queue.lock().await.push_front(index);
-                            break 'worker;
+                            continue 'worker;
                         }
                         let before = segment_downloaded(&shared, index);
-                        match download_chunk(&source, &shared, &writer, index, &rate).await {
-                            Ok(()) => break,
-                            Err(ChunkError::Cancelled) => return Err(ChunkError::Cancelled),
-                            Err(ChunkError::RangeUnsupported) => {
-                                // Stop the remaining workers so the fallback can
-                                // start immediately instead of waiting for them.
-                                shared.abort.store(true, Ordering::Relaxed);
-                                return Err(ChunkError::RangeUnsupported);
-                            }
-                            Err(ChunkError::RangeRejected) => {
-                                shared.abort.store(true, Ordering::Relaxed);
-                                return Err(ChunkError::RangeRejected);
-                            }
-                            Err(ChunkError::Fatal(message)) => {
-                                shared.abort.store(true, Ordering::Relaxed);
-                                return Err(ChunkError::Fatal(message));
-                            }
-                            Err(ChunkError::ValidatorChanged {
-                                etag,
-                                last_modified,
-                            }) => {
-                                shared.abort.store(true, Ordering::Relaxed);
-                                return Err(ChunkError::ValidatorChanged {
+                        let others_before = shared.progress_except(index);
+                        let epoch = shared.overload_seq.load(Ordering::Relaxed);
+                        let overload_retry =
+                            match download_chunk(&source, &shared, &writer, index, &rate).await {
+                                Ok(()) => break,
+                                Err(ChunkError::Cancelled) => return Err(ChunkError::Cancelled),
+                                Err(ChunkError::RangeUnsupported) => {
+                                    // Stop the remaining workers so the fallback can
+                                    // start immediately instead of waiting for them.
+                                    shared.abort.store(true, Ordering::Relaxed);
+                                    return Err(ChunkError::RangeUnsupported);
+                                }
+                                Err(ChunkError::RangeRejected) => {
+                                    shared.abort.store(true, Ordering::Relaxed);
+                                    return Err(ChunkError::RangeRejected);
+                                }
+                                Err(ChunkError::Fatal(message)) => {
+                                    shared.abort.store(true, Ordering::Relaxed);
+                                    return Err(ChunkError::Fatal(message));
+                                }
+                                Err(ChunkError::ValidatorChanged {
                                     etag,
                                     last_modified,
-                                });
-                            }
-                            Err(ChunkError::Overloaded {
-                                message: _,
-                                retry_after,
-                            }) => {
-                                let after = segment_downloaded(&shared, index);
-                                if after > before {
-                                    attempt = 0;
-                                }
-                                let new_limit = shared.halve_worker_limit();
-                                remember_host_limit(&url, new_limit);
-                                queue.lock().await.push_front(index);
-                                attempt += 1;
-                                let delay = match retry_after {
-                                    Some(delay) => delay.min(MAX_RETRY_AFTER),
-                                    None => jittered_backoff(
-                                        attempt.saturating_sub(1),
-                                        400,
-                                        MAX_BACKOFF,
-                                    ),
-                                };
-                                if !sleep_cancel_aware(&shared.cancel, Some(&shared.abort), delay)
-                                    .await
-                                {
-                                    return Ok(());
-                                }
-                                break;
-                            }
-                            Err(ChunkError::Transient {
-                                message,
-                                retry_after,
-                            }) => {
-                                let after = segment_downloaded(&shared, index);
-                                if after > before {
-                                    attempt = 0;
-                                }
-                                attempt += 1;
-                                if attempt >= 3
-                                    || shared.cancel.load(Ordering::Relaxed)
-                                    || shared.abort.load(Ordering::Relaxed)
-                                {
+                                }) => {
                                     shared.abort.store(true, Ordering::Relaxed);
-                                    return Err(ChunkError::Transient {
-                                        message,
-                                        retry_after,
+                                    return Err(ChunkError::ValidatorChanged {
+                                        etag,
+                                        last_modified,
                                     });
                                 }
-                                let delay = match retry_after {
-                                    Some(delay) => delay.min(MAX_RETRY_AFTER),
-                                    None => jittered_backoff(
-                                        attempt.saturating_sub(1),
-                                        400,
-                                        MAX_BACKOFF,
-                                    ),
-                                };
-                                if !sleep_cancel_aware(&shared.cancel, Some(&shared.abort), delay)
-                                    .await
-                                {
-                                    return Ok(());
+                                Err(ChunkError::Refused { message }) => {
+                                    // A 403 is a connection-limit refusal only when
+                                    // another segment is still progressing; alone
+                                    // it is an authorization failure.
+                                    if shared.progress_except(index) > others_before {
+                                        Some((None, message))
+                                    } else {
+                                        shared.abort.store(true, Ordering::Relaxed);
+                                        return Err(ChunkError::Fatal(message));
+                                    }
                                 }
+                                Err(ChunkError::Overloaded {
+                                    message,
+                                    retry_after,
+                                }) => Some((retry_after, message)),
+                                Err(ChunkError::Transient {
+                                    message,
+                                    retry_after,
+                                }) => {
+                                    let after = segment_downloaded(&shared, index);
+                                    if after > before {
+                                        attempt = 0;
+                                    }
+                                    attempt += 1;
+                                    if attempt >= 3
+                                        || shared.cancel.load(Ordering::Relaxed)
+                                        || shared.abort.load(Ordering::Relaxed)
+                                    {
+                                        shared.abort.store(true, Ordering::Relaxed);
+                                        return Err(ChunkError::Transient {
+                                            message,
+                                            retry_after,
+                                        });
+                                    }
+                                    let delay = match retry_after {
+                                        Some(delay) => delay.min(MAX_RETRY_AFTER),
+                                        None => jittered_backoff(
+                                            attempt.saturating_sub(1),
+                                            400,
+                                            MAX_BACKOFF,
+                                        ),
+                                    };
+                                    if !sleep_cancel_aware(
+                                        &shared.cancel,
+                                        Some(&shared.abort),
+                                        delay,
+                                    )
+                                    .await
+                                    {
+                                        return Ok(());
+                                    }
+                                    continue;
+                                }
+                            };
+                        if let Some((retry_after, _message)) = overload_retry {
+                            let after = segment_downloaded(&shared, index);
+                            if after > before {
+                                attempt = 0;
                             }
+                            if let Some(new_limit) = shared.note_overload(epoch) {
+                                remember_host_limit(&url, new_limit);
+                            }
+                            queue.lock().await.push_front(index);
+                            attempt += 1;
+                            let delay = match retry_after {
+                                Some(delay) => delay.min(MAX_RETRY_AFTER),
+                                None => {
+                                    jittered_backoff(attempt.saturating_sub(1), 400, MAX_BACKOFF)
+                                }
+                            };
+                            if !sleep_cancel_aware(&shared.cancel, Some(&shared.abort), delay).await
+                            {
+                                return Ok(());
+                            }
+                            break;
                         }
                     }
                 }
@@ -2543,6 +2829,11 @@ where
                         transient_error = Some(message);
                     }
                 }
+                Ok(Err(ChunkError::Refused { message })) => {
+                    if fatal_message.is_none() {
+                        fatal_message = Some(message);
+                    }
+                }
                 Ok(Err(ChunkError::Cancelled)) => {}
                 Err(error) => {
                     if fatal_message.is_none() {
@@ -2551,6 +2842,7 @@ where
                 }
             }
         }
+        ramp_handle.abort();
 
         // Sync everything the workers queued and publish final durable offsets
         // before deciding on the outcome or stopping the progress reporter.
@@ -3987,12 +4279,12 @@ mod tests {
                     peak.fetch_max(now_active, Ordering::Relaxed);
                     if now_active > 4 {
                         active.fetch_sub(1, Ordering::Relaxed);
-                        // Close the excess connection without a response.
+                        let header = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                        let _ = stream.write_all(header.as_bytes());
                         return;
                     }
                     std::thread::sleep(Duration::from_millis(60));
                     send_body_response(&mut stream, &data, &text, None, None);
-                    std::thread::sleep(Duration::from_millis(60));
                     active.fetch_sub(1, Ordering::Relaxed);
                 });
             }
@@ -4037,8 +4329,8 @@ mod tests {
         assert!(requests.load(Ordering::Relaxed) > 12);
         let remembered = remembered_host_limit(&url);
         assert!(
-            matches!(remembered, Some(limit) if limit <= 4),
-            "expected a remembered limit <= 4, got {remembered:?}"
+            matches!(remembered, Some(limit) if (1..=4).contains(&limit)),
+            "the learned host cap must be remembered and never exceed the observed cap of four, got {remembered:?}"
         );
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -4687,6 +4979,9 @@ mod tests {
             done_notify: Notify::new(),
             abort: AtomicBool::new(false),
             worker_limit: AtomicUsize::new(1),
+            ceiling: AtomicUsize::new(1),
+            limit_notify: Notify::new(),
+            overload_seq: AtomicU64::new(0),
             writer_error: StdMutex::new(None),
         };
         shared.mark_written(0, 300);
@@ -4734,6 +5029,9 @@ mod tests {
             done_notify: Notify::new(),
             abort: AtomicBool::new(false),
             worker_limit: AtomicUsize::new(1),
+            ceiling: AtomicUsize::new(1),
+            limit_notify: Notify::new(),
+            overload_seq: AtomicU64::new(0),
             writer_error: StdMutex::new(None),
         });
         let (writer, handle) = spawn_writer(file, shared.clone());
@@ -4772,6 +5070,9 @@ mod tests {
             done_notify: Notify::new(),
             abort: AtomicBool::new(false),
             worker_limit: AtomicUsize::new(1),
+            ceiling: AtomicUsize::new(1),
+            limit_notify: Notify::new(),
+            overload_seq: AtomicU64::new(0),
             writer_error: StdMutex::new(None),
         });
         let (writer, handle) = spawn_writer(read_only, shared.clone());
@@ -4978,6 +5279,427 @@ mod tests {
             other => panic!("unexpected outcome: {other:?}"),
         }
         assert_eq!(std::fs::read(&dest).unwrap(), *body);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn connection_ramp_plan_and_host_limit_backoff() {
+        assert_eq!(initial_connection_plan(12, 16, None), (12, 4, 12));
+        assert_eq!(initial_connection_plan(2, 16, None), (2, 2, 2));
+        assert_eq!(initial_connection_plan(12, 16, Some(2)), (12, 2, 2));
+        assert_eq!(initial_connection_plan(12, 3, Some(8)), (3, 3, 3));
+        assert_eq!(initial_connection_plan(12, 16, Some(8)), (12, 4, 8));
+        assert_eq!(HOST_LIMIT_TTL, Duration::from_secs(24 * 60 * 60));
+        assert_eq!(EXTRA_PROBE_INITIAL_SECS, 20);
+        assert_eq!(PROBE_EXTRA_MAX, Duration::from_secs(5 * 60));
+
+        let due_url = "http://ramp-due.invalid/file";
+        forget_host_limit(due_url);
+        remember_host_limit(due_url, 2);
+        assert!(!host_probe_due(due_url));
+        let key = host_limit_key(due_url).unwrap();
+        host_limits()
+            .lock()
+            .unwrap()
+            .get_mut(&key)
+            .unwrap()
+            .next_probe = Instant::now() - Duration::from_millis(1);
+        assert!(host_probe_due(due_url));
+        forget_host_limit(due_url);
+
+        let url = "http://ramp-backoff.invalid/file";
+        let key = host_limit_key(url).unwrap();
+        forget_host_limit(url);
+        remember_host_limit(url, 6);
+        let first = *host_limits().lock().unwrap().get(&key).unwrap();
+        assert_eq!(first.limit, 6);
+        assert_eq!(first.probe_delay, PROBE_EXTRA_INITIAL);
+        remember_host_limit(url, 4);
+        let second = *host_limits().lock().unwrap().get(&key).unwrap();
+        assert_eq!(second.limit, 4);
+        assert_eq!(
+            second.probe_delay,
+            (PROBE_EXTRA_INITIAL * 2).min(PROBE_EXTRA_MAX)
+        );
+        for _ in 0..12 {
+            remember_host_limit(url, 3);
+        }
+        let capped = *host_limits().lock().unwrap().get(&key).unwrap();
+        assert_eq!(capped.limit, 3);
+        assert_eq!(capped.probe_delay, PROBE_EXTRA_MAX);
+        assert!(!host_probe_due(url));
+        host_limits()
+            .lock()
+            .unwrap()
+            .get_mut(&key)
+            .unwrap()
+            .next_probe = Instant::now() - Duration::from_millis(1);
+        assert!(host_probe_due(url));
+        confirm_host_limit(url, 5);
+        let confirmed = *host_limits().lock().unwrap().get(&key).unwrap();
+        assert_eq!(confirmed.limit, 5);
+        assert_eq!(confirmed.probe_delay, PROBE_EXTRA_INITIAL);
+        assert!(!host_probe_due(url));
+        forget_host_limit(url);
+        assert!(remembered_host_limit(url).is_none());
+    }
+
+    #[tokio::test]
+    async fn ramp_starts_at_four_and_peaks_above_four() {
+        let body: Arc<Vec<u8>> = Arc::new(
+            (0..(8 * 1024 * 1024))
+                .map(|index| (index % 229) as u8)
+                .collect(),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let active = Arc::new(AtomicU32::new(0));
+        let peak = Arc::new(AtomicU32::new(0));
+        let requests = Arc::new(AtomicU32::new(0));
+        let active_log = active.clone();
+        let peak_log = peak.clone();
+        let requests_log = requests.clone();
+        let payload = body.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(64).flatten() {
+                let data = payload.clone();
+                let active = active_log.clone();
+                let peak = peak_log.clone();
+                let requests = requests_log.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let text = read_request(&mut stream);
+                    requests.fetch_add(1, Ordering::Relaxed);
+                    let now_active = active.fetch_add(1, Ordering::Relaxed) + 1;
+                    peak.fetch_max(now_active, Ordering::Relaxed);
+                    std::thread::sleep(Duration::from_millis(150));
+                    send_body_response(&mut stream, &data, &text, None, None);
+                    active.fetch_sub(1, Ordering::Relaxed);
+                });
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("zylra-idm-ramp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("ramped.bin");
+        let url = format!("http://{address}/ramped.bin");
+        forget_host_limit(&url);
+        let outcome = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe: manual_probe(&url, body.len() as u64),
+                connections: 8,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, .. } => assert_eq!(bytes, body.len() as u64),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), *body);
+        let peak = peak.load(Ordering::Relaxed);
+        assert!(
+            peak > 4 && peak <= 8,
+            "engine must start at four and ramp up to the requested eight, peak={peak}"
+        );
+        assert!(requests.load(Ordering::Relaxed) >= 8);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn forbidden_with_other_progress_is_retried_as_refusal() {
+        let body: Arc<Vec<u8>> = Arc::new(
+            (0..(4 * 1024 * 1024))
+                .map(|index| (index % 233) as u8)
+                .collect(),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let requests = Arc::new(AtomicU32::new(0));
+        let forbidden = Arc::new(AtomicU32::new(0));
+        let requests_log = requests.clone();
+        let forbidden_log = forbidden.clone();
+        let payload = body.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(64).flatten() {
+                let data = payload.clone();
+                let requests = requests_log.clone();
+                let forbidden = forbidden_log.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let text = read_request(&mut stream);
+                    let count = requests.fetch_add(1, Ordering::Relaxed) + 1;
+                    if count == 2 {
+                        std::thread::sleep(Duration::from_millis(80));
+                        forbidden.fetch_add(1, Ordering::Relaxed);
+                        let header =
+                            "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                        let _ = stream.write_all(header.as_bytes());
+                        return;
+                    }
+                    send_body_response(&mut stream, &data, &text, None, None);
+                });
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("zylra-idm-403ok-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("refused.bin");
+        let url = format!("http://{address}/refused.bin");
+        forget_host_limit(&url);
+        let outcome = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe: manual_probe(&url, body.len() as u64),
+                connections: 2,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, .. } => assert_eq!(bytes, body.len() as u64),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), *body);
+        assert_eq!(forbidden.load(Ordering::Relaxed), 1);
+        assert!(
+            requests.load(Ordering::Relaxed) > 4,
+            "the refused segment must be retried after requeueing"
+        );
+        forget_host_limit(&url);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn forbidden_without_progress_is_fatal() {
+        let body: Arc<Vec<u8>> = Arc::new(
+            (0..(3 * 1024 * 1024))
+                .map(|index| (index % 227) as u8)
+                .collect(),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let hits = Arc::new(AtomicU32::new(0));
+        let hits_log = hits.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(64).flatten() {
+                let hits = hits_log.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let _ = read_request(&mut stream);
+                    hits.fetch_add(1, Ordering::Relaxed);
+                    let header =
+                        "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let _ = stream.write_all(header.as_bytes());
+                });
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("zylra-idm-403no-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("denied.bin");
+        let url = format!("http://{address}/denied.bin");
+        forget_host_limit(&url);
+        let error = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe: manual_probe(&url, body.len() as u64),
+                connections: 2,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .expect_err("403 without any progressing segment must fail");
+        assert!(error.contains("403"), "unexpected error: {error}");
+        assert!(
+            hits.load(Ordering::Relaxed) <= 2,
+            "403 must not be retried: hits={}",
+            hits.load(Ordering::Relaxed)
+        );
+        assert!(remembered_host_limit(&url).is_none());
+        assert!(!dest.exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn seed_due_host_limit(url: &str, limit: usize) {
+        let key = host_limit_key(url).unwrap();
+        let now = Instant::now();
+        host_limits().lock().unwrap().insert(
+            key,
+            HostLimitState {
+                limit,
+                at: now,
+                probe_delay: PROBE_EXTRA_INITIAL,
+                next_probe: now,
+            },
+        );
+    }
+
+    #[tokio::test]
+    async fn probe_raises_host_limit_by_one_after_delay() {
+        let body: Arc<Vec<u8>> = Arc::new(
+            (0..(8 * 1024 * 1024))
+                .map(|index| (index % 241) as u8)
+                .collect(),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let active = Arc::new(AtomicU32::new(0));
+        let peak = Arc::new(AtomicU32::new(0));
+        let active_log = active.clone();
+        let peak_log = peak.clone();
+        let payload = body.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(64).flatten() {
+                let data = payload.clone();
+                let active = active_log.clone();
+                let peak = peak_log.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let text = read_request(&mut stream);
+                    let now_active = active.fetch_add(1, Ordering::Relaxed) + 1;
+                    peak.fetch_max(now_active, Ordering::Relaxed);
+                    std::thread::sleep(Duration::from_millis(150));
+                    send_body_response(&mut stream, &data, &text, None, None);
+                    active.fetch_sub(1, Ordering::Relaxed);
+                });
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("zylra-idm-probeok-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("probed.bin");
+        let url = format!("http://{address}/probed.bin");
+        // A remembered limit of four caps the ceiling at four; the due probe
+        // opens a fifth connection, which succeeds and raises the limit to five.
+        seed_due_host_limit(&url, 4);
+        let outcome = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe: manual_probe(&url, body.len() as u64),
+                connections: 8,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, .. } => assert_eq!(bytes, body.len() as u64),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), *body);
+        let peak = peak.load(Ordering::Relaxed);
+        assert!(
+            peak >= 5,
+            "the due probe must open one extra connection, peak={peak}"
+        );
+        assert_eq!(
+            remembered_host_limit(&url),
+            Some(5),
+            "a successful probe must remember the probed limit"
+        );
+        let key = host_limit_key(&url).unwrap();
+        let entry = *host_limits().lock().unwrap().get(&key).unwrap();
+        assert_eq!(entry.probe_delay, PROBE_EXTRA_INITIAL);
+        forget_host_limit(&url);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn failed_probe_doubles_host_probe_delay() {
+        let body: Arc<Vec<u8>> = Arc::new(
+            (0..(6 * 1024 * 1024))
+                .map(|index| (index % 239) as u8)
+                .collect(),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let active = Arc::new(AtomicU32::new(0));
+        let active_log = active.clone();
+        let payload = body.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(64).flatten() {
+                let data = payload.clone();
+                let active = active_log.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let text = read_request(&mut stream);
+                    let now_active = active.fetch_add(1, Ordering::Relaxed) + 1;
+                    if now_active > 4 {
+                        active.fetch_sub(1, Ordering::Relaxed);
+                        let header = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                        let _ = stream.write_all(header.as_bytes());
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(60));
+                    send_body_response(&mut stream, &data, &text, None, None);
+                    active.fetch_sub(1, Ordering::Relaxed);
+                });
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("zylra-idm-probefail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("probe-refused.bin");
+        let url = format!("http://{address}/probe-refused.bin");
+        seed_due_host_limit(&url, 4);
+        let outcome = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe: manual_probe(&url, body.len() as u64),
+                connections: 8,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, .. } => assert_eq!(bytes, body.len() as u64),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), *body);
+        assert_eq!(remembered_host_limit(&url), Some(4));
+        let key = host_limit_key(&url).unwrap();
+        let entry = *host_limits().lock().unwrap().get(&key).unwrap();
+        assert_eq!(
+            entry.probe_delay,
+            (PROBE_EXTRA_INITIAL * 2).min(PROBE_EXTRA_MAX),
+            "a refused probe must double the host probe delay"
+        );
+        forget_host_limit(&url);
         let _ = std::fs::remove_dir_all(dir);
     }
 }
