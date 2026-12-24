@@ -293,7 +293,9 @@ Notes:
 - Raw JSON: `docs/perf/memory-baseline/zylra-case5-after-0..2.json`,
   `zylra-case5-after-{bottom,w1260,ar,r1000}-0.json`,
   `zylra-case5-after-search-{1-top,2-focused,3-nomatch,4-cleared,5-match}.json`
-  and `zylra-idle-after-0.json`.
+  and `zylra-idle-after-0.json`. The harness scripts are tracked in
+  `bench/memory/` (see its README) and write results to this directory by
+  default; only disposable scratch HOMEs and logs use a temp directory.
 
 ## What was not measured / OS coverage
 
