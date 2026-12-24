@@ -350,7 +350,15 @@ export function SettingsView({
   }, [notify, t]);
 
   const installApp = useCallback(async () => {
-    if (!isTauri) return;
+    if (!isTauri || !appUpdate) return;
+    if (!appUpdate.canAutoInstall) {
+      try {
+        await api.openExternalUrl(appUpdate.releaseUrl);
+      } catch (error) {
+        notify("error", errorMessage(t, error));
+      }
+      return;
+    }
     setInstallingApp(true);
     try {
       const result = await api.installAppUpdate();
@@ -360,7 +368,7 @@ export function SettingsView({
     } finally {
       setInstallingApp(false);
     }
-  }, [notify, t]);
+  }, [appUpdate, notify, t]);
 
   const resolvedTemplate = templateForStyle(draft.templateStyle, draft.template);
   const templatePreview = useMemo(
@@ -1080,7 +1088,11 @@ export function SettingsView({
               </div>
               <div className="update-actions">
                 <button type="button" className="btn primary small" onClick={() => void installApp()} disabled={installingApp}>
-                  {installingApp ? t("installingUpdate") : t("installUpdate")}
+                  {installingApp
+                    ? t("installingUpdate")
+                    : appUpdate.canAutoInstall
+                      ? t("installUpdate")
+                      : t("openRelease")}
                 </button>
               </div>
             </>

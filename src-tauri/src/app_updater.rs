@@ -1,11 +1,11 @@
 //! Zylra app self-updater.
 //!
-//! Primary path: the signed Tauri updater endpoint (`latest.json`).
-//! Fallback path: the GitHub Releases API, used to surface updates before the
-//! signing key is configured, and to hand `.deb`/other packages to the system
-//! installer with a SHA-256 check.
+//! The only install path is the signed Tauri updater endpoint (`latest.json`).
+//! The GitHub Releases API is consulted solely to surface that a newer release
+//! exists and to link the user to the release page; it never downloads or
+//! installs packages.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -13,7 +13,6 @@ use tauri::AppHandle;
 use tauri_plugin_updater::UpdaterExt;
 
 use crate::models::{AppUpdateInfo, AppUpdateInstallResult};
-use crate::util::sha256_file;
 
 pub const REPO: &str = "Aetherdz/zylra";
 #[allow(dead_code)]
@@ -75,7 +74,6 @@ struct GithubRelease {
     published_at: String,
     asset_name: String,
     asset_url: String,
-    assets: Vec<Value>,
 }
 
 async fn github_release(client: &reqwest::Client) -> Result<GithubRelease, String> {
@@ -124,7 +122,6 @@ async fn github_release(client: &reqwest::Client) -> Result<GithubRelease, Strin
         published_at,
         asset_name: selected.0,
         asset_url: selected.1,
-        assets,
     })
 }
 
@@ -132,12 +129,27 @@ fn current_version(app: &AppHandle) -> String {
     app.package_info().version.to_string()
 }
 
-/// Checks for an app update: signed Tauri endpoint first, GitHub API fallback.
+/// Error returned by [`check`] when neither the signed updater endpoint nor
+/// the GitHub Releases API can report an update; carries both causes.
+fn release_check_failed_error(plugin_reason: &str, github_reason: &str) -> String {
+    format!(
+        "no update information available: {plugin_reason}; GitHub release check also failed: {github_reason}"
+    )
+}
+
+/// Error returned by [`install`] when a signed update cannot be installed.
+/// Always points the user at the release page for a manual install.
+fn install_unavailable_error(reason: &str) -> String {
+    format!("{reason}. Download the latest release manually from {RELEASE_PAGE}.")
+}
+
+/// Checks for an app update: signed Tauri endpoint first, then the GitHub
+/// Releases API only to surface availability with a manual release-page link.
 pub async fn check(app: &AppHandle) -> Result<AppUpdateInfo, String> {
     let current = current_version(app);
 
-    let plugin_error: Option<String> = if let Ok(updater) = app.updater() {
-        match updater.check().await {
+    let plugin_reason = match app.updater() {
+        Ok(updater) => match updater.check().await {
             Ok(Some(update)) => {
                 let notes = update.body.clone().unwrap_or_default();
                 let published = update.date.map(|date| date.to_string()).unwrap_or_default();
@@ -153,14 +165,16 @@ pub async fn check(app: &AppHandle) -> Result<AppUpdateInfo, String> {
                     release_url: RELEASE_PAGE.to_string(),
                 });
             }
-            Ok(None) => Some("updater endpoint returned no release".to_string()),
-            Err(error) => Some(format!("signed updater unavailable: {error}")),
-        }
-    } else {
-        Some("updater plugin is not configured".to_string())
+            Ok(None) => "signed updater reported no available update".to_string(),
+            Err(error) => format!("signed updater check failed: {error}"),
+        },
+        Err(error) => format!("signed updater unavailable: {error}"),
     };
 
-    let client = github_client()?;
+    let client = match github_client() {
+        Ok(client) => client,
+        Err(error) => return Err(release_check_failed_error(&plugin_reason, &error)),
+    };
     match github_release(&client).await {
         Ok(release) => Ok(AppUpdateInfo {
             current_version: current.clone(),
@@ -173,153 +187,14 @@ pub async fn check(app: &AppHandle) -> Result<AppUpdateInfo, String> {
             asset_name: release.asset_name,
             release_url: RELEASE_PAGE.to_string(),
         }),
-        Err(error) => Err(format!(
-            "{error}{}",
-            plugin_error
-                .map(|reason| format!(" ({reason})"))
-                .unwrap_or_default()
-        )),
+        Err(error) => Err(release_check_failed_error(&plugin_reason, &error)),
     }
-}
-
-async fn fetch_sha256sums(
-    client: &reqwest::Client,
-    assets: &[Value],
-) -> Result<Option<String>, String> {
-    let sums = assets.iter().find_map(|asset| {
-        let name = asset.get("name")?.as_str()?;
-        if name.to_ascii_lowercase().contains("sha256") {
-            asset
-                .get("browser_download_url")?
-                .as_str()
-                .map(str::to_string)
-        } else {
-            None
-        }
-    });
-    let Some(url) = sums else {
-        return Ok(None);
-    };
-    let response = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|error| format!("cannot download SHA256SUMS: {error}"))?;
-    if !response.status().is_success() {
-        return Ok(None);
-    }
-    response
-        .text()
-        .await
-        .map(Some)
-        .map_err(|error| format!("cannot read SHA256SUMS: {error}"))
-}
-
-fn expected_hash_for(sums: &str, asset_name: &str) -> Option<String> {
-    for line in sums.lines() {
-        let mut parts = line.split_whitespace();
-        let hash = parts.next()?;
-        let name = parts.next().unwrap_or("").trim_start_matches('*');
-        if name == asset_name && hash.len() == 64 {
-            return Some(hash.to_ascii_lowercase());
-        }
-    }
-    None
-}
-
-/// Downloads an unsigned fallback package (e.g. `.deb`) and opens it with the
-/// system installer. Returns after the file has been verified.
-pub async fn install_fallback(
-    app: &AppHandle,
-    app_data_dir: &Path,
-    info: &AppUpdateInfo,
-) -> Result<AppUpdateInstallResult, String> {
-    let client = github_client()?;
-    let release = github_release(&client).await?;
-    let updates_dir = app_data_dir.join("updates");
-    std::fs::create_dir_all(&updates_dir)
-        .map_err(|error| format!("cannot create updates folder: {error}"))?;
-    let file_name = if info.asset_name.is_empty() {
-        release.asset_name.clone()
-    } else {
-        info.asset_name.clone()
-    };
-    let safe_name = crate::validate::sanitize_template(&file_name)
-        .unwrap_or_else(|_| "zylra-update.bin".to_string());
-    let dest: PathBuf = updates_dir.join(&safe_name);
-
-    let mut response = client
-        .get(&release.asset_url)
-        .send()
-        .await
-        .map_err(|error| format!("cannot download update package: {error}"))?;
-    if !response.status().is_success() {
-        return Err(format!(
-            "update package download failed with HTTP status {}",
-            response.status()
-        ));
-    }
-    let total = response.content_length().unwrap_or(0);
-    let mut file = std::fs::File::create(&dest)
-        .map_err(|error| format!("cannot create update package: {error}"))?;
-    use std::io::Write;
-    let mut downloaded: u64 = 0;
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|error| format!("update download interrupted: {error}"))?
-    {
-        file.write_all(&chunk)
-            .map_err(|error| format!("cannot write update package: {error}"))?;
-        downloaded += chunk.len() as u64;
-        crate::emit::emit_main(
-            &app,
-            "app-update-progress",
-            serde_json::json!({ "downloaded": downloaded, "total": total }),
-        );
-    }
-    file.flush()
-        .map_err(|error| format!("cannot flush update package: {error}"))?;
-    drop(file);
-
-    // Never install an unverified package: a missing checksum file is a hard
-    // failure, not a silent bypass.
-    let sums = fetch_sha256sums(&client, &release.assets)
-        .await?
-        .ok_or_else(|| "release is missing SHA256SUMS; refusing to install".to_string())?;
-    let expected = expected_hash_for(&sums, &release.asset_name).ok_or_else(|| {
-        format!(
-            "SHA256SUMS has no entry for {}; refusing to install",
-            release.asset_name
-        )
-    })?;
-    let actual = tokio::task::spawn_blocking({
-        let path = dest.clone();
-        move || sha256_file(&path)
-    })
-    .await
-    .map_err(|error| format!("checksum task failed: {error}"))??;
-    if actual != expected {
-        let _ = std::fs::remove_file(&dest);
-        return Err(format!(
-            "update package SHA-256 mismatch: expected {expected}, got {actual}"
-        ));
-    }
-
-    crate::system_open::open_with_system_default(&dest)
-        .map_err(|error| format!("cannot open the update package: {error}"))?;
-
-    Ok(AppUpdateInstallResult {
-        installed: false,
-        version: release.latest_version,
-        message: format!("Update package downloaded and opened: {}", dest.display()),
-    })
 }
 
 /// Emits a stage so the update dialog can explain what is happening.
 fn emit_update_stage(app: &AppHandle, stage: &str) {
     crate::emit::emit_main(
-        &app,
+        app,
         "app-update-stage",
         serde_json::json!({ "stage": stage }),
     );
@@ -440,26 +315,25 @@ async fn install_system_package(
 }
 
 /// Downloads, verifies and installs a signed update, then restarts Zylra.
+///
+/// Only the signed updater endpoint is used. When it cannot deliver an update
+/// the user is directed to the release page; nothing is downloaded from the
+/// GitHub Releases API.
 pub async fn install(
     app: &AppHandle,
     app_data_dir: &Path,
 ) -> Result<AppUpdateInstallResult, String> {
-    let updater = app
-        .updater()
-        .map_err(|error| format!("signed updater unavailable: {error}"))?;
+    let updater = app.updater().map_err(|error| {
+        install_unavailable_error(&format!("signed updater unavailable: {error}"))
+    })?;
     match updater.check().await {
         Ok(Some(update)) => install_update(app, app_data_dir, &update).await,
-        Ok(None) => {
-            let info = check(app).await?;
-            install_fallback(app, app_data_dir, &info).await
-        }
-        Err(error) => {
-            let info = check(app).await?;
-            if info.can_auto_install {
-                return Err(format!("update installation failed: {error}"));
-            }
-            install_fallback(app, app_data_dir, &info).await
-        }
+        Ok(None) => Err(install_unavailable_error(
+            "no signed update is available (the updater endpoint returned no release)",
+        )),
+        Err(error) => Err(install_unavailable_error(&format!(
+            "signed update check failed: {error}"
+        ))),
     }
 }
 
@@ -573,14 +447,23 @@ mod tests {
     }
 
     #[test]
-    fn sha256sums_lookup_matches_asset() {
-        let sums = "abc123  file-one.deb\n\
-                    dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd  Zylra_0.2.0_amd64.deb\n";
-        assert_eq!(
-            expected_hash_for(sums, "Zylra_0.2.0_amd64.deb").as_deref(),
-            Some("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd")
+    fn release_check_failure_includes_both_reasons() {
+        let message = release_check_failed_error(
+            "signed updater unavailable: plugin missing",
+            "GitHub release check failed with HTTP status 404",
         );
-        assert!(expected_hash_for(sums, "missing.deb").is_none());
+        assert!(message.contains("signed updater unavailable: plugin missing"));
+        assert!(message.contains("GitHub release check failed with HTTP status 404"));
+    }
+
+    #[test]
+    fn install_unavailable_error_points_to_release_page() {
+        let message = install_unavailable_error("signed update check failed: bad signature");
+        assert!(message.starts_with("signed update check failed: bad signature."));
+        assert!(message.contains(RELEASE_PAGE));
+        let no_update = install_unavailable_error("no signed update is available");
+        assert!(no_update.contains("no signed update is available"));
+        assert!(no_update.contains(RELEASE_PAGE));
     }
 
     #[cfg(target_os = "linux")]
