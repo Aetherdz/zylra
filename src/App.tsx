@@ -23,6 +23,7 @@ import { SpeedSparkline } from "./components/SpeedSparkline";
 import { Toast, type ToastAction, type ToastState } from "./components/Toast";
 import { UpdateModal } from "./components/UpdateModal";
 import { errorMessage } from "./errors";
+import { bumpDevCounter } from "./devProbe";
 import {
   LANGUAGES,
   LANGUAGE_NATIVE,
@@ -30,48 +31,31 @@ import {
   directionFor,
   makeT,
   parseLanguage,
+  type TFunction,
 } from "./i18n";
 import { demoSnapshot } from "./demo";
 import { formatSpeed } from "./format";
+import {
+  applyProgressBatch,
+  applyTelemetry,
+  retainActive,
+  seedDemo,
+  useTotals,
+} from "./live";
 import type {
   Accent,
   ArchiveJob,
   AppUpdateInfo,
   Density,
   DownloadItem,
-  DownloadTelemetry,
   HistoryItem,
   Language,
   MediaStreamInfo,
   Settings,
   Theme,
-  Telemetry,
 } from "./types";
 
 type Tab = "downloads" | "history" | "extension" | "settings";
-
-function sameTelemetry(current: Telemetry | null, next: Telemetry): boolean {
-  if (!current) return false;
-  if (
-    current.totalSpeedBps !== next.totalSpeedBps ||
-    current.activeCount !== next.activeCount ||
-    current.downloadedBytes !== next.downloadedBytes ||
-    current.totalBytes !== next.totalBytes ||
-    current.items.length !== next.items.length
-  ) {
-    return false;
-  }
-  return current.items.every((item, index) => {
-    const other = next.items[index];
-    return (
-      item.id === other.id &&
-      item.speedBps === other.speedBps &&
-      item.downloadedBytes === other.downloadedBytes &&
-      item.totalBytes === other.totalBytes &&
-      item.connections === other.connections
-    );
-  });
-}
 
 const DEFAULT_SETTINGS: Settings = {
   downloadDir: "",
@@ -173,6 +157,64 @@ function totalSeries(sparklines: Record<number, number[]>): number[] {
       const value = index + offset >= 0 ? entry[index + offset] ?? 0 : 0;
       return sum + value;
     }, 0),
+  );
+}
+
+function sameItem(a: DownloadItem, b: DownloadItem): boolean {
+  if (a === b) return true;
+  const keys = Object.keys(b) as (keyof DownloadItem)[];
+  if (Object.keys(a).length !== keys.length) return false;
+  for (const key of keys) {
+    if (a[key] !== b[key]) return false;
+  }
+  return true;
+}
+
+/** Keeps the previous item objects (and the previous array) when a queue
+ * refresh returns identical fields, so memoised rows skip a render. */
+function mergeQueue(
+  current: DownloadItem[],
+  next: DownloadItem[],
+): DownloadItem[] {
+  if (current.length === next.length) {
+    let identical = true;
+    for (let index = 0; index < next.length; index += 1) {
+      if (!sameItem(current[index], next[index])) {
+        identical = false;
+        break;
+      }
+    }
+    if (identical) return current;
+  }
+  const byId = new Map(current.map((item) => [item.id, item]));
+  return next.map((item) => {
+    const old = byId.get(item.id);
+    return old && sameItem(old, item) ? old : item;
+  });
+}
+
+/** Subscribes to the live totals alone so progress batches never re-render
+ * the whole App tree. */
+function SidebarTelemetry({ t, seed }: { t: TFunction; seed: number[] | null }) {
+  const totals = useTotals();
+  return (
+    <div className="sidebar-telemetry">
+      <span className="facet-art" aria-hidden="true" />
+      <div className="spark-head">
+        <span className="eyebrow">{t("totalSpeed")}</span>
+        <span className="spark-value mono" dir="ltr">
+          {formatSpeed(totals.totalSpeedBps)}
+        </span>
+      </div>
+      <SpeedSparkline
+        value={totals.totalSpeedBps}
+        seed={seed}
+        label={t("speedSparkLabel")}
+      />
+      <span className="telemetry-active">
+        {t("activeDownloads")} · {totals.activeCount}
+      </span>
+    </div>
   );
 }
 
@@ -420,11 +462,6 @@ export default function App() {
   const [queue, setQueue] = useState<DownloadItem[]>([]);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [historyLoaded, setHistoryLoaded] = useState(false);
-  const [telemetry, setTelemetry] = useState<Telemetry | null>(null);
-  const [progress, setProgress] = useState<Record<number, DownloadTelemetry>>(
-    {},
-  );
-  const [sparklines, setSparklines] = useState<Record<number, number[]>>({});
   const [archiveJobs, setArchiveJobs] = useState<ArchiveJob[]>([]);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [pendingUpdate, setPendingUpdate] = useState<AppUpdateInfo | null>(null);
@@ -446,6 +483,9 @@ export default function App() {
   const [speedSeed, setSpeedSeed] = useState<number[] | null>(null);
 
   const t = useMemo(() => makeT(language), [language]);
+  useEffect(() => {
+    bumpDevCounter("renders.app");
+  });
   const notify = useCallback(
     (kind: ToastState["kind"], text: string, action?: ToastAction) => {
       setToast({ id: Date.now(), kind, text, action });
@@ -456,7 +496,15 @@ export default function App() {
   const refreshQueue = useCallback(async () => {
     if (!isTauri) return;
     try {
-      setQueue(await api.listQueue());
+      const next = await api.listQueue();
+      retainActive(
+        new Set(
+          next
+            .filter((item) => item.status === "downloading")
+            .map((item) => item.id),
+        ),
+      );
+      setQueue((current) => mergeQueue(current, next));
     } catch (error) {
       console.error(error);
     }
@@ -488,17 +536,7 @@ export default function App() {
   const refreshTelemetry = useCallback(async () => {
     if (!isTauri) return;
     try {
-      const next = await api.getTelemetry();
-      setTelemetry((current) => (sameTelemetry(current, next) ? current : next));
-      if (next.items.length === 0) return;
-      setSparklines((current) => {
-        const updated = { ...current };
-        for (const item of next.items) {
-          const series = updated[item.id] ?? [];
-          updated[item.id] = [...series.slice(-59), item.speedBps];
-        }
-        return updated;
-      });
+      applyTelemetry(await api.getTelemetry());
     } catch (error) {
       console.error(error);
     }
@@ -541,9 +579,7 @@ export default function App() {
           setQueue(snapshot.queue);
           setHistory(snapshot.history);
           setHistoryLoaded(true);
-          setTelemetry(snapshot.telemetry);
-          setProgress(snapshot.progress);
-          setSparklines(snapshot.sparklines);
+          seedDemo(snapshot.progress, snapshot.sparklines, snapshot.telemetry);
           setSpeedSeed(totalSeries(snapshot.sparklines));
           setArchiveJobs(snapshot.archiveJobs);
           setReady(true);
@@ -616,45 +652,7 @@ export default function App() {
       else unlistenHistory = fn;
     });
     void listenProgressBatch((batch) => {
-      if (batch.length === 0) return;
-      setProgress((current) => {
-        const next = { ...current };
-        for (const item of batch) next[item.id] = item;
-        return next;
-      });
-      setTelemetry((current) => {
-        if (!current) return current;
-        const byId = new Map(batch.map((item) => [item.id, item]));
-        let found = false;
-        const items = current.items.map((item) => {
-          const payload = byId.get(item.id);
-          if (!payload) return item;
-          found = true;
-          return {
-            ...item,
-            speedBps: payload.speedBps,
-            downloadedBytes: payload.downloadedBytes,
-            totalBytes: payload.totalBytes,
-            connections: payload.connectionsActive,
-          };
-        });
-        if (!found) return current;
-        return {
-          ...current,
-          items,
-          totalSpeedBps: items.reduce((sum, item) => sum + item.speedBps, 0),
-          downloadedBytes: items.reduce((sum, item) => sum + item.downloadedBytes, 0),
-          totalBytes: items.reduce((sum, item) => sum + item.totalBytes, 0),
-        };
-      });
-      setSparklines((current) => {
-        const next = { ...current };
-        for (const payload of batch) {
-          const series = next[payload.id] ?? [];
-          next[payload.id] = [...series.slice(-59), payload.speedBps];
-        }
-        return next;
-      });
+      applyProgressBatch(batch);
     }).then((fn) => {
       if (disposed) fn();
       else unlistenProgress = fn;
@@ -858,6 +856,20 @@ export default function App() {
       }
     },
     [notify, t],
+  );
+
+  const playQueue = useCallback(
+    (id: number) => {
+      void openPlayer("queue", id);
+    },
+    [openPlayer],
+  );
+
+  const playHistory = useCallback(
+    (id: number) => {
+      void openPlayer("history", id);
+    },
+    [openPlayer],
   );
 
   const cancelPreparingMedia = useCallback(() => {
@@ -1086,23 +1098,7 @@ export default function App() {
         <div className="sidebar-spacer" />
 
         <div className="sidebar-panel">
-          <div className="sidebar-telemetry">
-            <span className="facet-art" aria-hidden="true" />
-            <div className="spark-head">
-              <span className="eyebrow">{t("totalSpeed")}</span>
-              <span className="spark-value mono" dir="ltr">
-                {formatSpeed(telemetry?.totalSpeedBps ?? 0)}
-              </span>
-            </div>
-            <SpeedSparkline
-              value={telemetry?.totalSpeedBps ?? 0}
-              seed={speedSeed}
-              label={t("speedSparkLabel")}
-            />
-            <span className="telemetry-active">
-              {t("activeDownloads")} · {telemetry?.activeCount ?? 0}
-            </span>
-          </div>
+          <SidebarTelemetry t={t} seed={speedSeed} />
 
           <button
             type="button"
@@ -1254,13 +1250,10 @@ export default function App() {
             t={t}
             settings={settings}
             items={queue}
-            telemetry={telemetry}
-            progress={progress}
-            sparklines={sparklines}
             archiveJobs={archiveJobs}
-            onChanged={() => void refreshAll()}
-            onPlay={(id) => void openPlayer("queue", id)}
-            onSaveSettings={(next) => saveSettings(next)}
+            onChanged={refreshAll}
+            onPlay={playQueue}
+            onSaveSettings={saveSettings}
             queueFilter={queueFilter}
             onQueueFilterChange={setQueueFilter}
             notify={notify}
@@ -1272,7 +1265,7 @@ export default function App() {
             items={history}
             loaded={historyLoaded}
             onChanged={() => void refreshHistory()}
-            onPlay={(id) => void openPlayer("history", id)}
+            onPlay={playHistory}
             notify={notify}
           />
         ) : tab === "extension" ? (

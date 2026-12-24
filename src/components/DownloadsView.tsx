@@ -1,10 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { api, isTauri, thumbnailSource } from "../api";
+import { bumpDevCounter } from "../devProbe";
 import { errorDetail, errorFromParts, errorMessage } from "../errors";
 import { sampleFilename, TEMPLATE_STYLES, templateForStyle } from "../filename";
 import { formatBytes, formatPercentOf, formatSpeed } from "../format";
 import { Picker } from "./Picker";
 import type { TFunction } from "../i18n";
+import { useLive, useSparkline, useTotals } from "../live";
 import type {
   ArchiveFormat,
   ArchiveJob,
@@ -13,14 +22,12 @@ import type {
   DownloadItem,
   DownloadMode,
   DownloadOptions,
-  DownloadTelemetry,
   DiskUsage,
   Engine,
   Preset,
   Settings,
   SiteProfile,
   TemplateStyle,
-  Telemetry,
   UrlPreview,
   VideoCodec,
   VideoContainer,
@@ -153,6 +160,14 @@ function urlHost(value: string): string {
   }
 }
 
+function hostOf(value: string): string {
+  try {
+    return new URL(value).hostname;
+  } catch {
+    return value;
+  }
+}
+
 function archiveStateLabel(t: TFunction, state: string): string | null {
   switch (state) {
     case "queued":
@@ -277,13 +292,478 @@ function StatusPill({ t, status }: { t: TFunction; status: DownloadItem["status"
   return <span className={`status-pill ${status}`}>{labels[status]}</span>;
 }
 
+interface DownloadRowProps {
+  item: DownloadItem;
+  t: TFunction;
+  job: ArchiveJob | undefined;
+  canPackNow: boolean;
+  menuOpen: boolean;
+  menuUp: boolean;
+  onToggleMenu: (id: number, up: boolean) => void;
+  onCloseMenu: () => void;
+  onPause: (id: number) => void;
+  onResume: (id: number) => void;
+  onRetry: (id: number) => void;
+  onRestart: (id: number) => void;
+  onRemove: (id: number) => void;
+  onPlay: (id: number) => void;
+  onCopy: (url: string) => void;
+  onPackNow: (id: number) => void;
+  onCancelArchive: (jobId: number) => void;
+  onOpenFile: (id: number) => void;
+  onReveal: (id: number) => void;
+  onOpenPath: (path: string) => void;
+  onRevealPath: (path: string) => void;
+}
+
+/** The only part of a card that follows progress: it subscribes to its own
+ * id in the live store, so a batch for another download never renders it. */
+const DownloadLive = memo(function DownloadLive({
+  item,
+  t,
+  job,
+}: {
+  item: DownloadItem;
+  t: TFunction;
+  job: ArchiveJob | undefined;
+}) {
+  useEffect(() => {
+    bumpDevCounter(`renders.live.${item.id}`);
+  });
+  const liveEntry = useLive(item.id);
+  const sparkline = useSparkline(item.id);
+  const live = item.status === "downloading" ? liveEntry : undefined;
+  const downloaded = live?.downloadedBytes ?? item.downloadedBytes;
+  const total = live?.totalBytes || item.totalBytes;
+  const percent =
+    live?.percent ??
+    (total ? formatPercentOf(downloaded, total) : item.progress);
+  const speed = live?.speedBps ?? item.speedBps;
+  const eta = live?.eta || item.eta;
+  const isActive = item.status === "downloading";
+  // No bytes yet: the link is still being resolved. Show a quiet shimmer
+  // instead of a 0% bar, on the exact same track height.
+  const preparing = isActive && (total ?? 0) === 0 && downloaded === 0;
+  return (
+    <>
+      <div className="progress-row">
+        {preparing ? (
+          <>
+            <div className="preparing-bar" aria-hidden="true" />
+            <span className="progress-value" aria-hidden="true" />
+          </>
+        ) : (
+          <>
+            <div className="progress-track">
+              <span
+                style={{ width: `${Math.max(0, Math.min(100, percent))}%` }}
+              />
+            </div>
+            <span className="progress-value">{percent.toFixed(0)}%</span>
+          </>
+        )}
+      </div>
+
+      <div className="download-stats">
+        {preparing ? (
+          <span>{t("statusPreparingLink")}</span>
+        ) : (
+          <>
+            <span dir="ltr">
+              {formatBytes(downloaded)} /{" "}
+              {total ? formatBytes(total) : t("unknown")}
+            </span>
+            {isActive && (
+              <span className="speed" dir="ltr">
+                {formatSpeed(speed)}
+              </span>
+            )}
+            {isActive && eta && (
+              <span>
+                {t("etaLabel")} {eta}
+              </span>
+            )}
+          </>
+        )}
+        {item.status === "error" && (item.errorCode || item.error) && (
+          <span
+            className="error-text"
+            dir="auto"
+            title={errorDetail(t, item.error)}
+          >
+            {errorFromParts(t, item.errorCode, item.error)}
+          </span>
+        )}
+        {item.status === "completed" &&
+          job &&
+          job.state === "done" &&
+          job.failures.length > 0 && (
+            <span className="error-text" title={job.failures.join("\n")}>
+              {t("archiveFailures", { count: job.failures.length })}
+            </span>
+          )}
+        {item.scheduled && item.status === "queued" && (
+          <span>
+            {t("schedulePending", {
+              time: new Date(item.notBefore * 1000).toLocaleString(),
+            })}
+          </span>
+        )}
+        <span className="spacer" />
+        {!preparing && <Sparkline values={sparkline} />}
+      </div>
+    </>
+  );
+});
+
+const DownloadRow = memo(function DownloadRow({
+  item,
+  t,
+  job,
+  canPackNow,
+  menuOpen,
+  menuUp,
+  onToggleMenu,
+  onCloseMenu,
+  onPause,
+  onResume,
+  onRetry,
+  onRestart,
+  onRemove,
+  onPlay,
+  onCopy,
+  onPackNow,
+  onCancelArchive,
+  onOpenFile,
+  onReveal,
+  onOpenPath,
+  onRevealPath,
+}: DownloadRowProps) {
+  useEffect(() => {
+    bumpDevCounter(`renders.row.${item.id}`);
+  });
+  const canPause =
+    item.status === "downloading" ||
+    item.status === "queued" ||
+    item.status === "expanding";
+  const archiveLabel = archiveStateLabel(t, item.archiveState);
+  const archiveRunning =
+    item.archiveState === "queued" ||
+    item.archiveState === "running" ||
+    item.archiveState === "verifying";
+  const archivePercent = job ? Math.max(0, Math.min(100, job.progress)) : 0;
+  const preparingClass =
+    item.status === "downloading" &&
+    (item.totalBytes ?? 0) === 0 &&
+    item.downloadedBytes === 0
+      ? " preparing"
+      : "";
+  return (
+    <li className={`download-card card ${item.status}${preparingClass}`}>
+      <div className="download-thumb">
+        {item.thumbnailUrl ? (
+          <img
+            src={thumbnailSource(item.thumbnailUrl)}
+            alt=""
+            loading="lazy"
+          />
+        ) : (
+          <span className={`thumb-fallback ${categoryClass(item.category)}`}>
+            {thumbLabel(item)}
+          </span>
+        )}
+      </div>
+
+      <div className="download-body">
+        <div className="download-top">
+          <div className="download-titles">
+            <strong title={item.title || item.url}>
+              {item.title || item.url}
+            </strong>
+            <span className="muted small" title={item.url}>
+              {hostOf(item.url)}
+            </span>
+          </div>
+          <div className="download-meta">
+            <span className="row-category">
+              {categoryLabel(t, item.category)}
+            </span>
+            <StatusPill t={t} status={item.status} />
+            {archiveLabel && (
+              <span className={`archive-chip ${item.archiveState}`}>
+                {archiveLabel}
+                {archiveRunning && job
+                  ? ` · ${archivePercent.toFixed(0)}%`
+                  : ""}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {archiveRunning && job && (
+          <div className="archive-track" aria-hidden="true">
+            <span style={{ width: `${archivePercent}%` }} />
+          </div>
+        )}
+
+        <DownloadLive item={item} t={t} job={job} />
+
+        <div className="download-actions">
+          {item.status === "paused" ? (
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={() => onResume(item.id)}
+            >
+              {t("resume")}
+            </button>
+          ) : (
+            canPause && (
+              <button
+                type="button"
+                className="btn ghost small"
+                onClick={() => onPause(item.id)}
+              >
+                <Icon name="pause" size={13} />
+                {t("pause")}
+              </button>
+            )
+          )}
+          {item.status === "completed" &&
+            item.filePath &&
+            PLAYABLE_RE.test(item.filePath) && (
+              <button
+                type="button"
+                className="btn primary small"
+                onClick={() => onPlay(item.id)}
+              >
+                <Icon name="play" size={13} />
+                {t("playInApp")}
+              </button>
+            )}
+
+          <div className="more-menu">
+            <button
+              type="button"
+              className="btn subtle small icon more-menu-trigger"
+              aria-label={t("moreActions")}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              title={t("moreActions")}
+              onClick={(event) => {
+                if (menuOpen) {
+                  onCloseMenu();
+                  return;
+                }
+                const rect = event.currentTarget.getBoundingClientRect();
+                onToggleMenu(item.id, window.innerHeight - rect.bottom < 300);
+              }}
+            >
+              <Icon name="more" size={15} />
+            </button>
+            {menuOpen && (
+              <>
+                <button
+                  type="button"
+                  className="more-menu-scrim"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  onClick={onCloseMenu}
+                />
+                <div
+                  className={
+                    menuUp ? "more-menu-panel up" : "more-menu-panel"
+                  }
+                  role="menu"
+                  aria-label={t("moreActions")}
+                >
+                  {(item.status === "error" || item.status === "canceled") && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="more-menu-item"
+                      onClick={() => {
+                        onCloseMenu();
+                        onRetry(item.id);
+                      }}
+                    >
+                      {t("retry")}
+                    </button>
+                  )}
+                  {(item.status === "error" ||
+                    item.status === "canceled" ||
+                    item.status === "paused") && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="more-menu-item"
+                      onClick={() => {
+                        onCloseMenu();
+                        onRestart(item.id);
+                      }}
+                    >
+                      {t("restartFromZero")}
+                    </button>
+                  )}
+                  {item.status === "completed" && item.filePath && (
+                    <>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="more-menu-item"
+                        onClick={() => {
+                          onCloseMenu();
+                          onOpenFile(item.id);
+                        }}
+                      >
+                        {t("openFile")}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="more-menu-item"
+                        onClick={() => {
+                          onCloseMenu();
+                          onReveal(item.id);
+                        }}
+                      >
+                        {t("revealFolder")}
+                      </button>
+                    </>
+                  )}
+                  {item.archiveState === "done" && item.archivePath && (
+                    <>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="more-menu-item"
+                        onClick={() => {
+                          onCloseMenu();
+                          onOpenPath(item.archivePath);
+                        }}
+                      >
+                        {t("archiveOpen")}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="more-menu-item"
+                        onClick={() => {
+                          onCloseMenu();
+                          onRevealPath(item.archivePath);
+                        }}
+                      >
+                        {t("archiveReveal")}
+                      </button>
+                    </>
+                  )}
+                  {archiveRunning && job && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="more-menu-item danger"
+                      onClick={() => {
+                        onCloseMenu();
+                        onCancelArchive(job.id);
+                      }}
+                    >
+                      {t("archiveCancel")}
+                    </button>
+                  )}
+                  {canPackNow && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="more-menu-item"
+                      title={t("archivePackNowHint")}
+                      onClick={() => {
+                        onCloseMenu();
+                        onPackNow(item.id);
+                      }}
+                    >
+                      {t("archivePackNow")}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="more-menu-item"
+                    onClick={() => {
+                      onCloseMenu();
+                      onCopy(item.url);
+                    }}
+                  >
+                    {t("copyUrl")}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="more-menu-item danger"
+                    onClick={() => {
+                      onCloseMenu();
+                      onRemove(item.id);
+                    }}
+                  >
+                    {t("remove")}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </li>
+  );
+});
+
+function QueueSpeedTotal() {
+  const totals = useTotals();
+  return <span dir="ltr">{formatSpeed(totals.totalSpeedBps)}</span>;
+}
+
+function RailConnections({ t }: { t: TFunction }) {
+  const totals = useTotals();
+  const activeConnections = totals.items.reduce(
+    (sum, item) => sum + Math.max(0, item.connections),
+    0,
+  );
+  return (
+    <section className="rail-card card rail-connections">
+      <div className="rail-connections-head">
+        <span className="rail-label">{t("railConnectionsLabel")}</span>
+        <span className="rail-connections-total" dir="ltr">
+          {activeConnections}
+        </span>
+      </div>
+      {totals.items.length > 0 ? (
+        <div
+          className="rail-connections-bar"
+          role="img"
+          aria-label={`${t("railConnectionsLabel")}: ${activeConnections}`}
+        >
+          {totals.items.map((item) => {
+            const count = Math.max(0, item.connections);
+            return (
+              <span key={item.id} style={{ flexGrow: Math.max(1, count) }} />
+            );
+          })}
+        </div>
+      ) : (
+        <div className="rail-connections-bar empty" aria-hidden="true" />
+      )}
+      <span className="rail-connections-hint">
+        {totals.items.length > 0
+          ? t("railConnectionsHint", { count: totals.items.length })
+          : t("railConnectionsIdle")}
+      </span>
+    </section>
+  );
+}
+
 export function DownloadsView({
   t,
   settings,
   items,
-  telemetry,
-  progress,
-  sparklines,
   archiveJobs,
   onChanged,
   onPlay,
@@ -295,9 +775,6 @@ export function DownloadsView({
   t: TFunction;
   settings: Settings;
   items: DownloadItem[];
-  telemetry: Telemetry | null;
-  progress: Record<number, DownloadTelemetry>;
-  sparklines: Record<number, number[]>;
   archiveJobs: ArchiveJob[];
   onChanged: () => void;
   onPlay: (id: number) => void;
@@ -365,10 +842,17 @@ export function DownloadsView({
   const pendingTimers = useRef<number[]>([]);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const urlsRef = useRef(urls);
+  const itemsRef = useRef(items);
 
+  useEffect(() => {
+    bumpDevCounter("renders.downloads");
+  });
   useEffect(() => {
     urlsRef.current = urls;
   }, [urls]);
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
 
   useEffect(() => {
     if (demoPreview()) {
@@ -852,25 +1336,87 @@ export function DownloadsView({
     [notify, t],
   );
 
-  const queueTotals = telemetry ?? {
-    totalSpeedBps: 0,
-    activeCount: 0,
-    downloadedBytes: 0,
-    totalBytes: 0,
-    items: [],
-  };
-  // `progress` only carries live IDM events. A finished or retried item can
-  // keep an old entry in that map, so never let it override the database
-  // snapshot for yt-dlp or non-active rows.
-  const liveFor = (id: number) => {
-    const item = items.find((candidate) => candidate.id === id);
-    return item?.status === "downloading" ? progress[id] : undefined;
-  };
-  const activeConnections = queueTotals.items.reduce((sum, item) => {
-    const live = liveFor(item.id)?.connectionsActive;
-    const count = typeof live === "number" ? live : item.connections;
-    return sum + Math.max(0, count);
-  }, 0);
+  const completedGroups = useMemo(() => {
+    const groups = new Set<string>();
+    const batches = new Set<string>();
+    for (const entry of items) {
+      if (entry.status !== "completed") continue;
+      if (entry.groupId) groups.add(entry.groupId);
+      batches.add(entry.batchId);
+    }
+    return { groups, batches };
+  }, [items]);
+
+  const toggleMenu = useCallback((id: number, up: boolean) => {
+    setMenuFor((current) => (current === id ? null : id));
+    setMenuUp(up);
+  }, []);
+  const closeMenu = useCallback(() => setMenuFor(null), []);
+  const pauseRow = useCallback(
+    (id: number) => {
+      void act(() => api.pauseDownload(id));
+    },
+    [act],
+  );
+  const resumeRow = useCallback(
+    (id: number) => {
+      void act(() => api.resumeDownload(id));
+    },
+    [act],
+  );
+  const retryRow = useCallback(
+    (id: number) => {
+      void act(() => api.retryDownload(id));
+    },
+    [act],
+  );
+  const restartRow = useCallback((id: number) => {
+    const target = itemsRef.current.find((item) => item.id === id);
+    if (target) setPendingRestart(target);
+  }, []);
+  const removeRow = useCallback((id: number) => {
+    const target = itemsRef.current.find((item) => item.id === id);
+    if (target) setPendingRemove(target);
+  }, []);
+  const packNowRow = useCallback(
+    (id: number) => {
+      void act(async () => {
+        await api.packNow(id);
+        notify("info", t("archiveStateQueued"));
+      });
+    },
+    [act, notify, t],
+  );
+  const cancelArchiveRow = useCallback(
+    (jobId: number) => {
+      void act(() => api.cancelArchiveJob(jobId));
+    },
+    [act],
+  );
+  const openFileRow = useCallback(
+    (id: number) => {
+      void act(() => api.openDownloadedFile(id));
+    },
+    [act],
+  );
+  const revealRow = useCallback(
+    (id: number) => {
+      void act(() => api.revealInFolder(id));
+    },
+    [act],
+  );
+  const openPathRow = useCallback(
+    (path: string) => {
+      void act(() => api.openPath(path));
+    },
+    [act],
+  );
+  const revealPathRow = useCallback(
+    (path: string) => {
+      void act(() => api.revealPath(path));
+    },
+    [act],
+  );
 
   const chooseMode = useCallback((next: DownloadMode) => {
     setMode(next);
@@ -1563,7 +2109,7 @@ export function DownloadsView({
             ))}
           </div>
           <div className="queue-summary">
-            <span dir="ltr">{formatSpeed(queueTotals.totalSpeedBps)}</span>
+            <QueueSpeedTotal />
             <button type="button" className="btn subtle small" onClick={() => void act(api.pauseAll)}>
               {t("pauseAll")}
             </button>
@@ -1622,353 +2168,40 @@ export function DownloadsView({
               </li>
             ))}
             {filtered.map((item) => {
-              const live =
-                item.status === "downloading" ? progress[item.id] : undefined;
-              const downloaded = live?.downloadedBytes ?? item.downloadedBytes;
-              const total = live?.totalBytes || item.totalBytes;
-              const percent =
-                live?.percent ?? (total ? formatPercentOf(downloaded, total) : item.progress);
-              const speed = live?.speedBps ?? item.speedBps;
-              const eta = live?.eta || item.eta;
-              const isActive = item.status === "downloading";
-              const canPause =
-                item.status === "downloading" ||
-                item.status === "queued" ||
-                item.status === "expanding";
               const job = jobForItem(item, archiveJobs);
-              const archiveLabel = archiveStateLabel(t, item.archiveState);
-              const archiveRunning =
-                item.archiveState === "queued" ||
-                item.archiveState === "running" ||
-                item.archiveState === "verifying";
-              const archivePercent = job
-                ? Math.max(0, Math.min(100, job.progress))
-                : 0;
-              // No bytes yet: the link is still being resolved. Show a quiet
-              // shimmer instead of a 0% bar, on the exact same track height.
-              const preparing =
-                item.status === "downloading" && (total ?? 0) === 0 && downloaded === 0;
+              const canPackNow =
+                item.archiveState === "" &&
+                item.batchId !== "" &&
+                job === undefined &&
+                (item.groupId
+                  ? completedGroups.groups.has(item.groupId)
+                  : completedGroups.batches.has(item.batchId));
+              const rowMenuOpen = menuFor === item.id;
               return (
-                <li
+                <DownloadRow
                   key={item.id}
-                  className={`download-card card ${item.status}${preparing ? " preparing" : ""}`}
-                >
-                  <div className="download-thumb">
-                    {item.thumbnailUrl ? (
-                      <img
-                        src={thumbnailSource(item.thumbnailUrl)}
-                        alt=""
-                        loading="lazy"
-                      />
-                    ) : (
-                      <span className={`thumb-fallback ${categoryClass(item.category)}`}>
-                        {thumbLabel(item)}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="download-body">
-                    <div className="download-top">
-                      <div className="download-titles">
-                        <strong title={item.title || item.url}>
-                          {item.title || item.url}
-                        </strong>
-                        <span className="muted small" title={item.url}>
-                          {hostOf(item.url)}
-                        </span>
-                      </div>
-                      <div className="download-meta">
-                        <span className="row-category">
-                          {categoryLabel(t, item.category)}
-                        </span>
-                        <StatusPill t={t} status={item.status} />
-                        {archiveLabel && (
-                          <span className={`archive-chip ${item.archiveState}`}>
-                            {archiveLabel}
-                            {archiveRunning && job
-                              ? ` · ${archivePercent.toFixed(0)}%`
-                              : ""}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {archiveRunning && job && (
-                      <div className="archive-track" aria-hidden="true">
-                        <span style={{ width: `${archivePercent}%` }} />
-                      </div>
-                    )}
-
-                    <div className="progress-row">
-                      {preparing ? (
-                        <>
-                          <div className="preparing-bar" aria-hidden="true" />
-                          <span className="progress-value" aria-hidden="true" />
-                        </>
-                      ) : (
-                        <>
-                          <div className="progress-track">
-                            <span style={{ width: `${Math.max(0, Math.min(100, percent))}%` }} />
-                          </div>
-                          <span className="progress-value">{percent.toFixed(0)}%</span>
-                        </>
-                      )}
-                    </div>
-
-                    <div className="download-stats">
-                      {preparing ? (
-                        <span>{t("statusPreparingLink")}</span>
-                      ) : (
-                        <>
-                          <span dir="ltr">
-                            {formatBytes(downloaded)} /{" "}
-                            {total ? formatBytes(total) : t("unknown")}
-                          </span>
-                          {isActive && (
-                            <span className="speed" dir="ltr">
-                              {formatSpeed(speed)}
-                            </span>
-                          )}
-                          {isActive && eta && (
-                            <span>{t("etaLabel")} {eta}</span>
-                          )}
-                        </>
-                      )}
-                      {item.status === "error" && (item.errorCode || item.error) && (
-                        <span
-                          className="error-text"
-                          dir="auto"
-                          title={errorDetail(t, item.error)}
-                        >
-                          {errorFromParts(t, item.errorCode, item.error)}
-                        </span>
-                      )}
-                      {item.status === "completed" &&
-                        job &&
-                        job.state === "done" &&
-                        job.failures.length > 0 && (
-                          <span
-                            className="error-text"
-                            title={job.failures.join("\n")}
-                          >
-                            {t("archiveFailures", { count: job.failures.length })}
-                          </span>
-                        )}
-                      {item.scheduled && item.status === "queued" && (
-                        <span>
-                          {t("schedulePending", {
-                            time: new Date(item.notBefore * 1000).toLocaleString(),
-                          })}
-                        </span>
-                      )}
-                      <span className="spacer" />
-                      {!preparing && <Sparkline values={sparklines[item.id] ?? []} />}
-                    </div>
-
-                    <div className="download-actions">
-                      {item.status === "paused" ? (
-                        <button type="button" className="btn ghost small" onClick={() => void act(() => api.resumeDownload(item.id))}>
-                          {t("resume")}
-                        </button>
-                      ) : (
-                        canPause && (
-                          <button type="button" className="btn ghost small" onClick={() => void act(() => api.pauseDownload(item.id))}>
-                            <Icon name="pause" size={13} />
-                            {t("pause")}
-                          </button>
-                        )
-                      )}
-                      {item.status === "completed" &&
-                        item.filePath &&
-                        PLAYABLE_RE.test(item.filePath) && (
-                          <button type="button" className="btn primary small" onClick={() => onPlay(item.id)}>
-                            <Icon name="play" size={13} />
-                            {t("playInApp")}
-                          </button>
-                        )}
-
-                      <div className="more-menu">
-                        <button
-                          type="button"
-                          className="btn subtle small icon more-menu-trigger"
-                          aria-label={t("moreActions")}
-                          aria-haspopup="menu"
-                          aria-expanded={menuFor === item.id}
-                          title={t("moreActions")}
-                          onClick={(event) => {
-                            if (menuFor === item.id) {
-                              setMenuFor(null);
-                              return;
-                            }
-                            const rect = event.currentTarget.getBoundingClientRect();
-                            setMenuUp(window.innerHeight - rect.bottom < 300);
-                            setMenuFor(item.id);
-                          }}
-                        >
-                          <Icon name="more" size={15} />
-                        </button>
-                        {menuFor === item.id && (
-                          <>
-                            <button
-                              type="button"
-                              className="more-menu-scrim"
-                              tabIndex={-1}
-                              aria-hidden="true"
-                              onClick={() => setMenuFor(null)}
-                            />
-                            <div
-                              className={menuUp ? "more-menu-panel up" : "more-menu-panel"}
-                              role="menu"
-                              aria-label={t("moreActions")}
-                            >
-                              {(item.status === "error" || item.status === "canceled") && (
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  className="more-menu-item"
-                                  onClick={() => {
-                                    setMenuFor(null);
-                                    void act(() => api.retryDownload(item.id));
-                                  }}
-                                >
-                                  {t("retry")}
-                                </button>
-                              )}
-                              {(item.status === "error" ||
-                                item.status === "canceled" ||
-                                item.status === "paused") && (
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  className="more-menu-item"
-                                  onClick={() => {
-                                    setMenuFor(null);
-                                    setPendingRestart(item);
-                                  }}
-                                >
-                                  {t("restartFromZero")}
-                                </button>
-                              )}
-                              {item.status === "completed" && item.filePath && (
-                                <>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    className="more-menu-item"
-                                    onClick={() => {
-                                      setMenuFor(null);
-                                      void act(() => api.openDownloadedFile(item.id));
-                                    }}
-                                  >
-                                    {t("openFile")}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    className="more-menu-item"
-                                    onClick={() => {
-                                      setMenuFor(null);
-                                      void act(() => api.revealInFolder(item.id));
-                                    }}
-                                  >
-                                    {t("revealFolder")}
-                                  </button>
-                                </>
-                              )}
-                              {item.archiveState === "done" && item.archivePath && (
-                                <>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    className="more-menu-item"
-                                    onClick={() => {
-                                      setMenuFor(null);
-                                      void act(() => api.openPath(item.archivePath));
-                                    }}
-                                  >
-                                    {t("archiveOpen")}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    className="more-menu-item"
-                                    onClick={() => {
-                                      setMenuFor(null);
-                                      void act(() => api.revealPath(item.archivePath));
-                                    }}
-                                  >
-                                    {t("archiveReveal")}
-                                  </button>
-                                </>
-                              )}
-                              {archiveRunning && job && (
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  className="more-menu-item danger"
-                                  onClick={() => {
-                                    setMenuFor(null);
-                                    void act(() => api.cancelArchiveJob(job.id));
-                                  }}
-                                >
-                                  {t("archiveCancel")}
-                                </button>
-                              )}
-                              {item.archiveState === "" &&
-                                item.batchId !== "" &&
-                                items.some(
-                                  (entry) =>
-                                    (item.groupId
-                                      ? entry.groupId === item.groupId
-                                      : entry.batchId === item.batchId) &&
-                                    entry.status === "completed",
-                                ) &&
-                                job === undefined && (
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    className="more-menu-item"
-                                    title={t("archivePackNowHint")}
-                                    onClick={() => {
-                                      setMenuFor(null);
-                                      void act(async () => {
-                                        await api.packNow(item.id);
-                                        notify("info", t("archiveStateQueued"));
-                                      });
-                                    }}
-                                  >
-                                    {t("archivePackNow")}
-                                  </button>
-                                )}
-                              <button
-                                type="button"
-                                role="menuitem"
-                                className="more-menu-item"
-                                onClick={() => {
-                                  setMenuFor(null);
-                                  void copy(item.url);
-                                }}
-                              >
-                                {t("copyUrl")}
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                className="more-menu-item danger"
-                                onClick={() => {
-                                  setMenuFor(null);
-                                  setPendingRemove(item);
-                                }}
-                              >
-                                {t("remove")}
-                              </button>
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </li>
+                  item={item}
+                  t={t}
+                  job={job}
+                  canPackNow={canPackNow}
+                  menuOpen={rowMenuOpen}
+                  menuUp={rowMenuOpen ? menuUp : false}
+                  onToggleMenu={toggleMenu}
+                  onCloseMenu={closeMenu}
+                  onPause={pauseRow}
+                  onResume={resumeRow}
+                  onRetry={retryRow}
+                  onRestart={restartRow}
+                  onRemove={removeRow}
+                  onPlay={onPlay}
+                  onCopy={copy}
+                  onPackNow={packNowRow}
+                  onCancelArchive={cancelArchiveRow}
+                  onOpenFile={openFileRow}
+                  onReveal={revealRow}
+                  onOpenPath={openPathRow}
+                  onRevealPath={revealPathRow}
+                />
               );
             })}
           </ul>
@@ -2074,42 +2307,7 @@ export function DownloadsView({
             </button>
           </section>
 
-          <section className="rail-card card rail-connections">
-            <div className="rail-connections-head">
-              <span className="rail-label">{t("railConnectionsLabel")}</span>
-              <span className="rail-connections-total" dir="ltr">
-                {activeConnections}
-              </span>
-            </div>
-            {queueTotals.items.length > 0 ? (
-              <div
-                className="rail-connections-bar"
-                role="img"
-                aria-label={`${t("railConnectionsLabel")}: ${activeConnections}`}
-              >
-                {queueTotals.items.map((item) => {
-                  const live = liveFor(item.id)?.connectionsActive;
-                  const count = Math.max(
-                    0,
-                    typeof live === "number" ? live : item.connections,
-                  );
-                  return (
-                    <span
-                      key={item.id}
-                      style={{ flexGrow: Math.max(1, count) }}
-                    />
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="rail-connections-bar empty" aria-hidden="true" />
-            )}
-            <span className="rail-connections-hint">
-              {queueTotals.items.length > 0
-                ? t("railConnectionsHint", { count: queueTotals.items.length })
-                : t("railConnectionsIdle")}
-            </span>
-          </section>
+          <RailConnections t={t} />
         </aside>
       </div>
 
@@ -2171,11 +2369,4 @@ export function DownloadsView({
     </div>
   );
 
-  function hostOf(value: string): string {
-    try {
-      return new URL(value).hostname;
-    } catch {
-      return value;
-    }
-  }
 }
