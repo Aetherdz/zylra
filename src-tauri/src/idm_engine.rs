@@ -1704,22 +1704,46 @@ async fn single_stream_attempt(
     let dest = req.dest.clone();
     let part = single_part_path(&dest);
     let rate = RateLimiter::new(req.rate.clone());
-    let mut existing = part_size(&part).await;
     let known_total = req.probe.content_length.unwrap_or(0);
-    // Only resume a single-stream part up to the offset the app persisted as
-    // durable; discard any trailing bytes written after the last sync.
-    if req.resume.len() == 1 {
-        let record = &req.resume[0];
-        let matches_plan = record.start == 0
+    // Resume only up to the offset persisted as durable. Bytes in `.part`
+    // without a matching record may be unsynced (the process died before the
+    // first checkpoint) or a stale file, so they are discarded instead of
+    // being sent as the resume offset.
+    let mut existing = 0_u64;
+    let on_disk = part_size(&part).await;
+    let mut discard_part = false;
+    if let Some(record) = req.resume.first() {
+        let matches_plan = req.resume.len() == 1
+            && record.start == 0
             && record.index == 0
             && (known_total == 0 || record.end.saturating_add(1) == known_total);
-        if matches_plan && record.downloaded < existing {
-            if let Ok(file) = tokio::fs::OpenOptions::new().write(true).open(&part).await {
-                if file.set_len(record.downloaded).await.is_ok() {
-                    existing = record.downloaded;
+        let durable = record.downloaded;
+        let durable_ok = matches_plan
+            && durable > 0
+            && durable <= on_disk
+            && (known_total == 0 || durable <= known_total);
+        if durable_ok {
+            if durable < on_disk {
+                match tokio::fs::OpenOptions::new().write(true).open(&part).await {
+                    Ok(file) => match file.set_len(durable).await {
+                        Ok(()) => existing = durable,
+                        Err(_) => discard_part = true,
+                    },
+                    Err(_) => discard_part = true,
                 }
+            } else {
+                existing = durable;
             }
+        } else {
+            discard_part = true;
         }
+    } else if on_disk > 0 {
+        discard_part = true;
+    }
+    if discard_part {
+        let _ = tokio::fs::remove_file(&part).await;
+        req.resume.clear();
+        existing = 0;
     }
     if known_total > 0 && existing >= known_total {
         let _ = tokio::fs::remove_file(&part).await;
@@ -3478,10 +3502,12 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let dest = dir.join("stale.bin");
         let part = single_part_path(&dest);
-        std::fs::write(&part, b"stale partial bytes").unwrap();
+        let stale = b"stale partial bytes";
+        std::fs::write(&part, stale).unwrap();
         let mut probe = minimal_probe(&url);
         probe.final_url = url.clone();
         probe.content_length = Some(body.len() as u64);
+        probe.etag = "\"v1\"".to_string();
         let outcome = download(
             IdmRequest {
                 dest: dest.clone(),
@@ -3490,7 +3516,12 @@ mod tests {
                 rate: rate_handle(None),
                 proxy: String::new(),
                 expected_sha256: None,
-                resume: Vec::new(),
+                resume: vec![SegmentRecord {
+                    index: 0,
+                    start: 0,
+                    end: body.len() as u64 - 1,
+                    downloaded: stale.len() as u64,
+                }],
                 cancel: Arc::new(AtomicBool::new(false)),
                 warn: None,
             },
@@ -3521,10 +3552,12 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let dest = dir.join("rejected.bin");
         let part = single_part_path(&dest);
-        std::fs::write(&part, b"stale partial bytes").unwrap();
+        let stale = b"stale partial bytes";
+        std::fs::write(&part, stale).unwrap();
         let mut probe = minimal_probe(&url);
         probe.final_url = url.clone();
         probe.content_length = Some(body.len() as u64);
+        probe.etag = "\"v1\"".to_string();
         let error = download(
             IdmRequest {
                 dest: dest.clone(),
@@ -3533,7 +3566,12 @@ mod tests {
                 rate: rate_handle(None),
                 proxy: String::new(),
                 expected_sha256: None,
-                resume: Vec::new(),
+                resume: vec![SegmentRecord {
+                    index: 0,
+                    start: 0,
+                    end: body.len() as u64 - 1,
+                    downloaded: stale.len() as u64,
+                }],
                 cancel: Arc::new(AtomicBool::new(false)),
                 warn: None,
             },
@@ -4387,7 +4425,12 @@ mod tests {
                 rate: rate_handle(None),
                 proxy: String::new(),
                 expected_sha256: None,
-                resume: Vec::new(),
+                resume: vec![SegmentRecord {
+                    index: 0,
+                    start: 0,
+                    end: body.len() as u64 - 1,
+                    downloaded: half as u64,
+                }],
                 cancel: Arc::new(AtomicBool::new(false)),
                 warn: Some(Arc::new(move |code: &str| {
                     warnings_log.lock().unwrap().push(code.to_string());
@@ -4431,7 +4474,12 @@ mod tests {
                 rate: rate_handle(None),
                 proxy: String::new(),
                 expected_sha256: None,
-                resume: Vec::new(),
+                resume: vec![SegmentRecord {
+                    index: 0,
+                    start: 0,
+                    end: body.len() as u64 - 1,
+                    downloaded: half as u64,
+                }],
                 cancel: Arc::new(AtomicBool::new(false)),
                 warn: Some(Arc::new(move |code: &str| {
                     warnings_log.lock().unwrap().push(code.to_string());
@@ -4731,6 +4779,205 @@ mod tests {
         let result = finish_writer(writer, handle, &shared).await;
         assert!(result.is_err(), "writing to a read-only handle must fail");
         assert_eq!(shared.downloaded.load(Ordering::Relaxed), 0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn single_stream_discards_unsynced_tail_and_unrecorded_part() {
+        let body: Vec<u8> = (0..300_000).map(|index| (index % 173) as u8).collect();
+        let half = 150_000usize;
+        let payload = body.clone();
+        let seen: Arc<StdMutex<Vec<String>>> = Arc::new(StdMutex::new(Vec::new()));
+        let seen_log = seen.clone();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(8).flatten() {
+                let data = payload.clone();
+                let seen = seen_log.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let text = read_request(&mut stream);
+                    seen.lock().unwrap().push(text.clone());
+                    let total = data.len();
+                    if let Some((start, end)) = request_range(&text) {
+                        let start = start.min(total - 1);
+                        let end = end.min(total - 1);
+                        let chunk = &data[start..=end];
+                        let header = format!(
+                            "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {start}-{end}/{total}\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n",
+                            chunk.len()
+                        );
+                        if stream.write_all(header.as_bytes()).is_ok() {
+                            let _ = stream.write_all(chunk);
+                        }
+                    } else {
+                        let header = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {total}\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n"
+                        );
+                        let _ = stream.write_all(header.as_bytes());
+                        let _ = stream.write_all(&data);
+                    }
+                });
+            }
+        });
+        let url = format!("http://{address}/unsynced.bin");
+
+        // Unsynced trailing bytes after the persisted durable offset are cut
+        // and the resume starts exactly at that offset.
+        let dir = std::env::temp_dir().join(format!("zylra-idm-unsynced-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("trim.bin");
+        let part = single_part_path(&dest);
+        let mut on_disk = body[..half].to_vec();
+        on_disk.extend_from_slice(&[0xEE_u8; 4096]);
+        std::fs::write(&part, &on_disk).unwrap();
+        let mut probe = manual_probe(&url, body.len() as u64);
+        probe.etag = "\"v1\"".to_string();
+        let outcome = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe,
+                connections: 1,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: None,
+                resume: vec![SegmentRecord {
+                    index: 0,
+                    start: 0,
+                    end: body.len() as u64 - 1,
+                    downloaded: half as u64,
+                }],
+                cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { resumed, .. } => assert!(resumed),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), body);
+        let requests = seen.lock().unwrap().clone();
+        assert_eq!(request_range(&requests[0]), Some((half, usize::MAX)));
+        let _ = std::fs::remove_dir_all(dir);
+
+        // Without a persisted durable record the .part bytes are discarded,
+        // even when they are already the full remote length.
+        let dir = std::env::temp_dir().join(format!("zylra-idm-unrecorded-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("fake.bin");
+        let part = single_part_path(&dest);
+        std::fs::write(&part, vec![0xAB_u8; body.len()]).unwrap();
+        let mut probe = manual_probe(&url, body.len() as u64);
+        probe.etag = "\"v1\"".to_string();
+        seen.lock().unwrap().clear();
+        let outcome = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe,
+                connections: 1,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { resumed, .. } => assert!(!resumed),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), body);
+        let requests = seen.lock().unwrap().clone();
+        assert_eq!(
+            requests.len(),
+            1,
+            "a fake full-length part must not trigger a resume request: {requests:?}"
+        );
+        assert_eq!(request_range(&requests[0]), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn segmented_ignores_fake_full_length_scratch_without_records() {
+        let body: Arc<Vec<u8>> = Arc::new(
+            (0..(2 * 1024 * 1024))
+                .map(|index| (index % 199) as u8)
+                .collect(),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let payload = body.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(64).flatten() {
+                let data = payload.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let text = read_request(&mut stream);
+                    let total = data.len();
+                    let Some((start, end)) = request_range(&text) else {
+                        let header = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n"
+                        );
+                        let _ = stream.write_all(header.as_bytes());
+                        let _ = stream.write_all(&data);
+                        return;
+                    };
+                    let start = start.min(total - 1);
+                    let end = end.min(total - 1);
+                    let chunk = &data[start..=end];
+                    let header = format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {start}-{end}/{total}\r\nConnection: close\r\n\r\n",
+                        chunk.len()
+                    );
+                    if stream.write_all(header.as_bytes()).is_ok() {
+                        let _ = stream.write_all(chunk);
+                    }
+                });
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("zylra-idm-fakeseg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("fake-seg.bin");
+        let store = segment_store_path(&dest);
+        // A full-length scratch file with garbage and no durable records must
+        // never be mistaken for completed or resumable data.
+        std::fs::write(&store, vec![0xCD_u8; body.len()]).unwrap();
+        let url = format!("http://{address}/fake.bin");
+        let outcome = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe: manual_probe(&url, body.len() as u64),
+                connections: 4,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { resumed, bytes, .. } => {
+                assert!(!resumed);
+                assert_eq!(bytes, body.len() as u64);
+            }
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), *body);
         let _ = std::fs::remove_dir_all(dir);
     }
 }
