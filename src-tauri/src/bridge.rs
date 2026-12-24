@@ -1,14 +1,53 @@
-//! Loopback HTTP bridge for future browser-extension integrations.
+//! Loopback HTTP bridge for browser-extension integrations.
 //!
-//! Binds to 127.0.0.1 only and requires `Authorization: Bearer <token>`.
-//! The token is written to `<app-data>/bridge_token` on first launch.
+//! Binds to 127.0.0.1 only and requires `Authorization: Bearer <token>` for
+//! `POST /add`. The token is written to `<app-data>/bridge_token` on first
+//! launch (0600 on Unix). Everything else is fixed in this module; there is
+//! no user configuration.
+//!
+//! # Policy
+//!
+//! * **Host** (all requests, including `/health`, `/media` and `OPTIONS`):
+//!   the `Host` header must be exactly `127.0.0.1:<bound-port>` or
+//!   `localhost:<bound-port>` (host compared ASCII-case-insensitively, OWS
+//!   trimmed, exact port). This blocks DNS-rebinding pages that resolve their
+//!   own hostname to 127.0.0.1. A missing or blank `Host` gets
+//!   `400 Bad Request`; any other value (wrong port, another name, IPv6,
+//!   duplicate `Host`) gets `403 Forbidden`. Both carry a JSON error body.
+//! * **Origin** (all requests): missing or blank `Origin` is allowed — native
+//!   clients, curl, media elements and Tauri WebView media requests send no
+//!   `Origin`. The only allowed origins are the two pinned browser-extension
+//!   origins from `ext_install.rs`:
+//!   `chrome-extension://<CHROME_EXTENSION_ID>` and
+//!   `chrome-extension://<EDGE_ADDONS_EXTENSION_ID>` (scheme/id compared
+//!   ASCII-case-insensitively, surrounding OWS trimmed, canonical lower-case
+//!   form reflected). Every web origin — including `http://localhost:*`,
+//!   `http://127.0.0.1:*`, Tauri webview origins and arbitrary `http(s)://`
+//!   sites — as well as `Origin: null`, unknown extensions and duplicate
+//!   `Origin` headers gets `403 Forbidden`. There is no debug-only web-origin
+//!   exception. Responses to an allowed origin carry CORS headers
+//!   (`Access-Control-Allow-Origin` echoing only the canonical pinned value,
+//!   `Vary: Origin`, `Access-Control-Allow-Headers`,
+//!   `Access-Control-Allow-Methods`), including errors and `204` preflight
+//!   replies. Requests without an `Origin` get no CORS headers. `OPTIONS`
+//!   needs no Bearer token. `GET /media` is handled by
+//!   `player::serve_media_stream`, which writes its own headers and streams
+//!   to media elements without CORS; its auth and Range behavior are
+//!   unchanged.
+//! * **Limits**: the request head (request line + headers + `CRLFCRLF`) is
+//!   capped at 16 KiB while reading -> `431 Request Header Fields Too Large`.
+//!   Request bodies are capped at 64 KiB: a declared `Content-Length` over the
+//!   cap gets `413 Payload Too Large` without reading the body, and an
+//!   oversized body read is also refused with `413`. Malformed or duplicate
+//!   `Content-Length` gets `400 Bad Request`. Every response uses
+//!   `Connection: close`.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use tauri::AppHandle;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 
 use crate::models::NewQueueItem;
 use crate::router;
@@ -16,6 +55,14 @@ use crate::validate;
 use crate::AppState;
 
 pub const DEFAULT_PORT: u16 = 47654;
+
+/// Maximum size of the request line, headers and their terminating `CRLFCRLF`.
+const MAX_HEADER_BYTES: usize = 16 * 1024;
+/// Maximum request body accepted for `POST /add`.
+const MAX_BODY_BYTES: usize = 64 * 1024;
+
+const CORS_ALLOW_HEADERS: &str = "Authorization, Content-Type";
+const CORS_ALLOW_METHODS: &str = "GET, POST, OPTIONS";
 
 pub fn load_or_create_token(app_data_dir: &Path) -> Result<String, String> {
     let path = app_data_dir.join("bridge_token");
@@ -69,47 +116,529 @@ struct Request {
     method: String,
     path: String,
     query: String,
+    /// Header names lower-cased, values trimmed of optional whitespace.
+    headers: Vec<(String, String)>,
     authorization: String,
     range: Option<String>,
     body: String,
 }
 
+fn is_token_char(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric()
+        || matches!(
+            byte,
+            b'!' | b'#'
+                | b'$'
+                | b'%'
+                | b'&'
+                | b'\''
+                | b'*'
+                | b'+'
+                | b'-'
+                | b'.'
+                | b'^'
+                | b'_'
+                | b'`'
+                | b'|'
+                | b'~'
+        )
+}
+
+#[cfg(test)]
 fn parse_request(raw: &str) -> Option<Request> {
-    let mut lines = raw.split("\r\n");
+    let (head, body) = raw.split_once("\r\n\r\n").unwrap_or((raw, ""));
+    parse_request_parts(head, body)
+}
+
+fn parse_request_parts(head: &str, body: &str) -> Option<Request> {
+    let mut lines = head.split("\r\n");
     let request_line = lines.next()?;
     let mut parts = request_line.split_whitespace();
-    let method = parts.next()?.to_string();
-    let target = parts.next()?.to_string();
+    let method = parts.next()?;
+    let target = parts.next()?;
     let (path, query) = match target.split_once('?') {
         Some((path, query)) => (path.to_string(), query.to_string()),
-        None => (target, String::new()),
+        None => (target.to_string(), String::new()),
     };
+    let mut headers: Vec<(String, String)> = Vec::new();
     let mut authorization = String::new();
     let mut range = None;
     for line in lines {
         if line.is_empty() {
-            break;
+            continue;
         }
-        if let Some((name, value)) = line.split_once(':') {
-            if name.trim().eq_ignore_ascii_case("authorization") {
-                authorization = value.trim().to_string();
-            } else if name.trim().eq_ignore_ascii_case("range") {
-                range = Some(value.trim().to_string());
-            }
+        // Obsolete line folding is rejected instead of guessed at.
+        if line.starts_with([' ', '\t']) {
+            return None;
         }
+        let (name, value) = line.split_once(':')?;
+        if name.is_empty() || !name.bytes().all(is_token_char) {
+            return None;
+        }
+        let name = name.to_ascii_lowercase();
+        let value = value.trim_matches([' ', '\t']);
+        match name.as_str() {
+            "authorization" => authorization = value.to_string(),
+            "range" => range = Some(value.to_string()),
+            _ => {}
+        }
+        headers.push((name, value.to_string()));
     }
-    let body = raw
-        .split_once("\r\n\r\n")
-        .map(|(_, body)| body.to_string())
-        .unwrap_or_default();
     Some(Request {
-        method,
+        method: method.to_string(),
         path,
         query,
+        headers,
         authorization,
         range,
-        body,
+        body: body.to_string(),
     })
+}
+
+/// Returns the single value of `name`, `Ok(None)` when absent, or `Err(())`
+/// when the header appears more than once (never resolved silently for
+/// security-sensitive fields).
+fn single_header<'a>(headers: &'a [(String, String)], name: &str) -> Result<Option<&'a str>, ()> {
+    let mut values = headers
+        .iter()
+        .filter(|(key, _)| key == name)
+        .map(|(_, value)| value.as_str());
+    let first = values.next();
+    if values.next().is_some() {
+        Err(())
+    } else {
+        Ok(first)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HostPolicy {
+    Allowed,
+    Missing,
+    Forbidden,
+}
+
+fn host_policy(host: Option<&str>, port: u16) -> HostPolicy {
+    let Some(raw) = host else {
+        return HostPolicy::Missing;
+    };
+    let value = raw.trim();
+    if value.is_empty() {
+        return HostPolicy::Missing;
+    }
+    if value.eq_ignore_ascii_case(&format!("127.0.0.1:{port}"))
+        || value.eq_ignore_ascii_case(&format!("localhost:{port}"))
+    {
+        HostPolicy::Allowed
+    } else {
+        HostPolicy::Forbidden
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum OriginPolicy {
+    Absent,
+    /// Canonical pinned origin, safe to reflect in CORS headers.
+    Allowed(String),
+    Forbidden,
+}
+
+/// Returns the canonical pinned origin when `value` names one of the browser
+/// extensions from `ext_install.rs`; never returns raw request text.
+fn pinned_origin(value: &str) -> Option<String> {
+    let value = value.trim();
+    for id in [
+        crate::ext_install::CHROME_EXTENSION_ID,
+        crate::ext_install::EDGE_ADDONS_EXTENSION_ID,
+    ] {
+        let canonical = format!("chrome-extension://{id}");
+        if value.eq_ignore_ascii_case(&canonical) {
+            return Some(canonical);
+        }
+    }
+    None
+}
+
+fn origin_policy(origin: Option<&str>) -> OriginPolicy {
+    let Some(raw) = origin else {
+        return OriginPolicy::Absent;
+    };
+    let value = raw.trim();
+    if value.is_empty() {
+        return OriginPolicy::Absent;
+    }
+    match pinned_origin(value) {
+        Some(canonical) => OriginPolicy::Allowed(canonical),
+        None => OriginPolicy::Forbidden,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ContentLengthVerdict {
+    Absent,
+    Length(usize),
+    Invalid,
+    TooLarge,
+}
+
+fn parse_content_length(raw: &str) -> ContentLengthVerdict {
+    let value = raw.trim();
+    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return ContentLengthVerdict::Invalid;
+    }
+    match value.parse::<usize>() {
+        Ok(length) if length > MAX_BODY_BYTES => ContentLengthVerdict::TooLarge,
+        Ok(length) => ContentLengthVerdict::Length(length),
+        // All ASCII digits but too big for usize: certainly over the cap.
+        Err(_) => ContentLengthVerdict::TooLarge,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HeaderScan {
+    NeedMore,
+    /// Offset of the first byte after the terminating `CRLFCRLF`.
+    Complete(usize),
+    TooLarge,
+}
+
+/// Streaming decision for the request head. The read loop never buffers more
+/// than `MAX_HEADER_BYTES`, so an overlong request line or header is rejected
+/// without waiting for a terminator that could never fit.
+fn scan_headers(buffered: &[u8]) -> HeaderScan {
+    if let Some(position) = buffered.windows(4).position(|window| window == b"\r\n\r\n") {
+        let end = position + 4;
+        if end > MAX_HEADER_BYTES {
+            HeaderScan::TooLarge
+        } else {
+            HeaderScan::Complete(end)
+        }
+    } else if buffered.len() >= MAX_HEADER_BYTES {
+        HeaderScan::TooLarge
+    } else {
+        HeaderScan::NeedMore
+    }
+}
+
+/// Serializes one well-formed JSON response (`204` carries no body headers).
+/// `allowed_origin` is reflected only when it still names a pinned extension
+/// origin in canonical form, so a hostile value can never reach a header.
+fn response_with_headers(status: &str, body: &str, allowed_origin: Option<&str>) -> String {
+    let mut out = format!("HTTP/1.1 {status}\r\nConnection: close\r\n");
+    if !status.starts_with("204") {
+        out.push_str("Content-Type: application/json\r\n");
+        out.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    }
+    if let Some(origin) = allowed_origin.and_then(pinned_origin) {
+        out.push_str(&format!("Access-Control-Allow-Origin: {origin}\r\n"));
+        out.push_str("Vary: Origin\r\n");
+        out.push_str(&format!(
+            "Access-Control-Allow-Headers: {CORS_ALLOW_HEADERS}\r\n"
+        ));
+        out.push_str(&format!(
+            "Access-Control-Allow-Methods: {CORS_ALLOW_METHODS}\r\n"
+        ));
+    }
+    out.push_str("\r\n");
+    out.push_str(body);
+    out
+}
+
+async fn write_response(
+    stream: &mut TcpStream,
+    status: &str,
+    body: &str,
+    allowed_origin: Option<&str>,
+) {
+    let payload = response_with_headers(status, body, allowed_origin);
+    let _ = stream.write_all(payload.as_bytes()).await;
+    let _ = stream.flush().await;
+    let _ = stream.shutdown().await;
+}
+
+enum BodyRead {
+    Complete(String),
+    Incomplete,
+    TooLarge,
+}
+
+/// Reads exactly `declared` body bytes (already capped by the caller). Bytes
+/// that arrived alongside the headers are reused; nothing past `declared` is
+/// read, so a lying client cannot make the bridge buffer extra data.
+async fn read_body(
+    stream: &mut TcpStream,
+    raw: &mut Vec<u8>,
+    header_end: usize,
+    declared: usize,
+) -> BodyRead {
+    if declared > MAX_BODY_BYTES {
+        return BodyRead::TooLarge;
+    }
+    let mut have = raw.len().saturating_sub(header_end).min(declared);
+    raw.truncate(header_end + have);
+    let mut scratch = vec![0_u8; 8 * 1024];
+    while have < declared {
+        let want = (declared - have).min(scratch.len());
+        match stream.read(&mut scratch[..want]).await {
+            Ok(0) => return BodyRead::Incomplete,
+            Ok(read) => {
+                raw.extend_from_slice(&scratch[..read]);
+                have += read;
+                if have > MAX_BODY_BYTES {
+                    return BodyRead::TooLarge;
+                }
+            }
+            Err(_) => return BodyRead::Incomplete,
+        }
+    }
+    BodyRead::Complete(
+        String::from_utf8_lossy(&raw[header_end..header_end + declared]).into_owned(),
+    )
+}
+
+async fn serve_connection(
+    mut stream: TcpStream,
+    app: AppHandle,
+    state: AppState,
+    token: Arc<String>,
+    bound_port: u16,
+) {
+    let mut scratch = vec![0_u8; 8 * 1024];
+    let mut raw: Vec<u8> = Vec::new();
+    let header_end = loop {
+        match scan_headers(&raw) {
+            HeaderScan::Complete(end) => break end,
+            HeaderScan::TooLarge => {
+                write_response(
+                    &mut stream,
+                    "431 Request Header Fields Too Large",
+                    "{\"error\":\"request header fields too large\"}",
+                    None,
+                )
+                .await;
+                return;
+            }
+            HeaderScan::NeedMore => {}
+        }
+        let want = (MAX_HEADER_BYTES - raw.len()).min(scratch.len());
+        if want == 0 {
+            write_response(
+                &mut stream,
+                "431 Request Header Fields Too Large",
+                "{\"error\":\"request header fields too large\"}",
+                None,
+            )
+            .await;
+            return;
+        }
+        match stream.read(&mut scratch[..want]).await {
+            Ok(0) => {
+                if raw.is_empty() {
+                    return;
+                }
+                write_response(
+                    &mut stream,
+                    "400 Bad Request",
+                    "{\"error\":\"bad request\"}",
+                    None,
+                )
+                .await;
+                return;
+            }
+            Ok(read) => raw.extend_from_slice(&scratch[..read]),
+            Err(_) => return,
+        }
+    };
+
+    let head_text = String::from_utf8_lossy(&raw[..header_end - 4]).into_owned();
+    let Some(mut request) = parse_request_parts(&head_text, "") else {
+        write_response(
+            &mut stream,
+            "400 Bad Request",
+            "{\"error\":\"bad request\"}",
+            None,
+        )
+        .await;
+        return;
+    };
+
+    let origin = match single_header(&request.headers, "origin") {
+        Ok(value) => origin_policy(value),
+        Err(()) => OriginPolicy::Forbidden,
+    };
+    let allowed_origin = match &origin {
+        OriginPolicy::Allowed(canonical) => Some(canonical.as_str()),
+        OriginPolicy::Absent | OriginPolicy::Forbidden => None,
+    };
+    let host = match single_header(&request.headers, "host") {
+        Ok(value) => host_policy(value, bound_port),
+        Err(()) => HostPolicy::Forbidden,
+    };
+    match host {
+        HostPolicy::Allowed => {}
+        HostPolicy::Missing => {
+            write_response(
+                &mut stream,
+                "400 Bad Request",
+                "{\"error\":\"missing host\"}",
+                allowed_origin,
+            )
+            .await;
+            return;
+        }
+        HostPolicy::Forbidden => {
+            write_response(
+                &mut stream,
+                "403 Forbidden",
+                "{\"error\":\"forbidden host\"}",
+                allowed_origin,
+            )
+            .await;
+            return;
+        }
+    }
+    if origin == OriginPolicy::Forbidden {
+        write_response(
+            &mut stream,
+            "403 Forbidden",
+            "{\"error\":\"forbidden origin\"}",
+            None,
+        )
+        .await;
+        return;
+    }
+
+    let declared_body = match single_header(&request.headers, "content-length") {
+        Ok(value) => value
+            .map(parse_content_length)
+            .unwrap_or(ContentLengthVerdict::Absent),
+        Err(()) => ContentLengthVerdict::Invalid,
+    };
+    let declared_body = match declared_body {
+        ContentLengthVerdict::Absent => 0,
+        ContentLengthVerdict::Length(length) => length,
+        ContentLengthVerdict::Invalid => {
+            write_response(
+                &mut stream,
+                "400 Bad Request",
+                "{\"error\":\"invalid content-length\"}",
+                allowed_origin,
+            )
+            .await;
+            return;
+        }
+        ContentLengthVerdict::TooLarge => {
+            write_response(
+                &mut stream,
+                "413 Payload Too Large",
+                "{\"error\":\"payload too large\"}",
+                allowed_origin,
+            )
+            .await;
+            return;
+        }
+    };
+
+    if (request.method == "GET" || request.method == "HEAD") && request.path == "/media" {
+        crate::player::serve_media_stream(
+            &mut stream,
+            &state,
+            &request.method,
+            &request.query,
+            request.range.as_deref(),
+            &token,
+        )
+        .await;
+        return;
+    }
+
+    let expected = format!("Bearer {}", token);
+    let authorized = crate::ext_bridge::token_matches(&expected, &request.authorization);
+    let (status, body) = match (request.method.as_str(), request.path.as_str()) {
+        ("GET", "/health") => ("200 OK", "{\"ok\":true,\"app\":\"zylra\"}".to_string()),
+        ("OPTIONS", _) => ("204 No Content", String::new()),
+        ("POST", "/add") if authorized => {
+            let body = match read_body(&mut stream, &mut raw, header_end, declared_body).await {
+                BodyRead::Complete(body) => body,
+                BodyRead::Incomplete => {
+                    write_response(
+                        &mut stream,
+                        "400 Bad Request",
+                        "{\"error\":\"incomplete body\"}",
+                        allowed_origin,
+                    )
+                    .await;
+                    return;
+                }
+                BodyRead::TooLarge => {
+                    write_response(
+                        &mut stream,
+                        "413 Payload Too Large",
+                        "{\"error\":\"payload too large\"}",
+                        allowed_origin,
+                    )
+                    .await;
+                    return;
+                }
+            };
+            request.body = body;
+            let urls = urls_from_request(&request);
+            if urls.is_empty() {
+                ("400 Bad Request", "{\"error\":\"no urls\"}".to_string())
+            } else {
+                let added = insert_urls(&state, &urls);
+                if !added.is_empty() {
+                    crate::emit::emit_main_empty(&app, "queue-changed");
+                }
+                let body = serde_json::json!({
+                    "added": added.len(),
+                    "urls": added,
+                })
+                .to_string();
+                ("200 OK", body)
+            }
+        }
+        ("POST", "/add") => (
+            "401 Unauthorized",
+            "{\"error\":\"missing or invalid token\"}".to_string(),
+        ),
+        _ => ("404 Not Found", "{\"error\":\"not found\"}".to_string()),
+    };
+    write_response(&mut stream, status, &body, allowed_origin).await;
+}
+
+pub fn start(app: AppHandle, state: AppState, token: Arc<String>) {
+    tauri::async_runtime::spawn(async move {
+        // Prefer the well-known port so bookmarked extension settings keep
+        // working; fall back to an ephemeral port when it is already taken.
+        let listener = match TcpListener::bind(("127.0.0.1", DEFAULT_PORT)).await {
+            Ok(listener) => listener,
+            Err(_) => match TcpListener::bind(("127.0.0.1", 0)).await {
+                Ok(listener) => listener,
+                Err(_) => return,
+            },
+        };
+        // The bound port is part of the Host allowlist, so without it no
+        // request could be validated; leave bridge_port at zero and stop.
+        let Ok(address) = listener.local_addr() else {
+            return;
+        };
+        let bound_port = address.port();
+        state
+            .bridge_port
+            .store(bound_port, std::sync::atomic::Ordering::Relaxed);
+        loop {
+            let Ok((stream, _)) = listener.accept().await else {
+                continue;
+            };
+            let state = state.clone();
+            let token = token.clone();
+            let app = app.clone();
+            tokio::spawn(async move {
+                serve_connection(stream, app, state, token, bound_port).await;
+            });
+        }
+    });
 }
 
 fn urls_from_request(request: &Request) -> Vec<String> {
@@ -201,145 +730,16 @@ fn insert_urls(state: &AppState, urls: &[String]) -> Vec<String> {
     added
 }
 
-fn response(status: &str, body: &str) -> String {
-    format!(
-        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    )
-}
-
-fn find_header_end(raw: &[u8]) -> Option<usize> {
-    raw.windows(4).position(|window| window == b"\r\n\r\n")
-}
-
-fn header_value_from(raw: &[u8], header_end: usize, name: &str) -> Option<String> {
-    let head = std::str::from_utf8(&raw[..header_end]).ok()?;
-    for line in head.split("\r\n").skip(1) {
-        if let Some((key, value)) = line.split_once(':') {
-            if key.trim().eq_ignore_ascii_case(name) {
-                return Some(value.trim().to_string());
-            }
-        }
-    }
-    None
-}
-
-pub fn start(app: AppHandle, state: AppState, token: Arc<String>) {
-    tauri::async_runtime::spawn(async move {
-        // Prefer the well-known port so bookmarked extension settings keep
-        // working; fall back to an ephemeral port when it is already taken.
-        let listener = match TcpListener::bind(("127.0.0.1", DEFAULT_PORT)).await {
-            Ok(listener) => listener,
-            Err(_) => match TcpListener::bind(("127.0.0.1", 0)).await {
-                Ok(listener) => listener,
-                Err(_) => return,
-            },
-        };
-        if let Ok(address) = listener.local_addr() {
-            state
-                .bridge_port
-                .store(address.port(), std::sync::atomic::Ordering::Relaxed);
-        }
-        loop {
-            let Ok((mut stream, _)) = listener.accept().await else {
-                continue;
-            };
-            let state = state.clone();
-            let token = token.clone();
-            let app = app.clone();
-            tokio::spawn(async move {
-                let mut buffer = vec![0_u8; 16 * 1024];
-                let mut raw = Vec::new();
-                let mut header_end: Option<usize> = None;
-                let mut body_length = 0_usize;
-                loop {
-                    match stream.read(&mut buffer).await {
-                        Ok(0) => break,
-                        Ok(read) => {
-                            raw.extend_from_slice(&buffer[..read]);
-                            if header_end.is_none() {
-                                if let Some(position) = find_header_end(&raw) {
-                                    let end = position + 4;
-                                    header_end = Some(end);
-                                    body_length =
-                                        header_value_from(&raw, position, "content-length")
-                                            .and_then(|value| value.parse::<usize>().ok())
-                                            .unwrap_or(0)
-                                            .min(1024 * 1024);
-                                }
-                            }
-                            if let Some(end) = header_end {
-                                if raw.len() >= end + body_length {
-                                    break;
-                                }
-                            }
-                            if raw.len() > 2 * 1024 * 1024 {
-                                break;
-                            }
-                        }
-                        Err(_) => break,
-                    }
-                }
-                let text = String::from_utf8_lossy(&raw);
-                let Some(request) = parse_request(&text) else {
-                    let _ = stream
-                        .write_all(
-                            response("400 Bad Request", "{\"error\":\"bad request\"}").as_bytes(),
-                        )
-                        .await;
-                    return;
-                };
-                if (request.method == "GET" || request.method == "HEAD") && request.path == "/media"
-                {
-                    crate::player::serve_media_stream(
-                        &mut stream,
-                        &state,
-                        &request.method,
-                        &request.query,
-                        request.range.as_deref(),
-                        &token,
-                    )
-                    .await;
-                    return;
-                }
-                let expected = format!("Bearer {}", token);
-                let authorized =
-                    crate::ext_bridge::token_matches(&expected, &request.authorization);
-                let payload = match (request.method.as_str(), request.path.as_str()) {
-                    ("GET", "/health") => response("200 OK", "{\"ok\":true,\"app\":\"zylra\"}"),
-                    ("OPTIONS", _) => response("204 No Content", ""),
-                    ("POST", "/add") if authorized => {
-                        let urls = urls_from_request(&request);
-                        if urls.is_empty() {
-                            response("400 Bad Request", "{\"error\":\"no urls\"}")
-                        } else {
-                            let added = insert_urls(&state, &urls);
-                            if !added.is_empty() {
-                                crate::emit::emit_main_empty(&app, "queue-changed");
-                            }
-                            let body = serde_json::json!({
-                                "added": added.len(),
-                                "urls": added,
-                            })
-                            .to_string();
-                            response("200 OK", &body)
-                        }
-                    }
-                    ("POST", "/add") => response(
-                        "401 Unauthorized",
-                        "{\"error\":\"missing or invalid token\"}",
-                    ),
-                    _ => response("404 Not Found", "{\"error\":\"not found\"}"),
-                };
-                let _ = stream.write_all(payload.as_bytes()).await;
-            });
-        }
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn chrome_origin() -> String {
+        format!(
+            "chrome-extension://{}",
+            crate::ext_install::CHROME_EXTENSION_ID
+        )
+    }
 
     #[test]
     fn request_parsing_extracts_query_and_auth() {
@@ -348,6 +748,10 @@ mod tests {
         assert_eq!(request.method, "POST");
         assert_eq!(request.path, "/add");
         assert_eq!(request.authorization, "Bearer zylra_test");
+        assert_eq!(
+            single_header(&request.headers, "host"),
+            Ok(Some("localhost"))
+        );
         let urls = urls_from_request(&request);
         assert_eq!(urls, vec!["https://example.com/a".to_string()]);
     }
@@ -360,5 +764,256 @@ mod tests {
             urls_from_request(&request),
             vec!["https://example.com/b".to_string()]
         );
+    }
+
+    #[test]
+    fn request_parsing_is_case_insensitive_and_flags_malformed_headers() {
+        let raw = "POST /add HTTP/1.1\r\nhOsT:  127.0.0.1:47654 \r\ncontent-length: 4\r\nRange: bytes=0-10\r\n\r\nbody";
+        let request = parse_request(raw).unwrap();
+        assert_eq!(
+            single_header(&request.headers, "host"),
+            Ok(Some("127.0.0.1:47654"))
+        );
+        assert_eq!(
+            single_header(&request.headers, "content-length"),
+            Ok(Some("4"))
+        );
+        assert_eq!(request.range.as_deref(), Some("bytes=0-10"));
+        assert_eq!(request.body, "body");
+
+        let duplicate =
+            parse_request("GET /health HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n").unwrap();
+        assert_eq!(single_header(&duplicate.headers, "host"), Err(()));
+        // Whitespace before the colon, obsolete folding and colonless lines
+        // are rejected as bad requests.
+        assert!(parse_request("GET /health HTTP/1.1\r\nHost : 127.0.0.1:47654\r\n\r\n").is_none());
+        assert!(
+            parse_request("GET /health HTTP/1.1\r\nHost: 127.0.0.1:47654\r\n X: y\r\n\r\n")
+                .is_none()
+        );
+        assert!(parse_request("GET /health HTTP/1.1\r\nNoColonHere\r\n\r\n").is_none());
+    }
+
+    #[test]
+    fn host_policy_allows_only_the_bound_loopback_authority() {
+        for allowed in [
+            "127.0.0.1:47654",
+            "localhost:47654",
+            "LOCALHOST:47654",
+            "  localhost:47654 \t",
+        ] {
+            assert_eq!(
+                host_policy(Some(allowed), DEFAULT_PORT),
+                HostPolicy::Allowed,
+                "{allowed:?}"
+            );
+        }
+        // A fallback ephemeral port binds the allowlist to that exact port.
+        assert_eq!(
+            host_policy(Some("127.0.0.1:50000"), 50000),
+            HostPolicy::Allowed
+        );
+        for forbidden in [
+            "127.0.0.1:47655",
+            "localhost:47655",
+            "127.0.0.1:50000",
+            "evil.com:47654",
+            "evil.com",
+            "127.0.0.1.evil.com:47654",
+            "[::1]:47654",
+            "::1",
+            "null",
+        ] {
+            assert_eq!(
+                host_policy(Some(forbidden), DEFAULT_PORT),
+                HostPolicy::Forbidden,
+                "{forbidden:?}"
+            );
+        }
+        for missing in [None, Some(""), Some("   \t ")] {
+            assert_eq!(host_policy(missing, DEFAULT_PORT), HostPolicy::Missing);
+        }
+    }
+
+    #[test]
+    fn origin_policy_allows_absent_and_pinned_extensions_only() {
+        let chrome = chrome_origin();
+        let edge = format!(
+            "chrome-extension://{}",
+            crate::ext_install::EDGE_ADDONS_EXTENSION_ID
+        );
+        assert_eq!(origin_policy(None), OriginPolicy::Absent);
+        assert_eq!(origin_policy(Some("")), OriginPolicy::Absent);
+        assert_eq!(origin_policy(Some(" \t ")), OriginPolicy::Absent);
+        assert_eq!(
+            origin_policy(Some(&chrome)),
+            OriginPolicy::Allowed(chrome.clone())
+        );
+        assert_eq!(
+            origin_policy(Some(&edge)),
+            OriginPolicy::Allowed(edge.clone())
+        );
+        // Surrounding OWS is trimmed and ASCII case folds to the canonical
+        // pinned origin.
+        assert_eq!(
+            origin_policy(Some(&format!("  {chrome} \t"))),
+            OriginPolicy::Allowed(chrome.clone())
+        );
+        let upper = format!(
+            "CHROME-EXTENSION://{}",
+            crate::ext_install::CHROME_EXTENSION_ID.to_uppercase()
+        );
+        assert_eq!(
+            origin_policy(Some(&upper)),
+            OriginPolicy::Allowed(chrome.clone())
+        );
+
+        for forbidden in [
+            "https://evil.test".to_string(),
+            "http://localhost:3000".to_string(),
+            "http://127.0.0.1:47654".to_string(),
+            "http://localhost:47654".to_string(),
+            "tauri://localhost".to_string(),
+            "null".to_string(),
+            format!("{chrome}/"),
+            format!("chrome-extension://{}", "a".repeat(32)),
+            format!("{chrome} https://evil.test"),
+        ] {
+            assert_eq!(
+                origin_policy(Some(&forbidden)),
+                OriginPolicy::Forbidden,
+                "{forbidden:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn content_length_enforces_the_body_cap() {
+        assert_eq!(parse_content_length("0"), ContentLengthVerdict::Length(0));
+        assert_eq!(
+            parse_content_length(" 1024 \t"),
+            ContentLengthVerdict::Length(1024)
+        );
+        assert_eq!(
+            parse_content_length(&MAX_BODY_BYTES.to_string()),
+            ContentLengthVerdict::Length(MAX_BODY_BYTES)
+        );
+        assert_eq!(
+            parse_content_length(&(MAX_BODY_BYTES + 1).to_string()),
+            ContentLengthVerdict::TooLarge
+        );
+        assert_eq!(
+            parse_content_length("999999999999999999999999999999999999999999999"),
+            ContentLengthVerdict::TooLarge
+        );
+        for invalid in ["", "  ", "-1", "+5", "0x10", "12 34", "1.5", "abc"] {
+            assert_eq!(
+                parse_content_length(invalid),
+                ContentLengthVerdict::Invalid,
+                "{invalid:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn header_scan_enforces_the_header_cap_while_reading() {
+        let small = b"GET /health HTTP/1.1\r\nHost: 127.0.0.1:47654\r\n\r\n";
+        assert_eq!(scan_headers(small), HeaderScan::Complete(small.len()));
+        let partial = b"GET /health HTTP/1.1\r\nHost: 127.0.0.1:47654\r\n";
+        assert_eq!(scan_headers(partial), HeaderScan::NeedMore);
+        assert_eq!(scan_headers(b""), HeaderScan::NeedMore);
+
+        // Exactly 16 KiB including the terminating CRLFCRLF is accepted.
+        let mut at_limit = Vec::new();
+        at_limit.extend_from_slice(b"GET /health HTTP/1.1\r\nX: ");
+        at_limit.resize(MAX_HEADER_BYTES - 4, b'a');
+        at_limit.extend_from_slice(b"\r\n\r\n");
+        assert_eq!(at_limit.len(), MAX_HEADER_BYTES);
+        assert_eq!(
+            scan_headers(&at_limit),
+            HeaderScan::Complete(MAX_HEADER_BYTES)
+        );
+
+        // One byte more is too large; so is an unterminated 16 KiB head.
+        let mut over_limit = Vec::new();
+        over_limit.extend_from_slice(b"GET /health HTTP/1.1\r\nX: ");
+        over_limit.resize(MAX_HEADER_BYTES - 3, b'a');
+        over_limit.extend_from_slice(b"\r\n\r\n");
+        assert!(over_limit.len() > MAX_HEADER_BYTES);
+        assert_eq!(scan_headers(&over_limit), HeaderScan::TooLarge);
+        assert_eq!(
+            scan_headers(&vec![b'a'; MAX_HEADER_BYTES]),
+            HeaderScan::TooLarge
+        );
+        assert_eq!(
+            scan_headers(&vec![b'a'; MAX_HEADER_BYTES - 1]),
+            HeaderScan::NeedMore
+        );
+    }
+
+    #[test]
+    fn responses_carry_cors_headers_only_for_pinned_origins() {
+        let chrome = chrome_origin();
+        let body = "{\"ok\":true}";
+        let allowed = response_with_headers("200 OK", body, Some(&chrome));
+        assert!(allowed.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(allowed.contains("Content-Type: application/json\r\n"));
+        assert!(allowed.contains(&format!("Content-Length: {}\r\n", body.len())));
+        assert!(allowed.contains("Connection: close\r\n"));
+        assert!(allowed.contains(&format!("Access-Control-Allow-Origin: {chrome}\r\n")));
+        assert!(allowed.contains("Vary: Origin\r\n"));
+        assert!(allowed.contains("Access-Control-Allow-Headers: Authorization, Content-Type\r\n"));
+        assert!(allowed.contains("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"));
+        assert!(allowed.ends_with(&format!("\r\n\r\n{body}")));
+
+        // Missing origin: no CORS headers.
+        let plain = response_with_headers("404 Not Found", "{\"error\":\"not found\"}", None);
+        assert!(!plain.contains("Access-Control-"));
+        assert!(!plain.contains("Vary:"));
+
+        // Raw casing is canonicalized before being reflected; hostile values
+        // are never reflected, even if passed straight to the serializer.
+        let raw = format!(
+            "  CHROME-EXTENSION://{} \t",
+            crate::ext_install::CHROME_EXTENSION_ID.to_uppercase()
+        );
+        assert!(response_with_headers("200 OK", body, Some(&raw))
+            .contains(&format!("Access-Control-Allow-Origin: {chrome}\r\n")));
+        for hostile in [
+            "https://evil.test",
+            "http://localhost:3000",
+            "null",
+            "https://evil.test\r\nX-Injected: 1",
+        ] {
+            let denied =
+                response_with_headers("403 Forbidden", "{\"error\":\"forbidden\"}", Some(hostile));
+            assert!(
+                !denied.contains("Access-Control-Allow-Origin"),
+                "{hostile:?}"
+            );
+            assert!(!denied.contains("X-Injected"), "{hostile:?}");
+        }
+    }
+
+    #[test]
+    fn preflight_is_204_with_optional_cors_headers() {
+        let chrome = chrome_origin();
+        let with_origin = response_with_headers("204 No Content", "", Some(&chrome));
+        assert!(with_origin.starts_with("HTTP/1.1 204 No Content\r\n"));
+        assert!(with_origin.contains(&format!("Access-Control-Allow-Origin: {chrome}\r\n")));
+        assert!(with_origin.contains("Vary: Origin\r\n"));
+        assert!(
+            with_origin.contains("Access-Control-Allow-Headers: Authorization, Content-Type\r\n")
+        );
+        assert!(with_origin.contains("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"));
+        assert!(with_origin.contains("Connection: close\r\n"));
+        assert!(!with_origin.contains("Content-Length"));
+        assert!(with_origin.ends_with("\r\n\r\n"));
+
+        let without_origin = response_with_headers("204 No Content", "", None);
+        assert!(without_origin.starts_with("HTTP/1.1 204 No Content\r\n"));
+        assert!(!without_origin.contains("Access-Control-"));
+        assert!(!without_origin.contains("Content-Length"));
+        assert!(without_origin.ends_with("\r\n\r\n"));
     }
 }
