@@ -2823,6 +2823,8 @@ html[dir="rtl"] .preparing-bar::after {
 /* ---------- History ---------- */
 
 .history-view {
+  --history-card-h: 96px;
+  --history-row-gap: 8px;
   gap: 14px;
 }
 .history-toolbar {
@@ -2851,9 +2853,12 @@ html[dir="rtl"] .preparing-bar::after {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  overflow-anchor: none;
+}
+.history-spacer {
+  margin: 0;
+  padding: 0;
+  pointer-events: none;
 }
 .history-card {
   display: grid;
@@ -2862,6 +2867,9 @@ html[dir="rtl"] .preparing-bar::after {
   align-items: center;
   gap: 12px 14px;
   padding: 14px 16px;
+  height: var(--history-card-h);
+  margin-bottom: var(--history-row-gap);
+  overflow: hidden;
 }
 .history-main {
   display: flex;
@@ -2870,6 +2878,7 @@ html[dir="rtl"] .preparing-bar::after {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  overflow: hidden;
 }
 .history-thumb {
   grid-area: thumb;
@@ -2903,9 +2912,17 @@ html[dir="rtl"] .preparing-bar::after {
   }
 }
 .history-main strong {
+  display: block;
   font-weight: 650;
   line-height: 1.4;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.history-main .small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .path-chip {
   font-family: var(--font-mono);
@@ -2929,8 +2946,13 @@ html[dir="rtl"] .preparing-bar::after {
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
+  align-content: center;
 }
 @media (max-width: 1180px) {
+  .history-view {
+    --history-card-h: 138px;
+  }
   .history-card {
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas:
@@ -2942,14 +2964,34 @@ html[dir="rtl"] .preparing-bar::after {
     align-self: center;
   }
 }
+@media (max-width: 760px) {
+  .history-view {
+    --history-card-h: 174px;
+  }
+}
 @media (max-width: 640px) {
+  .history-view {
+    --history-card-h: 132px;
+  }
   .history-card {
     gap: 10px 12px;
     padding: 12px;
   }
+  .history-actions {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    padding: 2px;
+    margin: -2px;
+  }
+  .history-actions::-webkit-scrollbar {
+    display: none;
+  }
   .path-chip {
-    white-space: normal;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
+    overflow-wrap: normal;
   }
 }
 
