@@ -30,6 +30,10 @@ Knobs:
                              wrong-total, missing
   --stall-after-bytes N send N body bytes then stall (see --stall-sec)
   --stall-sec S         how long a stalled response waits before closing (default 120)
+  --require-cookie NAME=VALUE   data requests must carry this cookie pair
+  --require-referer TEXT        data requests must carry a Referer containing TEXT
+  --auth-response 403|html      reply when the auth check fails (default 403):
+                                403 = forbidden, html = 200 text/html login page
 """
 import argparse
 import json
@@ -115,6 +119,7 @@ class State:
         self.active_conns = 0
         self.switches = 0
         self.stalls = 0
+        self.auth_rejected = 0
         self.tokens = Tokens(args.total_cap)
         self.big_fd = os.open(args.big, os.O_RDONLY)
         self.small_fd = os.open(args.small, os.O_RDONLY)
@@ -234,6 +239,20 @@ def make_handler(state: State):
             except OSError:
                 pass
 
+        def _auth_ok(self):
+            need_cookie = args.require_cookie.strip()
+            if need_cookie:
+                header = self.headers.get("Cookie", "")
+                pairs = [part.strip() for part in header.split(";")]
+                if need_cookie not in pairs:
+                    return False
+            need_ref = args.require_referer.strip()
+            if need_ref:
+                referer = self.headers.get("Referer", "")
+                if need_ref not in referer:
+                    return False
+            return True
+
         def do_GET(self):
             self.handle_request(head=False)
 
@@ -255,6 +274,7 @@ def make_handler(state: State):
                             "active_connections": state.active_conns,
                             "switches": state.switches,
                             "stalls": state.stalls,
+                            "auth_rejected": state.auth_rejected,
                         }
                     ).encode()
                 self.send_response(200)
@@ -320,6 +340,35 @@ def make_handler(state: State):
                 return
 
             path = self.path.split("?", 1)[0]
+            if not self._auth_ok():
+                with state.lock:
+                    state.auth_rejected += 1
+                if args.auth_response == "html":
+                    body = (
+                        b"<!doctype html><html><head><title>Sign in</title></head>"
+                        b"<body><form method=\"post\">Sign in to download</form></body></html>"
+                    )
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    if not head:
+                        try:
+                            self.wfile.write(body)
+                        except (BrokenPipeError, ConnectionResetError):
+                            pass
+                    return
+                body = b"<html><body>403 forbidden</body></html>"
+                self.send_response(403)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                if not head:
+                    try:
+                        self.wfile.write(body)
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
+                return
             uses_big = True
             # The `.bin` aliases give the blobs a direct-download file
             # extension so apps that route by extension (Zylra) pick their
@@ -545,6 +594,9 @@ def main():
     )
     parser.add_argument("--stall-after-bytes", type=int, default=-1)
     parser.add_argument("--stall-sec", type=float, default=120.0)
+    parser.add_argument("--require-cookie", default="")
+    parser.add_argument("--require-referer", default="")
+    parser.add_argument("--auth-response", choices=["403", "html"], default="403")
     args = parser.parse_args()
     if bool(args.big2) != (args.switch_after_requests > 0):
         parser.error("--big2 and --switch-after-requests must be used together")
