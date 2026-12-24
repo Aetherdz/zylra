@@ -60,6 +60,9 @@ pub struct Settings {
     pub embed_thumbnail: bool,
     #[serde(default)]
     pub paste_starts_download: bool,
+    /// Browser to pull cookies from for manually pasted yt-dlp links (`--cookies-from-browser`).
+    #[serde(default)]
+    pub cookies_from_browser: String,
 }
 
 fn default_video_option() -> String {
@@ -212,8 +215,18 @@ impl Settings {
             embed_metadata: false,
             embed_thumbnail: false,
             paste_starts_download: false,
+            cookies_from_browser: String::new(),
         }
     }
+}
+
+/// Browser request context captured with a download from the extension.
+/// Kept in memory only: never serialized, stored in SQLite, or written to logs.
+#[derive(Clone)]
+pub struct RequestContext {
+    pub referrer: String,
+    pub user_agent: String,
+    pub cookie: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

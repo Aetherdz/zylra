@@ -573,6 +573,20 @@ pub fn validate_sponsorblock(
     Ok((normalized_mode, normalized.join(",")))
 }
 
+/// Allowlisted browsers yt-dlp can read saved cookies from. The strict match
+/// prevents arbitrary strings from reaching `--cookies-from-browser`.
+pub fn validate_cookies_from_browser(value: &str) -> Result<String, String> {
+    let normalized = value.trim().to_ascii_lowercase();
+    if normalized.is_empty() {
+        return Ok(String::new());
+    }
+    match normalized.as_str() {
+        "brave" | "chrome" | "chromium" | "edge" | "firefox" | "opera" | "safari" | "vivaldi"
+        | "whale" => Ok(normalized),
+        _ => Err(format!("unsupported browser for cookies: {}", value.trim())),
+    }
+}
+
 pub fn validate_proxy(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -885,6 +899,30 @@ mod tests {
         assert!(validate_rate_limit("0M").is_err());
         assert!(validate_rate_limit("2X").is_err());
         assert!(validate_rate_limit("fast").is_err());
+    }
+
+    #[test]
+    fn cookies_from_browser_validation() {
+        assert_eq!(validate_cookies_from_browser("").unwrap(), "");
+        assert_eq!(validate_cookies_from_browser("   ").unwrap(), "");
+        assert_eq!(
+            validate_cookies_from_browser(" Firefox ").unwrap(),
+            "firefox"
+        );
+        for browser in [
+            "brave", "chrome", "chromium", "edge", "firefox", "opera", "safari", "vivaldi", "whale",
+        ] {
+            assert_eq!(
+                validate_cookies_from_browser(&browser.to_ascii_uppercase()).unwrap(),
+                browser
+            );
+        }
+        assert_eq!(
+            validate_cookies_from_browser("lynx").unwrap_err(),
+            "unsupported browser for cookies: lynx"
+        );
+        assert!(validate_cookies_from_browser("firefox --profile /tmp").is_err());
+        assert!(validate_cookies_from_browser("firefox\r\n--evil").is_err());
     }
 
     #[test]

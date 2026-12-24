@@ -56,9 +56,12 @@ pub fn classify(raw: &str) -> (String, String) {
     let trimmed = raw.trim();
     let lower = trimmed.to_ascii_lowercase();
 
-    let code = if lower.contains("backend-unavailable")
-        || lower.contains("backend is not available")
+    let code = if lower.contains("html_page")
+        || lower.contains("html page")
+        || lower.contains("html instead of")
     {
+        "download.html_page"
+    } else if lower.contains("backend-unavailable") || lower.contains("backend is not available") {
         "backend.unavailable"
     } else if lower.contains("rejected the download range")
         || lower.contains("rejected a segment range")
@@ -292,6 +295,22 @@ mod tests {
         assert_eq!(
             classify("tool.ffmpeg_missing: ffmpeg is required to remove audio").0,
             "tool.ffmpeg_missing"
+        );
+        assert_eq!(
+            classify("the server returned an HTML page instead of a file").0,
+            "download.html_page"
+        );
+        assert_eq!(
+            classify("server answered with an html_page").0,
+            "download.html_page"
+        );
+        assert_eq!(
+            tag("the server returned an HTML page instead of a file"),
+            "download.html_page: the server returned an HTML page instead of a file"
+        );
+        assert_eq!(
+            classify("download.html_page: the server returned an HTML page instead of a file").0,
+            "download.html_page"
         );
         assert_eq!(
             classify("something completely unexpected").0,

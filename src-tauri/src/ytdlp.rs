@@ -3,7 +3,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::models::QueueRow;
 use crate::validate::build_download_section;
@@ -1579,10 +1579,25 @@ pub fn build_download_args(item: &QueueRow, output_path: &Path) -> Result<Vec<St
     build_download_args_with_tools(item, output_path, None)
 }
 
+#[cfg(test)]
 pub fn build_download_args_with_tools(
     item: &QueueRow,
     output_path: &Path,
     app_data_dir: Option<&Path>,
+) -> Result<Vec<String>, String> {
+    build_download_args_with_context(item, output_path, app_data_dir, None, None, "")
+}
+
+/// Builds yt-dlp download arguments, optionally attaching request context
+/// captured from the browser extension. Browser-cookie integration is only
+/// allowed for manually pasted links, which have no captured request context.
+pub fn build_download_args_with_context(
+    item: &QueueRow,
+    output_path: &Path,
+    app_data_dir: Option<&Path>,
+    context: Option<&crate::models::RequestContext>,
+    cookies_file: Option<&Path>,
+    cookies_from_browser: &str,
 ) -> Result<Vec<String>, String> {
     let mut args: Vec<String> = vec![
         "--ignore-config".to_string(),
@@ -1846,11 +1861,172 @@ pub fn build_download_args_with_tools(
         args.push(item.rate_limit.clone());
     }
 
+    if let Some(ctx) = context {
+        // The Cookie header is never passed on the command line; the caller
+        // converts it into a short-lived --cookies jar with write_temp_cookies.
+        let _ = &ctx.cookie;
+        if has_header_control_chars(&ctx.referrer) {
+            return Err("captured referrer contains control characters".to_string());
+        }
+        if has_header_control_chars(&ctx.user_agent) {
+            return Err("captured user agent contains control characters".to_string());
+        }
+        let referrer = ctx.referrer.trim();
+        let user_agent = ctx.user_agent.trim();
+        if !referrer.is_empty() {
+            args.push("--referer".to_string());
+            args.push(referrer.to_string());
+        }
+        if !user_agent.is_empty() {
+            args.push("--user-agent".to_string());
+            args.push(user_agent.to_string());
+        }
+    } else {
+        let browser = crate::validate::validate_cookies_from_browser(cookies_from_browser)?;
+        if !browser.is_empty() {
+            args.push("--cookies-from-browser".to_string());
+            args.push(browser);
+        }
+    }
+    if let Some(path) = cookies_file {
+        args.push("--cookies".to_string());
+        args.push(path.to_string_lossy().into_owned());
+    }
+
     args.push("-o".to_string());
     args.push(output_path.to_string_lossy().into_owned());
     args.push("--".to_string());
     args.push(item.url.clone());
     Ok(args)
+}
+
+fn has_header_control_chars(value: &str) -> bool {
+    value.chars().any(char::is_control)
+}
+
+/// RAII guard for a short-lived Netscape cookie jar. The file is removed on
+/// drop so captured credentials never persist on disk.
+#[allow(dead_code)]
+pub struct TempCookieFile {
+    path: PathBuf,
+}
+
+#[allow(dead_code)]
+impl TempCookieFile {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempCookieFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+#[allow(dead_code)]
+fn valid_cookie_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+}
+
+#[allow(dead_code)]
+fn valid_cookie_value(value: &str) -> bool {
+    value
+        .bytes()
+        .all(|byte| (0x20..=0x7e).contains(&byte) && byte != b';')
+}
+
+/// Converts a `name=value; name2=value2` Cookie header into a Netscape cookie
+/// jar for one URL host, writes it 0600 and deletes it on drop.
+#[allow(dead_code)]
+pub fn write_temp_cookies(
+    app_data_dir: &Path,
+    url: &str,
+    cookie_header: &str,
+) -> Result<TempCookieFile, String> {
+    let parsed = url::Url::parse(url.trim())
+        .map_err(|_| "cannot write cookies for an invalid URL".to_string())?;
+    let scheme = parsed.scheme().to_ascii_lowercase();
+    if scheme != "http" && scheme != "https" {
+        return Err("cookies can only be written for http or https URLs".to_string());
+    }
+    let host = parsed
+        .host_str()
+        .filter(|host| !host.is_empty())
+        .ok_or_else(|| "cookie URL has no host".to_string())?;
+    let is_ip = host.parse::<std::net::IpAddr>().is_ok();
+    let domain = if is_ip {
+        host.to_string()
+    } else {
+        format!(".{}", host.trim_start_matches('.'))
+    };
+    let subdomains = if is_ip { "FALSE" } else { "TRUE" };
+    let secure = if scheme == "https" { "TRUE" } else { "FALSE" };
+
+    let header = "# Netscape HTTP Cookie File\n";
+    let mut lines = String::from(header);
+    for pair in cookie_header.split(';') {
+        let Some((name, value)) = pair.split_once('=') else {
+            continue;
+        };
+        let name = name.trim_matches(' ');
+        let value = value.trim_matches(' ');
+        if !valid_cookie_name(name) || !valid_cookie_value(value) {
+            continue;
+        }
+        lines.push_str(&format!(
+            "{domain}\t{subdomains}\t/\t{secure}\t0\t{name}\t{value}\n"
+        ));
+    }
+    if lines.len() == header.len() {
+        return Err("cookie header contains no valid cookies".to_string());
+    }
+
+    let tmp_dir = app_data_dir.join("tmp");
+    std::fs::create_dir_all(&tmp_dir)
+        .map_err(|error| format!("cannot create temporary cookie folder: {error}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp_dir, std::fs::Permissions::from_mode(0o700));
+    }
+
+    let pid = std::process::id();
+    let mut nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    loop {
+        let path = tmp_dir.join(format!("cookies-{pid}-{nonce}.txt"));
+        #[allow(unused_mut)]
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        match options.open(&path) {
+            Ok(mut file) => {
+                use std::io::Write;
+                if let Err(error) = file.write_all(lines.as_bytes()).and_then(|()| file.flush()) {
+                    let _ = std::fs::remove_file(&path);
+                    return Err(format!("cannot write temporary cookie file: {error}"));
+                }
+                return Ok(TempCookieFile { path });
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                nonce = nonce.wrapping_add(1);
+                continue;
+            }
+            Err(error) => {
+                return Err(format!("cannot create temporary cookie file: {error}"));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -2653,6 +2829,223 @@ mod tests {
         let args = build_download_args_with_tools(&item, Path::new("/tmp/out.%(ext)s"), Some(&dir))
             .unwrap();
         assert!(args.contains(&"--embed-thumbnail".to_string()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn context_args_carry_referrer_user_agent_and_cookies() {
+        use crate::models::RequestContext;
+
+        let item = preference_item();
+        let context = RequestContext {
+            referrer: "https://origin.example/page".to_string(),
+            user_agent: "ZylraCapture/1.0".to_string(),
+            cookie: "session=topsecret".to_string(),
+        };
+        let cookies_file = Path::new("/tmp/zylra-capture-cookies.txt");
+        let args = build_download_args_with_context(
+            &item,
+            Path::new("/tmp/out.%(ext)s"),
+            None,
+            Some(&context),
+            Some(cookies_file),
+            "firefox",
+        )
+        .unwrap();
+        assert_eq!(
+            flag_value(&args, "--referer"),
+            Some("https://origin.example/page")
+        );
+        assert_eq!(flag_value(&args, "--user-agent"), Some("ZylraCapture/1.0"));
+        assert_eq!(
+            flag_value(&args, "--cookies"),
+            Some("/tmp/zylra-capture-cookies.txt")
+        );
+        assert!(!args.contains(&"--cookies-from-browser".to_string()));
+        let output_index = args.iter().position(|arg| arg == "-o").unwrap();
+        for flag in ["--referer", "--user-agent", "--cookies"] {
+            assert!(args.iter().position(|arg| arg == flag).unwrap() < output_index);
+        }
+        assert_eq!(
+            args.iter().position(|arg| arg == "--").unwrap(),
+            args.len() - 2
+        );
+
+        let empty = RequestContext {
+            referrer: "  ".to_string(),
+            user_agent: String::new(),
+            cookie: String::new(),
+        };
+        let args = build_download_args_with_context(
+            &item,
+            Path::new("/tmp/out.%(ext)s"),
+            None,
+            Some(&empty),
+            None,
+            "",
+        )
+        .unwrap();
+        assert!(!args.contains(&"--referer".to_string()));
+        assert!(!args.contains(&"--user-agent".to_string()));
+        assert!(!args.contains(&"--cookies".to_string()));
+        assert!(!args.contains(&"--cookies-from-browser".to_string()));
+    }
+
+    #[test]
+    fn context_rejects_header_injection_characters() {
+        use crate::models::RequestContext;
+
+        let item = preference_item();
+        for bad in [
+            "https://a.example\r\nX-Injected: 1",
+            "https://a.example\n",
+            "a\0b",
+        ] {
+            let context = RequestContext {
+                referrer: bad.to_string(),
+                user_agent: "Agent".to_string(),
+                cookie: String::new(),
+            };
+            assert!(build_download_args_with_context(
+                &item,
+                Path::new("/tmp/out.%(ext)s"),
+                None,
+                Some(&context),
+                None,
+                "",
+            )
+            .is_err());
+        }
+        for bad in ["Agent\r\nX-Injected: 1", "Agent\n", "Agent\0"] {
+            let context = RequestContext {
+                referrer: "https://a.example".to_string(),
+                user_agent: bad.to_string(),
+                cookie: String::new(),
+            };
+            assert!(build_download_args_with_context(
+                &item,
+                Path::new("/tmp/out.%(ext)s"),
+                None,
+                Some(&context),
+                None,
+                "",
+            )
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn manual_links_allow_browser_cookies_but_captured_jobs_ignore_them() {
+        use crate::models::RequestContext;
+
+        let item = preference_item();
+        let args = build_download_args_with_context(
+            &item,
+            Path::new("/tmp/out.%(ext)s"),
+            None,
+            None,
+            None,
+            " Firefox ",
+        )
+        .unwrap();
+        assert_eq!(flag_value(&args, "--cookies-from-browser"), Some("firefox"));
+
+        let args = build_download_args_with_context(
+            &item,
+            Path::new("/tmp/out.%(ext)s"),
+            None,
+            None,
+            None,
+            "",
+        )
+        .unwrap();
+        assert!(!args.contains(&"--cookies-from-browser".to_string()));
+
+        assert!(build_download_args_with_context(
+            &item,
+            Path::new("/tmp/out.%(ext)s"),
+            None,
+            None,
+            None,
+            "lynx",
+        )
+        .is_err());
+
+        let context = RequestContext {
+            referrer: String::new(),
+            user_agent: String::new(),
+            cookie: "session=topsecret".to_string(),
+        };
+        let args = build_download_args_with_context(
+            &item,
+            Path::new("/tmp/out.%(ext)s"),
+            None,
+            Some(&context),
+            None,
+            "firefox",
+        )
+        .unwrap();
+        assert!(!args.contains(&"--cookies-from-browser".to_string()));
+    }
+
+    #[test]
+    fn temp_cookie_file_writes_netscape_jar_and_removes_on_drop() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let dir =
+            std::env::temp_dir().join(format!("zylra-cookie-jar-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let jar = write_temp_cookies(
+            &dir,
+            "https://example.com/watch?v=1",
+            "sid=abc123; theme=dark; bad\t=val; =empty; ctrl=a\nb; nul\0=x",
+        )
+        .unwrap();
+        let path = jar.path().to_path_buf();
+        assert_eq!(path.parent(), Some(dir.join("tmp").as_path()));
+        assert!(path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("cookies-") && name.ends_with(".txt")));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+            assert_eq!(
+                std::fs::metadata(dir.join("tmp"))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o700
+            );
+        }
+        let body = std::fs::read_to_string(&path).unwrap();
+        assert!(body.starts_with("# Netscape HTTP Cookie File\n"));
+        assert!(body.contains(".example.com\tTRUE\t/\tTRUE\t0\tsid\tabc123\n"));
+        assert!(body.contains(".example.com\tTRUE\t/\tTRUE\t0\ttheme\tdark\n"));
+        assert!(!body.contains("bad\t"));
+        assert!(!body.contains("=empty"));
+        assert!(!body.contains("ctrl"));
+        assert!(!body.contains("nul"));
+        assert_eq!(body.lines().count(), 3);
+        drop(jar);
+        assert!(!path.exists());
+
+        let http_jar = write_temp_cookies(&dir, "http://127.0.0.1:8080/v", "token=xyz").unwrap();
+        let http_body = std::fs::read_to_string(http_jar.path()).unwrap();
+        assert!(http_body.contains("127.0.0.1\tFALSE\t/\tFALSE\t0\ttoken\txyz\n"));
+        drop(http_jar);
+
+        assert!(write_temp_cookies(&dir, "file:///etc/passwd", "a=b").is_err());
+        assert!(write_temp_cookies(&dir, "https://example.com/v", "bad-header").is_err());
+        assert!(write_temp_cookies(&dir, "https://example.com/v", "a=b\rc=d").is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

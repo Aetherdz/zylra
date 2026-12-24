@@ -236,6 +236,9 @@ const QUEUE_COLUMNS_V11: &[(&str, &str)] = &[("last_modified", "TEXT NOT NULL DE
 
 const QUEUE_COLUMNS_V13: &[(&str, &str)] = &[("mirrors", "TEXT NOT NULL DEFAULT '[]'")];
 
+const SETTINGS_COLUMNS_V14: &[(&str, &str)] =
+    &[("cookies_from_browser", "TEXT NOT NULL DEFAULT ''")];
+
 const SCHEMA_V4_ARCHIVES: &str = "CREATE TABLE IF NOT EXISTS archive_jobs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         batch_id TEXT NOT NULL,
@@ -463,6 +466,14 @@ fn migrate(conn: &Connection) -> Result<(), String> {
             .map_err(|error| format!("cannot record database schema version: {error}"))?;
     }
 
+    if current < 14 {
+        for (column, declaration) in SETTINGS_COLUMNS_V14 {
+            ensure_column(conn, "settings", column, declaration)?;
+        }
+        conn.pragma_update(None, "user_version", 14_i64)
+            .map_err(|error| format!("cannot record database schema version: {error}"))?;
+    }
+
     Ok(())
 }
 
@@ -632,7 +643,7 @@ const SETTINGS_SELECT: &str =
             archive_delete_originals, archive_name_template, archive_split_size,
             archive_verify, site_profiles, run_in_background, density,
             video_codec, video_container, template_style, embed_metadata,
-            embed_thumbnail, paste_starts_download
+            embed_thumbnail, paste_starts_download, cookies_from_browser
      FROM settings WHERE id = 1";
 
 const SETTINGS_WRITE: &str = "INSERT OR REPLACE INTO settings
@@ -645,10 +656,10 @@ const SETTINGS_WRITE: &str = "INSERT OR REPLACE INTO settings
       archive_delete_originals, archive_name_template, archive_split_size,
       archive_verify, site_profiles, run_in_background, density,
       video_codec, video_container, template_style, embed_metadata,
-      embed_thumbnail, paste_starts_download)
+      embed_thumbnail, paste_starts_download, cookies_from_browser)
      VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
              ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27,
-             ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38)";
+             ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39)";
 
 fn read_settings(row: &Row<'_>) -> rusqlite::Result<Settings> {
     Ok(Settings {
@@ -690,10 +701,11 @@ fn read_settings(row: &Row<'_>) -> rusqlite::Result<Settings> {
         embed_metadata: row.get(35)?,
         embed_thumbnail: row.get(36)?,
         paste_starts_download: row.get(37)?,
+        cookies_from_browser: row.get(38)?,
     })
 }
 
-fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSql; 38] {
+fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSql; 39] {
     [
         &settings.download_dir,
         &settings.language,
@@ -733,6 +745,7 @@ fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSql; 38] {
         &settings.embed_metadata,
         &settings.embed_thumbnail,
         &settings.paste_starts_download,
+        &settings.cookies_from_browser,
     ]
 }
 
@@ -2471,7 +2484,7 @@ mod tests {
             .unwrap()
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 13);
+        assert_eq!(version, 14);
         let guard = db.conn.lock().unwrap();
         let index: i64 = guard
             .query_row(
@@ -2511,6 +2524,7 @@ mod tests {
         assert!(column_exists(&guard, "settings", "embed_metadata").unwrap());
         assert!(column_exists(&guard, "settings", "embed_thumbnail").unwrap());
         assert!(column_exists(&guard, "settings", "paste_starts_download").unwrap());
+        assert!(column_exists(&guard, "settings", "cookies_from_browser").unwrap());
         assert!(column_exists(&guard, "queue", "download_mode").unwrap());
         assert!(column_exists(&guard, "queue", "video_codec").unwrap());
         assert!(column_exists(&guard, "queue", "video_container").unwrap());
@@ -2546,7 +2560,7 @@ mod tests {
             let version: i64 = guard
                 .pragma_query_value(None, "user_version", |row| row.get(0))
                 .unwrap();
-            assert_eq!(version, 13);
+            assert_eq!(version, 14);
         }
         let history = db.history_page("", None, 100).unwrap();
         assert_eq!(history.items.len(), 1);
@@ -2568,6 +2582,35 @@ mod tests {
         .unwrap();
         let row = db.get_queue_row(id).unwrap().unwrap();
         assert_eq!(row.last_modified, "Wed, 21 Oct 2015 07:28:00 GMT");
+    }
+
+    #[test]
+    fn migration_from_v13_adds_cookies_from_browser_and_round_trips() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        {
+            let guard = db.conn.lock().unwrap();
+            // Recreate the 0.6.3 settings table: no cookies_from_browser column.
+            guard
+                .execute_batch("ALTER TABLE settings DROP COLUMN cookies_from_browser;")
+                .unwrap();
+            guard.pragma_update(None, "user_version", 13_i64).unwrap();
+            assert!(!column_exists(&guard, "settings", "cookies_from_browser").unwrap());
+            migrate(&guard).unwrap();
+            assert!(column_exists(&guard, "settings", "cookies_from_browser").unwrap());
+            let version: i64 = guard
+                .pragma_query_value(None, "user_version", |row| row.get(0))
+                .unwrap();
+            assert_eq!(version, 14);
+        }
+        let mut settings = db.get_settings().unwrap();
+        assert_eq!(settings.download_dir, "/tmp/zylra-downloads");
+        assert_eq!(settings.cookies_from_browser, "");
+        settings.cookies_from_browser = "firefox".to_string();
+        db.save_settings(&settings).unwrap();
+        let loaded = db.get_settings().unwrap();
+        assert_eq!(loaded.cookies_from_browser, "firefox");
+        assert_eq!(loaded.download_dir, "/tmp/zylra-downloads");
     }
 
     #[test]
@@ -2615,7 +2658,7 @@ mod tests {
             let version: i64 = guard
                 .pragma_query_value(None, "user_version", |row| row.get(0))
                 .unwrap();
-            assert_eq!(version, 13);
+            assert_eq!(version, 14);
             guard
                 .execute("UPDATE settings SET theme = 'dark' WHERE id = 1", [])
                 .unwrap();

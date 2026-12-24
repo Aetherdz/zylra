@@ -17,8 +17,8 @@ use crate::idm_engine::{self, IdmOutcome, IdmRequest};
 use crate::models::{
     AddResult, AddSummary, AppUpdateInfo, AppUpdateInstallResult, ArchiveJob, ArchiveOptions,
     BinariesReport, DiskUsage, DownloadItem, DownloadOptions, HistoryCursor, HistoryPage,
-    MediaStreamInfo, NewQueueItem, NormalizedOptions, RuntimeInfo, SegmentRecord, Settings,
-    Telemetry, ToolInfo, ToolsBootstrapReport, UpdateCheck, UpdateResult, UrlPreview,
+    MediaStreamInfo, NewQueueItem, NormalizedOptions, RequestContext, RuntimeInfo, SegmentRecord,
+    Settings, Telemetry, ToolInfo, ToolsBootstrapReport, UpdateCheck, UpdateResult, UrlPreview,
 };
 use crate::router;
 use crate::thumbnails;
@@ -237,6 +237,9 @@ fn normalize_settings_inner(settings: Settings) -> Result<Settings, String> {
         embed_metadata: settings.embed_metadata,
         embed_thumbnail: settings.embed_thumbnail,
         paste_starts_download: settings.paste_starts_download,
+        cookies_from_browser: validate::validate_cookies_from_browser(
+            &settings.cookies_from_browser,
+        )?,
     })
 }
 
@@ -682,13 +685,304 @@ fn archive_json_for(options: &NormalizedOptions) -> String {
     }
 }
 
+/// Contexts are memory-only and keyed either by queue id (active/paused jobs)
+/// or by normalized URL (registered before the queue row exists).
+fn lookup_request_context(state: &AppState, id: i64, url: &str) -> Option<RequestContext> {
+    if let Ok(contexts) = state.request_contexts.lock() {
+        if let Some(context) = contexts.get(&id) {
+            return Some(context.clone());
+        }
+    }
+    let pending = state
+        .pending_contexts
+        .lock()
+        .ok()
+        .and_then(|mut pending| pending.remove(url));
+    if let Some(context) = pending {
+        if let Ok(mut contexts) = state.request_contexts.lock() {
+            contexts.insert(id, context.clone());
+        }
+        return Some(context);
+    }
+    None
+}
+
+/// Moves a still-pending context to `id` after insertion, or cleans up when
+/// the engine already claimed it. Never holds both locks at once.
+fn claim_pending_context(state: &AppState, id: i64, url: &str) {
+    let pending = state
+        .pending_contexts
+        .lock()
+        .ok()
+        .and_then(|mut pending| pending.remove(url));
+    if let Some(context) = pending {
+        if let Ok(mut contexts) = state.request_contexts.lock() {
+            contexts.entry(id).or_insert(context);
+        }
+    }
+}
+
+fn clear_request_context(state: &AppState, id: i64) {
+    if let Ok(mut contexts) = state.request_contexts.lock() {
+        contexts.remove(&id);
+    }
+}
+
+/// Shared DownloadOptions baseline for extension requests and browser capture.
+pub(crate) fn download_options_from_settings(settings: &Settings) -> DownloadOptions {
+    DownloadOptions {
+        download_dir: settings.download_dir.clone(),
+        preset: "best".to_string(),
+        template: settings.template.clone(),
+        concurrent_fragments: settings.concurrent_fragments,
+        sponsorblock_enabled: settings.sponsorblock_enabled,
+        sponsorblock_mode: settings.sponsorblock_mode.clone(),
+        sponsorblock_categories: settings.sponsorblock_categories.clone(),
+        trim_start: String::new(),
+        trim_end: String::new(),
+        proxy: String::new(),
+        rate_limit: String::new(),
+        engine: "auto".to_string(),
+        allow_playlist: false,
+        download_subtitles: false,
+        subtitle_langs: String::new(),
+        connections: settings.idm_connections,
+        video_format_id: String::new(),
+        audio_format_id: String::new(),
+        archive: Default::default(),
+        scheduled_at: 0,
+        download_mode: "auto".to_string(),
+        video_codec: settings.video_codec.clone(),
+        video_container: settings.video_container.clone(),
+        template_style: settings.template_style.clone(),
+        embed_metadata: settings.embed_metadata,
+        embed_thumbnail: settings.embed_thumbnail,
+    }
+}
+
 pub(crate) fn add_urls(
     app: &AppHandle,
     state: &AppState,
     urls: Vec<String>,
     options: DownloadOptions,
 ) -> Result<AddSummary, String> {
-    add_urls_inner(app, state, urls, options).map_err(crate::errors::tag)
+    add_urls_with_context(app, state, urls, options, None, None)
+}
+
+/// Adds URLs while registering a browser-captured context for `context_url`
+/// before any queue row can be inserted (and before the scheduler can wake).
+pub(crate) fn add_urls_with_context(
+    app: &AppHandle,
+    state: &AppState,
+    urls: Vec<String>,
+    options: DownloadOptions,
+    context_url: Option<String>,
+    context: Option<RequestContext>,
+) -> Result<AddSummary, String> {
+    if let (Some(url), Some(context)) = (context_url.as_deref(), context) {
+        if let Ok(parsed) = validate::validate_url(url) {
+            if let Ok(mut pending) = state.pending_contexts.lock() {
+                pending.insert(parsed.to_string(), context);
+            }
+        }
+    }
+    let summary = add_urls_inner(app, state, urls, options).map_err(crate::errors::tag)?;
+    if let Some(url) = context_url {
+        let normalized = validate::validate_url(&url)
+            .map(|parsed| parsed.to_string())
+            .unwrap_or(url);
+        let added_id = summary
+            .results
+            .iter()
+            .find(|result| result.url == normalized)
+            .and_then(|result| result.id);
+        match added_id {
+            Some(id) => claim_pending_context(state, id, &normalized),
+            None => {
+                if let Ok(mut pending) = state.pending_contexts.lock() {
+                    pending.remove(&normalized);
+                }
+            }
+        }
+    }
+    Ok(summary)
+}
+
+pub(crate) struct CaptureOutcome {
+    pub captured: bool,
+    pub reason: Option<&'static str>,
+    pub job_id: Option<i64>,
+    pub duplicate: bool,
+    pub file_name: Option<String>,
+    pub size_bytes: Option<u64>,
+    pub message: Option<String>,
+}
+
+impl CaptureOutcome {
+    fn rejected(reason: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            captured: false,
+            reason: Some(reason),
+            job_id: None,
+            duplicate: false,
+            file_name: None,
+            size_bytes: None,
+            message: Some(message.into()),
+        }
+    }
+}
+
+/// Pure probe rejection policy shared with `capture_download`.
+pub(crate) fn capture_probe_rejection(
+    probe: &idm_engine::ProbeResult,
+    min_size_bytes: u64,
+) -> Option<&'static str> {
+    if idm_engine::is_html_content_type(&probe.content_type) {
+        return Some("html");
+    }
+    if min_size_bytes > 0
+        && probe
+            .content_length
+            .is_some_and(|size| size < min_size_bytes)
+    {
+        return Some("too_small");
+    }
+    None
+}
+
+pub(crate) fn capture_probe_error_reason(message: &str) -> &'static str {
+    let lower = message.to_ascii_lowercase();
+    if lower.contains("http status 401") || lower.contains("http status 403") {
+        "auth"
+    } else {
+        "unavailable"
+    }
+}
+
+/// Probes a browser download with captured request context and queues it only
+/// when it is a real, sufficiently large, non-HTML file. Never caches the probe
+/// globally and never logs context values.
+pub(crate) async fn capture_download(
+    app: &AppHandle,
+    state: &AppState,
+    url: String,
+    context: RequestContext,
+    filename: String,
+    min_size_bytes: u64,
+) -> CaptureOutcome {
+    let parsed = match validate::validate_url(&url) {
+        Ok(parsed) => parsed,
+        Err(message) => return CaptureOutcome::rejected("invalid", message),
+    };
+    let url_text = parsed.to_string();
+    if let Ok(Some(_)) = state.db.find_duplicate_url(&url_text) {
+        return CaptureOutcome {
+            captured: true,
+            reason: None,
+            job_id: None,
+            duplicate: true,
+            file_name: None,
+            size_bytes: None,
+            message: None,
+        };
+    }
+    let settings = match state.db.get_settings() {
+        Ok(settings) => settings,
+        Err(message) => return CaptureOutcome::rejected("unavailable", message),
+    };
+    let proxy = if settings.proxy.trim().is_empty() {
+        None
+    } else {
+        Some(settings.proxy.as_str())
+    };
+    let client = match idm_engine::build_context_client(proxy, &context) {
+        Ok(client) => client,
+        Err(message) => return CaptureOutcome::rejected("unavailable", message),
+    };
+    let probe = match idm_engine::probe_direct_url(&client, &url_text).await {
+        Ok(probe) => probe,
+        Err(message) => {
+            return CaptureOutcome::rejected(capture_probe_error_reason(&message), message)
+        }
+    };
+    if let Some(reason) = capture_probe_rejection(&probe, min_size_bytes) {
+        let message = match reason {
+            "html" => "the server returned an HTML page instead of a file".to_string(),
+            "too_small" => {
+                format!("file is smaller than the minimum capture size ({min_size_bytes} bytes)")
+            }
+            _ => String::new(),
+        };
+        return CaptureOutcome::rejected(reason, message);
+    }
+
+    let options = download_options_from_settings(&settings);
+    let add_app = app.clone();
+    let add_state = state.clone();
+    let add_url = url_text.clone();
+    let context_url = url_text.clone();
+    let summary = tauri::async_runtime::spawn_blocking(move || {
+        add_urls_with_context(
+            &add_app,
+            &add_state,
+            vec![add_url],
+            options,
+            Some(context_url),
+            Some(context),
+        )
+    })
+    .await;
+    let summary = match summary {
+        Ok(Ok(summary)) => summary,
+        Ok(Err(message)) => return CaptureOutcome::rejected("unavailable", message),
+        Err(error) => {
+            return CaptureOutcome::rejected("unavailable", format!("add task failed: {error}"))
+        }
+    };
+    let Some(result) = summary.results.into_iter().next() else {
+        return CaptureOutcome::rejected("unavailable", "no result for url".to_string());
+    };
+    let file_name = if probe.file_name.trim().is_empty() {
+        Some(filename.clone())
+    } else {
+        Some(probe.file_name.clone())
+    };
+    match result.status.as_str() {
+        "added" => {
+            if let Some(id) = result.id.filter(|id| *id > 0) {
+                let title = filename.trim();
+                if !title.is_empty() {
+                    let _ = state.db.update_metadata(id, "", "", title);
+                }
+            }
+            CaptureOutcome {
+                captured: true,
+                reason: None,
+                job_id: result.id,
+                duplicate: false,
+                file_name,
+                size_bytes: probe.content_length,
+                message: None,
+            }
+        }
+        "duplicate" => CaptureOutcome {
+            captured: true,
+            reason: None,
+            job_id: None,
+            duplicate: true,
+            file_name,
+            size_bytes: probe.content_length,
+            message: None,
+        },
+        _ => {
+            let reason = if result.code == "url.invalid" {
+                "invalid"
+            } else {
+                "unavailable"
+            };
+            CaptureOutcome::rejected(reason, result.message)
+        }
+    }
 }
 
 fn options_target_audio(options: &NormalizedOptions) -> bool {
@@ -1325,6 +1619,7 @@ pub(crate) fn remove_download_internal(
         crate::player::clear_cached_item(&state.app_data_dir, id);
     }
     state.db.delete_queue(id)?;
+    clear_request_context(state, id);
     emit_queue(app);
     Ok(())
 }
@@ -1965,6 +2260,17 @@ pub fn start_scheduler(app: AppHandle, state: AppState) {
                             }
                         }
                     }
+                    // Keep captured context while paused (for resume) or
+                    // re-queued (retries); drop it for every terminal status.
+                    let final_status = state
+                        .db
+                        .get_queue_row(id)
+                        .ok()
+                        .flatten()
+                        .map(|row| row.status);
+                    if !matches!(final_status.as_deref(), Some("paused") | Some("queued")) {
+                        clear_request_context(&state, id);
+                    }
                     // Archiving starts only once the whole batch settled; the
                     // check is a no-op for items that are not packaging.
                     crate::archive::on_download_finished(&app, &state, id);
@@ -2272,12 +2578,21 @@ async fn run_idm(
     row: crate::models::QueueRow,
 ) -> Result<(), String> {
     let settings = state.db.get_settings()?;
+    let ctx = lookup_request_context(state, id, &row.url);
     let proxy = if settings.proxy.trim().is_empty() {
         None
     } else {
         Some(settings.proxy.as_str())
     };
-    let client = idm_engine::build_client_with_proxy(proxy)?;
+    let client = match ctx.as_ref() {
+        Some(context) => idm_engine::build_context_client(proxy, context).map_err(|error| {
+            crate::errors::raise(
+                "download.failed",
+                format!("cannot use captured context: {error}"),
+            )
+        })?,
+        None => idm_engine::build_client_with_proxy(proxy)?,
+    };
     // Register the cancel flag before the network probe. A pause or removal
     // that lands while the probe is still in flight must be remembered so the
     // download never starts afterwards for a paused or deleted row.
@@ -2302,7 +2617,15 @@ async fn run_idm(
     // the saved file so a dead primary link never blocks or corrupts progress.
     let (mut probe, authoritative, mut opening, mut next_candidate) =
         if !has_saved && candidates.len() == 1 {
-            let (probe, opening) = idm_engine::open_or_start(&client, &row.url).await;
+            // Context jobs never touch the global probe cache.
+            let (probe, opening) = if ctx.is_some() {
+                match idm_engine::open_probe(&client, &row.url).await {
+                    Ok(result) => result,
+                    Err(_) => (idm_engine::minimal_probe(&row.url), None),
+                }
+            } else {
+                idm_engine::open_or_start(&client, &row.url).await
+            };
             (probe, true, opening, candidates.len())
         } else {
             let mut chosen: Option<(usize, idm_engine::ProbeResult)> = None;
@@ -2333,7 +2656,9 @@ async fn run_idm(
                 {
                     continue;
                 }
-                idm_engine::remember_probe(&candidate_probe);
+                if ctx.is_none() {
+                    idm_engine::remember_probe(&candidate_probe);
+                }
                 chosen = Some((index, candidate_probe));
                 break;
             }
@@ -2349,6 +2674,21 @@ async fn run_idm(
                 }
             }
         };
+
+    // A captured browser download must never turn a login/HTML page into a
+    // saved file. Reject before reserving a destination on disk.
+    if ctx.is_some() && idm_engine::is_html_content_type(&probe.content_type) {
+        state.db.mark_error(
+            id,
+            &crate::errors::raise(
+                "download.html_page",
+                "the server returned an HTML page instead of a file",
+            ),
+        )?;
+        emit_queue(app);
+        clear_request_context(state, id);
+        return Ok(());
+    }
 
     let still_wanted = !cancel.load(Ordering::Relaxed)
         && state
@@ -2425,7 +2765,9 @@ async fn run_idm(
         cleanup_partial_files(&dest);
         resume.clear();
         opening = None;
-        idm_engine::forget_probe(&row.url);
+        if ctx.is_none() {
+            idm_engine::forget_probe(&row.url);
+        }
     }
     let fresh_metadata = authoritative
         || (row.etag.trim().is_empty()
@@ -2469,6 +2811,7 @@ async fn run_idm(
             resume: resume.clone(),
             cancel: cancel.clone(),
             warn: Some(warn.clone()),
+            context: ctx.clone(),
         };
 
         let hub = state.progress.clone();
@@ -2503,9 +2846,14 @@ async fn run_idm(
                     {
                         continue;
                     }
-                    let Ok(next_probe) = idm_engine::probe_direct_url(&client, candidate).await
-                    else {
-                        continue;
+                    let next_probe = match idm_engine::probe_direct_url(&client, candidate).await {
+                        Ok(probe)
+                            if !(ctx.is_some()
+                                && idm_engine::is_html_content_type(&probe.content_type)) =>
+                        {
+                            probe
+                        }
+                        _ => continue,
                     };
                     let last_segments = state.db.load_segments(id)?;
                     let progressed = last_segments.iter().any(|segment| segment.downloaded > 0);
@@ -2536,7 +2884,9 @@ async fn run_idm(
                             connections: row.connections,
                         },
                     )?;
-                    idm_engine::remember_probe(&next_probe);
+                    if ctx.is_none() {
+                        idm_engine::remember_probe(&next_probe);
+                    }
                     probe = next_probe;
                     opening = None;
                     resume = last_segments;
@@ -2703,6 +3053,27 @@ fn run_ytdlp_with_cache(
     // Apply live settings so turtle mode and a proxy changed after the item was
     // queued still affect the running yt-dlp process.
     let settings = state.db.get_settings()?;
+    let ctx = lookup_request_context(state, id, &row.url);
+    // RAII temp cookie jar: removed on every exit path, including the retry.
+    let cookie_guard = match ctx.as_ref() {
+        Some(context) if !context.cookie.trim().is_empty() => {
+            match ytdlp::write_temp_cookies(&state.app_data_dir, &row.url, &context.cookie) {
+                Ok(guard) => Some(guard),
+                Err(error) => {
+                    state.db.mark_error(
+                        id,
+                        &crate::errors::raise(
+                            "download.failed",
+                            format!("cannot prepare captured cookies: {error}"),
+                        ),
+                    )?;
+                    emit_queue(app);
+                    return Ok(());
+                }
+            }
+        }
+        _ => None,
+    };
     if settings.turtle_mode && !settings.turtle_rate_limit.trim().is_empty() {
         row.rate_limit = settings.turtle_rate_limit.clone();
     }
@@ -2720,13 +3091,24 @@ fn run_ytdlp_with_cache(
         .or_else(|| update::ensure_ytdlp(&state.app_data_dir).ok())
         .ok_or_else(|| "yt-dlp was not found and automatic installation failed".to_string())?;
     let output_path = validate::build_output_path(&base_dir.to_string_lossy(), &row.template)?;
-    let mut args =
-        ytdlp::build_download_args_with_tools(&row, &output_path, Some(&state.app_data_dir))?;
+    let mut args = ytdlp::build_download_args_with_context(
+        &row,
+        &output_path,
+        Some(&state.app_data_dir),
+        ctx.as_ref(),
+        cookie_guard.as_ref().map(|guard| guard.path()),
+        &settings.cookies_from_browser,
+    )?;
     // A probe from the last few hours already contains every format URL. Feed
     // it back to yt-dlp so the click does not pay for a second extraction.
-    let cache = use_cache
-        .then(|| ytdlp::fresh_probe_cache(&state.app_data_dir, &row.url))
-        .flatten();
+    // Captured contexts have their own headers/cookies, so never reuse a cache.
+    let cache = if ctx.is_some() {
+        None
+    } else {
+        use_cache
+            .then(|| ytdlp::fresh_probe_cache(&state.app_data_dir, &row.url))
+            .flatten()
+    };
     if let Some(cache) = cache.as_ref() {
         let position = args.len().saturating_sub(2);
         args.insert(position, "--load-info-json".to_string());
@@ -2949,6 +3331,7 @@ fn run_ytdlp_with_cache(
         // The cached info can expire or reference a moved format. Drop it and
         // let yt-dlp extract fresh once instead of failing the download.
         let _ = std::fs::remove_file(cache);
+        drop(cookie_guard);
         emit_queue(app);
         return run_ytdlp_with_cache(app, state, id, false);
     } else {
@@ -3429,5 +3812,143 @@ mod restart_tests {
             "download failed with HTTP status 500"
         ));
         assert!(!is_link_expired_error("disk full"));
+    }
+}
+
+#[cfg(test)]
+mod capture_tests {
+    use super::{
+        capture_probe_error_reason, capture_probe_rejection, clear_request_context,
+        download_options_from_settings, lookup_request_context,
+    };
+    use crate::db::Db;
+    use crate::models::Settings;
+    use crate::AppState;
+
+    fn probe(content_type: &str, content_length: Option<u64>) -> crate::idm_engine::ProbeResult {
+        crate::idm_engine::ProbeResult {
+            url: "https://site.example/file.bin".to_string(),
+            final_url: "https://site.example/file.bin".to_string(),
+            content_length,
+            accepts_ranges: false,
+            etag: String::new(),
+            last_modified: String::new(),
+            content_type: content_type.to_string(),
+            file_name: "file.bin".to_string(),
+            requires_https: true,
+        }
+    }
+
+    #[test]
+    fn capture_probe_rejects_html_and_too_small_files() {
+        assert_eq!(
+            capture_probe_rejection(&probe("text/html; charset=utf-8", Some(999_999)), 1024),
+            Some("html")
+        );
+        assert_eq!(
+            capture_probe_rejection(&probe("application/xhtml+xml", None), 1024),
+            Some("html")
+        );
+        assert_eq!(
+            capture_probe_rejection(&probe("application/octet-stream", Some(500)), 1024),
+            Some("too_small")
+        );
+        assert_eq!(
+            capture_probe_rejection(&probe("application/octet-stream", Some(1024)), 1024),
+            None
+        );
+        assert_eq!(
+            capture_probe_rejection(&probe("application/octet-stream", None), 1024),
+            None
+        );
+        assert_eq!(
+            capture_probe_rejection(&probe("application/octet-stream", Some(10)), 0),
+            None
+        );
+    }
+
+    #[test]
+    fn capture_probe_errors_classify_auth_failures() {
+        assert_eq!(
+            capture_probe_error_reason("URL probe failed with HTTP status 401"),
+            "auth"
+        );
+        assert_eq!(
+            capture_probe_error_reason("URL probe failed with HTTP status 403"),
+            "auth"
+        );
+        assert_eq!(
+            capture_probe_error_reason("URL probe failed with HTTP status 404"),
+            "unavailable"
+        );
+        assert_eq!(
+            capture_probe_error_reason("URL probe failed: connection refused"),
+            "unavailable"
+        );
+    }
+
+    #[test]
+    fn download_options_from_settings_uses_expected_defaults() {
+        let mut settings = Settings::defaults("/tmp/downloads".to_string());
+        settings.preset = "audio_mp3".to_string();
+        let options = download_options_from_settings(&settings);
+        assert_eq!(options.preset, "best");
+        assert!(!options.allow_playlist);
+        assert_eq!(options.engine, "auto");
+        assert_eq!(options.download_mode, "auto");
+        assert_eq!(options.scheduled_at, 0);
+        assert!(options.proxy.is_empty());
+        assert!(options.trim_start.is_empty());
+        assert!(options.video_format_id.is_empty());
+    }
+
+    #[test]
+    fn request_context_moves_from_pending_to_queue_and_clears() {
+        let dir = std::env::temp_dir().join(format!("zylra-ctx-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Db::open(&dir.join("test.db")).unwrap();
+        db.init(&dir.to_string_lossy()).unwrap();
+        let state = AppState {
+            db: std::sync::Arc::new(db),
+            app_data_dir: dir.clone(),
+            default_download_dir: dir.clone(),
+            bridge_token: std::sync::Arc::new("test".to_string()),
+            bridge_port: std::sync::Arc::new(std::sync::atomic::AtomicU16::new(0)),
+            running: Default::default(),
+            children: Default::default(),
+            idm_cancels: Default::default(),
+            turtle: Default::default(),
+            rate: Default::default(),
+            scheduler: Default::default(),
+            archive_notify: Default::default(),
+            archive_busy: Default::default(),
+            archive_cancels: Default::default(),
+            playlist_expansions: Default::default(),
+            media_prep_cancels: Default::default(),
+            player_children: Default::default(),
+            progress: Default::default(),
+            request_contexts: Default::default(),
+            pending_contexts: Default::default(),
+        };
+        let url = "https://site.example/file.bin";
+        state.pending_contexts.lock().unwrap().insert(
+            url.to_string(),
+            crate::models::RequestContext {
+                referrer: "https://site.example/".to_string(),
+                user_agent: "UA".to_string(),
+                cookie: "a=b".to_string(),
+            },
+        );
+        let context = lookup_request_context(&state, 42, url).unwrap();
+        assert_eq!(context.cookie, "a=b");
+        assert!(state.pending_contexts.lock().unwrap().is_empty());
+        assert_eq!(
+            lookup_request_context(&state, 42, url).unwrap().cookie,
+            "a=b"
+        );
+        clear_request_context(&state, 42);
+        assert!(lookup_request_context(&state, 42, url).is_none());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -52,6 +52,12 @@ pub struct AppState {
     pub media_prep_cancels: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     pub player_children: Arc<Mutex<HashMap<String, ChildHandle>>>,
     pub progress: Arc<progress::ProgressHub>,
+    /// Captured browser request context for active/paused jobs, keyed by queue id.
+    /// Memory-only: never logged or persisted.
+    pub request_contexts: Arc<Mutex<HashMap<i64, crate::models::RequestContext>>>,
+    /// Contexts registered before a queue row exists, keyed by normalized URL.
+    /// Closes the race where the scheduler wakes before the row -> id mapping.
+    pub pending_contexts: Arc<Mutex<HashMap<String, crate::models::RequestContext>>>,
 }
 
 impl AppState {
@@ -93,6 +99,8 @@ impl AppState {
             media_prep_cancels: Arc::new(Mutex::new(HashMap::new())),
             player_children: Arc::new(Mutex::new(HashMap::new())),
             progress: Arc::new(progress::ProgressHub::new()),
+            request_contexts: Arc::new(Mutex::new(HashMap::new())),
+            pending_contexts: Arc::new(Mutex::new(HashMap::new())),
         })
     }
 }

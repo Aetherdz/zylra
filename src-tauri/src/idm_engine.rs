@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use futures_util::StreamExt;
 use reqwest::header::{
     CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG, LAST_MODIFIED, RANGE,
+    REFERER, USER_AGENT,
 };
 use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
@@ -91,6 +92,8 @@ pub struct IdmRequest {
     pub resume: Vec<SegmentRecord>,
     pub cancel: Arc<AtomicBool>,
     pub warn: Option<WarnHandle>,
+    /// Browser-captured request context, kept memory-only. Never logged.
+    pub context: Option<crate::models::RequestContext>,
 }
 
 /// An atomic bytes-per-second limit shared with the engine. `0` means unlimited.
@@ -162,6 +165,74 @@ pub fn build_client_with_timeouts(
         guard.insert(key, client.clone());
     }
     Ok(client)
+}
+
+/// Builds a dedicated, NON-pooled client that attaches the captured Referer,
+/// User-Agent and Cookie to every request. Never log the values. Redirects
+/// follow reqwest's default sensitive-header stripping: on a cross-host
+/// redirect, Cookie and Authorization are removed.
+pub fn build_context_client(
+    proxy: Option<&str>,
+    context: &crate::models::RequestContext,
+) -> Result<Client, String> {
+    let fields = [
+        ("referrer", context.referrer.as_str()),
+        ("user agent", context.user_agent.as_str()),
+        ("cookie", context.cookie.as_str()),
+    ];
+    for (name, value) in fields {
+        if value
+            .chars()
+            .any(|ch| ch == '\r' || ch == '\n' || ch == '\0' || ch.is_control())
+        {
+            return Err(format!("captured {name} contains control characters"));
+        }
+    }
+    let mut headers = reqwest::header::HeaderMap::new();
+    let entries = [
+        (REFERER, context.referrer.trim()),
+        (USER_AGENT, context.user_agent.trim()),
+        (reqwest::header::COOKIE, context.cookie.trim()),
+    ];
+    for (name, value) in entries {
+        if value.is_empty() {
+            continue;
+        }
+        let parsed = reqwest::header::HeaderValue::from_str(value)
+            .map_err(|_| "captured request context contains an invalid header".to_string())?;
+        headers.insert(name, parsed);
+    }
+    let mut builder = Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .read_timeout(Duration::from_secs(30))
+        .user_agent(concat!("Zylra/", env!("CARGO_PKG_VERSION")))
+        .pool_max_idle_per_host(32)
+        .pool_idle_timeout(Duration::from_secs(90))
+        .tcp_nodelay(true)
+        .redirect(reqwest::redirect::Policy::limited(10))
+        .default_headers(headers);
+    if let Some(raw) = proxy.map(str::trim).filter(|value| !value.is_empty()) {
+        let parsed = reqwest::Proxy::all(raw)
+            .map_err(|error| format!("proxy configuration is not valid: {error}"))?;
+        builder = builder.proxy(parsed);
+    }
+    builder
+        .build()
+        .map_err(|error| format!("cannot build HTTP client: {error}"))
+}
+
+/// True for HTML document MIME types, which must never be saved as a file.
+pub fn is_html_content_type(content_type: &str) -> bool {
+    let mime = content_type.trim().to_ascii_lowercase();
+    let mime = mime.split(';').next().unwrap_or("").trim();
+    mime == "text/html" || mime == "application/xhtml+xml"
+}
+
+fn html_page_error() -> String {
+    errors::raise(
+        "download.html_page",
+        "the server returned an HTML page instead of a file",
+    )
 }
 
 fn header_value(response: &reqwest::Response, name: reqwest::header::HeaderName) -> String {
@@ -1760,6 +1831,7 @@ struct ChunkSource<'a> {
     url: &'a str,
     etag: &'a str,
     last_modified: &'a str,
+    html_guard: bool,
 }
 
 async fn download_chunk(
@@ -1774,6 +1846,7 @@ async fn download_chunk(
         url,
         etag,
         last_modified,
+        html_guard,
     } = *source;
     let segment = {
         let segments = shared.segments.lock().unwrap();
@@ -1839,6 +1912,9 @@ async fn download_chunk(
         return Err(ChunkError::RangeRejected);
     }
     if status == StatusCode::OK {
+        if html_guard && is_html_content_type(&header_value(&response, CONTENT_TYPE)) {
+            return Err(ChunkError::Fatal(html_page_error()));
+        }
         let response_etag = header_value(&response, ETAG);
         let response_lm = header_value(&response, LAST_MODIFIED);
         if validator_changed(etag, last_modified, &response_etag, &response_lm) {
@@ -1899,7 +1975,7 @@ async fn download_chunk(
         }
     }
 
-    pump_response(response, &segment, shared, writer, index, rate).await?;
+    pump_response(response, &segment, shared, writer, index, rate, html_guard).await?;
 
     let (received, current_length) = segment.progress_pair();
     if received < current_length {
@@ -1923,7 +1999,11 @@ async fn pump_response(
     writer: &Writer,
     index: usize,
     rate: &RateLimiter,
+    html_guard: bool,
 ) -> Result<(), ChunkError> {
+    if html_guard && is_html_content_type(&header_value(&response, CONTENT_TYPE)) {
+        return Err(ChunkError::Fatal(html_page_error()));
+    }
     let guard = ActiveGuard::new(shared, segment.clone());
     let mut stream = response.bytes_stream();
     while let Some(item) = stream.next().await {
@@ -2055,6 +2135,7 @@ async fn open_single_stream_response(
     existing: &mut u64,
     restarted_from_zero: &mut bool,
     part: &Path,
+    html_guard: bool,
 ) -> Result<reqwest::Response, ChunkError> {
     loop {
         if req.cancel.load(Ordering::Relaxed) {
@@ -2101,6 +2182,9 @@ async fn open_single_stream_response(
                 Some(response.headers()),
                 "download failed",
             ));
+        }
+        if html_guard && is_html_content_type(&header_value(&response, CONTENT_TYPE)) {
+            return Err(ChunkError::Fatal(html_page_error()));
         }
         return Ok(response);
     }
@@ -2202,8 +2286,15 @@ async fn single_stream_attempt(
             open.response
         }
         None => {
-            open_single_stream_response(client, req, &mut existing, &mut restarted_from_zero, &part)
-                .await?
+            open_single_stream_response(
+                client,
+                req,
+                &mut existing,
+                &mut restarted_from_zero,
+                &part,
+                req.context.is_some(),
+            )
+            .await?
         }
     };
     let status = response.status();
@@ -2211,6 +2302,9 @@ async fn single_stream_attempt(
         return Err(ChunkError::Fatal(format!(
             "download received unexpected HTTP {status}"
         )));
+    }
+    if req.context.is_some() && is_html_content_type(&header_value(&response, CONTENT_TYPE)) {
+        return Err(ChunkError::Fatal(html_page_error()));
     }
     let response_etag = header_value(&response, ETAG);
     let response_lm = header_value(&response, LAST_MODIFIED);
@@ -2600,12 +2694,19 @@ where
             segments: req.resume.clone(),
         });
     }
+    let html_guard = req.context.is_some();
+    if html_guard && is_html_content_type(&req.probe.content_type) {
+        return Err(html_page_error());
+    }
     let proxy = if req.proxy.trim().is_empty() {
         None
     } else {
         Some(req.proxy.as_str())
     };
-    let client = build_client_with_proxy(proxy)?;
+    let client = match req.context.as_ref() {
+        Some(context) => build_context_client(proxy, context)?,
+        None => build_client_with_proxy(proxy)?,
+    };
     let total = req.probe.content_length.unwrap_or(0);
 
     if !req.probe.accepts_ranges || total == 0 || req.connections <= 1 {
@@ -2799,6 +2900,9 @@ where
             let expected_etag = req.probe.etag.clone();
             let expected_lm = req.probe.last_modified.clone();
             handles.push(tokio::spawn(async move {
+                if html_guard && is_html_content_type(&header_value(&open.response, CONTENT_TYPE)) {
+                    return Err(ChunkError::Fatal(html_page_error()));
+                }
                 let response = open.response;
                 let status = response.status();
                 let range_ok = status == StatusCode::PARTIAL_CONTENT
@@ -2819,7 +2923,8 @@ where
                     let segments = shared.segments.lock().unwrap();
                     segments[0].clone()
                 };
-                let result = pump_response(response, &segment, &shared, &writer, 0, &rate).await;
+                let result =
+                    pump_response(response, &segment, &shared, &writer, 0, &rate, html_guard).await;
                 let (received, length) = segment.progress_pair();
                 if received >= length {
                     return Ok(());
@@ -2852,6 +2957,7 @@ where
                     url: &url,
                     etag: &etag,
                     last_modified: &last_modified,
+                    html_guard,
                 };
                 'worker: loop {
                     // Wait for the ramp before taking work; a lowered limit
@@ -3253,6 +3359,245 @@ mod tests {
         assert_eq!(parse_total_from_content_range("garbage"), None);
     }
 
+    fn request_headers(text: &str) -> String {
+        text.lines()
+            .skip(1)
+            .take_while(|line| !line.trim().is_empty())
+            .map(|line| line.to_ascii_lowercase())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn serve_once_echo_headers(host: &str) -> (String, std::thread::JoinHandle<String>) {
+        let listener = TcpListener::bind((host, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0_u8; 4096];
+            loop {
+                let read = stream.read(&mut buffer).unwrap_or(0);
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buffer[..read]);
+                if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            let headers = request_headers(&String::from_utf8_lossy(&request));
+            let body = headers.as_bytes();
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(response.as_bytes());
+            let _ = stream.write_all(body);
+            headers
+        });
+        (format!("http://{host}:{port}/file.bin"), handle)
+    }
+
+    fn context_for_test() -> crate::models::RequestContext {
+        crate::models::RequestContext {
+            referrer: "https://site.example/page?x=1".to_string(),
+            user_agent: "ZylraCaptureTest/1.0".to_string(),
+            cookie: "session=abc123; theme=dark".to_string(),
+        }
+    }
+
+    #[test]
+    fn is_html_content_type_recognizes_html_documents() {
+        assert!(is_html_content_type("text/html; charset=utf-8"));
+        assert!(is_html_content_type("  TEXT/HTML "));
+        assert!(is_html_content_type("application/xhtml+xml"));
+        assert!(!is_html_content_type("application/octet-stream"));
+        assert!(!is_html_content_type("text/plain"));
+        assert!(!is_html_content_type(""));
+    }
+
+    #[test]
+    fn control_chars_in_context_are_rejected() {
+        let base = context_for_test();
+        let bad_referrer = crate::models::RequestContext {
+            referrer: "https://site.example/\r\nX-Evil: 1".to_string(),
+            ..base.clone()
+        };
+        assert!(build_context_client(None, &bad_referrer).is_err());
+        let bad_agent = crate::models::RequestContext {
+            user_agent: "agent\0evil".to_string(),
+            ..base.clone()
+        };
+        assert!(build_context_client(None, &bad_agent).is_err());
+        let bad_cookie = crate::models::RequestContext {
+            cookie: "a=1\r\nb=2".to_string(),
+            ..base.clone()
+        };
+        assert!(build_context_client(None, &bad_cookie).is_err());
+        assert!(build_context_client(None, &base).is_ok());
+    }
+
+    #[tokio::test]
+    async fn context_client_sends_referrer_user_agent_and_cookie() {
+        let (url, handle) = serve_once_echo_headers("127.0.0.1");
+        let client = build_context_client(None, &context_for_test()).unwrap();
+        let body = client.get(&url).send().await.unwrap().text().await.unwrap();
+        let echoed = handle.join().unwrap();
+        assert_eq!(body, echoed);
+        assert!(echoed.contains("referer: https://site.example/page?x=1"));
+        assert!(echoed.contains("user-agent: zylracapturetest/1.0"));
+        assert!(echoed.contains("cookie: session=abc123; theme=dark"));
+    }
+
+    #[tokio::test]
+    async fn cross_host_redirect_strips_sensitive_headers_but_same_host_keeps_them() {
+        // Cross-host: 127.0.0.1 -> localhost, using the same port.
+        let (target_url, target_handle) = serve_once_echo_headers("localhost");
+        let target_port = target_url
+            .split(':')
+            .next_back()
+            .and_then(|value| value.split('/').next())
+            .unwrap()
+            .to_string();
+        let first = TcpListener::bind("127.0.0.1:0").unwrap();
+        let first_port = first.local_addr().unwrap().port();
+        let location = format!("http://localhost:{target_port}/target");
+        let first_handle = std::thread::spawn(move || {
+            let (mut stream, _) = first.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0_u8; 2048];
+            loop {
+                let read = stream.read(&mut buffer).unwrap_or(0);
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buffer[..read]);
+                if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            let response = format!(
+                "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            let _ = stream.write_all(response.as_bytes());
+            request_headers(&String::from_utf8_lossy(&request))
+        });
+        let client = build_context_client(None, &context_for_test()).unwrap();
+        let body = client
+            .get(format!("http://127.0.0.1:{first_port}/start"))
+            .header(reqwest::header::AUTHORIZATION, "Bearer secret-token")
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        let initial = first_handle.join().unwrap();
+        let redirected = target_handle.join().unwrap();
+        assert!(initial.contains("cookie: session=abc123"));
+        assert!(initial.contains("authorization: bearer secret-token"));
+        assert_eq!(body, redirected);
+        assert!(
+            !redirected.contains("cookie:"),
+            "cookie leaked: {redirected}"
+        );
+        assert!(
+            !redirected.contains("authorization:"),
+            "authorization leaked: {redirected}"
+        );
+
+        // Same-origin (same host and port) redirect preserves Cookie and Authorization.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let same_origin = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buffer = [0_u8; 2048];
+            let _ = stream.read(&mut buffer);
+            let response = format!(
+                "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{port}/target\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            let _ = stream.write_all(response.as_bytes());
+            drop(stream);
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0_u8; 2048];
+            loop {
+                let read = stream.read(&mut buffer).unwrap_or(0);
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buffer[..read]);
+                if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            let headers = request_headers(&String::from_utf8_lossy(&request));
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                headers.len(),
+                headers
+            );
+            let _ = stream.write_all(response.as_bytes());
+            headers
+        });
+        let client = build_context_client(None, &context_for_test()).unwrap();
+        let body = client
+            .get(format!("http://127.0.0.1:{port}/start"))
+            .header(reqwest::header::AUTHORIZATION, "Bearer same-host")
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        let same_origin = same_origin.join().unwrap();
+        assert_eq!(body, same_origin);
+        assert!(same_origin.contains("cookie: session=abc123"));
+        assert!(same_origin.contains("authorization: bearer same-host"));
+    }
+
+    #[tokio::test]
+    async fn download_started_rejects_html_probe_for_context_job() {
+        let dir =
+            std::env::temp_dir().join(format!("zylra-idm-html-context-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let probe = ProbeResult {
+            url: "https://site.example/login".to_string(),
+            final_url: "https://site.example/login".to_string(),
+            content_length: Some(1024),
+            accepts_ranges: true,
+            etag: String::new(),
+            last_modified: String::new(),
+            content_type: "text/html; charset=utf-8".to_string(),
+            file_name: "login.html".to_string(),
+            requires_https: true,
+        };
+        let error = download(
+            IdmRequest {
+                dest: dir.join("login.html"),
+                probe,
+                connections: 4,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                context: Some(context_for_test()),
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            error.starts_with("download.html_page:"),
+            "unexpected error: {error}"
+        );
+        assert!(!dir.join("login.html").exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     fn serve_ranges(body: Vec<u8>, accept_count: usize) -> (String, Arc<AtomicU32>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
@@ -3360,6 +3705,7 @@ mod tests {
                 expected_sha256: Some(digest.clone()),
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -3425,6 +3771,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel,
+                context: None,
                 warn: None,
             },
             move |progress| {
@@ -3466,6 +3813,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(true)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -3577,6 +3925,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             move |p| {
@@ -3708,6 +4057,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -3763,6 +4113,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             move |_| {
@@ -3826,6 +4177,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -4020,6 +4372,7 @@ mod tests {
                     downloaded: stale.len() as u64,
                 }],
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -4070,6 +4423,7 @@ mod tests {
                     downloaded: stale.len() as u64,
                 }],
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -4110,6 +4464,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -4149,6 +4504,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -4231,6 +4587,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -4364,6 +4721,7 @@ mod tests {
                 expected_sha256: Some(digest.clone()),
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -4432,6 +4790,7 @@ mod tests {
                 expected_sha256: Some(digest.clone()),
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -4510,6 +4869,7 @@ mod tests {
                 expected_sha256: Some(digest.clone()),
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -4574,6 +4934,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -4623,6 +4984,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -4755,6 +5117,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -4841,6 +5204,7 @@ mod tests {
                     downloaded: half as u64,
                 }],
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -4929,6 +5293,7 @@ mod tests {
                     downloaded: half as u64,
                 }],
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: Some(Arc::new(move |code: &str| {
                     warnings_log.lock().unwrap().push(code.to_string());
                 })),
@@ -4978,6 +5343,7 @@ mod tests {
                     downloaded: half as u64,
                 }],
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: Some(Arc::new(move |code: &str| {
                     warnings_log.lock().unwrap().push(code.to_string());
                 })),
@@ -5061,6 +5427,7 @@ mod tests {
                     downloaded: half as u64,
                 }],
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -5143,6 +5510,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -5356,6 +5724,7 @@ mod tests {
                     downloaded: half as u64,
                 }],
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -5392,6 +5761,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -5470,6 +5840,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -5599,6 +5970,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -5670,6 +6042,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -5730,6 +6103,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -5809,6 +6183,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -5885,6 +6260,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             |_| {},
@@ -5987,6 +6363,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             opening,
@@ -6065,6 +6442,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
                 warn: None,
             },
             opening,
