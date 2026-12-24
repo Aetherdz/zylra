@@ -43,7 +43,7 @@ Free, open source, no ads, no accounts, no telemetry.
 |---|---|
 | **Up to 16 connections** | A direct file is probed, split into parts and fetched over 1–16 range connections. When a worker finishes early it takes half of the largest remaining part, so the slow tail gets split down instead of holding up the queue. |
 | **Never start over** | Each part keeps its place in a sparse `.part.seg` file. Progress is checkpointed only after data is synced to disk, and resume checks size, ETag and Last-Modified with `If-Range`. If a server sends no validator, Zylra compares the last 64 KiB before continuing and tells you it could not verify the file. |
-| **Server-aware** | When a server refuses extra connections (429/503), the engine puts the part back, lowers its worker count, honours `Retry-After` and remembers the host's limit. |
+| **Server-aware** | A direct download starts at four connections and ramps up while accepted. When a server refuses extra connections (429/503, or 403 while other parts still progress), the engine puts the part back, lowers its worker count, honours `Retry-After` and remembers the host's limit. It later probes one extra connection after 20 seconds, backing off up to five minutes if refused. |
 | **Lives in your browser** | A Manifest V3 extension for Chrome, Edge, Brave, Chromium and Vivaldi. It probes the page, sends the job to `zylra-host` over native messaging; the extension never downloads anything itself. Firefox loads as a temporary add-on. |
 | **Video and music** | Native `yt-dlp` integration: 4K–360p presets, MP3/M4A/Opus/FLAC/WAV audio, playlists, subtitles, SponsorBlock, trimming, proxy and speed limits. |
 | **Organised** | Queue, searchable history, built-in player, ZIP/7z/tar.gz packing with optional passwords and split archives, scheduled and rate-limited downloads. |
@@ -91,8 +91,10 @@ and [`policy/README.md`](policy/README.md).
 - **Dynamic segmentation.** A bounded range probe checks length, ranges and validators. Every
   worker streams one segment, and an idle worker steals the tail of the largest segment so all
   connections stay busy until the last byte.
-- **Server-aware.** A server that answers 429/503 settles the worker count for that host and
-  the job resumes from the parts already on disk instead of failing.
+- **Server-aware.** A server that answers 429/503 (or 403 while other parts progress) settles
+  the worker count for that host, and the job resumes from the parts already on disk instead of
+  failing. Later jobs start low, ramp while accepted and probe one extra connection after a
+  longer delay.
 - **Straight to disk.** Data is written at its final offset inside one sparse scratch file, so
   there is no slow merging pass at the end; the finished file is published with an atomic link
   and an existing destination is never overwritten.
