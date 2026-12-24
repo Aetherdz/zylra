@@ -2017,6 +2017,35 @@ async fn run_download_task(app: &AppHandle, state: &AppState, id: i64) -> Result
     }
 }
 
+/// Checks that the target volume can hold `needed` more bytes before a
+/// destination name is reserved or a transfer starts. `fs2::available_space`
+/// reports the volume, not this process, so concurrent downloads on the same
+/// disk all see the same headroom.
+fn ensure_free_space(dir: &Path, needed: u64) -> Result<(), String> {
+    if needed == 0 {
+        return Ok(());
+    }
+    match fs2::available_space(dir) {
+        Ok(available) if available < needed => Err(crate::errors::raise(
+            "disk.full",
+            format!(
+                "not enough free space: need {needed} bytes but only {available} bytes are available"
+            ),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Bytes still to fetch for a transfer with a persisted segment plan. Bytes
+/// already checkpointed are on disk and do not need to be reserved again.
+fn remaining_bytes(total: u64, resume: &[crate::models::SegmentRecord]) -> u64 {
+    let durable = resume
+        .iter()
+        .map(|segment| segment.downloaded)
+        .fold(0u64, u64::saturating_add);
+    total.saturating_sub(durable)
+}
+
 /// Claims a destination name atomically. The final path is never created here;
 /// instead the engine's temporary file for the chosen mode is created with
 /// `create_new`, so two rows downloading `setup.exe` at once cannot share
@@ -2353,13 +2382,22 @@ async fn run_idm(
 
     // A changed validator or size invalidates any partial data from an older
     // revision. When the probe failed transiently, keep the stored metadata so
-    // the transfer can still resume with its saved If-Range validator.
+    // the transfer can still resume with its saved If-Range validator. Decide
+    // this before reserving a destination so the free-space check counts only
+    // the bytes that are still going to be fetched.
     let mut resume = if has_progress {
         initial_resume
     } else {
         state.db.load_segments(id)?
     };
     let changed = authoritative && probe_invalidates_resume(&row, &probe);
+    let expected_total = probe.content_length.unwrap_or(row.total_bytes);
+    let needed = if changed {
+        expected_total
+    } else {
+        remaining_bytes(expected_total, &resume)
+    };
+    ensure_free_space(&dir, needed)?;
 
     // Reuse the path fixed on the first attempt so a resume lands on the same
     // `.part` files instead of a `name (1).ext` duplicate. A legacy duplicate
@@ -3143,7 +3181,7 @@ mod salvage_tests {
 #[cfg(test)]
 mod restart_tests {
     use super::{
-        allocate_destination, cleanup_partial_files, is_link_expired_error,
+        allocate_destination, cleanup_partial_files, ensure_free_space, is_link_expired_error,
         mirror_probe_compatible, normalize_mirrors, restartable_status, source_candidates,
         MAX_MIRRORS,
     };
@@ -3242,6 +3280,42 @@ mod restart_tests {
         assert_eq!(third, dir.join("setup (2).exe"));
         assert!(single_part_path(&third).exists());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn free_space_check_rejects_impossible_reservations() {
+        let dir = std::env::temp_dir().join(format!("zylra-space-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let available = fs2::available_space(&dir).unwrap();
+        ensure_free_space(&dir, 0).unwrap();
+        ensure_free_space(&dir, available).unwrap();
+        let error = ensure_free_space(&dir, available.saturating_add(1)).unwrap_err();
+        assert!(error.starts_with("disk.full:"), "unexpected error: {error}");
+        assert!(error.contains("not enough free space"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn remaining_bytes_subtracts_checkpointed_segments() {
+        use crate::models::SegmentRecord;
+        let resume = vec![
+            SegmentRecord {
+                index: 0,
+                start: 0,
+                end: 99,
+                downloaded: 40,
+            },
+            SegmentRecord {
+                index: 1,
+                start: 100,
+                end: 199,
+                downloaded: 100,
+            },
+        ];
+        assert_eq!(super::remaining_bytes(200, &resume), 60);
+        assert_eq!(super::remaining_bytes(200, &[]), 200);
+        assert_eq!(super::remaining_bytes(50, &resume), 0);
     }
 
     #[test]
