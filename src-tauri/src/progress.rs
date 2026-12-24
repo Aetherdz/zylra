@@ -61,6 +61,7 @@ impl ProgressWriter {
                             if let Err(error) = db.write_progress_batch(&writes) {
                                 eprintln!("could not persist final progress: {error}");
                             }
+                            crate::memory::trim_allocator();
                             let _ = ack.send(());
                         }
                     }

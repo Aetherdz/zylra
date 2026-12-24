@@ -75,7 +75,10 @@ pub fn start_scheduler(app: AppHandle, state: AppState) {
                 let worker_app = app.clone();
                 let worker_state = state.clone();
                 let outcome = tauri::async_runtime::spawn_blocking(move || {
-                    run_job(&worker_app, &worker_state, job_id)
+                    let outcome = run_job(&worker_app, &worker_state, job_id);
+                    // 7z/zip buffers are the largest allocations in the app.
+                    crate::memory::trim_allocator();
+                    outcome
                 })
                 .await;
                 if let Ok(Err(error)) = outcome {

@@ -11,9 +11,11 @@ mod ext_bridge;
 mod ext_install;
 mod ext_policy;
 mod idm_engine;
+pub mod memory;
 mod models;
 mod player;
 mod progress;
+mod renderer_memory;
 mod router;
 mod system_open;
 mod thumbnails;
@@ -147,12 +149,14 @@ fn focus_main_window(app: &tauri::AppHandle) {
 /// close-to-tray destroyed it, so neither a background start nor a closed
 /// window keeps a WebView process in memory.
 fn build_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWindow> {
-    tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("/".into()))
+    let window = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("/".into()))
         .title("Zylra")
         .inner_size(1180.0, 800.0)
         .min_inner_size(820.0, 600.0)
         .center()
-        .build()
+        .build()?;
+    renderer_memory::configure(&window);
+    Ok(window)
 }
 
 /// Installs anything missing (launch only) and refreshes every managed tool.
@@ -210,6 +214,18 @@ fn default_download_dir(platform_dir: Option<PathBuf>, app_data_dir: &Path) -> P
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Tauri's default multi-thread runtime keeps one worker per CPU and a
+    // 512-thread blocking pool alive for minutes. Install a bounded runtime
+    // before any plugin or setup hook can spawn onto it; keeping the runtime
+    // value in scope keeps its worker threads alive until the event loop ends.
+    let runtime = match memory::runtime_builder().build() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("cannot start the async runtime: {error}");
+            return;
+        }
+    };
+    tauri::async_runtime::set(runtime.handle().clone());
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             focus_main_window(app);
@@ -317,8 +333,8 @@ pub fn run() {
 
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. } => {
                 if window.label() != "main" {
                     return;
                 }
@@ -337,8 +353,15 @@ pub fn run() {
                     if let Err(error) = window.destroy() {
                         eprintln!("could not destroy the main window for the tray: {error}");
                     }
+                    memory::trim_allocator();
                 }
             }
+            WindowEvent::Resized(_) | WindowEvent::Focused(_) => {
+                if window.label() == "main" {
+                    renderer_memory::sync_window_state(window);
+                }
+            }
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
