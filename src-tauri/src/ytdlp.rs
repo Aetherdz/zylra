@@ -1,3 +1,4 @@
+use serde::Deserialize;
 use std::env;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -864,69 +865,133 @@ pub fn build_flat_playlist_args(url: &str) -> Vec<String> {
 /// Enumerates the videos in a playlist URL and returns the playlist title with
 /// its entries. Returns empty values when the URL is not a playlist, yt-dlp is
 /// missing, or enumeration fails.
+///
+/// The JSON document is parsed straight from the child's stdout pipe and
+/// unknown fields are skipped as they stream past, so a large playlist does not
+/// have to fit in the bounded probe buffer (or as a full JSON tree in memory).
 pub fn probe_playlist_with_title(binary: &Path, url: &str) -> (String, Vec<PlaylistEntry>) {
     let args = build_flat_playlist_args(url);
-    let Some(output) = run_with_timeout(binary, &args, Duration::from_secs(45)) else {
-        return (String::new(), Vec::new());
+    let timeout = Duration::from_secs(45);
+    let mut child = match hidden_command(binary)
+        .args(&args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(_) => return (String::new(), Vec::new()),
     };
-    if !output.status.success() {
-        return (String::new(), Vec::new());
+    let stdout = child.stdout.take();
+    let parsed = thread::spawn(move || {
+        let Some(stdout) = stdout else {
+            return (String::new(), Vec::new());
+        };
+        let mut reader = std::io::BufReader::new(stdout);
+        match parse_flat_playlist_reader(&mut reader) {
+            Some(result) => result,
+            None => {
+                // A malformed document should still let the child finish
+                // instead of blocking on a full pipe.
+                let mut sink = [0u8; 8192];
+                while matches!(reader.read(&mut sink), Ok(read) if read > 0) {}
+                (String::new(), Vec::new())
+            }
+        }
+    });
+    let stderr = drain_pipe(child.stderr.take());
+    let start = Instant::now();
+    let status_ok = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.success(),
+            Ok(None) => {
+                if start.elapsed() >= timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    // Do not join the readers: a grandchild that inherited the
+                    // pipes could keep them open past the kill.
+                    return (String::new(), Vec::new());
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return (String::new(), Vec::new());
+            }
+        }
+    };
+    let _ = stderr.join();
+    let parsed = parsed.join().unwrap_or_default();
+    if status_ok {
+        parsed
+    } else {
+        (String::new(), Vec::new())
     }
-    parse_flat_playlist_document(&String::from_utf8_lossy(&output.stdout))
 }
 
-pub fn parse_flat_playlist_document(raw: &str) -> (String, Vec<PlaylistEntry>) {
-    let Ok(root) = serde_json::from_str::<serde_json::Value>(raw) else {
-        return (String::new(), Vec::new());
-    };
-    let title = root
-        .get("title")
-        .and_then(|value| value.as_str())
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    let Some(entries) = root.get("entries").and_then(|value| value.as_array()) else {
-        return (title, Vec::new());
-    };
+#[derive(Debug, Default, Deserialize)]
+struct RawPlaylistEntry {
+    #[serde(rename = "_type", default)]
+    kind: Option<String>,
+    #[serde(default)]
+    webpage_url: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    extractor_key: Option<String>,
+    #[serde(default)]
+    extractor: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawPlaylistDocument {
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    entries: Option<Vec<RawPlaylistEntry>>,
+}
+
+fn map_flat_playlist(document: RawPlaylistDocument) -> (String, Vec<PlaylistEntry>) {
+    let title = document.title.unwrap_or_default().trim().to_string();
     let mut out = Vec::new();
-    for entry in entries {
-        if entry.get("_type").and_then(|value| value.as_str()) == Some("playlist") {
+    for entry in document.entries.unwrap_or_default() {
+        if entry.kind.as_deref() == Some("playlist") {
             continue;
         }
         let url = entry
-            .get("webpage_url")
-            .or_else(|| entry.get("url"))
-            .and_then(|value| value.as_str())
-            .unwrap_or("")
+            .webpage_url
+            .or(entry.url)
+            .unwrap_or_default()
             .trim()
             .to_string();
         if !(url.starts_with("http://") || url.starts_with("https://")) {
             continue;
         }
-        let video_id = entry
-            .get("id")
-            .and_then(|value| value.as_str())
-            .unwrap_or("")
-            .to_string();
-        let title = entry
-            .get("title")
-            .and_then(|value| value.as_str())
-            .unwrap_or("")
-            .to_string();
-        let extractor = entry
-            .get("extractor_key")
-            .or_else(|| entry.get("extractor"))
-            .and_then(|value| value.as_str())
-            .unwrap_or("")
-            .to_string();
         out.push(PlaylistEntry {
             url,
-            title,
-            extractor,
-            video_id,
+            title: entry.title.unwrap_or_default(),
+            extractor: entry.extractor_key.or(entry.extractor).unwrap_or_default(),
+            video_id: entry.id.unwrap_or_default(),
         });
     }
     (title, out)
+}
+
+fn parse_flat_playlist_reader<R: Read>(reader: R) -> Option<(String, Vec<PlaylistEntry>)> {
+    let document = serde_json::from_reader::<R, RawPlaylistDocument>(reader).ok()?;
+    Some(map_flat_playlist(document))
+}
+
+#[cfg(test)]
+pub fn parse_flat_playlist_document(raw: &str) -> (String, Vec<PlaylistEntry>) {
+    match serde_json::from_str::<RawPlaylistDocument>(raw) {
+        Ok(document) => map_flat_playlist(document),
+        Err(_) => (String::new(), Vec::new()),
+    }
 }
 
 fn format_duration_secs(seconds: u64) -> String {
@@ -2546,6 +2611,52 @@ mod tests {
         assert_eq!(entries[0].video_id, "v1");
         assert_eq!(entries[0].extractor, "Youtube");
         assert_eq!(entries[1].url, "https://www.youtube.com/watch?v=v2");
+    }
+
+    #[test]
+    fn flat_playlist_reader_streams_more_than_the_probe_buffer() {
+        let mut raw = String::from(r#"{"title":"Big list","entries":["#);
+        for index in 0..20_000 {
+            if index > 0 {
+                raw.push(',');
+            }
+            raw.push_str(&format!(
+                r#"{{"id":"v{index}","title":"Entry {index}","url":"https://example.com/v{index}","extractor_key":"Generic","formats":[{{"url":"https://cdn.example.com/{index}","filesize":123456}}]}}"#
+            ));
+        }
+        raw.push_str("]}");
+        assert!(raw.len() > MAX_DRAIN_BYTES);
+        let (title, entries) = parse_flat_playlist_reader(raw.as_bytes()).unwrap();
+        assert_eq!(title, "Big list");
+        assert_eq!(entries.len(), 20_000);
+        assert_eq!(entries[19_999].video_id, "v19999");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn probe_playlist_parses_from_the_stdout_pipe() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!(
+            "zylra-playlist-stub-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let stub = dir.join("yt-dlp");
+        std::fs::write(
+            &stub,
+            "#!/bin/sh\nprintf '%s' '{\"title\":\"Pipe\",\"entries\":[{\"id\":\"a\",\"title\":\"A\",\"url\":\"https://example.com/a\"}]}'\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (title, entries) = probe_playlist_with_title(&stub, "https://example.com/list");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(title, "Pipe");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].url, "https://example.com/a");
     }
 
     fn preference_item() -> QueueRow {
