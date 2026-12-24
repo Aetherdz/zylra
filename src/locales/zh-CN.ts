@@ -72,6 +72,7 @@ export const zhCN: Record<TranslationKey, string> = {
   addSummaryDuplicates: "重复：{count}",
   addSummaryInvalid: "无效：{count}",
   playlistAllDuplicates: "播放列表中的全部 {count} 个项目都已在队列或历史记录中。",
+  resumeUnverifiedNotice: "服务器未提供文件校验标识，继续下载前无法验证已下载部分。",
   resultAdded: "已添加",
   resultDuplicate: "重复",
   resultInvalid: "无效",

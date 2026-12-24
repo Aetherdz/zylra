@@ -219,6 +219,11 @@ const QUEUE_COLUMNS_V9: &[(&str, &str)] = &[
     ("embed_thumbnail", "INTEGER NOT NULL DEFAULT 0"),
 ];
 
+/// Keeps the HTTP validator the server sent for a resumable transfer. ETag
+/// alone is not enough: many hosts only send Last-Modified, and comparing both
+/// is what stops a changed file from being stitched onto stale partial bytes.
+const QUEUE_COLUMNS_V11: &[(&str, &str)] = &[("last_modified", "TEXT NOT NULL DEFAULT ''")];
+
 const SCHEMA_V4_ARCHIVES: &str = "CREATE TABLE IF NOT EXISTS archive_jobs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         batch_id TEXT NOT NULL,
@@ -414,6 +419,14 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         )
         .map_err(|error| format!("cannot apply amber palette migration: {error}"))?;
         conn.pragma_update(None, "user_version", 10_i64)
+            .map_err(|error| format!("cannot record database schema version: {error}"))?;
+    }
+
+    if current < 11 {
+        for (column, declaration) in QUEUE_COLUMNS_V11 {
+            ensure_column(conn, "queue", column, declaration)?;
+        }
+        conn.pragma_update(None, "user_version", 11_i64)
             .map_err(|error| format!("cannot record database schema version: {error}"))?;
     }
 
@@ -648,6 +661,17 @@ fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSql; 38] {
     ]
 }
 
+/// Metadata written back after a probe: the validator pair, final source URL
+/// and the transfer shape the engine should reuse on resume.
+pub struct EngineInfo<'a> {
+    pub engine: &'a str,
+    pub etag: &'a str,
+    pub last_modified: &'a str,
+    pub source_url: &'a str,
+    pub total_bytes: u64,
+    pub connections: u32,
+}
+
 impl Db {
     pub fn open(path: &Path) -> Result<Self, String> {
         let conn =
@@ -853,7 +877,7 @@ impl Db {
                     category, etag, source_url, video_format_id, audio_format_id,
                     batch_id, group_id, playlist_title, archive_json, archive_state,
                     archive_path, not_before, download_mode, video_codec,
-                    video_container, embed_metadata, embed_thumbnail
+                    video_container, embed_metadata, embed_thumbnail, last_modified
              FROM queue WHERE id = ?1",
             params![id],
             map_queue_row,
@@ -940,7 +964,7 @@ impl Db {
                     category, etag, source_url, video_format_id, audio_format_id,
                     batch_id, group_id, playlist_title, archive_json, archive_state,
                     archive_path, not_before, download_mode, video_codec,
-                    video_container, embed_metadata, embed_thumbnail
+                    video_container, embed_metadata, embed_thumbnail, last_modified
              FROM queue WHERE {column} = ?1 ORDER BY id ASC"
         );
         let mut statement = conn
@@ -1426,32 +1450,44 @@ impl Db {
         Ok(())
     }
 
-    pub fn set_engine_info(
-        &self,
-        id: i64,
-        engine: &str,
-        etag: &str,
-        source_url: &str,
-        total_bytes: u64,
-        connections: u32,
-    ) -> Result<(), String> {
+    pub fn set_engine_info(&self, id: i64, info: &EngineInfo<'_>) -> Result<(), String> {
         let conn = self.lock()?;
         conn.execute(
-            "UPDATE queue SET engine = ?2, etag = ?3, source_url = ?4,
-                    total_bytes = ?5, connections = ?6, updated_at = ?7
+            "UPDATE queue SET engine = ?2, etag = ?3, last_modified = ?4, source_url = ?5,
+                    total_bytes = ?6, connections = ?7, updated_at = ?8
              WHERE id = ?1",
             params![
                 id,
-                engine,
-                etag,
-                source_url,
-                total_bytes,
-                connections,
+                info.engine,
+                info.etag,
+                info.last_modified,
+                info.source_url,
+                info.total_bytes,
+                info.connections,
                 now_secs()
             ],
         )
         .map_err(|error| format!("cannot record engine metadata: {error}"))?;
         Ok(())
+    }
+
+    /// Returns another queue row that already claimed this destination path.
+    /// Every status counts: a completed row still owns its history entry, and a
+    /// cancelled row may still have partial files next to the path.
+    pub fn path_in_use(&self, file_path: &str, exclude_id: i64) -> Result<Option<i64>, String> {
+        if file_path.trim().is_empty() {
+            return Ok(None);
+        }
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT id FROM queue
+             WHERE file_path = ?1 AND id <> ?2 AND file_path <> ''
+             ORDER BY id ASC LIMIT 1",
+            params![file_path, exclude_id],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()
+        .map_err(|error| format!("cannot check destination ownership: {error}"))
     }
 
     pub fn set_verified_sha256(&self, id: i64, digest: &str) -> Result<(), String> {
@@ -1943,6 +1979,7 @@ fn map_queue_row(row: &Row<'_>) -> rusqlite::Result<QueueRow> {
         video_container: row.get(52)?,
         embed_metadata: row.get(53)?,
         embed_thumbnail: row.get(54)?,
+        last_modified: row.get(55)?,
     })
 }
 
@@ -2161,7 +2198,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_reaches_v10_and_adds_columns() {
+    fn migration_reaches_v11_and_adds_columns() {
         let db = Db::in_memory().unwrap();
         db.init("/tmp/zylra-downloads").unwrap();
         let version: i64 = db
@@ -2170,7 +2207,7 @@ mod tests {
             .unwrap()
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 10);
+        assert_eq!(version, 11);
         let guard = db.conn.lock().unwrap();
         assert!(column_exists(&guard, "history", "thumbnail_url").unwrap());
         assert!(column_exists(&guard, "queue", "engine").unwrap());
@@ -2197,7 +2234,66 @@ mod tests {
         assert!(column_exists(&guard, "queue", "video_container").unwrap());
         assert!(column_exists(&guard, "queue", "embed_metadata").unwrap());
         assert!(column_exists(&guard, "queue", "embed_thumbnail").unwrap());
+        assert!(column_exists(&guard, "queue", "last_modified").unwrap());
         assert!(table_exists(&guard, "archive_jobs"));
+    }
+
+    #[test]
+    fn migration_from_v10_preserves_rows_and_adds_last_modified() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        let item = sample_item("https://example.com/legacy");
+        let id = db.insert_queue(&item).unwrap();
+        {
+            let guard = db.conn.lock().unwrap();
+            // Recreate the exact 0.6.3 schema: no last_modified column yet.
+            guard
+                .execute_batch("ALTER TABLE queue DROP COLUMN last_modified;")
+                .unwrap();
+            guard.pragma_update(None, "user_version", 10_i64).unwrap();
+            migrate(&guard).unwrap();
+            assert!(column_exists(&guard, "queue", "last_modified").unwrap());
+            let version: i64 = guard
+                .pragma_query_value(None, "user_version", |row| row.get(0))
+                .unwrap();
+            assert_eq!(version, 11);
+        }
+        let row = db.get_queue_row(id).unwrap().unwrap();
+        assert_eq!(row.url, "https://example.com/legacy");
+        assert_eq!(row.last_modified, "");
+        db.set_engine_info(
+            id,
+            &EngineInfo {
+                engine: "idm",
+                etag: "\"v1\"",
+                last_modified: "Wed, 21 Oct 2015 07:28:00 GMT",
+                source_url: "https://example.com/legacy",
+                total_bytes: 42,
+                connections: 8,
+            },
+        )
+        .unwrap();
+        let row = db.get_queue_row(id).unwrap().unwrap();
+        assert_eq!(row.last_modified, "Wed, 21 Oct 2015 07:28:00 GMT");
+    }
+
+    #[test]
+    fn path_in_use_finds_other_rows_only() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        let first = db
+            .insert_queue(&sample_item("https://example.com/one"))
+            .unwrap();
+        let mut second_item = sample_item("https://example.com/two");
+        second_item.video_id = "def".to_string();
+        let second = db.insert_queue(&second_item).unwrap();
+        let path = "/tmp/zylra-downloads/setup.exe";
+        db.set_file_path(first, path).unwrap();
+        assert_eq!(db.path_in_use(path, second).unwrap(), Some(first));
+        assert_eq!(db.path_in_use(path, first).unwrap(), None);
+        db.mark_completed(first, path).unwrap();
+        assert_eq!(db.path_in_use(path, second).unwrap(), Some(first));
+        assert_eq!(db.path_in_use("", second).unwrap(), None);
     }
 
     #[test]
@@ -2226,7 +2322,7 @@ mod tests {
             let version: i64 = guard
                 .pragma_query_value(None, "user_version", |row| row.get(0))
                 .unwrap();
-            assert_eq!(version, 10);
+            assert_eq!(version, 11);
             guard
                 .execute("UPDATE settings SET theme = 'dark' WHERE id = 1", [])
                 .unwrap();

@@ -76,6 +76,7 @@ export const hi: Record<TranslationKey, string> = {
   addSummaryDuplicates: "डुप्लिकेट: {count}",
   addSummaryInvalid: "अमान्य: {count}",
   playlistAllDuplicates: "प्लेलिस्ट के सभी {count} आइटम पहले से आपकी कतार या इतिहास में हैं।",
+  resumeUnverifiedNotice: "सर्वर ने फ़ाइल सत्यापनकर्ता नहीं भेजा, इसलिए जारी रखने से पहले रुके हुए हिस्से की पुष्टि नहीं हो सकी।",
   resultAdded: "जोड़ा गया",
   resultDuplicate: "डुप्लिकेट",
   resultInvalid: "अमान्य",

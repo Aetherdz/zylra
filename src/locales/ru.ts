@@ -76,6 +76,7 @@ export const ru: Record<TranslationKey, string> = {
   addSummaryDuplicates: "Дубликаты: {count}",
   addSummaryInvalid: "Некорректные: {count}",
   playlistAllDuplicates: "Все элементы плейлиста ({count}) уже в очереди или истории.",
+  resumeUnverifiedNotice: "Сервер не прислал идентификатор версии файла, поэтому продолжение загрузки не удалось проверить.",
   resultAdded: "Добавлено",
   resultDuplicate: "Дубликат",
   resultInvalid: "Некорректно",

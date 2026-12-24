@@ -211,6 +211,15 @@ export async function listenPlaylistDuplicates(
   );
 }
 
+export async function listenDownloadWarning(
+  handler: (payload: { id: number; code: string }) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return () => undefined;
+  return listen<{ id: number; code: string }>("download-warning", (event) =>
+    handler(event.payload),
+  );
+}
+
 export async function listenPlayerRemuxProgress(
   handler: (payload: PlayerRemuxProgress) => void,
 ): Promise<UnlistenFn> {

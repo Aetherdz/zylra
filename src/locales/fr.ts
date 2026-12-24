@@ -76,6 +76,7 @@ export const fr: Record<TranslationKey, string> = {
   addSummaryDuplicates: "Doublons : {count}",
   addSummaryInvalid: "Invalides : {count}",
   playlistAllDuplicates: "Les {count} éléments de la playlist sont déjà dans votre file d’attente ou votre historique.",
+  resumeUnverifiedNotice: "Le serveur n’a envoyé aucun validateur de fichier : la reprise n’a pas pu être vérifiée avant de continuer.",
   resultAdded: "Ajouté",
   resultDuplicate: "Doublon",
   resultInvalid: "Invalide",

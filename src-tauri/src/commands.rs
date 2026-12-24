@@ -1816,11 +1816,14 @@ async fn run_download_task(app: &AppHandle, state: &AppState, id: i64) -> Result
     let engine = router::resolve_engine(&row.engine, &row.url);
     state.db.set_engine_info(
         id,
-        &engine,
-        &row.etag,
-        &row.source_url,
-        row.total_bytes,
-        row.connections,
+        &db::EngineInfo {
+            engine: &engine,
+            etag: &row.etag,
+            last_modified: &row.last_modified,
+            source_url: &row.source_url,
+            total_bytes: row.total_bytes,
+            connections: row.connections,
+        },
     )?;
 
     if engine == "idm" {
@@ -1834,11 +1837,17 @@ async fn run_download_task(app: &AppHandle, state: &AppState, id: i64) -> Result
     }
 }
 
-fn unique_destination(dir: &Path, file_name: &str) -> PathBuf {
-    let candidate = dir.join(file_name);
-    if !candidate.exists() {
-        return candidate;
-    }
+/// Claims a destination name atomically. The final path is never created here;
+/// instead the engine's temporary file for the chosen mode is created with
+/// `create_new`, so two rows downloading `setup.exe` at once cannot share
+/// `.part` / `.part.seg` bytes, and every queue row's reserved path is checked.
+fn allocate_destination(
+    db: &db::Db,
+    queue_id: i64,
+    dir: &Path,
+    file_name: &str,
+    segmented: bool,
+) -> Result<PathBuf, String> {
     let path = Path::new(file_name);
     let stem = path
         .file_stem()
@@ -1848,18 +1857,103 @@ fn unique_destination(dir: &Path, file_name: &str) -> PathBuf {
         .extension()
         .map(|value| value.to_string_lossy().into_owned())
         .unwrap_or_default();
-    for counter in 1..1000 {
-        let name = if extension.is_empty() {
+    for counter in 0..1000 {
+        let name = if counter == 0 {
+            file_name.to_string()
+        } else if extension.is_empty() {
             format!("{stem} ({counter})")
         } else {
             format!("{stem} ({counter}).{extension}")
         };
-        let candidate = dir.join(name);
-        if !candidate.exists() {
-            return candidate;
+        let candidate = dir.join(&name);
+        let single = idm_engine::single_part_path(&candidate);
+        let store = idm_engine::segment_store_path(&candidate);
+        if candidate.exists() || single.exists() || store.exists() {
+            continue;
+        }
+        if db
+            .path_in_use(&candidate.to_string_lossy(), queue_id)?
+            .is_some()
+        {
+            continue;
+        }
+        let reservation = if segmented { &store } else { &single };
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(reservation)
+        {
+            Ok(_) => return Ok(candidate),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(format!(
+                    "cannot reserve destination file {}: {error}",
+                    candidate.display()
+                ))
+            }
         }
     }
-    dir.join(file_name)
+    Err("cannot find a free destination file name".to_string())
+}
+
+/// Rebuilds the stored transfer metadata when a fresh probe fails
+/// transiently. The saved validator keeps If-Range working instead of
+/// collapsing a segmented resume into a single-stream restart from zero.
+fn stored_probe(row: &crate::models::QueueRow) -> idm_engine::ProbeResult {
+    let file_name = if !row.file_path.trim().is_empty() {
+        Path::new(&row.file_path)
+            .file_name()
+            .map(|value| value.to_string_lossy().into_owned())
+            .unwrap_or_else(|| idm_engine::filename_from_url(&row.url))
+    } else {
+        idm_engine::filename_from_url(&row.url)
+    };
+    idm_engine::ProbeResult {
+        url: row.url.clone(),
+        final_url: if row.source_url.trim().is_empty() {
+            row.url.clone()
+        } else {
+            row.source_url.clone()
+        },
+        content_length: (row.total_bytes > 0).then_some(row.total_bytes),
+        accepts_ranges: row.total_bytes > 0 && row.connections > 1,
+        etag: row.etag.clone(),
+        last_modified: row.last_modified.clone(),
+        content_type: String::new(),
+        file_name,
+        requires_https: row.url.starts_with("https://"),
+    }
+}
+
+/// True when authoritative headers prove the remote file changed since the
+/// partial data was written: different size, different ETag, different
+/// Last-Modified, or a previously present validator that disappeared.
+fn probe_invalidates_resume(
+    row: &crate::models::QueueRow,
+    probe: &idm_engine::ProbeResult,
+) -> bool {
+    if row.total_bytes > 0
+        && probe.content_length.unwrap_or(0) > 0
+        && row.total_bytes != probe.content_length.unwrap_or(0)
+    {
+        return true;
+    }
+    let saved_etag = row.etag.trim();
+    let new_etag = probe.etag.trim();
+    let saved_lm = row.last_modified.trim();
+    let new_lm = probe.last_modified.trim();
+    let saved_has = !saved_etag.is_empty() || !saved_lm.is_empty();
+    let new_has = !new_etag.is_empty() || !new_lm.is_empty();
+    if saved_has && !new_has {
+        return true;
+    }
+    if !saved_etag.is_empty() && !new_etag.is_empty() {
+        return !saved_etag.eq_ignore_ascii_case(new_etag);
+    }
+    if !saved_lm.is_empty() && !new_lm.is_empty() {
+        return !saved_lm.eq_ignore_ascii_case(new_lm);
+    }
+    false
 }
 
 async fn run_idm(
@@ -1883,8 +1977,29 @@ async fn run_idm(
         cancels.insert(id, cancel.clone());
     }
     // The preview already asked once; reuse it so the first byte does not wait
-    // behind metadata the app already knows.
-    let probe = idm_engine::probe_or_start(&client, &row.url).await;
+    // behind metadata the app already knows. A resumed row asks fresh headers
+    // so validator changes are detected, and if the probe fails transiently the
+    // last saved ETag/Last-Modified/size are kept instead of being wiped.
+    let has_saved =
+        !row.etag.trim().is_empty() || !row.last_modified.trim().is_empty() || row.total_bytes > 0;
+    let (probe, authoritative) = if has_saved {
+        let mut attempt = 0_u32;
+        loop {
+            match idm_engine::probe_direct_url(&client, &row.url).await {
+                Ok(probe) => {
+                    idm_engine::remember_probe(&probe);
+                    break (probe, true);
+                }
+                Err(_) if attempt == 0 => {
+                    attempt = 1;
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+                Err(_) => break (stored_probe(&row), false),
+            }
+        }
+    } else {
+        (idm_engine::probe_or_start(&client, &row.url).await, true)
+    };
     let still_wanted = !cancel.load(Ordering::Relaxed)
         && state
             .db
@@ -1911,33 +2026,52 @@ async fn run_idm(
     tokio::fs::create_dir_all(&dir)
         .await
         .map_err(|error| format!("cannot create download category folder: {error}"))?;
+    let connections = row.connections.clamp(1, 16);
+    let segmented =
+        probe.accepts_ranges && probe.content_length.unwrap_or(0) > 0 && connections > 1;
     // Reuse the path fixed on the first attempt so a resume lands on the same
-    // `.part` files instead of a `name (1).ext` duplicate.
-    let dest = if row.file_path.trim().is_empty() {
-        unique_destination(&dir, &file_name)
-    } else {
-        PathBuf::from(&row.file_path)
-    };
-    state.db.set_file_path(id, &dest.to_string_lossy())?;
+    // `.part` files instead of a `name (1).ext` duplicate. A legacy duplicate
+    // (two rows carrying the same path) gets a fresh name instead.
+    let dest =
+        if row.file_path.trim().is_empty() || state.db.path_in_use(&row.file_path, id)?.is_some() {
+            allocate_destination(&state.db, id, &dir, &file_name, segmented)?
+        } else {
+            PathBuf::from(&row.file_path)
+        };
+    if let Err(error) = state.db.set_file_path(id, &dest.to_string_lossy()) {
+        if row.file_path.trim().is_empty() {
+            cleanup_partial_files(&dest);
+        }
+        return Err(error);
+    }
 
-    state.db.set_engine_info(
-        id,
-        "idm",
-        &probe.etag,
-        &probe.final_url,
-        probe.content_length.unwrap_or(0),
-        row.connections,
-    )?;
-
-    // A changed ETag invalidates any partial data from an older revision.
+    // A changed validator or size invalidates any partial data from an older
+    // revision. When the probe failed transiently, keep the stored metadata so
+    // the transfer can still resume with its saved If-Range validator.
     let mut resume = state.db.load_segments(id)?;
-    let etag_changed = !row.etag.is_empty()
-        && !probe.etag.is_empty()
-        && !row.etag.eq_ignore_ascii_case(&probe.etag);
-    if etag_changed {
+    let changed = authoritative && probe_invalidates_resume(&row, &probe);
+    if changed {
         state.db.clear_segments(id)?;
-        idm_engine::cleanup_segment_parts(&dest, &resume).await;
+        cleanup_partial_files(&dest);
         resume.clear();
+        idm_engine::forget_probe(&row.url);
+    }
+    let fresh_metadata = authoritative
+        || (row.etag.trim().is_empty()
+            && row.last_modified.trim().is_empty()
+            && row.total_bytes == 0);
+    if fresh_metadata {
+        state.db.set_engine_info(
+            id,
+            &db::EngineInfo {
+                engine: "idm",
+                etag: &probe.etag,
+                last_modified: &probe.last_modified,
+                source_url: &probe.final_url,
+                total_bytes: probe.content_length.unwrap_or(row.total_bytes),
+                connections: row.connections,
+            },
+        )?;
     }
 
     let expected = if row.expected_sha256.trim().is_empty() {
@@ -1945,20 +2079,29 @@ async fn run_idm(
     } else {
         Some(row.expected_sha256.clone())
     };
+    let app_for_warning = app.clone();
+    let warn: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(move |code: &str| {
+        let _ = app_for_warning.emit(
+            "download-warning",
+            serde_json::json!({ "id": id, "code": code }),
+        );
+    });
     let request = IdmRequest {
         dest: dest.clone(),
         probe,
-        connections: row.connections.clamp(1, 16),
+        connections,
         rate: state.rate.clone(),
         proxy: settings.proxy.clone(),
         expected_sha256: expected,
         resume,
         cancel,
+        warn: Some(warn),
     };
 
     let db = state.db.clone();
     let app_for_progress = app.clone();
     let last_save = Arc::new(AtomicU64::new(0));
+    let last_segments = Arc::new(Mutex::new(Vec::<(u32, u64)>::new()));
     let progress = move |progress: idm_engine::IdmProgress| {
         let _ = db.update_idm_progress(
             id,
@@ -1971,20 +2114,38 @@ async fn run_idm(
             "download-progress",
             idm_engine::telemetry_for(id, &progress),
         );
-        let now = crate::db::now_secs();
-        let last = last_save.load(Ordering::Relaxed);
-        if now as u64 > last {
-            last_save.store(now as u64, Ordering::Relaxed);
-            let records: Vec<SegmentRecord> = progress
-                .segments
-                .iter()
-                .map(|segment| SegmentRecord {
-                    index: segment.index,
-                    start: segment.start,
-                    end: segment.end,
-                    downloaded: segment.downloaded,
-                })
-                .collect();
+        let records: Vec<SegmentRecord> = progress
+            .segments
+            .iter()
+            .map(|segment| SegmentRecord {
+                index: segment.index,
+                start: segment.start,
+                end: segment.end,
+                downloaded: segment.downloaded,
+            })
+            .collect();
+        let signature: Vec<(u32, u64)> = records
+            .iter()
+            .map(|record| (record.index, record.downloaded))
+            .collect();
+        let now = crate::db::now_secs() as u64;
+        let last_time = last_save.load(Ordering::Relaxed);
+        let final_event = progress.connections_active == 0 || progress.speed_bps == 0;
+        let should_save = {
+            let mut last = last_segments.lock().unwrap();
+            if *last == signature {
+                false
+            } else if now > last_time || final_event {
+                *last = signature;
+                last_save.store(now.max(last_time), Ordering::Relaxed);
+                true
+            } else {
+                false
+            }
+        };
+        // Offsets in progress events are durable checkpoints from the engine,
+        // so saving them here never records bytes that are not synced.
+        if should_save {
             let _ = db.replace_segments(id, &records);
         }
     };
@@ -1997,14 +2158,16 @@ async fn run_idm(
 
     match outcome {
         Ok(IdmOutcome::Completed {
+            path: final_path,
             bytes,
             sha256,
             resumed,
         }) => {
+            cleanup_partial_files(&dest);
             if let Some(digest) = sha256 {
                 let _ = state.db.set_verified_sha256(id, &digest);
             }
-            let path = dest.to_string_lossy().into_owned();
+            let path = final_path.to_string_lossy().into_owned();
             state.db.mark_completed(id, &path)?;
             if let Ok(Some(history_row)) = state.db.get_queue_row(id) {
                 let _ = state.db.insert_history(id, &history_row);
@@ -2592,7 +2755,8 @@ mod salvage_tests {
 
 #[cfg(test)]
 mod restart_tests {
-    use super::{cleanup_partial_files, restartable_status};
+    use super::{allocate_destination, cleanup_partial_files, restartable_status};
+    use crate::db::Db;
     use crate::idm_engine::{segment_store_path, segmented_part_path, single_part_path};
     use std::path::Path;
 
@@ -2626,6 +2790,27 @@ mod restart_tests {
         assert!(!segmented_part_path(&dest, 0).exists());
         assert!(!segmented_part_path(&dest, 63).exists());
         assert!(dest.exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn destination_allocation_reserves_unique_names() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        let dir = std::env::temp_dir().join(format!("zylra-allocation-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = allocate_destination(&db, 1, &dir, "setup.exe", true).unwrap();
+        let second = allocate_destination(&db, 2, &dir, "setup.exe", true).unwrap();
+        assert_eq!(first, dir.join("setup.exe"));
+        assert_eq!(second, dir.join("setup (1).exe"));
+        assert!(segment_store_path(&first).exists());
+        assert!(segment_store_path(&second).exists());
+        // A final file that appears later also forces a new name.
+        std::fs::write(&first, b"already here").unwrap();
+        let third = allocate_destination(&db, 3, &dir, "setup.exe", false).unwrap();
+        assert_eq!(third, dir.join("setup (2).exe"));
+        assert!(single_part_path(&third).exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

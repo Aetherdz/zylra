@@ -3,6 +3,7 @@ import {
   api,
   isTauri,
   listenDownloadProgress,
+  listenDownloadWarning,
   listenArchiveChanged,
   listenArchiveProgress,
   listenHistoryChanged,
@@ -596,6 +597,7 @@ export default function App() {
     let unlistenArchive: (() => void) | undefined;
     let unlistenArchiveProgress: (() => void) | undefined;
     let unlistenPlaylistDuplicates: (() => void) | undefined;
+    let unlistenDownloadWarning: (() => void) | undefined;
     let unlistenRemuxProgress: (() => void) | undefined;
     let disposed = false;
     void listenQueueChanged(() => {
@@ -685,6 +687,14 @@ export default function App() {
       if (disposed) fn();
       else unlistenPlaylistDuplicates = fn;
     });
+    void listenDownloadWarning((payload) => {
+      if (payload.code === "resume.unverified") {
+        notify("info", makeT(language)("resumeUnverifiedNotice"));
+      }
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlistenDownloadWarning = fn;
+    });
     void listenPlayerRemuxProgress((payload) => {
       setPreparingMedia((current) =>
         current && current.kind === payload.kind && current.id === payload.id
@@ -704,6 +714,7 @@ export default function App() {
       unlistenArchive?.();
       unlistenArchiveProgress?.();
       unlistenPlaylistDuplicates?.();
+      unlistenDownloadWarning?.();
       unlistenRemuxProgress?.();
     };
   }, [refreshQueue, refreshHistory, refreshTelemetry, refreshArchives, language, notify]);

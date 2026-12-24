@@ -405,6 +405,7 @@ pub struct QueueRow {
     pub subtitle_langs: String,
     pub category: String,
     pub etag: String,
+    pub last_modified: String,
     pub source_url: String,
     pub video_format_id: String,
     pub audio_format_id: String,
