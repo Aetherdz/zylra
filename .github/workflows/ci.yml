@@ -73,6 +73,9 @@ jobs:
       - name: Extension release consistency
         run: node scripts/check-extension-release.mjs
 
+      - name: Frontend tests
+        run: npm test
+
       - name: Frontend typecheck and build
         run: npm run typecheck && npm run build
 

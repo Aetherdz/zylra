@@ -27,7 +27,7 @@ const PLAYABLE_RE = /\.(mp4|m4v|webm|mov|mkv|avi|flv|ts|mp3|m4a|aac|ogg|opus|fla
 
 const OVERSCAN = 6;
 
-function historyMark(item: HistoryItem): string {
+export function historyMark(item: HistoryItem): string {
   const name = item.filePath || item.title || item.url;
   const match = /\.([a-z0-9]{2,5})(?:$|[?#])/i.exec(name.trim());
   return match ? match[1].slice(0, 4).toUpperCase() : "FILE";

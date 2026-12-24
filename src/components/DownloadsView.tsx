@@ -47,6 +47,42 @@ import { Icon } from "../App";
 /** Sidebar status chips collapse back to "all" when pressed twice. */
 export type QueueFilter = "all" | "queued" | "active" | "done";
 
+/** Applies the sidebar status chip to the queue, preserving queue order. */
+export function filterQueue(
+  items: DownloadItem[],
+  filter: QueueFilter,
+): DownloadItem[] {
+  return items.filter((item) => {
+    if (filter === "queued") {
+      return item.status === "queued" || item.status === "expanding";
+    }
+    if (filter === "active") {
+      return (
+        item.status === "downloading" ||
+        item.status === "queued" ||
+        item.status === "expanding" ||
+        item.status === "paused" ||
+        item.archiveState === "queued" ||
+        item.archiveState === "running" ||
+        item.archiveState === "verifying"
+      );
+    }
+    if (filter === "done") return item.status === "completed";
+    return true;
+  });
+}
+
+/** Optimistic rows never belong to the "done" tab and vanish the instant the
+ * real item shows up in the queue. */
+export function visiblePendingRows<T extends { id: number }>(
+  items: DownloadItem[],
+  pending: T[],
+  filter: QueueFilter,
+): T[] {
+  if (filter === "done") return [];
+  return pending.filter((row) => !items.some((item) => item.id === row.id));
+}
+
 type Notify = (
   kind: "info" | "error" | "success",
   text: string,
@@ -92,7 +128,7 @@ const VIDEO_CONTAINERS: { value: VideoContainer; key: string }[] = [
 ];
 
 /** A paste auto-starts only when the clipboard is exactly one http(s) link. */
-function singleHttpUrl(text: string): string | null {
+export function singleHttpUrl(text: string): string | null {
   const trimmed = text.trim();
   if (!trimmed || trimmed.length > 8192 || /\s/.test(trimmed)) return null;
   try {
@@ -145,7 +181,7 @@ const ARCHIVE_MODES: { value: ArchiveMode; key: string }[] = [
   { value: "link", key: "archiveModeLink" },
 ];
 
-function parseProfiles(raw: string): SiteProfile[] {
+export function parseProfiles(raw: string): SiteProfile[] {
   try {
     const parsed = JSON.parse(raw || "[]");
     return Array.isArray(parsed) ? (parsed as SiteProfile[]) : [];
@@ -154,14 +190,14 @@ function parseProfiles(raw: string): SiteProfile[] {
   }
 }
 
-function hostMatches(host: string, target: string): boolean {
+export function hostMatches(host: string, target: string): boolean {
   const clean = host.trim().toLowerCase().replace(/^www\./, "");
   const value = target.trim().toLowerCase().replace(/^www\./, "");
   if (!clean || !value) return false;
   return value === clean || value.endsWith(`.${clean}`);
 }
 
-function urlHost(value: string): string {
+export function urlHost(value: string): string {
   try {
     return new URL(value).hostname.toLowerCase();
   } catch {
@@ -169,7 +205,7 @@ function urlHost(value: string): string {
   }
 }
 
-function hostOf(value: string): string {
+export function hostOf(value: string): string {
   try {
     return new URL(value).hostname;
   } catch {
@@ -196,7 +232,7 @@ function archiveStateLabel(t: TFunction, state: string): string | null {
   }
 }
 
-function jobForItem(item: DownloadItem, jobs: ArchiveJob[]): ArchiveJob | undefined {
+export function jobForItem(item: DownloadItem, jobs: ArchiveJob[]): ArchiveJob | undefined {
   return jobs.find(
     (job) =>
       job.batchId === item.batchId &&
@@ -206,7 +242,7 @@ function jobForItem(item: DownloadItem, jobs: ArchiveJob[]): ArchiveJob | undefi
   );
 }
 
-function categoryClass(category: string): string {
+export function categoryClass(category: string): string {
   switch (category.toLowerCase()) {
     case "programs":
       return "cat-programs";
@@ -244,7 +280,7 @@ function categoryLabel(t: TFunction, category: string): string {
   }
 }
 
-function thumbLabel(item: DownloadItem): string {
+export function thumbLabel(item: DownloadItem): string {
   switch (item.category.toLowerCase()) {
     case "videos":
       return "VID";
@@ -1350,35 +1386,12 @@ export function DownloadsView({
   );
 
   const filtered = useMemo(
-    () =>
-      items.filter((item) => {
-        if (queueFilter === "queued") {
-          return item.status === "queued" || item.status === "expanding";
-        }
-        if (queueFilter === "active") {
-          return (
-            item.status === "downloading" ||
-            item.status === "queued" ||
-            item.status === "expanding" ||
-            item.status === "paused" ||
-            item.archiveState === "queued" ||
-            item.archiveState === "running" ||
-            item.archiveState === "verifying"
-          );
-        }
-        if (queueFilter === "done") return item.status === "completed";
-        return true;
-      }),
+    () => filterQueue(items, queueFilter),
     [items, queueFilter],
   );
 
-  // Pending rows never belong to the "done" tab, and they vanish the instant
-  // the real item shows up.
   const pendingRows = useMemo(
-    () =>
-      queueFilter === "done"
-        ? []
-        : pending.filter((row) => !items.some((item) => item.id === row.id)),
+    () => visiblePendingRows(items, pending, queueFilter),
     [items, pending, queueFilter],
   );
 

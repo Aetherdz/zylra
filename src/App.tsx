@@ -173,7 +173,7 @@ const storedDensity = (): Density => {
 
 // Seed the sidebar sparkline with the combined throughput of every queue row,
 // aligned to the most recent samples.
-function totalSeries(sparklines: Record<number, number[]>): number[] {
+export function totalSeries(sparklines: Record<number, number[]>): number[] {
   const series = Object.values(sparklines).filter((entry) => entry.length > 0);
   if (!series.length) return [];
   const length = Math.min(
@@ -189,7 +189,7 @@ function totalSeries(sparklines: Record<number, number[]>): number[] {
   );
 }
 
-function sameItem(a: DownloadItem, b: DownloadItem): boolean {
+export function sameItem(a: DownloadItem, b: DownloadItem): boolean {
   if (a === b) return true;
   const keys = Object.keys(b) as (keyof DownloadItem)[];
   if (Object.keys(a).length !== keys.length) return false;
@@ -201,7 +201,7 @@ function sameItem(a: DownloadItem, b: DownloadItem): boolean {
 
 /** Keeps the previous item objects (and the previous array) when a queue
  * refresh returns identical fields, so memoised rows skip a render. */
-function mergeQueue(
+export function mergeQueue(
   current: DownloadItem[],
   next: DownloadItem[],
 ): DownloadItem[] {
