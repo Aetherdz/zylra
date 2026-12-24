@@ -1739,28 +1739,63 @@ impl Db {
 
     /// Saves a preview path produced after completion (a frame grabbed from the
     /// finished file and kept under the app data thumbnails folder) on both the
-    /// queue row and its history entry.
+    /// queue row and its history entry. Returns how many rows were updated;
+    /// zero means the owner disappeared while the preview was being produced.
     pub fn set_completed_thumbnail(
         &self,
         queue_id: i64,
         thumbnail_url: &str,
-    ) -> Result<(), String> {
+    ) -> Result<usize, String> {
         let thumbnail_url = thumbnail_url.trim();
         if thumbnail_url.is_empty() {
-            return Ok(());
+            return Ok(0);
+        }
+        let conn = self.lock()?;
+        let queue_changed = conn
+            .execute(
+                "UPDATE queue SET thumbnail_url = ?2 WHERE id = ?1",
+                params![queue_id, thumbnail_url],
+            )
+            .map_err(|error| format!("cannot save queue thumbnail: {error}"))?;
+        let history_changed = conn
+            .execute(
+                "UPDATE history SET thumbnail_url = ?2 WHERE queue_id = ?1",
+                params![queue_id, thumbnail_url],
+            )
+            .map_err(|error| format!("cannot save history thumbnail: {error}"))?;
+        Ok(queue_changed + history_changed)
+    }
+
+    /// Saves a preview path on one history entry whose queue row is gone.
+    pub fn set_history_thumbnail(
+        &self,
+        history_id: i64,
+        thumbnail_url: &str,
+    ) -> Result<usize, String> {
+        let thumbnail_url = thumbnail_url.trim();
+        if thumbnail_url.is_empty() {
+            return Ok(0);
         }
         let conn = self.lock()?;
         conn.execute(
-            "UPDATE queue SET thumbnail_url = ?2 WHERE id = ?1",
-            params![queue_id, thumbnail_url],
+            "UPDATE history SET thumbnail_url = ?2 WHERE id = ?1",
+            params![history_id, thumbnail_url],
         )
-        .map_err(|error| format!("cannot save queue thumbnail: {error}"))?;
-        conn.execute(
-            "UPDATE history SET thumbnail_url = ?2 WHERE queue_id = ?1",
-            params![queue_id, thumbnail_url],
-        )
-        .map_err(|error| format!("cannot save history thumbnail: {error}"))?;
-        Ok(())
+        .map_err(|error| format!("cannot save history thumbnail: {error}"))
+    }
+
+    /// Queue owner of a history row, when the history row still links to one.
+    pub fn history_queue_id(&self, history_id: i64) -> Result<Option<i64>, String> {
+        let conn = self.lock()?;
+        let queue_id: Option<Option<i64>> = conn
+            .query_row(
+                "SELECT queue_id FROM history WHERE id = ?1",
+                params![history_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| format!("cannot read history owner: {error}"))?;
+        Ok(queue_id.flatten())
     }
 
     /// One page of history ordered by `(completed_at DESC, id DESC)`. The

@@ -21,6 +21,7 @@ use crate::models::{
     Telemetry, ToolInfo, ToolsBootstrapReport, UpdateCheck, UpdateResult, UrlPreview,
 };
 use crate::router;
+use crate::thumbnails;
 use crate::update;
 use crate::validate;
 use crate::ytdlp;
@@ -37,9 +38,10 @@ fn emit_history(app: &AppHandle) {
 }
 
 /// After a video finishes, grab one frame from the file in the background when
-/// no thumbnail came with the metadata. The JPEG is kept under the app data
-/// thumbnails folder and its path is stored on the queue row and its history
-/// entry, then the UI is told to refresh.
+/// no thumbnail came with the metadata, or schedule the local conversion of a
+/// remote HTTPS preview that was not converted yet. The JPEG is kept under the
+/// app data thumbnails folder and its path is stored on the queue row and its
+/// history entry, then the UI is told to refresh.
 fn schedule_thumbnail_enrichment(app: &AppHandle, state: &AppState, id: i64, file_path: &str) {
     let path = PathBuf::from(file_path);
     if !ytdlp::is_video_path(&path) || !path.is_file() {
@@ -48,7 +50,20 @@ fn schedule_thumbnail_enrichment(app: &AppHandle, state: &AppState, id: i64, fil
     let Ok(Some(row)) = state.db.get_queue_row(id) else {
         return;
     };
-    if !row.thumbnail_url.trim().is_empty() {
+    let remote = row.thumbnail_url.trim().to_string();
+    if !remote.is_empty() {
+        if thumbnails::needs_conversion(&remote) {
+            let proxy = if row.proxy.trim().is_empty() {
+                state
+                    .db
+                    .get_settings()
+                    .map(|settings| settings.proxy)
+                    .unwrap_or_default()
+            } else {
+                row.proxy.clone()
+            };
+            thumbnails::schedule_queue(app, &state.db, &state.app_data_dir, &proxy, id, &remote);
+        }
         return;
     }
     let app_data_dir = state.app_data_dir.clone();
@@ -61,14 +76,41 @@ fn schedule_thumbnail_enrichment(app: &AppHandle, state: &AppState, id: i64, fil
                 return;
             };
             let thumb_path_string = thumb_path.to_string_lossy();
-            if db
-                .set_completed_thumbnail(id, thumb_path_string.as_ref())
-                .is_ok()
-            {
-                emit_queue(&app);
-                emit_history(&app);
+            match db.set_completed_thumbnail(id, thumb_path_string.as_ref()) {
+                Ok(count) if count > 0 => {
+                    emit_queue(&app);
+                    emit_history(&app);
+                }
+                // The queue row (and its history row) disappeared while the
+                // frame was extracted: do not leave the preview orphaned.
+                _ => {
+                    let _ = std::fs::remove_file(&thumb_path);
+                }
             }
         });
+}
+
+/// Queues local conversion for every queue row that still stores a remote
+/// HTTPS preview, bounded by the shared two-worker thumbnail scheduler.
+fn schedule_queue_thumbnails<'a>(
+    app: &AppHandle,
+    state: &AppState,
+    items: impl Iterator<Item = (i64, &'a str)>,
+) {
+    let candidates: Vec<(i64, &str)> = items
+        .filter(|(_, url)| thumbnails::needs_conversion(url))
+        .collect();
+    if candidates.is_empty() {
+        return;
+    }
+    let proxy = state
+        .db
+        .get_settings()
+        .map(|settings| settings.proxy)
+        .unwrap_or_default();
+    for (id, url) in candidates {
+        thumbnails::schedule_queue(app, &state.db, &state.app_data_dir, &proxy, id, url);
+    }
 }
 
 fn rate_limit_bps(raw: &str) -> u64 {
@@ -428,8 +470,16 @@ pub fn disk_usage(path: String) -> Result<DiskUsage, String> {
 }
 
 #[tauri::command(async)]
-pub fn list_queue(state: State<'_, AppState>) -> Result<Vec<DownloadItem>, String> {
-    state.db.list_queue()
+pub fn list_queue(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<DownloadItem>, String> {
+    let items = state.db.list_queue()?;
+    schedule_queue_thumbnails(
+        &app,
+        &state,
+        items
+            .iter()
+            .map(|item| (item.id, item.thumbnail_url.as_str())),
+    );
+    Ok(items)
 }
 
 /// One page of history (100 rows by default) with keyset cursor
@@ -437,15 +487,51 @@ pub fn list_queue(state: State<'_, AppState>) -> Result<Vec<DownloadItem>, Strin
 /// open and clears the loaded pages when leaving it.
 #[tauri::command(async)]
 pub fn list_history_page(
+    app: AppHandle,
     state: State<'_, AppState>,
     query: String,
     cursor: Option<HistoryCursor>,
     limit: Option<u32>,
 ) -> Result<HistoryPage, String> {
     let cursor = cursor.map(|value| (value.completed_at, value.id));
-    state
+    let page = state
         .db
-        .history_page(&query, cursor, limit.unwrap_or(100) as usize)
+        .history_page(&query, cursor, limit.unwrap_or(100) as usize)?;
+    if page
+        .items
+        .iter()
+        .any(|item| thumbnails::needs_conversion(&item.thumbnail_url))
+    {
+        let proxy = state
+            .db
+            .get_settings()
+            .map(|settings| settings.proxy)
+            .unwrap_or_default();
+        for item in &page.items {
+            if !thumbnails::needs_conversion(&item.thumbnail_url) {
+                continue;
+            }
+            match state.db.history_queue_id(item.id).ok().flatten() {
+                Some(queue_id) => thumbnails::schedule_queue(
+                    &app,
+                    &state.db,
+                    &state.app_data_dir,
+                    &proxy,
+                    queue_id,
+                    &item.thumbnail_url,
+                ),
+                None => thumbnails::schedule_history(
+                    &app,
+                    &state.db,
+                    &state.app_data_dir,
+                    &proxy,
+                    item.id,
+                    &item.thumbnail_url,
+                ),
+            }
+        }
+    }
+    Ok(page)
 }
 
 #[tauri::command(async)]
@@ -2351,6 +2437,8 @@ fn run_ytdlp_with_cache(
     let db = state.db.clone();
     let hub_for_stdout = state.progress.clone();
     let app_for_stdout = app.clone();
+    let thumbnail_data_dir = state.app_data_dir.clone();
+    let thumbnail_proxy = row.proxy.clone();
     let ytdlp_connections = row.connections;
     let saw_final = Arc::new(AtomicBool::new(false));
     let saw_final_writer = saw_final.clone();
@@ -2373,6 +2461,16 @@ fn run_ytdlp_with_cache(
                 {
                     // Title/thumbnail changes are structural queue updates.
                     let _ = app_for_stdout.emit("queue-changed", ());
+                    if !metadata.thumbnail.trim().is_empty() {
+                        thumbnails::schedule_queue(
+                            &app_for_stdout,
+                            &db,
+                            &thumbnail_data_dir,
+                            &thumbnail_proxy,
+                            id,
+                            &metadata.thumbnail,
+                        );
+                    }
                 }
                 continue;
             }

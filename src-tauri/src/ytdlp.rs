@@ -543,6 +543,10 @@ pub fn is_video_path(path: &Path) -> bool {
     )
 }
 
+/// Shared resize filter for preview thumbnails: 320 px wide, height follows
+/// the source aspect ratio, and never upscales past the original size.
+pub(crate) const THUMBNAIL_SCALE_FILTER: &str = "scale=320:-2:force_original_aspect_ratio=decrease";
+
 /// Best-effort preview for a finished download: one scaled JPEG frame
 /// extracted with ffmpeg and kept at `<app data>/thumbnails/q<queue_id>.jpg`
 /// so the database only stores its path instead of base64 bytes. Returns the
@@ -577,7 +581,7 @@ pub fn extract_video_thumbnail(
             "-frames:v".to_string(),
             "1".to_string(),
             "-vf".to_string(),
-            "scale=320:-2:force_original_aspect_ratio=decrease".to_string(),
+            THUMBNAIL_SCALE_FILTER.to_string(),
             "-q:v".to_string(),
             "6".to_string(),
             output_path.to_string_lossy().into_owned(),

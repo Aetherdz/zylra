@@ -15,6 +15,7 @@ mod player;
 mod progress;
 mod router;
 mod system_open;
+mod thumbnails;
 mod update;
 mod util;
 mod validate;
