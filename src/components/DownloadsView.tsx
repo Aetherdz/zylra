@@ -864,9 +864,7 @@ export function DownloadsView({
   // snapshot for yt-dlp or non-active rows.
   const liveFor = (id: number) => {
     const item = items.find((candidate) => candidate.id === id);
-    return item?.engine === "idm" && item.status === "downloading"
-      ? progress[id]
-      : undefined;
+    return item?.status === "downloading" ? progress[id] : undefined;
   };
   const activeConnections = queueTotals.items.reduce((sum, item) => {
     const live = liveFor(item.id)?.connectionsActive;
@@ -1625,13 +1623,13 @@ export function DownloadsView({
             ))}
             {filtered.map((item) => {
               const live =
-                item.engine === "idm" && item.status === "downloading"
-                  ? progress[item.id]
-                  : undefined;
+                item.status === "downloading" ? progress[item.id] : undefined;
               const downloaded = live?.downloadedBytes ?? item.downloadedBytes;
               const total = live?.totalBytes || item.totalBytes;
-              const percent = total ? formatPercentOf(downloaded, total) : item.progress;
+              const percent =
+                live?.percent ?? (total ? formatPercentOf(downloaded, total) : item.progress);
               const speed = live?.speedBps ?? item.speedBps;
+              const eta = live?.eta || item.eta;
               const isActive = item.status === "downloading";
               const canPause =
                 item.status === "downloading" ||
@@ -1731,8 +1729,8 @@ export function DownloadsView({
                               {formatSpeed(speed)}
                             </span>
                           )}
-                          {isActive && item.eta && (
-                            <span>{t("etaLabel")} {item.eta}</span>
+                          {isActive && eta && (
+                            <span>{t("etaLabel")} {eta}</span>
                           )}
                         </>
                       )}

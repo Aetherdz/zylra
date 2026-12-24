@@ -681,15 +681,18 @@ pub struct SegmentTelemetry {
     pub active: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadTelemetry {
     pub id: i64,
     pub downloaded_bytes: u64,
     pub total_bytes: u64,
+    pub percent: f64,
     pub speed_bps: u64,
+    pub eta: String,
     pub connections_active: u32,
-    pub segments: Vec<SegmentTelemetry>,
+    pub fragment_index: Option<u32>,
+    pub fragment_count: Option<u32>,
 }
 
 /// One compression job. A batch job can span several queue rows; a link job

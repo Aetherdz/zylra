@@ -9,7 +9,17 @@ use crate::models::{
     DownloadItem, HistoryItem, NewQueueItem, QueueRow, SegmentRecord, Settings, Telemetry,
     TelemetryItem,
 };
-use crate::ytdlp::ProgressUpdate;
+
+/// Segment checkpoints use an upsert instead of delete-and-reinsert so quiet
+/// intervals never churn the table or lose the row identity.
+const UPSERT_SEGMENT_SQL: &str = "INSERT INTO download_segments
+        (queue_id, segment_index, start_byte, end_byte, downloaded, updated_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+     ON CONFLICT(queue_id, segment_index) DO UPDATE SET
+        start_byte = excluded.start_byte,
+        end_byte = excluded.end_byte,
+        downloaded = excluded.downloaded,
+        updated_at = excluded.updated_at";
 
 pub struct Db {
     conn: Mutex<Connection>,
@@ -672,6 +682,24 @@ pub struct EngineInfo<'a> {
     pub connections: u32,
 }
 
+/// One row of the batched progress flush. `final_write` relaxes the status
+/// guard so a pause that already updated the row still persists its last
+/// pending progress.
+pub struct ProgressWrite {
+    pub id: i64,
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub percent: f64,
+    pub speed_bps: u64,
+    pub speed_label: String,
+    pub eta: String,
+    pub fragment_index: Option<u32>,
+    pub fragment_count: Option<u32>,
+    pub connections: Option<u32>,
+    pub segments: Option<Vec<SegmentRecord>>,
+    pub final_write: bool,
+}
+
 impl Db {
     pub fn open(path: &Path) -> Result<Self, String> {
         let conn =
@@ -693,7 +721,8 @@ impl Db {
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
              PRAGMA foreign_keys = ON;
-             PRAGMA busy_timeout = 5000;",
+             PRAGMA busy_timeout = 5000;
+             PRAGMA synchronous = NORMAL;",
         )
         .map_err(|error| format!("cannot configure database: {error}"))?;
         Ok(Self {
@@ -1500,101 +1529,72 @@ impl Db {
         Ok(())
     }
 
-    pub fn update_progress(&self, id: i64, progress: &ProgressUpdate) -> Result<(), String> {
-        let conn = self.lock()?;
-        conn.execute(
-            "UPDATE queue SET progress = ?2, speed = ?3, eta = ?4,
-                    fragment_index = ?5, fragment_count = ?6, speed_bps = ?7,
-                    downloaded_bytes = COALESCE(?9, downloaded_bytes),
-                    total_bytes = COALESCE(?10, total_bytes),
-                    updated_at = ?8
-             WHERE id = ?1 AND status = 'downloading'",
-            params![
-                id,
-                progress.percent,
-                progress.speed.clone().unwrap_or_default(),
-                progress.eta.clone().unwrap_or_default(),
-                progress.fragment_index,
-                progress.fragment_count,
-                progress.speed_bps,
-                now_secs(),
-                progress.downloaded_bytes.map(|value| value as i64),
-                progress.total_bytes.map(|value| value as i64),
-            ],
-        )
-        .map_err(|error| format!("cannot update progress: {error}"))?;
-        Ok(())
-    }
-
-    pub fn update_idm_progress(
-        &self,
-        id: i64,
-        downloaded: u64,
-        total: u64,
-        speed_bps: u64,
-        connections: u32,
-    ) -> Result<(), String> {
-        let percent = if total > 0 {
-            (downloaded as f64 / total as f64 * 100.0).clamp(0.0, 100.0)
-        } else {
-            0.0
-        };
-        let conn = self.lock()?;
-        conn.execute(
-            "UPDATE queue SET progress = ?2, downloaded_bytes = ?3, total_bytes = ?4,
-                    speed_bps = ?5, connections = ?6, speed = '', eta = '',
-                    updated_at = ?7
-             WHERE id = ?1 AND status = 'downloading'",
-            params![
-                id,
-                percent,
-                downloaded,
-                total,
-                speed_bps,
-                connections,
-                now_secs()
-            ],
-        )
-        .map_err(|error| format!("cannot update IDM progress: {error}"))?;
-        Ok(())
-    }
-
-    pub fn replace_segments(
-        &self,
-        queue_id: i64,
-        segments: &[SegmentRecord],
-    ) -> Result<(), String> {
+    /// Persists one batch of live download progress and its segment
+    /// checkpoints in a single transaction. Normal ticks run at most every two
+    /// seconds; pause/completion/failure call this once more with
+    /// `final_write` before changing the row status.
+    pub fn write_progress_batch(&self, updates: &[ProgressWrite]) -> Result<(), String> {
+        if updates.is_empty() {
+            return Ok(());
+        }
         let mut conn = self.lock()?;
         let transaction = conn
             .transaction()
-            .map_err(|error| format!("cannot start segment transaction: {error}"))?;
-        transaction
-            .execute(
-                "DELETE FROM download_segments WHERE queue_id = ?1",
-                params![queue_id],
-            )
-            .map_err(|error| format!("cannot reset segments: {error}"))?;
+            .map_err(|error| format!("cannot start progress transaction: {error}"))?;
         let now = now_secs();
-        for segment in segments {
+        for update in updates {
+            let sql = if update.final_write {
+                "UPDATE queue SET progress = ?2, downloaded_bytes = ?3,
+                        total_bytes = ?4, speed_bps = ?5, speed = ?6, eta = ?7,
+                        fragment_index = ?8, fragment_count = ?9,
+                        connections = COALESCE(?10, connections), updated_at = ?11
+                 WHERE id = ?1 AND status IN ('downloading', 'paused')"
+            } else {
+                "UPDATE queue SET progress = ?2, downloaded_bytes = ?3,
+                        total_bytes = ?4, speed_bps = ?5, speed = ?6, eta = ?7,
+                        fragment_index = ?8, fragment_count = ?9,
+                        connections = COALESCE(?10, connections), updated_at = ?11
+                 WHERE id = ?1 AND status = 'downloading'"
+            };
             transaction
                 .execute(
-                    "INSERT INTO download_segments
-                     (queue_id, segment_index, start_byte, end_byte, downloaded, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    sql,
                     params![
-                        queue_id,
-                        segment.index,
-                        segment.start,
-                        segment.end,
-                        segment.downloaded,
-                        now
+                        update.id,
+                        update.percent,
+                        update.downloaded_bytes,
+                        update.total_bytes,
+                        update.speed_bps,
+                        update.speed_label,
+                        update.eta,
+                        update.fragment_index,
+                        update.fragment_count,
+                        update.connections,
+                        now,
                     ],
                 )
-                .map_err(|error| format!("cannot store segment: {error}"))?;
+                .map_err(|error| format!("cannot write download progress: {error}"))?;
+            if let Some(segments) = update.segments.as_deref() {
+                for segment in segments {
+                    transaction
+                        .execute(
+                            UPSERT_SEGMENT_SQL,
+                            params![
+                                update.id,
+                                segment.index,
+                                segment.start,
+                                segment.end,
+                                segment.downloaded,
+                                now,
+                            ],
+                        )
+                        .map_err(|error| format!("cannot upsert segment: {error}"))?;
+                }
+            }
         }
         transaction
             .commit()
-            .map_err(|error| format!("cannot commit segments: {error}"))
+            .map_err(|error| format!("cannot commit progress batch: {error}"))
     }
 
     pub fn update_segments(&self, queue_id: i64, segments: &[SegmentRecord]) -> Result<(), String> {
@@ -1606,11 +1606,17 @@ impl Db {
         for segment in segments {
             transaction
                 .execute(
-                    "UPDATE download_segments SET downloaded = ?3, updated_at = ?4
-                     WHERE queue_id = ?1 AND segment_index = ?2",
-                    params![queue_id, segment.index, segment.downloaded, now],
+                    UPSERT_SEGMENT_SQL,
+                    params![
+                        queue_id,
+                        segment.index,
+                        segment.start,
+                        segment.end,
+                        segment.downloaded,
+                        now,
+                    ],
                 )
-                .map_err(|error| format!("cannot update segment: {error}"))?;
+                .map_err(|error| format!("cannot upsert segment: {error}"))?;
         }
         transaction
             .commit()
@@ -2121,16 +2127,25 @@ mod tests {
         db.mark_downloading(id).unwrap();
         db.set_file_path(id, "/tmp/zylra-downloads/retry.mp4")
             .unwrap();
-        db.update_idm_progress(id, 640, 1000, 2048, 4).unwrap();
-        db.replace_segments(
+        db.write_progress_batch(&[ProgressWrite {
             id,
-            &[SegmentRecord {
+            downloaded_bytes: 640,
+            total_bytes: 1000,
+            percent: 64.0,
+            speed_bps: 2048,
+            speed_label: String::new(),
+            eta: String::new(),
+            fragment_index: None,
+            fragment_count: None,
+            connections: Some(4),
+            segments: Some(vec![SegmentRecord {
                 index: 0,
                 start: 0,
                 end: 999,
                 downloaded: 640,
-            }],
-        )
+            }]),
+            final_write: false,
+        }])
         .unwrap();
         db.mark_error(id, "network dropped").unwrap();
 
@@ -2384,7 +2399,21 @@ mod tests {
                 downloaded: 0,
             },
         ];
-        db.replace_segments(id, &segments).unwrap();
+        db.write_progress_batch(&[ProgressWrite {
+            id,
+            downloaded_bytes: 0,
+            total_bytes: 0,
+            percent: 0.0,
+            speed_bps: 0,
+            speed_label: String::new(),
+            eta: String::new(),
+            fragment_index: None,
+            fragment_count: None,
+            connections: None,
+            segments: Some(segments),
+            final_write: false,
+        }])
+        .unwrap();
         let loaded = db.load_segments(id).unwrap();
         assert_eq!(loaded.len(), 2);
         assert_eq!(loaded[0].downloaded, 200);
@@ -2411,7 +2440,21 @@ mod tests {
             .insert_queue(&sample_item("https://example.com/b"))
             .unwrap();
         db.mark_downloading(id).unwrap();
-        db.update_idm_progress(id, 500, 1000, 1024, 8).unwrap();
+        db.write_progress_batch(&[ProgressWrite {
+            id,
+            downloaded_bytes: 500,
+            total_bytes: 1000,
+            percent: 50.0,
+            speed_bps: 1024,
+            speed_label: String::new(),
+            eta: String::new(),
+            fragment_index: None,
+            fragment_count: None,
+            connections: Some(8),
+            segments: None,
+            final_write: false,
+        }])
+        .unwrap();
         let row = db.get_queue_row(id).unwrap().unwrap();
         assert_eq!(row.downloaded_bytes, 500);
         assert_eq!(row.total_bytes, 1000);

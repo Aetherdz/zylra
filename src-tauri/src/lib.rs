@@ -12,6 +12,7 @@ mod ext_policy;
 mod idm_engine;
 mod models;
 mod player;
+mod progress;
 mod router;
 mod system_open;
 mod update;
@@ -49,6 +50,7 @@ pub struct AppState {
     pub playlist_expansions: Arc<Mutex<HashSet<i64>>>,
     pub media_prep_cancels: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     pub player_children: Arc<Mutex<HashMap<String, ChildHandle>>>,
+    pub progress: Arc<progress::ProgressHub>,
 }
 
 impl AppState {
@@ -89,6 +91,7 @@ impl AppState {
             playlist_expansions: Arc::new(Mutex::new(HashSet::new())),
             media_prep_cancels: Arc::new(Mutex::new(HashMap::new())),
             player_children: Arc::new(Mutex::new(HashMap::new())),
+            progress: Arc::new(progress::ProgressHub::new()),
         })
     }
 }
@@ -222,6 +225,7 @@ pub fn run() {
             ext_bridge::start(app.handle().clone(), state.clone());
             commands::start_scheduler(app.handle().clone(), state.clone());
             archive::start_scheduler(app.handle().clone(), state.clone());
+            progress::start_timer(app.handle().clone(), state.clone());
 
             let startup_app = app.handle().clone();
             let startup_state = state.clone();
@@ -333,6 +337,7 @@ pub fn run() {
             commands::search_history,
             commands::get_telemetry,
             commands::get_segments,
+            commands::set_window_hidden,
             commands::detect_binaries,
             commands::add_downloads,
             commands::handle_deep_link,

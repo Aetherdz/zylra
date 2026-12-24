@@ -1,7 +1,7 @@
 use std::collections::{HashSet, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -427,17 +427,17 @@ pub fn disk_usage(path: String) -> Result<DiskUsage, String> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_queue(state: State<'_, AppState>) -> Result<Vec<DownloadItem>, String> {
     state.db.list_queue()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_history(state: State<'_, AppState>) -> Result<Vec<HistoryItem>, String> {
     state.db.list_history()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn search_history(
     state: State<'_, AppState>,
     query: String,
@@ -445,9 +445,16 @@ pub fn search_history(
     state.db.search_history(&query)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_telemetry(state: State<'_, AppState>) -> Result<Telemetry, String> {
     state.db.telemetry()
+}
+
+/// Tracks whether the page is hidden so the progress timer sends nothing to
+/// an invisible WebView and emits one full snapshot when it becomes visible.
+#[tauri::command]
+pub fn set_window_hidden(state: State<'_, AppState>, hidden: bool) {
+    state.progress.set_hidden(hidden);
 }
 
 #[tauri::command]
@@ -1778,6 +1785,9 @@ pub fn start_scheduler(app: AppHandle, state: AppState) {
                 emit_queue(&app);
                 tauri::async_runtime::spawn(async move {
                     let result = run_download_task(&app, &state, id).await;
+                    // Pause, completion and failure paths flush and forget the
+                    // item themselves; this covers early task errors as well.
+                    state.progress.finish(&state.db, id);
                     if let Err(error) = result {
                         if let Ok(Some(row)) = state.db.get_queue_row(id) {
                             if row.status == "queued" || row.status == "downloading" {
@@ -2098,56 +2108,11 @@ async fn run_idm(
         warn: Some(warn),
     };
 
-    let db = state.db.clone();
-    let app_for_progress = app.clone();
-    let last_save = Arc::new(AtomicU64::new(0));
-    let last_segments = Arc::new(Mutex::new(Vec::<(u32, u64)>::new()));
+    let hub = state.progress.clone();
     let progress = move |progress: idm_engine::IdmProgress| {
-        let _ = db.update_idm_progress(
-            id,
-            progress.downloaded_bytes,
-            progress.total_bytes,
-            progress.speed_bps,
-            progress.connections_active,
-        );
-        let _ = app_for_progress.emit(
-            "download-progress",
-            idm_engine::telemetry_for(id, &progress),
-        );
-        let records: Vec<SegmentRecord> = progress
-            .segments
-            .iter()
-            .map(|segment| SegmentRecord {
-                index: segment.index,
-                start: segment.start,
-                end: segment.end,
-                downloaded: segment.downloaded,
-            })
-            .collect();
-        let signature: Vec<(u32, u64)> = records
-            .iter()
-            .map(|record| (record.index, record.downloaded))
-            .collect();
-        let now = crate::db::now_secs() as u64;
-        let last_time = last_save.load(Ordering::Relaxed);
-        let final_event = progress.connections_active == 0 || progress.speed_bps == 0;
-        let should_save = {
-            let mut last = last_segments.lock().unwrap();
-            if *last == signature {
-                false
-            } else if now > last_time || final_event {
-                *last = signature;
-                last_save.store(now.max(last_time), Ordering::Relaxed);
-                true
-            } else {
-                false
-            }
-        };
-        // Offsets in progress events are durable checkpoints from the engine,
-        // so saving them here never records bytes that are not synced.
-        if should_save {
-            let _ = db.replace_segments(id, &records);
-        }
+        // Offsets in engine callbacks are durable checkpoints; the hub batches
+        // both the UI event and the SQLite upsert.
+        hub.record_idm(id, &progress);
     };
 
     let outcome = idm_engine::download(request, progress).await;
@@ -2164,6 +2129,7 @@ async fn run_idm(
             resumed,
         }) => {
             cleanup_partial_files(&dest);
+            state.progress.finish(&state.db, id);
             if let Some(digest) = sha256 {
                 let _ = state.db.set_verified_sha256(id, &digest);
             }
@@ -2183,6 +2149,7 @@ async fn run_idm(
             Ok(())
         }
         Ok(IdmOutcome::Paused { segments }) => {
+            state.progress.finish(&state.db, id);
             let _ = state.db.update_segments(id, &segments);
             if let Ok(Some(current)) = state.db.get_queue_row(id) {
                 if current.status == "downloading" {
@@ -2193,6 +2160,7 @@ async fn run_idm(
             Ok(())
         }
         Err(error) => {
+            state.progress.finish(&state.db, id);
             if let Ok(Some(current)) = state.db.get_queue_row(id) {
                 if current.status == "paused" {
                     return Ok(());
@@ -2378,24 +2346,31 @@ fn run_ytdlp_with_cache(
     }
 
     let db = state.db.clone();
+    let hub_for_stdout = state.progress.clone();
     let app_for_stdout = app.clone();
+    let ytdlp_connections = row.connections;
     let saw_final = Arc::new(AtomicBool::new(false));
     let saw_final_writer = saw_final.clone();
     let saw_postprocess = Arc::new(AtomicBool::new(false));
     let saw_postprocess_writer = saw_postprocess.clone();
     let stdout_thread = thread::spawn(move || {
         let reader = BufReader::new(stdout);
-        let mut last_emit = Instant::now() - Duration::from_secs(1);
         let mut aggregator = ytdlp::ProgressAggregator::new();
         for line in reader.lines().map_while(Result::ok) {
             if let Some(metadata) = ytdlp::parse_metadata_line(&line) {
-                let _ = db.update_metadata_extended(
-                    id,
-                    &metadata.extractor,
-                    &metadata.id,
-                    &metadata.title,
-                    &metadata.thumbnail,
-                );
+                if db
+                    .update_metadata_extended(
+                        id,
+                        &metadata.extractor,
+                        &metadata.id,
+                        &metadata.title,
+                        &metadata.thumbnail,
+                    )
+                    .is_ok()
+                {
+                    // Title/thumbnail changes are structural queue updates.
+                    let _ = app_for_stdout.emit("queue-changed", ());
+                }
                 continue;
             }
             if let Some(plan) = ytdlp::parse_plan_line(&line) {
@@ -2404,7 +2379,9 @@ fn run_ytdlp_with_cache(
             }
             if let Some(path) = ytdlp::parse_file_line(&line) {
                 saw_final_writer.store(true, Ordering::Relaxed);
-                let _ = db.set_file_path(id, &path);
+                if db.set_file_path(id, &path).is_ok() {
+                    let _ = app_for_stdout.emit("queue-changed", ());
+                }
                 continue;
             }
             if let Some(path) = ytdlp::parse_postprocess_file_line(&line) {
@@ -2412,24 +2389,24 @@ fn run_ytdlp_with_cache(
                 // when a later step (cover embedding) aborts the process; it is
                 // only reported complete after salvage verifies the bytes.
                 saw_postprocess_writer.store(true, Ordering::Relaxed);
-                let _ = db.set_file_path(id, &path);
+                if db.set_file_path(id, &path).is_ok() {
+                    let _ = app_for_stdout.emit("queue-changed", ());
+                }
                 continue;
             }
             if let Some(path) = ytdlp::parse_destination_line(&line) {
-                let _ = db.set_file_path(id, &path);
+                if db.set_file_path(id, &path).is_ok() {
+                    let _ = app_for_stdout.emit("queue-changed", ());
+                }
                 continue;
             }
             if let Some(progress) =
                 ytdlp::parse_progress_marker(&line).or_else(|| ytdlp::parse_progress_line(&line))
             {
                 let progress = aggregator.push(progress);
-                let _ = db.update_progress(id, &progress);
-                // Each event makes the UI refetch the whole queue and
-                // telemetry; once per second is plenty for a progress bar.
-                if last_emit.elapsed() >= Duration::from_millis(1000) {
-                    let _ = app_for_stdout.emit("queue-changed", ());
-                    last_emit = Instant::now();
-                }
+                // Progress goes through the hub: no per-line SQLite write and
+                // no queue-changed event that would refetch the whole list.
+                hub_for_stdout.record_ytdlp(id, &progress, ytdlp_connections);
             }
         }
     });
@@ -2470,6 +2447,7 @@ fn run_ytdlp_with_cache(
     if let Ok(mut children) = state.children.lock() {
         children.remove(&id);
     }
+    state.progress.finish(&state.db, id);
 
     let current = match state.db.get_queue_row(id)? {
         Some(current) => current,

@@ -101,6 +101,10 @@ and [`policy/README.md`](policy/README.md).
 - **Crash-safe.** Offsets are committed only after the bytes are flushed and synced, checked
   every two seconds. Resume validates `Content-Range` and the file validator, restarts from zero
   when the remote file changed, and compares the tail when no validator was sent.
+- **Batched progress.** Engines feed one shared progress hub; a single 500 ms timer emits one
+  `progress-batch` of changed items and parks completely when nothing is downloading. Progress
+  is flushed to SQLite every two seconds in one transaction, and the queue reloads only on
+  structural changes. Acceptance: [`docs/perf/phase1-progress.md`](docs/perf/phase1-progress.md).
 - **Rust + Tauri.** A Rust engine (tokio, rustls), a React 19 interface in a Tauri 2 shell with
   the system webview. Memory measurements and methodology: [`docs/perf/memory-baseline.md`](docs/perf/memory-baseline.md).
 

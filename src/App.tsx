@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   isTauri,
-  listenDownloadProgress,
+  listenProgressBatch,
   listenDownloadWarning,
   listenArchiveChanged,
   listenArchiveProgress,
@@ -615,13 +615,20 @@ export default function App() {
       if (disposed) fn();
       else unlistenHistory = fn;
     });
-    void listenDownloadProgress((payload) => {
-      setProgress((current) => ({ ...current, [payload.id]: payload }));
+    void listenProgressBatch((batch) => {
+      if (batch.length === 0) return;
+      setProgress((current) => {
+        const next = { ...current };
+        for (const item of batch) next[item.id] = item;
+        return next;
+      });
       setTelemetry((current) => {
         if (!current) return current;
+        const byId = new Map(batch.map((item) => [item.id, item]));
         let found = false;
         const items = current.items.map((item) => {
-          if (item.id !== payload.id) return item;
+          const payload = byId.get(item.id);
+          if (!payload) return item;
           found = true;
           return {
             ...item,
@@ -641,11 +648,12 @@ export default function App() {
         };
       });
       setSparklines((current) => {
-        const series = current[payload.id] ?? [];
-        return {
-          ...current,
-          [payload.id]: [...series.slice(-59), payload.speedBps],
-        };
+        const next = { ...current };
+        for (const payload of batch) {
+          const series = next[payload.id] ?? [];
+          next[payload.id] = [...series.slice(-59), payload.speedBps];
+        }
+        return next;
       });
     }).then((fn) => {
       if (disposed) fn();
@@ -719,23 +727,34 @@ export default function App() {
     };
   }, [refreshQueue, refreshHistory, refreshTelemetry, refreshArchives, language, notify]);
 
-  // Fallback poll keeps totals and speeds fresh even if an event is missed.
-  // Depend on the boolean, not the queue array, so the interval is not torn
-  // down and re-armed on every queue refresh.
-  const hasActiveQueue = queue.some(
-    (item) =>
-      item.status === "downloading" || item.status === "queued" || item.status === "expanding",
-  );
+  // No periodic polling: progress arrives in batched events and the queue is
+  // structural-only. Resync once when the window becomes visible or focused,
+  // and tell Rust when the page is hidden so it stops sending progress events.
   useEffect(() => {
     if (!isTauri) return;
-    const timer = window.setInterval(() => {
-      if (hasActiveQueue || tab === "downloads") {
-        void refreshQueue();
-        void refreshTelemetry();
-      }
-    }, hasActiveQueue ? 1200 : 4000);
-    return () => window.clearInterval(timer);
-  }, [hasActiveQueue, tab, refreshQueue, refreshTelemetry]);
+    const syncHidden = () => {
+      void api.setWindowHidden(document.hidden).catch(() => undefined);
+    };
+    const resync = () => {
+      void refreshQueue();
+      void refreshTelemetry();
+      if (tabRef.current === "history") void refreshHistory();
+    };
+    const onVisibilityChange = () => {
+      syncHidden();
+      if (!document.hidden) resync();
+    };
+    const onFocus = () => {
+      if (!document.hidden) resync();
+    };
+    syncHidden();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [refreshQueue, refreshHistory, refreshTelemetry]);
 
   useEffect(() => {
     document.documentElement.lang = language;

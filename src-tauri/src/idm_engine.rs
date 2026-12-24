@@ -22,7 +22,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, Mutex, Notify, OwnedSemaphorePermit, Semaphore};
 
 use crate::errors;
-use crate::models::{DownloadTelemetry, SegmentRecord, SegmentTelemetry};
+use crate::models::{SegmentRecord, SegmentTelemetry};
 use crate::util::sha256_file;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2955,17 +2955,6 @@ where
             sha256: sha,
             resumed: initial_downloaded > 0,
         });
-    }
-}
-
-pub fn telemetry_for(id: i64, progress: &IdmProgress) -> DownloadTelemetry {
-    DownloadTelemetry {
-        id,
-        downloaded_bytes: progress.downloaded_bytes,
-        total_bytes: progress.total_bytes,
-        speed_bps: progress.speed_bps,
-        connections_active: progress.connections_active,
-        segments: progress.segments.clone(),
     }
 }
 

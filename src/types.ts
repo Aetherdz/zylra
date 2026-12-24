@@ -449,17 +449,16 @@ export interface SegmentRecord {
   downloaded: number;
 }
 
-export interface SegmentTelemetry extends SegmentRecord {
-  active: boolean;
-}
-
 export interface DownloadTelemetry {
   id: number;
   downloadedBytes: number;
   totalBytes: number;
+  percent: number;
   speedBps: number;
+  eta: string;
   connectionsActive: number;
-  segments: SegmentTelemetry[];
+  fragmentIndex: number | null;
+  fragmentCount: number | null;
 }
 
 export interface TelemetryItem {

@@ -54,6 +54,29 @@ export function thumbnailSource(value: string): string {
   return isTauri ? convertFileSrc(trimmed) : trimmed;
 }
 
+type DevProbeWindow = Window & {
+  __zylraIpcCalls?: number;
+  __zylraResetIpcCalls?: () => void;
+  __zylraProgressBatches?: number;
+  __zylraProgressItems?: number;
+  __zylraProgressFirstAt?: number;
+  __zylraProgressLastAt?: number;
+  __zylraProgressMinGapMs?: number;
+  __zylraProgressWindow?: number[];
+  __zylraProgressMaxPerSecond?: number;
+  __zylraProgressTimes?: number[];
+};
+
+/** Dev-only acceptance probe: mirrors counters to localStorage so an external
+ * harness can read them from the WebView profile without touching the app. */
+function persistDevProbe(name: string, value: string | number): void {
+  try {
+    window.localStorage.setItem(name, String(value));
+  } catch {
+    // Storage can be unavailable in private or restricted profiles.
+  }
+}
+
 async function call<T>(
   command: string,
   args?: Record<string, unknown>,
@@ -61,11 +84,57 @@ async function call<T>(
   if (!isTauri) {
     throw new Error("backend-unavailable");
   }
+  if (import.meta.env.DEV) {
+    const scope = window as DevProbeWindow;
+    const calls = (scope.__zylraIpcCalls ?? 0) + 1;
+    scope.__zylraIpcCalls = calls;
+    persistDevProbe("zylra.dev.ipcCalls", calls);
+    scope.__zylraResetIpcCalls = () => {
+      scope.__zylraIpcCalls = 0;
+      persistDevProbe("zylra.dev.ipcCalls", 0);
+    };
+  }
   return invoke<T>(command, args);
+}
+
+function recordProgressBatch(event: { payload: DownloadTelemetry[] }): void {
+  if (!import.meta.env.DEV) return;
+  const scope = window as DevProbeWindow;
+  const now = Date.now();
+  const batches = (scope.__zylraProgressBatches ?? 0) + 1;
+  scope.__zylraProgressBatches = batches;
+  scope.__zylraProgressItems =
+    (scope.__zylraProgressItems ?? 0) + event.payload.length;
+  if (scope.__zylraProgressLastAt !== undefined) {
+    const gap = now - scope.__zylraProgressLastAt;
+    if (scope.__zylraProgressMinGapMs === undefined || gap < scope.__zylraProgressMinGapMs) {
+      scope.__zylraProgressMinGapMs = gap;
+      persistDevProbe("zylra.dev.progressMinGapMs", gap);
+    }
+  } else {
+    scope.__zylraProgressFirstAt = now;
+    persistDevProbe("zylra.dev.progressFirstAt", now);
+  }
+  scope.__zylraProgressLastAt = now;
+  const times = [...(scope.__zylraProgressTimes ?? []), now].slice(-300);
+  scope.__zylraProgressTimes = times;
+  persistDevProbe("zylra.dev.progressTimes", JSON.stringify(times));
+  const recent = (scope.__zylraProgressWindow ?? []).filter((at) => now - at < 1000);
+  recent.push(now);
+  scope.__zylraProgressWindow = recent;
+  if (recent.length > (scope.__zylraProgressMaxPerSecond ?? 0)) {
+    scope.__zylraProgressMaxPerSecond = recent.length;
+    persistDevProbe("zylra.dev.progressMaxPerSecond", recent.length);
+  }
+  persistDevProbe("zylra.dev.progressBatches", batches);
+  persistDevProbe("zylra.dev.progressItems", scope.__zylraProgressItems);
+  persistDevProbe("zylra.dev.progressLastAt", now);
 }
 
 export const api = {
   getSettings: () => call<Settings>("get_settings"),
+  setWindowHidden: (hidden: boolean) =>
+    call<void>("set_window_hidden", { hidden }),
   saveSettings: (settings: Settings) =>
     call<Settings>("save_settings", { settings }),
   runtimeInfo: () => call<RuntimeInfo>("runtime_info"),
@@ -147,13 +216,14 @@ export async function listenHistoryChanged(
   return listen("history-changed", () => handler());
 }
 
-export async function listenDownloadProgress(
-  handler: (payload: DownloadTelemetry) => void,
+export async function listenProgressBatch(
+  handler: (payload: DownloadTelemetry[]) => void,
 ): Promise<UnlistenFn> {
   if (!isTauri) return () => undefined;
-  return listen<DownloadTelemetry>("download-progress", (event) =>
-    handler(event.payload),
-  );
+  return listen<DownloadTelemetry[]>("progress-batch", (event) => {
+    recordProgressBatch(event);
+    handler(event.payload);
+  });
 }
 
 export async function listenArchiveProgress(
