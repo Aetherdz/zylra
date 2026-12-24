@@ -13,17 +13,66 @@ Knobs:
   --reset-prob P        probability of closing a response midway (0..1)
   --ranges on|off|ignore
   --port N
+  --status-prob P       probability of answering a data request with --status-code
+  --status-code N       429 or 503 for injected failures (default 429)
+  --retry-after S       Retry-After header value for injected failures (default 1)
+  --fail-first N        first N data requests get the injected failure; later ones succeed
+  --max-conns N         cap concurrent active data connections (0 = unlimited).
+                        Excess data connections are closed immediately before any
+                        response and counted as rejected_connections. /__stats is
+                        always exempt so tests can poll counters at the cap.
+  --etag VALUE          ETag value (default bench-etag, emitted quoted)
+  --no-etag             omit the ETag header
+  --last-modified VALUE optional Last-Modified header
+  --big2 PATH           alternate big blob served after --switch-after-requests
+  --switch-after-requests N  switch /big and /half to --big2 after N data requests
+  --bad-content-range MODE   corrupt 206 Content-Range: wrong-start, wrong-end,
+                             wrong-total, missing
+  --stall-after-bytes N send N body bytes then stall (see --stall-sec)
+  --stall-sec S         how long a stalled response waits before closing (default 120)
 """
 import argparse
 import json
 import os
 import random
+import select
 import socket
 import threading
 import time
+from datetime import timedelta, timezone
+from email.utils import format_datetime, parsedate_to_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SMALL_SIZE = 256 * 1024
+
+
+def normalize_etag(value: str) -> str:
+    value = value.strip()
+    if value.startswith('W/"') and value.endswith('"'):
+        return value
+    if value.startswith('"') and value.endswith('"') and len(value) >= 2:
+        return value
+    return '"' + value + '"'
+
+
+def variant_etag(value: str) -> str:
+    if value.endswith('"'):
+        return value[:-1] + '-v2"'
+    return value + "-v2"
+
+
+def bump_last_modified(value: str) -> str:
+    if not value:
+        return value
+    try:
+        parsed = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return value
+    if parsed is None:
+        return value
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return format_datetime(parsed + timedelta(seconds=1), usegmt=True)
 
 
 class Tokens:
@@ -61,10 +110,31 @@ class State:
         self.range_requests = 0
         self.bytes_sent = 0
         self.resets = 0
+        self.failures = 0
+        self.rejected_connections = 0
+        self.active_conns = 0
+        self.switches = 0
+        self.stalls = 0
         self.tokens = Tokens(args.total_cap)
         self.big_fd = os.open(args.big, os.O_RDONLY)
         self.small_fd = os.open(args.small, os.O_RDONLY)
         self.big_size = os.fstat(self.big_fd).st_size
+        self.big2_fd = None
+        if args.big2:
+            self.big2_fd = os.open(args.big2, os.O_RDONLY)
+            big2_size = os.fstat(self.big2_fd).st_size
+            if big2_size != self.big_size:
+                raise SystemExit(
+                    "error: --big2 size (%d) does not match --big size (%d)"
+                    % (big2_size, self.big_size)
+                )
+        self.etag = None if args.no_etag else normalize_etag(args.etag)
+        self.etag_v2 = variant_etag(self.etag) if self.etag else None
+        self.last_modified = args.last_modified or None
+        self.last_modified_v2 = (
+            bump_last_modified(self.last_modified) if self.last_modified else None
+        )
+        self.switched = False
 
 
 def parse_range(header, total):
@@ -102,7 +172,19 @@ def make_handler(state: State):
         def setup(self):
             self.conn_bytes = 0
             self.conn_started = time.monotonic()
+            self.conn_active = False
             super().setup()
+
+        def finish(self):
+            try:
+                super().finish()
+            except (OSError, ValueError):
+                pass
+            finally:
+                if getattr(self, "conn_active", False):
+                    with state.lock:
+                        state.active_conns -= 1
+                    self.conn_active = False
 
         def log_message(self, *args_):
             return
@@ -116,6 +198,42 @@ def make_handler(state: State):
                     time.sleep(due - now)
             state.tokens.consume(sent)
 
+        def _stall(self, duration: float):
+            deadline = time.monotonic() + max(0.0, duration)
+            while True:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    break
+                try:
+                    ready, _, _ = select.select(
+                        [self.connection], [], [], min(0.05, left)
+                    )
+                except (OSError, ValueError):
+                    break
+                if ready:
+                    try:
+                        peek = self.connection.recv(1, socket.MSG_PEEK)
+                    except OSError:
+                        break
+                    if peek == b"":
+                        break
+            self.close_connection = True
+            try:
+                self.connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+        def _drop_connection(self):
+            self.close_connection = True
+            try:
+                self.connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            try:
+                self.connection.close()
+            except OSError:
+                pass
+
         def do_GET(self):
             self.handle_request(head=False)
 
@@ -124,15 +242,21 @@ def make_handler(state: State):
 
         def handle_request(self, head: bool):
             if self.path == "/__stats":
-                body = json.dumps(
-                    {
-                        "connections": state.connections,
-                        "requests": state.requests,
-                        "range_requests": state.range_requests,
-                        "bytes_sent": state.bytes_sent,
-                        "resets": state.resets,
-                    }
-                ).encode()
+                with state.lock:
+                    body = json.dumps(
+                        {
+                            "connections": state.connections,
+                            "requests": state.requests,
+                            "range_requests": state.range_requests,
+                            "bytes_sent": state.bytes_sent,
+                            "resets": state.resets,
+                            "failures": state.failures,
+                            "rejected_connections": state.rejected_connections,
+                            "active_connections": state.active_conns,
+                            "switches": state.switches,
+                            "stalls": state.stalls,
+                        }
+                    ).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
@@ -140,29 +264,77 @@ def make_handler(state: State):
                 self.wfile.write(body)
                 return
 
-            if not self.counted:
-                self.counted = True
+            # Cap concurrent data connections. /__stats was handled above and
+            # stays reachable even when the cap is full.
+            if args.max_conns > 0 and not self.conn_active:
+                reject = False
                 with state.lock:
-                    state.connections += 1
+                    if state.active_conns >= args.max_conns:
+                        state.rejected_connections += 1
+                        reject = True
+                    else:
+                        state.active_conns += 1
+                        self.conn_active = True
+                if reject:
+                    self._drop_connection()
+                    return
+
             with state.lock:
+                if not self.counted:
+                    self.counted = True
+                    state.connections += 1
                 state.requests += 1
+                request_number = state.requests
+                if (
+                    state.big2_fd is not None
+                    and not state.switched
+                    and args.switch_after_requests > 0
+                    and request_number > args.switch_after_requests
+                ):
+                    state.switched = True
+                    state.switches += 1
+                switched = state.switched
+                inject = False
+                if args.fail_first > 0 and request_number <= args.fail_first:
+                    inject = True
+                elif args.status_prob > 0 and random.random() < args.status_prob:
+                    inject = True
+                if inject:
+                    state.failures += 1
 
             if args.latency_ms > 0:
                 time.sleep(args.latency_ms / 1000.0)
 
+            if inject:
+                self.send_response(args.status_code)
+                self.send_header("Retry-After", str(args.retry_after))
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+
             path = self.path.split("?", 1)[0]
+            uses_big = True
             # The `.bin` aliases give the blobs a direct-download file
             # extension so apps that route by extension (Zylra) pick their
             # direct-download engine instead of yt-dlp.
             if path in ("/big", "/big.bin"):
-                fd = state.big_fd
+                fd = (
+                    state.big2_fd
+                    if switched and state.big2_fd is not None
+                    else state.big_fd
+                )
                 total = state.big_size
                 offset_base = 0
             elif path in ("/half", "/half.bin"):
-                fd = state.big_fd
+                fd = (
+                    state.big2_fd
+                    if switched and state.big2_fd is not None
+                    else state.big_fd
+                )
                 total = state.big_size // 2
                 offset_base = 0
             elif path.startswith("/small/"):
+                uses_big = False
                 try:
                     index = int(path.rsplit("/", 1)[1].removesuffix(".bin"))
                 except ValueError:
@@ -175,11 +347,33 @@ def make_handler(state: State):
                 self.send_error(404)
                 return
 
+            current_etag = (
+                state.etag_v2 if switched and uses_big else state.etag
+            )
+            current_lm = (
+                state.last_modified_v2
+                if switched and uses_big
+                else state.last_modified
+            )
+
             range_header = self.headers.get("Range")
             parsed = parse_range(range_header, total) if range_header else None
             if range_header:
                 with state.lock:
                     state.range_requests += 1
+
+            if_range = self.headers.get("If-Range")
+            if if_range is not None:
+                if_range = if_range.strip()
+                if current_etag is not None:
+                    if_range_ok = if_range == current_etag
+                elif current_lm is not None:
+                    if_range_ok = if_range == current_lm
+                else:
+                    if_range_ok = False
+                if not if_range_ok:
+                    # Validator changed/does not match: ignore Range, full 200.
+                    parsed = None
 
             if parsed == "unsatisfiable":
                 self.send_response(416)
@@ -204,9 +398,32 @@ def make_handler(state: State):
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Length", str(length))
             self.send_header("Accept-Ranges", "bytes" if args.ranges != "off" else "none")
-            self.send_header("ETag", '"bench-etag"')
+            if current_etag is not None:
+                self.send_header("ETag", current_etag)
+            if current_lm is not None:
+                self.send_header("Last-Modified", current_lm)
             if status == 206:
-                self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, total))
+                if args.bad_content_range == "missing":
+                    pass
+                elif args.bad_content_range:
+                    cr_start, cr_end, cr_total = start, end, total
+                    if args.bad_content_range == "wrong-start":
+                        cr_start += 1
+                    elif args.bad_content_range == "wrong-end":
+                        if cr_end + 1 < total:
+                            cr_end += 1
+                        else:
+                            cr_end = max(0, cr_end - 1)
+                    elif args.bad_content_range == "wrong-total":
+                        cr_total += 1
+                    self.send_header(
+                        "Content-Range",
+                        "bytes %d-%d/%d" % (cr_start, cr_end, cr_total),
+                    )
+                else:
+                    self.send_header(
+                        "Content-Range", "bytes %d-%d/%d" % (start, end, total)
+                    )
             self.end_headers()
 
             if head:
@@ -222,8 +439,28 @@ def make_handler(state: State):
             remaining = length
             position = offset_base + start
             chunk_size = 64 * 1024
+            stall_at = args.stall_after_bytes if args.stall_after_bytes >= 0 else None
+            sent_body = 0
+            if stall_at == 0:
+                with state.lock:
+                    state.stalls += 1
+                try:
+                    self.wfile.flush()
+                except OSError:
+                    pass
+                self._stall(args.stall_sec)
+                return
             try:
                 while remaining > 0:
+                    if stall_at is not None and sent_body >= stall_at:
+                        with state.lock:
+                            state.stalls += 1
+                        try:
+                            self.wfile.flush()
+                        except OSError:
+                            pass
+                        self._stall(args.stall_sec)
+                        return
                     if cut_at is not None and length - remaining >= cut_at:
                         # Abrupt close: the client sees a short body.
                         self.close_connection = True
@@ -235,12 +472,15 @@ def make_handler(state: State):
                     take = min(chunk_size, remaining)
                     if cut_at is not None:
                         take = min(take, max(1, cut_at - (length - remaining)))
+                    if stall_at is not None and sent_body < stall_at:
+                        take = min(take, stall_at - sent_body)
                     data = os.pread(fd, take, position)
                     if not data:
                         break
                     self.wfile.write(data)
                     position += len(data)
                     remaining -= len(data)
+                    sent_body += len(data)
                     with state.lock:
                         state.bytes_sent += len(data)
                     self._pace(len(data))
@@ -281,7 +521,26 @@ def main():
     parser.add_argument("--reset-prob", type=float, default=0.0)
     parser.add_argument("--ranges", choices=["on", "off", "ignore"], default="on")
     parser.add_argument("--info-file", default="")
+    parser.add_argument("--status-prob", type=float, default=0.0)
+    parser.add_argument("--status-code", type=int, choices=[429, 503], default=429)
+    parser.add_argument("--retry-after", type=int, default=1)
+    parser.add_argument("--fail-first", type=int, default=0)
+    parser.add_argument("--max-conns", type=int, default=0)
+    parser.add_argument("--etag", default="bench-etag")
+    parser.add_argument("--no-etag", action="store_true")
+    parser.add_argument("--last-modified", default="")
+    parser.add_argument("--big2", default="")
+    parser.add_argument("--switch-after-requests", type=int, default=0)
+    parser.add_argument(
+        "--bad-content-range",
+        choices=["wrong-start", "wrong-end", "wrong-total", "missing"],
+        default=None,
+    )
+    parser.add_argument("--stall-after-bytes", type=int, default=-1)
+    parser.add_argument("--stall-sec", type=float, default=120.0)
     args = parser.parse_args()
+    if bool(args.big2) != (args.switch_after_requests > 0):
+        parser.error("--big2 and --switch-after-requests must be used together")
     random.seed(1234)
 
     state = State(args)
