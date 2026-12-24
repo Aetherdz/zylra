@@ -32,7 +32,9 @@ import {
   LANGUAGES,
   LANGUAGE_NATIVE,
   LANGUAGE_SHORT,
+  dictionaries,
   directionFor,
+  loadDictionary,
   makeT,
   parseLanguage,
   type TFunction,
@@ -485,6 +487,7 @@ export { Icon };
 export default function App() {
   const [tab, setTab] = useState<Tab>("downloads");
   const [language, setLanguage] = useState<Language>(storedLanguage);
+  const [localeTick, setLocaleTick] = useState(0);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [queue, setQueue] = useState<DownloadItem[]>([]);
   const [history, setHistory] = useState<HistoryItem[]>([]);
@@ -518,7 +521,19 @@ export default function App() {
   const [queueFilter, setQueueFilter] = useState<QueueFilter>("all");
   const [speedSeed, setSpeedSeed] = useState<number[] | null>(null);
 
-  const t = useMemo(() => makeT(language), [language]);
+  const t = useMemo(() => makeT(language), [language, localeTick]);
+  useEffect(() => {
+    if (dictionaries[language]) return;
+    let cancelled = false;
+    void loadDictionary(language)
+      .then(() => {
+        if (!cancelled) setLocaleTick((tick) => tick + 1);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [language]);
   useEffect(() => {
     bumpDevCounter("renders.app");
   });

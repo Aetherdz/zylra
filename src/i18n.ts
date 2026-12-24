@@ -1,8 +1,4 @@
 import type { Language } from "./types";
-import { ru } from "./locales/ru.ts";
-import { zhCN } from "./locales/zh-CN.ts";
-import { fr } from "./locales/fr.ts";
-import { hi } from "./locales/hi.ts";
 
 export const en = {
   appName: "Zylra",
@@ -1427,14 +1423,34 @@ export function parseLanguage(value: string | null | undefined): Language {
   return "en";
 }
 
-export const dictionaries: Record<Language, Record<TranslationKey, string>> = {
+export const dictionaries: Partial<Record<Language, Record<TranslationKey, string>>> = {
   en,
   ar,
-  ru,
-  "zh-CN": zhCN,
-  fr,
-  hi,
 };
+
+type LocaleLoader = () => Promise<Record<TranslationKey, string>>;
+
+const lazyDictionaries: Partial<Record<Language, LocaleLoader>> = {
+  ru: () => import("./locales/ru.ts").then((module) => module.ru),
+  "zh-CN": () => import("./locales/zh-CN.ts").then((module) => module.zhCN),
+  fr: () => import("./locales/fr.ts").then((module) => module.fr),
+  hi: () => import("./locales/hi.ts").then((module) => module.hi),
+};
+
+/** Loads a language dictionary on first use. English and Arabic ship in the
+    main bundle as the fallback pair and the initial RTL language; every other
+    dictionary is a separate chunk fetched only when that language is active. */
+export async function loadDictionary(
+  language: Language,
+): Promise<Record<TranslationKey, string>> {
+  const cached = dictionaries[language];
+  if (cached) return cached;
+  const loader = lazyDictionaries[language];
+  if (!loader) return en;
+  const dictionary = await loader();
+  dictionaries[language] = dictionary;
+  return dictionary;
+}
 
 export type TFunction = (
   key: TranslationKey,
@@ -1442,9 +1458,9 @@ export type TFunction = (
 ) => string;
 
 export function makeT(language: Language): TFunction {
-  const dict = dictionaries[language];
   return (key, vars) => {
     // Locale fallback: active language -> English -> the key itself (Imp 10).
+    const dict = dictionaries[language] ?? en;
     let text: string = (dict as Record<string, string>)[key]
       ?? (en as Record<string, string>)[key]
       ?? key;
