@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
 use crate::db::{Db, ProgressWrite};
 use crate::idm_engine::IdmProgress;
@@ -31,6 +32,44 @@ pub fn batch_interval(focused: bool) -> Duration {
 /// immediately before the status changes.
 pub const DB_FLUSH_INTERVAL: Duration = Duration::from_secs(2);
 
+enum WriterMsg {
+    Batch(Vec<ProgressWrite>),
+    Finalize(Vec<ProgressWrite>, SyncSender<()>),
+}
+
+/// Dedicated writer thread so SQLite progress flushes never run on a Tokio
+/// worker or the UI timer task. Messages are handled in FIFO order, which
+/// keeps a final pause/complete/error flush after any queued periodic batch.
+struct ProgressWriter {
+    tx: SyncSender<WriterMsg>,
+}
+
+impl ProgressWriter {
+    fn start(db: Arc<Db>) -> std::io::Result<Self> {
+        let (tx, rx) = sync_channel::<WriterMsg>(4);
+        std::thread::Builder::new()
+            .name("zylra-progress-writer".to_string())
+            .spawn(move || {
+                while let Ok(message) = rx.recv() {
+                    match message {
+                        WriterMsg::Batch(writes) => {
+                            if let Err(error) = db.write_progress_batch(&writes) {
+                                eprintln!("could not persist download progress batch: {error}");
+                            }
+                        }
+                        WriterMsg::Finalize(writes, ack) => {
+                            if let Err(error) = db.write_progress_batch(&writes) {
+                                eprintln!("could not persist final progress: {error}");
+                            }
+                            let _ = ack.send(());
+                        }
+                    }
+                }
+            })?;
+        Ok(Self { tx })
+    }
+}
+
 /// Keeps the latest progress for each active download and coalesces engine
 /// callbacks into one batch event on a fixed schedule.
 ///
@@ -44,6 +83,9 @@ pub struct ProgressHub {
     /// progress after a final pause/complete/error flush for the same item.
     write_lock: Mutex<()>,
     last_db_flush: Mutex<Instant>,
+    /// Writer thread attached to the app state. Unit tests that do not attach
+    /// one fall back to writing synchronously from `tick`/`finish`.
+    writer: OnceLock<ProgressWriter>,
     /// Hidden state reported by the page through `visibilitychange`. Tauri
     /// reports minimisation separately from the window itself; on Wayland the
     /// minimise event may never arrive, so the page signal remains the
@@ -111,9 +153,24 @@ impl ProgressHub {
             entries: Mutex::new(BTreeMap::new()),
             write_lock: Mutex::new(()),
             last_db_flush: Mutex::new(Instant::now()),
+            writer: OnceLock::new(),
             hidden: AtomicBool::new(false),
             suppressed: AtomicBool::new(false),
             active: tokio::sync::Notify::new(),
+        }
+    }
+
+    /// Starts the dedicated progress writer thread. Called once from
+    /// `AppState::new`; a second call is a no-op.
+    pub fn attach_writer(&self, db: Arc<Db>) {
+        if self.writer.get().is_some() {
+            return;
+        }
+        match ProgressWriter::start(db) {
+            Ok(writer) => {
+                let _ = self.writer.set(writer);
+            }
+            Err(error) => eprintln!("could not start progress writer thread: {error}"),
         }
     }
 
@@ -253,17 +310,42 @@ impl ProgressHub {
     }
 
     /// Flushes one item's final state and forgets it. Used on pause,
-    /// completion and failure before the queue status changes.
+    /// completion, failure and removal before the queue status changes.
     pub fn finish(&self, db: &Db, id: i64) {
         let _write_guard = self
             .write_lock
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
         let entry = self.lock_entries().remove(&id);
-        if let Some(entry) = entry {
-            if let Err(error) = db.write_progress_batch(&[entry.write(true)]) {
-                eprintln!("could not persist final progress for download {id}: {error}");
+        let Some(entry) = entry else {
+            return;
+        };
+        if let Some(writer) = self.writer.get() {
+            let (ack_tx, ack_rx) = sync_channel(0);
+            match writer
+                .tx
+                .send(WriterMsg::Finalize(vec![entry.write(true)], ack_tx))
+            {
+                Ok(()) => {
+                    let _ = ack_rx.recv();
+                    return;
+                }
+                Err(error) => {
+                    // Writer thread stopped: persist directly so the final
+                    // progress is not lost.
+                    if let WriterMsg::Finalize(writes, _) = error.0 {
+                        if let Err(error) = db.write_progress_batch(&writes) {
+                            eprintln!(
+                                "could not persist final progress for download {id}: {error}"
+                            );
+                        }
+                    }
+                    return;
+                }
             }
+        }
+        if let Err(error) = db.write_progress_batch(&[entry.write(true)]) {
+            eprintln!("could not persist final progress for download {id}: {error}");
         }
     }
 
@@ -283,6 +365,7 @@ impl ProgressHub {
             .unwrap_or(false);
         let mut batch = None;
         let mut writes = Vec::new();
+        let mut dirty_ids = Vec::new();
         {
             let mut entries = self.lock_entries();
             if entries.is_empty() {
@@ -305,21 +388,48 @@ impl ProgressHub {
                 self.suppressed.store(true, Ordering::Release);
             }
             if flush_due {
-                for entry in entries.values_mut() {
+                for (id, entry) in entries.iter_mut() {
                     if entry.db_dirty || entry.segments_dirty {
                         writes.push(entry.write(false));
-                        entry.db_dirty = false;
-                        entry.segments_dirty = false;
+                        dirty_ids.push(*id);
                     }
                 }
             }
-        }
-        if !writes.is_empty() {
-            if let Err(error) = db.write_progress_batch(&writes) {
-                eprintln!("could not persist download progress batch: {error}");
-            }
-            if let Ok(mut last) = self.last_db_flush.lock() {
-                *last = now;
+            if !writes.is_empty() {
+                let mut direct: Option<Vec<ProgressWrite>> = None;
+                let mut accepted = false;
+                match self.writer.get() {
+                    Some(writer) => match writer.tx.try_send(WriterMsg::Batch(writes)) {
+                        Ok(()) => accepted = true,
+                        // Writer is busy: keep dirty flags and retry next tick.
+                        Err(TrySendError::Full(_)) => {}
+                        Err(TrySendError::Disconnected(WriterMsg::Batch(writes))) => {
+                            direct = Some(writes);
+                            accepted = true;
+                        }
+                        Err(TrySendError::Disconnected(_)) => {}
+                    },
+                    None => {
+                        direct = Some(writes);
+                        accepted = true;
+                    }
+                }
+                if accepted {
+                    for id in dirty_ids {
+                        if let Some(entry) = entries.get_mut(&id) {
+                            entry.db_dirty = false;
+                            entry.segments_dirty = false;
+                        }
+                    }
+                    if let Ok(mut last) = self.last_db_flush.lock() {
+                        *last = now;
+                    }
+                    if let Some(writes) = direct {
+                        if let Err(error) = db.write_progress_batch(&writes) {
+                            eprintln!("could not persist download progress batch: {error}");
+                        }
+                    }
+                }
             }
         }
         batch
@@ -382,7 +492,7 @@ pub fn start_timer(app: AppHandle, state: AppState) {
                         .unwrap_or(0);
                     eprintln!("zylra-progress-batch {now} {}", batch.len());
                 }
-                let _ = app.emit("progress-batch", &batch);
+                crate::emit::emit_main(&app, "progress-batch", &batch);
             }
         }
     });
@@ -632,6 +742,59 @@ mod tests {
         assert_eq!(row.speed_bps, 1_258_291);
         assert_eq!(row.speed, "1.2MiB/s");
         assert_eq!(row.eta, "00:42");
+    }
+
+    #[test]
+    fn periodic_flush_runs_on_writer_thread() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-progress-test").unwrap();
+        let id = db
+            .insert_queue(&queue_item("https://example.com/writer"))
+            .unwrap();
+        db.mark_downloading(id).unwrap();
+        let shared = std::sync::Arc::new(db);
+        let hub = ProgressHub::new();
+        hub.attach_writer(shared.clone());
+        hub.record_idm(id, &idm_progress(250, 1000, 512));
+        make_flush_due(&hub);
+        assert!(hub.tick(&shared, false).is_none());
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            let row = shared.get_queue_row(id).unwrap().unwrap();
+            if row.downloaded_bytes == 250 {
+                break;
+            }
+            assert!(Instant::now() < deadline, "writer thread did not flush");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(shared.load_segments(id).unwrap()[0].downloaded, 250);
+    }
+
+    #[test]
+    fn finish_waits_for_pending_periodic_batch_in_order() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-progress-test").unwrap();
+        let id = db
+            .insert_queue(&queue_item("https://example.com/order"))
+            .unwrap();
+        db.mark_downloading(id).unwrap();
+        let shared = std::sync::Arc::new(db);
+        let hub = ProgressHub::new();
+        hub.attach_writer(shared.clone());
+        hub.record_idm(id, &idm_progress(100, 1000, 10));
+        make_flush_due(&hub);
+        assert!(hub.tick(&shared, false).is_none());
+        hub.record_idm(id, &idm_progress(900, 1000, 20));
+        hub.finish(&shared, id);
+        assert_eq!(
+            shared.get_queue_row(id).unwrap().unwrap().downloaded_bytes,
+            900
+        );
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(
+            shared.get_queue_row(id).unwrap().unwrap().downloaded_bytes,
+            900
+        );
     }
 
     #[test]

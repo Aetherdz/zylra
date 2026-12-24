@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use reqwest::blocking::Client;
 use reqwest::redirect::Policy;
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 use url::{Host, Url};
 
 use crate::db::Db;
@@ -411,8 +411,8 @@ fn process_job(job: &Job) {
     };
     match updated {
         Ok(count) if count > 0 => {
-            let _ = job.app.emit("queue-changed", ());
-            let _ = job.app.emit("history-changed", ());
+            crate::emit::emit_main_empty(&job.app, "queue-changed");
+            crate::emit::emit_main_empty(&job.app, "history-changed");
         }
         _ => {
             // The owner disappeared while the image was being produced.

@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -315,7 +315,7 @@ pub fn start(app: AppHandle, state: AppState, token: Arc<String>) {
                         } else {
                             let added = insert_urls(&state, &urls);
                             if !added.is_empty() {
-                                let _ = app.emit("queue-changed", ());
+                                crate::emit::emit_main_empty(&app, "queue-changed");
                             }
                             let body = serde_json::json!({
                                 "added": added.len(),

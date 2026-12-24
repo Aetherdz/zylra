@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 use crate::models::{ArchiveJob, ArchiveOptions, ArchiveProgress, QueueRow};
 use crate::validate;
@@ -84,7 +84,8 @@ pub fn start_scheduler(app: AppHandle, state: AppState) {
                         .set_archive_job_state(job_id, "failed", "", &error, &[]);
                     if let Ok(Some(job)) = state.db.get_archive_job(job_id) {
                         mark_scope(&state, &job, "failed", "");
-                        let _ = app.emit(
+                        crate::emit::emit_main(
+                            &app,
                             "archive-progress",
                             ArchiveProgress {
                                 job_id,
@@ -96,11 +97,11 @@ pub fn start_scheduler(app: AppHandle, state: AppState) {
                                 failures: vec![error],
                             },
                         );
-                        let _ = app.emit("archive-changed", ());
+                        crate::emit::emit_main_empty(&app, "archive-changed");
                     }
                 }
                 state.archive_busy.store(false, Ordering::Relaxed);
-                let _ = app.emit("archive-changed", ());
+                crate::emit::emit_main_empty(&app, "archive-changed");
                 state.archive_notify.notify_one();
             });
         }
@@ -137,7 +138,7 @@ pub fn on_playlist_expanded(
     if rows.iter().any(|row| row.status == "expanding") || inserted == 0 {
         return Ok(());
     }
-    let _ = app.emit("archive-changed", ());
+    crate::emit::emit_main_empty(&app, "archive-changed");
     Ok(())
 }
 
@@ -194,7 +195,7 @@ fn try_enqueue(app: &AppHandle, state: &AppState, queue_id: i64) -> Result<(), S
             state.db.set_archive_state(member.id, "queued")?;
         }
     }
-    let _ = app.emit("archive-changed", ());
+    crate::emit::emit_main_empty(&app, "archive-changed");
     wake(state);
     Ok(())
 }
@@ -467,7 +468,8 @@ impl Sink {
         } else {
             (done as f64 / self.total as f64 * 100.0).clamp(0.0, 100.0)
         };
-        let _ = app.emit(
+        crate::emit::emit_main(
+            &app,
             "archive-progress",
             ArchiveProgress {
                 job_id: self.job_id,
@@ -611,7 +613,8 @@ pub fn run_job(app: &AppHandle, state: &AppState, job_id: i64) -> Result<(), Str
             let first_path = outcome.path.lines().next().unwrap_or_default();
             let archive_path = first_path.to_string();
             mark_scope(state, &job, "done", &archive_path);
-            let _ = app.emit(
+            crate::emit::emit_main(
+                &app,
                 "archive-progress",
                 ArchiveProgress {
                     job_id,
@@ -623,7 +626,8 @@ pub fn run_job(app: &AppHandle, state: &AppState, job_id: i64) -> Result<(), Str
                     failures: outcome.failures.clone(),
                 },
             );
-            let _ = app.emit(
+            crate::emit::emit_main(
+                &app,
                 "archive-completed",
                 serde_json::json!({
                     "jobId": job_id,
@@ -632,7 +636,7 @@ pub fn run_job(app: &AppHandle, state: &AppState, job_id: i64) -> Result<(), Str
                     "failures": outcome.failures,
                 }),
             );
-            let _ = app.emit("archive-changed", ());
+            crate::emit::emit_main_empty(&app, "archive-changed");
             Ok(())
         }
         Err(Failure::Canceled) => {
@@ -640,8 +644,9 @@ pub fn run_job(app: &AppHandle, state: &AppState, job_id: i64) -> Result<(), Str
                 .db
                 .set_archive_job_state(job_id, "canceled", "", "canceled", &[])?;
             mark_scope(state, &job, "", "");
-            let _ = app.emit("archive-changed", ());
-            let _ = app.emit(
+            crate::emit::emit_main_empty(&app, "archive-changed");
+            crate::emit::emit_main(
+                &app,
                 "archive-progress",
                 ArchiveProgress {
                     job_id,
@@ -773,7 +778,8 @@ fn run_job_inner(
             .db
             .set_archive_job_state(job.id, "verifying", "", "", &[])?;
         mark_scope(state, job, "verifying", "");
-        let _ = app.emit(
+        crate::emit::emit_main(
+            &app,
             "archive-progress",
             ArchiveProgress {
                 job_id: job.id,

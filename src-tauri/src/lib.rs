@@ -5,6 +5,7 @@ mod bridge;
 mod commands;
 mod db;
 pub mod downloader;
+mod emit;
 mod errors;
 mod ext_bridge;
 mod ext_install;
@@ -28,7 +29,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use db::Db;
-use tauri::{Emitter, Manager, WindowEvent};
+use tauri::{Manager, WindowEvent};
 
 pub type ChildHandle = Arc<Mutex<Child>>;
 
@@ -78,8 +79,11 @@ impl AppState {
         )?;
         let _ = db.recover_interrupted();
         let bridge_token = Arc::new(bridge::load_or_create_token(&app_data_dir)?);
+        let db = Arc::new(db);
+        let progress = Arc::new(progress::ProgressHub::new());
+        progress.attach_writer(db.clone());
         Ok(Self {
-            db: Arc::new(db),
+            db,
             app_data_dir,
             default_download_dir,
             bridge_token,
@@ -98,7 +102,7 @@ impl AppState {
             playlist_expansions: Arc::new(Mutex::new(HashSet::new())),
             media_prep_cancels: Arc::new(Mutex::new(HashMap::new())),
             player_children: Arc::new(Mutex::new(HashMap::new())),
-            progress: Arc::new(progress::ProgressHub::new()),
+            progress,
             request_contexts: Arc::new(Mutex::new(HashMap::new())),
             pending_contexts: Arc::new(Mutex::new(HashMap::new())),
         })
@@ -162,14 +166,14 @@ fn refresh_toolchain(app: &tauri::AppHandle, state: &AppState, install_missing: 
     if install_missing && settings.auto_install_tools {
         let report = update::ensure_missing_tools(&dir);
         if report.any_updated {
-            let _ = app.emit("tools-updated", &report);
+            crate::emit::emit_main(&app, "tools-updated", &report);
         }
     }
 
     if settings.auto_update_tools {
         let report = update::update_managed_only(&dir);
         if report.any_updated {
-            let _ = app.emit("tools-updated", &report);
+            crate::emit::emit_main(&app, "tools-updated", &report);
         }
     }
 }

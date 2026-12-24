@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
@@ -30,11 +30,11 @@ use crate::AppState;
 const MAX_URLS_PER_BATCH: usize = 200;
 
 fn emit_queue(app: &AppHandle) {
-    let _ = app.emit("queue-changed", ());
+    crate::emit::emit_main_empty(app, "queue-changed");
 }
 
 fn emit_history(app: &AppHandle) {
-    let _ = app.emit("history-changed", ());
+    crate::emit::emit_main_empty(app, "history-changed");
 }
 
 /// After a video finishes, grab one frame from the file in the background when
@@ -1383,7 +1383,8 @@ async fn expand_playlist(app: &AppHandle, state: &AppState, id: i64, url: String
             // yt-dlp download the entire playlist again with --yes-playlist.
             let _ = state.db.delete_queue(id);
             if duplicates == total_entries {
-                let _ = app.emit(
+                crate::emit::emit_main(
+                    app,
                     "playlist-duplicates",
                     serde_json::json!({ "count": duplicates }),
                 );
@@ -1612,6 +1613,9 @@ pub(crate) fn remove_download_internal(
     }
     cancel_idm(state, id);
     kill_child(state, id);
+    // Flush and forget any active progress entry before the row disappears so
+    // a later batch can never touch a deleted queue id.
+    state.progress.finish(&state.db, id);
     if let Ok(Some(row)) = state.db.get_queue_row(id) {
         if !row.file_path.trim().is_empty() {
             cleanup_partial_files(Path::new(&row.file_path));
@@ -1741,7 +1745,7 @@ pub async fn toggle_turtle_mode(
         .rate
         .store(effective_rate(&settings), Ordering::Relaxed);
     state.db.save_settings(&settings)?;
-    let _ = app.emit("settings-changed", ());
+    crate::emit::emit_main_empty(&app, "settings-changed");
     Ok(settings.turtle_mode)
 }
 
@@ -1999,7 +2003,7 @@ pub async fn ensure_missing_tools(
         tauri::async_runtime::spawn_blocking(move || update::ensure_missing_tools(&app_data_dir))
             .await
             .map_err(|error| format!("tool installation task failed: {error}"))?;
-    let _ = app.emit("tools-updated", &report);
+    crate::emit::emit_main(&app, "tools-updated", &report);
     Ok(report)
 }
 
@@ -2013,7 +2017,7 @@ pub async fn update_all_tools(
         tauri::async_runtime::spawn_blocking(move || update::update_all_tools(&app_data_dir))
             .await
             .map_err(|error| format!("tool update task failed: {error}"))?;
-    let _ = app.emit("tools-updated", &report);
+    crate::emit::emit_main(&app, "tools-updated", &report);
     Ok(report)
 }
 
@@ -2070,7 +2074,8 @@ pub async fn prepare_media_playback(
                     return;
                 }
                 last_percent = percent;
-                let _ = progress_app.emit(
+                crate::emit::emit_main(
+                    &progress_app,
                     "player-remux-progress",
                     serde_json::json!({
                         "kind": progress_kind,
@@ -2794,7 +2799,8 @@ async fn run_idm(
     };
     let app_for_warning = app.clone();
     let warn: idm_engine::WarnHandle = Arc::new(move |code: &str| {
-        let _ = app_for_warning.emit(
+        crate::emit::emit_main(
+            &app_for_warning,
             "download-warning",
             serde_json::json!({ "id": id, "code": code }),
         );
@@ -2925,7 +2931,8 @@ async fn run_idm(
                 schedule_thumbnail_enrichment(app, state, id, &path);
                 notify_complete(app, state, &history_row.title);
             }
-            let _ = app.emit(
+            crate::emit::emit_main(
+                app,
                 "download-completed",
                 serde_json::json!({ "id": id, "path": path, "bytes": bytes, "resumed": resumed }),
             );
@@ -3187,7 +3194,7 @@ fn run_ytdlp_with_cache(
                     .is_ok()
                 {
                     // Title/thumbnail changes are structural queue updates.
-                    let _ = app_for_stdout.emit("queue-changed", ());
+                    crate::emit::emit_main_empty(&app_for_stdout, "queue-changed");
                     if !metadata.thumbnail.trim().is_empty() {
                         thumbnails::schedule_queue(
                             &app_for_stdout,
@@ -3208,7 +3215,7 @@ fn run_ytdlp_with_cache(
             if let Some(path) = ytdlp::parse_file_line(&line) {
                 saw_final_writer.store(true, Ordering::Relaxed);
                 if db.set_file_path(id, &path).is_ok() {
-                    let _ = app_for_stdout.emit("queue-changed", ());
+                    crate::emit::emit_main_empty(&app_for_stdout, "queue-changed");
                 }
                 continue;
             }
@@ -3218,13 +3225,13 @@ fn run_ytdlp_with_cache(
                 // only reported complete after salvage verifies the bytes.
                 saw_postprocess_writer.store(true, Ordering::Relaxed);
                 if db.set_file_path(id, &path).is_ok() {
-                    let _ = app_for_stdout.emit("queue-changed", ());
+                    crate::emit::emit_main_empty(&app_for_stdout, "queue-changed");
                 }
                 continue;
             }
             if let Some(path) = ytdlp::parse_destination_line(&line) {
                 if db.set_file_path(id, &path).is_ok() {
-                    let _ = app_for_stdout.emit("queue-changed", ());
+                    crate::emit::emit_main_empty(&app_for_stdout, "queue-changed");
                 }
                 continue;
             }
