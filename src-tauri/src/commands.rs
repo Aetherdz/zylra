@@ -2081,23 +2081,26 @@ async fn run_idm(
     // last saved ETag/Last-Modified/size are kept instead of being wiped.
     let has_saved =
         !row.etag.trim().is_empty() || !row.last_modified.trim().is_empty() || row.total_bytes > 0;
-    let (probe, authoritative) = if has_saved {
+    let (probe, authoritative, mut opening) = if has_saved {
         let mut attempt = 0_u32;
         loop {
             match idm_engine::probe_direct_url(&client, &row.url).await {
                 Ok(probe) => {
                     idm_engine::remember_probe(&probe);
-                    break (probe, true);
+                    break (probe, true, None);
                 }
                 Err(_) if attempt == 0 => {
                     attempt = 1;
                     tokio::time::sleep(Duration::from_millis(250)).await;
                 }
-                Err(_) => break (stored_probe(&row), false),
+                Err(_) => break (stored_probe(&row), false, None),
             }
         }
     } else {
-        (idm_engine::probe_or_start(&client, &row.url).await, true)
+        // The probe is `Range: bytes=0-`: its response body is the first
+        // segment (or the single-stream body), not a discarded one-byte read.
+        let (probe, opening) = idm_engine::open_or_start(&client, &row.url).await;
+        (probe, true, opening)
     };
     let still_wanted = !cancel.load(Ordering::Relaxed)
         && state
@@ -2148,11 +2151,17 @@ async fn run_idm(
     // revision. When the probe failed transiently, keep the stored metadata so
     // the transfer can still resume with its saved If-Range validator.
     let mut resume = state.db.load_segments(id)?;
+    if resume.iter().any(|segment| segment.downloaded > 0) {
+        // An opening response always starts at byte zero; resume bytes need
+        // their own ranged requests from the persisted offsets.
+        opening = None;
+    }
     let changed = authoritative && probe_invalidates_resume(&row, &probe);
     if changed {
         state.db.clear_segments(id)?;
         cleanup_partial_files(&dest);
         resume.clear();
+        opening = None;
         idm_engine::forget_probe(&row.url);
     }
     let fresh_metadata = authoritative
@@ -2204,7 +2213,7 @@ async fn run_idm(
         hub.record_idm(id, &progress);
     };
 
-    let outcome = idm_engine::download(request, progress).await;
+    let outcome = idm_engine::download_started(request, opening, progress).await;
     let _ = state
         .idm_cancels
         .lock()

@@ -39,6 +39,15 @@ pub struct ProbeResult {
     pub requires_https: bool,
 }
 
+/// An already-open response from the initial `Range: bytes=0-` probe. The
+/// transfer consumes this stream as its first segment (or single stream)
+/// instead of opening a second connection and re-fetching byte zero.
+pub struct OpeningResponse {
+    pub response: reqwest::Response,
+    pub ranged: bool,
+    pub total: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlannedSegment {
     pub index: u32,
@@ -300,8 +309,51 @@ pub fn minimal_probe(url: &str) -> ProbeResult {
     }
 }
 
-/// One GET with a one-byte range: the server answers with the same headers a
-/// HEAD would send, and a host that mishandles HEAD still works.
+fn probe_from_response(
+    response: &reqwest::Response,
+    url: &str,
+    parsed_https: bool,
+    ranged: bool,
+    content_length: Option<u64>,
+) -> ProbeResult {
+    let final_url = response.url().to_string();
+    let requires_https = response.url().scheme() == "https" || parsed_https;
+    let content_type = header_value(response, CONTENT_TYPE);
+    let etag = header_value(response, ETAG);
+    let last_modified = header_value(response, LAST_MODIFIED);
+    let disposition = header_value(response, CONTENT_DISPOSITION);
+    let file_name = filename_from_disposition(&disposition)
+        .or_else(|| {
+            url::Url::parse(&final_url).ok().and_then(|parsed| {
+                parsed
+                    .path_segments()
+                    .and_then(|mut iter| iter.next_back())
+                    .map(percent_decode)
+            })
+        })
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "download.bin".to_string());
+    let mut accepts_ranges = ranged && content_length.is_some();
+    if content_length.is_none() {
+        // A chunked reply has no length; segments cannot be planned without it.
+        accepts_ranges = false;
+    }
+    ProbeResult {
+        url: url.to_string(),
+        final_url,
+        content_length,
+        accepts_ranges,
+        etag,
+        last_modified,
+        content_type,
+        file_name: safe_filename(&file_name),
+        requires_https,
+    }
+}
+
+/// One GET with a one-byte range for metadata-only probes (the preview UI):
+/// the server answers with the same headers a HEAD would send, and a host that
+/// mishandles HEAD still works.
 pub async fn probe_direct_url(client: &Client, url: &str) -> Result<ProbeResult, String> {
     let parsed = url::Url::parse(url).map_err(|_| "download URL is not valid".to_string())?;
     if !matches!(parsed.scheme(), "http" | "https") {
@@ -321,17 +373,7 @@ pub async fn probe_direct_url(client: &Client, url: &str) -> Result<ProbeResult,
         return Err(format!("URL probe failed with HTTP status {status}"));
     }
 
-    let final_url = response.url().to_string();
-    let requires_https = response.url().scheme() == "https" || parsed.scheme() == "https";
-    let content_type = header_value(&response, CONTENT_TYPE);
-    let etag = header_value(&response, ETAG);
-    let last_modified = header_value(&response, LAST_MODIFIED);
-    let disposition = header_value(&response, CONTENT_DISPOSITION);
     let ranged = status == StatusCode::PARTIAL_CONTENT;
-    // A 200 answer to our `Range: bytes=0-0` probe means the server ignored
-    // Range, whatever Accept-Ranges claims; go straight to single-stream instead
-    // of starting segment workers that would each be rejected.
-    let mut accepts_ranges = ranged;
     let content_length = if ranged {
         parse_total_from_content_range(&header_value(&response, CONTENT_RANGE))
     } else {
@@ -340,44 +382,100 @@ pub async fn probe_direct_url(client: &Client, url: &str) -> Result<ProbeResult,
             .ok()
             .filter(|value| *value > 0)
     };
-    if content_length.is_none() {
-        // A chunked reply has no length; segments cannot be planned without it.
-        accepts_ranges = false;
-    }
-
-    let file_name = filename_from_disposition(&disposition)
-        .or_else(|| {
-            url::Url::parse(&final_url).ok().and_then(|parsed| {
-                parsed
-                    .path_segments()
-                    .and_then(|mut iter| iter.next_back())
-                    .map(percent_decode)
-            })
-        })
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| "download.bin".to_string());
+    let probe = probe_from_response(
+        &response,
+        url,
+        parsed.scheme() == "https",
+        ranged,
+        content_length,
+    );
 
     if ranged {
         // Drain the one-byte range reply so the pooled connection stays reusable
-        // for the download that follows.
+        // for the following requests.
         let _ = response.bytes().await;
     }
-    Ok(ProbeResult {
-        url: url.to_string(),
-        final_url,
+    Ok(probe)
+}
+
+/// Opens the transfer itself with `Range: bytes=0-`. A 206 response is both
+/// the probe and the first segment's byte stream; a 200 response is kept as
+/// the single-stream body. The caller must pass the returned opening stream to
+/// [`download_started`] so the probe bytes are never discarded.
+pub async fn open_probe(
+    client: &Client,
+    url: &str,
+) -> Result<(ProbeResult, Option<OpeningResponse>), String> {
+    let parsed = url::Url::parse(url).map_err(|_| "download URL is not valid".to_string())?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("download URL must use HTTP or HTTPS".to_string());
+    }
+
+    // No whole-request timeout here: the 206 body is the download itself and
+    // may legitimately stream for minutes. Only the response headers are
+    // bounded; the client's connect/read timeouts guard a stalled socket.
+    let response = tokio::time::timeout(
+        PROBE_TIMEOUT,
+        client.get(url).header(RANGE, "bytes=0-").send(),
+    )
+    .await
+    .map_err(|_| "URL probe timed out".to_string())?
+    .map_err(|error| format!("URL probe failed: {error}"))?;
+
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("URL probe failed with HTTP status {status}"));
+    }
+
+    let ranged = status == StatusCode::PARTIAL_CONTENT;
+    let content_length = if ranged {
+        let (start, end, total) = parse_content_range(&header_value(&response, CONTENT_RANGE))
+            .ok_or_else(|| "URL probe returned an invalid Content-Range".to_string())?;
+        if start != 0 || end + 1 != total {
+            return Err("URL probe returned an incomplete Content-Range".to_string());
+        }
+        Some(total)
+    } else {
+        header_value(&response, CONTENT_LENGTH)
+            .parse::<u64>()
+            .ok()
+            .filter(|value| *value > 0)
+    };
+    let probe = probe_from_response(
+        &response,
+        url,
+        parsed.scheme() == "https",
+        ranged,
         content_length,
-        accepts_ranges,
-        etag,
-        last_modified,
-        content_type,
-        file_name: safe_filename(&file_name),
-        requires_https,
-    })
+    );
+    let opening = OpeningResponse {
+        response,
+        ranged,
+        total: content_length.unwrap_or(0),
+    };
+    Ok((probe, Some(opening)))
+}
+
+/// Opens a transfer probe for a download that is about to start. Cached
+/// preview metadata is only a fallback when the opening request fails
+/// transiently; a slow host still falls back to a single-stream transfer.
+pub async fn open_or_start(client: &Client, url: &str) -> (ProbeResult, Option<OpeningResponse>) {
+    match open_probe(client, url).await {
+        Ok((probe, opening)) => {
+            remember_probe(&probe);
+            (probe, opening)
+        }
+        Err(_) => {
+            let probe = cached_probe(url).unwrap_or_else(|| minimal_probe(url));
+            (probe, None)
+        }
+    }
 }
 
 /// Probe for a transfer that is about to start: cached answer first, and never
 /// a hard failure for a slow host. A real HTTP error still surfaces from the
 /// download itself, with the same message the user needs.
+#[allow(dead_code)]
 pub async fn probe_or_start(client: &Client, url: &str) -> ProbeResult {
     if let Some(probe) = cached_probe(url) {
         return probe;
@@ -1801,6 +1899,31 @@ async fn download_chunk(
         }
     }
 
+    pump_response(response, &segment, shared, writer, index, rate).await?;
+
+    let (received, current_length) = segment.progress_pair();
+    if received < current_length {
+        return Err(ChunkError::Transient {
+            message: format!(
+                "segment {} ended early ({received}/{current_length} bytes)",
+                segment.index
+            ),
+            retry_after: None,
+        });
+    }
+    Ok(())
+}
+
+/// Streams a response body into one live segment at its reserved position.
+/// Shared by normal range requests and the opening `bytes=0-` probe response.
+async fn pump_response(
+    response: reqwest::Response,
+    segment: &Arc<LiveSegment>,
+    shared: &Shared,
+    writer: &Writer,
+    index: usize,
+    rate: &RateLimiter,
+) -> Result<(), ChunkError> {
     let guard = ActiveGuard::new(shared, segment.clone());
     let mut stream = response.bytes_stream();
     while let Some(item) = stream.next().await {
@@ -1808,7 +1931,7 @@ async fn download_chunk(
             return Err(ChunkError::Cancelled);
         }
         if shared.abort.load(Ordering::Relaxed) {
-            return Ok(());
+            break;
         }
         let bytes = match item {
             Ok(bytes) => bytes,
@@ -1848,17 +1971,6 @@ async fn download_chunk(
         }
     }
     drop(guard);
-
-    let (received, current_length) = segment.progress_pair();
-    if received < current_length {
-        return Err(ChunkError::Transient {
-            message: format!(
-                "segment {} ended early ({received}/{current_length} bytes)",
-                segment.index
-            ),
-            retry_after: None,
-        });
-    }
     Ok(())
 }
 
@@ -1937,11 +2049,69 @@ async fn finalize(
     Ok((published, size, digest))
 }
 
+async fn open_single_stream_response(
+    client: &Client,
+    req: &mut IdmRequest,
+    existing: &mut u64,
+    restarted_from_zero: &mut bool,
+    part: &Path,
+) -> Result<reqwest::Response, ChunkError> {
+    loop {
+        if req.cancel.load(Ordering::Relaxed) {
+            return Err(ChunkError::Cancelled);
+        }
+        let mut request = client.get(&req.probe.final_url);
+        if *existing > 0 {
+            request = request.header(RANGE, format!("bytes={existing}-"));
+            if let Some(validator) = if_range_value(&req.probe.etag, &req.probe.last_modified) {
+                request = request.header(reqwest::header::IF_RANGE, validator);
+            }
+        }
+        let response = request.send().await.map_err(|error| {
+            let message = format!("download request failed: {error}");
+            if error.is_connect() {
+                ChunkError::Overloaded {
+                    message,
+                    retry_after: None,
+                }
+            } else {
+                ChunkError::Transient {
+                    message,
+                    retry_after: None,
+                }
+            }
+        })?;
+        let status = response.status();
+        if !status.is_success() {
+            if status == StatusCode::RANGE_NOT_SATISFIABLE {
+                let _ = tokio::fs::remove_file(part).await;
+                req.resume.clear();
+                if *existing > 0 && !*restarted_from_zero {
+                    *existing = 0;
+                    *restarted_from_zero = true;
+                    continue;
+                }
+                return Err(ChunkError::Fatal(errors::raise(
+                    "download.range_rejected",
+                    "server rejected the download range (HTTP 416)",
+                )));
+            }
+            return Err(classify_status(
+                status,
+                Some(response.headers()),
+                "download failed",
+            ));
+        }
+        return Ok(response);
+    }
+}
+
 async fn single_stream_attempt(
     client: &Client,
     req: &mut IdmRequest,
     progress: &Arc<dyn Fn(IdmProgress) + Send + Sync>,
     warned: &AtomicBool,
+    opening: Option<OpeningResponse>,
 ) -> Result<IdmOutcome, ChunkError> {
     let dest = req.dest.clone();
     let part = single_part_path(&dest);
@@ -2019,53 +2189,22 @@ async fn single_stream_attempt(
     // Delete the partial file and fetch once from zero instead of looping on
     // the same rejected range; a second rejection is a real server error.
     let mut restarted_from_zero = false;
-    let response = loop {
-        if req.cancel.load(Ordering::Relaxed) {
-            return Err(ChunkError::Cancelled);
-        }
-        let mut request = client.get(&req.probe.final_url);
-        if existing > 0 {
-            request = request.header(RANGE, format!("bytes={existing}-"));
-            if let Some(validator) = if_range_value(&req.probe.etag, &req.probe.last_modified) {
-                request = request.header(reqwest::header::IF_RANGE, validator);
-            }
-        }
-        let response = request.send().await.map_err(|error| {
-            let message = format!("download request failed: {error}");
-            if error.is_connect() {
-                ChunkError::Overloaded {
-                    message,
-                    retry_after: None,
-                }
-            } else {
-                ChunkError::Transient {
-                    message,
-                    retry_after: None,
-                }
-            }
-        })?;
-        let status = response.status();
-        if !status.is_success() {
-            if status == StatusCode::RANGE_NOT_SATISFIABLE {
-                let _ = tokio::fs::remove_file(&part).await;
-                req.resume.clear();
-                if existing > 0 && !restarted_from_zero {
-                    existing = 0;
-                    restarted_from_zero = true;
-                    continue;
-                }
-                return Err(ChunkError::Fatal(errors::raise(
-                    "download.range_rejected",
-                    "server rejected the download range (HTTP 416)",
+    let opening = if existing == 0 { opening } else { None };
+    let response = match opening {
+        Some(open) => {
+            let status = open.response.status();
+            if status != StatusCode::OK && status != StatusCode::PARTIAL_CONTENT {
+                return Err(ChunkError::Fatal(format!(
+                    "download received unexpected HTTP {status}"
                 )));
             }
-            return Err(classify_status(
-                status,
-                Some(response.headers()),
-                "download failed",
-            ));
+            req.resume.clear();
+            open.response
         }
-        break response;
+        None => {
+            open_single_stream_response(client, req, &mut existing, &mut restarted_from_zero, &part)
+                .await?
+        }
     };
     let status = response.status();
     if status != StatusCode::OK && status != StatusCode::PARTIAL_CONTENT {
@@ -2281,6 +2420,7 @@ async fn single_stream(
     mut req: IdmRequest,
     progress: Arc<dyn Fn(IdmProgress) + Send + Sync>,
     warned: &AtomicBool,
+    mut opening: Option<OpeningResponse>,
 ) -> Result<IdmOutcome, String> {
     if req.cancel.load(Ordering::Relaxed) {
         return Ok(IdmOutcome::Paused {
@@ -2304,63 +2444,66 @@ async fn single_stream(
             });
         }
         let before = part_size(&part).await;
-        let failure = match single_stream_attempt(&client, &mut req, &progress, warned).await {
-            Ok(outcome) => return Ok(outcome),
-            Err(ChunkError::ValidatorChanged {
-                etag,
-                last_modified,
-            }) => {
-                if validator_restart {
+        let failure =
+            match single_stream_attempt(&client, &mut req, &progress, warned, opening.take()).await
+            {
+                Ok(outcome) => return Ok(outcome),
+                Err(ChunkError::ValidatorChanged {
+                    etag,
+                    last_modified,
+                }) => {
+                    if validator_restart {
+                        return Err(
+                            "remote file changed during download; restart the download".to_string()
+                        );
+                    }
+                    validator_restart = true;
+                    let _ = tokio::fs::remove_file(&part).await;
+                    req.resume.clear();
+                    if !etag.trim().is_empty() {
+                        req.probe.etag = etag;
+                    }
+                    if !last_modified.trim().is_empty() {
+                        req.probe.last_modified = last_modified;
+                    }
+                    retries = 0;
+                    continue;
+                }
+                Err(ChunkError::Cancelled) => {
+                    let existing = part_size(&part).await;
+                    let total = req.probe.content_length.unwrap_or(0);
+                    return Ok(IdmOutcome::Paused {
+                        segments: vec![SegmentRecord {
+                            index: 0,
+                            start: 0,
+                            end: total.saturating_sub(1),
+                            downloaded: existing,
+                        }],
+                    });
+                }
+                Err(ChunkError::Fatal(message)) => return Err(message),
+                Err(ChunkError::RangeRejected) => {
+                    return Err(errors::raise(
+                        "download.range_rejected",
+                        "server rejected the download range (HTTP 416)",
+                    ))
+                }
+                Err(ChunkError::RangeUnsupported) => {
                     return Err(
-                        "remote file changed during download; restart the download".to_string()
-                    );
+                        "download failed: server does not support the requested transfer"
+                            .to_string(),
+                    )
                 }
-                validator_restart = true;
-                let _ = tokio::fs::remove_file(&part).await;
-                req.resume.clear();
-                if !etag.trim().is_empty() {
-                    req.probe.etag = etag;
-                }
-                if !last_modified.trim().is_empty() {
-                    req.probe.last_modified = last_modified;
-                }
-                retries = 0;
-                continue;
-            }
-            Err(ChunkError::Cancelled) => {
-                let existing = part_size(&part).await;
-                let total = req.probe.content_length.unwrap_or(0);
-                return Ok(IdmOutcome::Paused {
-                    segments: vec![SegmentRecord {
-                        index: 0,
-                        start: 0,
-                        end: total.saturating_sub(1),
-                        downloaded: existing,
-                    }],
-                });
-            }
-            Err(ChunkError::Fatal(message)) => return Err(message),
-            Err(ChunkError::RangeRejected) => {
-                return Err(errors::raise(
-                    "download.range_rejected",
-                    "server rejected the download range (HTTP 416)",
-                ))
-            }
-            Err(ChunkError::RangeUnsupported) => {
-                return Err(
-                    "download failed: server does not support the requested transfer".to_string(),
-                )
-            }
-            Err(ChunkError::Transient {
-                message,
-                retry_after,
-            })
-            | Err(ChunkError::Overloaded {
-                message,
-                retry_after,
-            }) => (message, retry_after),
-            Err(ChunkError::Refused { message }) => return Err(message),
-        };
+                Err(ChunkError::Transient {
+                    message,
+                    retry_after,
+                })
+                | Err(ChunkError::Overloaded {
+                    message,
+                    retry_after,
+                }) => (message, retry_after),
+                Err(ChunkError::Refused { message }) => return Err(message),
+            };
         let (message, retry_after) = failure;
         let after = part_size(&part).await;
         if after > before {
@@ -2431,7 +2574,22 @@ fn spawn_reporter(
 
 /// Runs a segmented download and returns a terminal outcome. A `Paused` outcome
 /// expects the caller to persist the returned segment records.
-pub async fn download<F>(mut req: IdmRequest, progress: F) -> Result<IdmOutcome, String>
+#[allow(dead_code)]
+pub async fn download<F>(req: IdmRequest, progress: F) -> Result<IdmOutcome, String>
+where
+    F: Fn(IdmProgress) + Send + Sync + 'static,
+{
+    download_started(req, None, progress).await
+}
+
+/// Like [`download`], but consumes the response opened by [`open_probe`] as
+/// the first segment or single-stream body instead of issuing a second request
+/// for byte zero.
+pub async fn download_started<F>(
+    mut req: IdmRequest,
+    mut opening: Option<OpeningResponse>,
+    progress: F,
+) -> Result<IdmOutcome, String>
 where
     F: Fn(IdmProgress) + Send + Sync + 'static,
 {
@@ -2451,7 +2609,7 @@ where
     let total = req.probe.content_length.unwrap_or(0);
 
     if !req.probe.accepts_ranges || total == 0 || req.connections <= 1 {
-        return single_stream(client, req, progress, &warned_once).await;
+        return single_stream(client, req, progress, &warned_once, opening).await;
     }
 
     let mut restart_from_zero = false;
@@ -2618,9 +2776,67 @@ where
         let reporter = spawn_reporter(shared.clone(), progress.clone());
         let ramp_handle = spawn_ramp(shared.clone(), req.probe.final_url.clone(), worker_count);
 
-        let queue = Arc::new(Mutex::new(VecDeque::from_iter(0..initial_len)));
+        let opening_ready = if initial_downloaded == 0 {
+            opening
+                .take()
+                .filter(|open| open.ranged && open.total == total)
+        } else {
+            None
+        };
+        let queue_items: Vec<usize> = if opening_ready.is_some() {
+            (1..initial_len).collect()
+        } else {
+            (0..initial_len).collect()
+        };
+        let queue = Arc::new(Mutex::new(VecDeque::from_iter(queue_items)));
         let mut handles = Vec::new();
         let rate = RateLimiter::new(req.rate.clone());
+        if let Some(open) = opening_ready {
+            let shared = shared.clone();
+            let writer = writer.clone();
+            let queue = queue.clone();
+            let rate = rate.clone();
+            let expected_etag = req.probe.etag.clone();
+            let expected_lm = req.probe.last_modified.clone();
+            handles.push(tokio::spawn(async move {
+                let response = open.response;
+                let status = response.status();
+                let range_ok = status == StatusCode::PARTIAL_CONTENT
+                    && parse_content_range(&header_value(&response, CONTENT_RANGE)).is_some_and(
+                        |(start, end, range_total)| {
+                            start == 0 && end + 1 == total && range_total == total
+                        },
+                    );
+                let response_etag = header_value(&response, ETAG);
+                let response_lm = header_value(&response, LAST_MODIFIED);
+                if !range_ok
+                    || validator_changed(&expected_etag, &expected_lm, &response_etag, &response_lm)
+                {
+                    queue.lock().await.push_front(0);
+                    return Ok(());
+                }
+                let segment = {
+                    let segments = shared.segments.lock().unwrap();
+                    segments[0].clone()
+                };
+                let result = pump_response(response, &segment, &shared, &writer, 0, &rate).await;
+                let (received, length) = segment.progress_pair();
+                if received >= length {
+                    return Ok(());
+                }
+                match result {
+                    Err(ChunkError::Cancelled) => Err(ChunkError::Cancelled),
+                    Err(ChunkError::Fatal(message)) => {
+                        shared.abort.store(true, Ordering::Relaxed);
+                        Err(ChunkError::Fatal(message))
+                    }
+                    _ => {
+                        queue.lock().await.push_front(0);
+                        Ok(())
+                    }
+                }
+            }));
+        }
         for worker_id in 0..worker_count {
             let client = client.clone();
             let url = req.probe.final_url.clone();
@@ -2899,7 +3115,7 @@ where
             // One worker received a full 200 reply to a Range request. Aborted
             // peers may report generic errors first, so decide on the flag.
             cleanup_segment_parts(&req.dest, &shared.records()).await;
-            return single_stream(client, req, progress, &warned_once).await;
+            return single_stream(client, req, progress, &warned_once, None).await;
         }
         if let Some(message) = fatal_message {
             return Err(message);
@@ -5689,6 +5905,180 @@ mod tests {
             "a refused probe must double the host probe delay"
         );
         forget_host_limit(&url);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn opening_probe_response_continues_as_first_segment() {
+        let body: Arc<Vec<u8>> = Arc::new(
+            (0..(3 * 1024 * 1024))
+                .map(|index| (index % 251) as u8)
+                .collect(),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let log: Arc<StdMutex<Vec<String>>> = Arc::new(StdMutex::new(Vec::new()));
+        let log_handle = log.clone();
+        let payload = body.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let text = read_request(&mut stream);
+                let request_line = text.lines().next().unwrap_or("").to_string();
+                let range = text
+                    .lines()
+                    .find(|line| line.trim().to_ascii_lowercase().starts_with("range:"))
+                    .map(|line| line.trim().to_string())
+                    .unwrap_or_default();
+                log_handle
+                    .lock()
+                    .unwrap()
+                    .push(format!("{request_line} | {range}"));
+                let total = payload.len();
+                let range_value = text.lines().find_map(|line| {
+                    line.trim()
+                        .to_ascii_lowercase()
+                        .strip_prefix("range:")
+                        .map(|value| value.trim().to_string())
+                });
+                let (start, end) = match range_value
+                    .as_deref()
+                    .and_then(|value| value.strip_prefix("bytes="))
+                {
+                    Some(spec) => {
+                        let (start_raw, end_raw) = spec.split_once('-').unwrap_or(("0", ""));
+                        let start = start_raw.parse::<usize>().unwrap_or(0).min(total - 1);
+                        let end = if end_raw.is_empty() {
+                            total - 1
+                        } else {
+                            end_raw.parse::<usize>().unwrap_or(total - 1).min(total - 1)
+                        };
+                        (start, end)
+                    }
+                    None => (0, total - 1),
+                };
+                let chunk = &payload[start..=end];
+                let header = format!(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {start}-{end}/{total}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n",
+                    chunk.len()
+                );
+                let _ = stream.write_all(header.as_bytes());
+                let _ = stream.write_all(chunk);
+            }
+        });
+
+        let url = format!("http://{address}/opening.bin");
+        let client = build_client().unwrap();
+        let (probe, opening) = open_probe(&client, &url).await.unwrap();
+        assert!(probe.accepts_ranges);
+        assert_eq!(probe.content_length, Some(body.len() as u64));
+        assert!(opening.is_some());
+        let dir = std::env::temp_dir().join(format!("zylra-idm-open-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("opening.bin");
+        let outcome = download_started(
+            IdmRequest {
+                dest: dest.clone(),
+                probe,
+                connections: 4,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
+            },
+            opening,
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, .. } => assert_eq!(bytes, body.len() as u64),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), *body);
+        let logged = log.lock().unwrap().clone();
+        assert!(
+            logged[0].contains("bytes=0-"),
+            "first request must be the opening probe: {}",
+            logged[0]
+        );
+        assert!(
+            logged.len() >= 2,
+            "segments must still run in parallel: {logged:?}"
+        );
+        for line in &logged[1..] {
+            let range = line.split("| ").nth(1).unwrap_or("");
+            let starts_at_zero = range
+                .strip_prefix("Range: bytes=")
+                .is_some_and(|spec| spec.starts_with('0'));
+            assert!(
+                !starts_at_zero,
+                "byte zero must not be requested twice: {line}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn opening_probe_serves_single_stream_without_another_request() {
+        let body: Arc<Vec<u8>> =
+            Arc::new((0..(512 * 1024)).map(|index| (index % 241) as u8).collect());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let hits = Arc::new(AtomicU32::new(0));
+        let hits_handle = hits.clone();
+        let payload = body.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let _text = read_request(&mut stream);
+                hits_handle.fetch_add(1, Ordering::SeqCst);
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    payload.len()
+                );
+                let _ = stream.write_all(header.as_bytes());
+                let _ = stream.write_all(&payload);
+            }
+        });
+
+        let url = format!("http://{address}/single.bin");
+        let client = build_client().unwrap();
+        let (probe, opening) = open_probe(&client, &url).await.unwrap();
+        assert!(!probe.accepts_ranges);
+        assert_eq!(probe.content_length, Some(body.len() as u64));
+        let dir =
+            std::env::temp_dir().join(format!("zylra-idm-open-single-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("single.bin");
+        let outcome = download_started(
+            IdmRequest {
+                dest: dest.clone(),
+                probe,
+                connections: 4,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
+            },
+            opening,
+            |_| {},
+        )
+        .await
+        .unwrap();
+        assert!(matches!(outcome, IdmOutcome::Completed { .. }));
+        assert_eq!(std::fs::read(&dest).unwrap(), *body);
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            1,
+            "a no-ranges server must serve the whole download from the opening response"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }
