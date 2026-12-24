@@ -104,7 +104,8 @@ Notes:
   with the same 10,000 history rows already in the database is only ~230 MiB
   (a probe on that home measured 229.5–233.2 MiB over 25 s); the size comes
   from the DOM. This is the biggest memory item in the baseline and should be
-  Phase 1's first target (virtualisation).
+  Phase 1's first target (virtualisation). Phase 1 re-measured this scenario
+  at 229.4 MiB; see "Phase 1: History view windowing" below.
 - **Scenario 6**: the three `yt-dlp` Python processes add ~131 MiB together
   (~44 MiB each); UI CPU is high for the same llvmpipe reason as scenario 3.
 - **Scenario 7**: `app` grows from ~85 MiB idle to ~178 MiB while the pure-Rust
@@ -216,6 +217,83 @@ Both scenarios resume and verify the SHA-256:
 
 Resume wall time for the server-killed case: 4,364 ms (4 connections,
 1 MB/s each). Raw output: `docs/perf/memory-baseline/resume.json`.
+
+## Phase 1: History view windowing (`perf/memory-history-windowing`)
+
+Date: 2026-12-24. Same host, display, scratch-HOME seeding and
+`scripts/measure-memory` protocol as Phase 0; the release binary embeds the
+new `dist` and is built with the same `--features tauri/custom-protocol`
+command. Changes on top of `527a69f`:
+
+- `HistoryView.tsx` renders only the rows in view (fixed per-breakpoint card
+  heights, top/bottom spacers, scroll anchoring across width-band changes and
+  focus retention while the focused row is near the visible window) and
+  builds one lowercase search haystack per row while a query is active.
+- `App.tsx` loads History when the History tab is opened (on first open and
+  on later returns, so events ignored while another tab is active are caught
+  up), refreshes it on `history-changed` only while the History tab is
+  active, skips telemetry state updates when the payload is unchanged, and
+  removes the poll effect's re-arm churn.
+- `ytdlp.rs` caps drained child-pipe output at 1 MiB while still draining the
+  pipes; `commands.rs` throttles the yt-dlp `queue-changed` progress event to
+  once per second (was 350 ms).
+
+Scenario 5 (10,000 History rows, History tab open) after the change:
+
+| Run | Median PSS (MiB) | Min–Max (MiB) | app | webview | host | UI CPU |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 229.4 | 228.6–230.6 | 84.6 | 144.2 | 0.5 | 0.0 % |
+| 1 | 230.9 | 230.4–232.3 | 85.1 | 145.3 | 0.6 | 0.0 % |
+| 2 | 229.0 | 228.7–230.3 | 83.6 | 144.8 | 0.6 | 0.0 % |
+
+Median of the three run medians: **229.4 MiB** (Phase 0: 955.7 MiB, webview
+866.4 MiB), about 4.2× lower. A same-session idle control on this binary
+(Downloads tab on the same 10,000-row home; History not opened) measured
+221.4 MiB, so the 10,000-row History tab adds ~8 MiB over idle.
+`WebKitWebProcess` settles near 145 MiB instead of 866 MiB and UI CPU stays
+at 0.0 % once loaded.
+
+Variants on the same binary (20 samples each unless noted):
+
+| Variant | Median PSS (MiB) | app | webview | Note |
+| --- | ---: | ---: | ---: | --- |
+| Window open, idle (Downloads tab) | 221.4 | 82.7 | 138.3 | Same-session control; History not opened |
+| History scrolled to item 9999 | 242.4 | 85.5 | 156.4 | Top of list: ~229 |
+| Window width 1260 px (96 px cards, one-row actions) | 230.8 | 86.3 | 144.0 | `>1180` breakpoint |
+| `language=ar` (RTL) | 231.2 | 83.1 | 147.6 | |
+| 1,000 history rows | 223.3 | 80.9 | 141.9 | +6.1 MiB for 10× rows |
+| Search `Archive item 9999` (1 match) | 252.8 | 86.2 | 166.0 | 5-sample probe |
+| Search cleared afterwards | 237.5 | 84.7 | 152.2 | 5-sample probe; heap high-water not returned |
+| Search field focused, empty | 230.2 | 84.8 | 144.9 | 5-sample probe |
+
+Notes:
+
+- **Scaling control**: 1,000 rows measured 223.3 MiB vs 229.4 MiB for 10,000
+  rows. The ~6 MiB difference matches the parsed `HistoryItem` objects and
+  IPC payload; DOM/render memory no longer scales with the row count (the
+  old build grew by ~730 MiB from 224 to 956 MiB).
+- **Search and scrolling**: the JS heap high-water mark grows while searching
+  (building the row index once ~8 MiB; a 17-character query ~15 MiB more) and
+  while scrolling to the bottom (~13 MiB), and WebKit does not return those
+  pages to the OS after clearing or scrolling back. Only ~24 rows exist in the
+  DOM at any scroll position, and the growth is bounded (not per-row).
+- **Resize and focus probes**: resizing 1260→1100→1260 px deep in the list
+  kept the same row anchored across the height-band change (round-trip within
+  1 px), and focusing a row-0 action then jumping to the end measured
+  237.3 MiB at item 9999 (no full-list mount).
+- **Not re-measured in this pass**: scenarios 1–4 and 6–7 (the download
+  engine, yt-dlp and 7z paths were not changed beyond the 1 MiB pipe cap and
+  the yt-dlp progress throttle; Phase 0 numbers remain the reference for
+  them). Scenario 4 remains unmeasured (see below).
+- **Visual checks** were WebKitGTK screenshots under Xvfb at 1180×800
+  (138 px cards), 1260×800 (96 px cards), 600×800 (≤640 px band: 132 px cards,
+  single-row action strip), scrolled to the last row, and `language=ar`
+  (RTL). The 760 px band only applies outside the desktop window's 820 px
+  minimum width.
+- Raw JSON: `docs/perf/memory-baseline/zylra-case5-after-0..2.json`,
+  `zylra-case5-after-{bottom,w1260,ar,r1000}-0.json`,
+  `zylra-case5-after-search-{1-top,2-focused,3-nomatch,4-cleared,5-match}.json`
+  and `zylra-idle-after-0.json`.
 
 ## What was not measured / OS coverage
 
