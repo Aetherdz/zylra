@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -60,6 +60,7 @@ pub struct IdmProgress {
 #[derive(Debug, Clone)]
 pub enum IdmOutcome {
     Completed {
+        path: PathBuf,
         bytes: u64,
         sha256: Option<String>,
         resumed: bool,
@@ -78,6 +79,7 @@ pub struct IdmRequest {
     pub expected_sha256: Option<String>,
     pub resume: Vec<SegmentRecord>,
     pub cancel: Arc<AtomicBool>,
+    pub warn: Option<Arc<dyn Fn(&str) + Send + Sync>>,
 }
 
 /// An atomic bytes-per-second limit shared with the engine. `0` means unlimited.
@@ -96,7 +98,23 @@ pub fn build_client() -> Result<Client, String> {
 /// Builds a client, routing every request through `proxy` when it is not empty.
 /// Supported schemes are `http`, `https`, `socks5` and `socks5h`.
 pub fn build_client_with_proxy(proxy: Option<&str>) -> Result<Client, String> {
-    let key = proxy.map(str::trim).unwrap_or("").to_string();
+    build_client_with_timeouts(proxy, Duration::from_secs(10), Duration::from_secs(30))
+}
+
+/// Builds a client with an explicit connect/read timeout pair. Callers that
+/// test timeout handling get their own pooled client instead of mixing with
+/// the production defaults.
+pub fn build_client_with_timeouts(
+    proxy: Option<&str>,
+    connect: Duration,
+    read: Duration,
+) -> Result<Client, String> {
+    let key = format!(
+        "{}|{}|{}",
+        proxy.map(str::trim).unwrap_or(""),
+        connect.as_millis(),
+        read.as_millis()
+    );
     static POOL: OnceLock<StdMutex<HashMap<String, Client>>> = OnceLock::new();
     let pool = POOL.get_or_init(|| StdMutex::new(HashMap::new()));
     if let Ok(guard) = pool.lock() {
@@ -105,11 +123,11 @@ pub fn build_client_with_proxy(proxy: Option<&str>) -> Result<Client, String> {
         }
     }
     let mut builder = Client::builder()
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(60 * 30))
-        // A stalled socket must fail long before the total request deadline;
-        // otherwise one dead connection can occupy a worker for 30 minutes.
-        .read_timeout(Duration::from_secs(30))
+        .connect_timeout(connect)
+        // No global deadline: big transfers must outlive any fixed wall clock.
+        // A stalled socket fails after `read` of silence, and a dead connection
+        // is dropped long before it could occupy a worker indefinitely.
+        .read_timeout(read)
         .user_agent(concat!("Zylra/", env!("CARGO_PKG_VERSION")))
         // Segment workers hammer the same host, so keep their sockets warm and
         // stop Nagle from holding small range reads back.
@@ -578,9 +596,26 @@ struct Shared {
     done: AtomicBool,
     done_notify: Notify,
     abort: AtomicBool,
+    worker_limit: AtomicUsize,
 }
 
 impl Shared {
+    fn halve_worker_limit(&self) -> usize {
+        let mut current = self.worker_limit.load(Ordering::Relaxed).max(1);
+        loop {
+            let next = (current / 2).max(1);
+            match self.worker_limit.compare_exchange_weak(
+                current,
+                next,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return next,
+                Err(actual) => current = actual.max(1),
+            }
+        }
+    }
+
     fn records(&self) -> Vec<SegmentRecord> {
         self.segments
             .lock()
@@ -630,7 +665,187 @@ enum ChunkError {
     Cancelled,
     RangeUnsupported,
     RangeRejected,
-    Message(String),
+    Fatal(String),
+    Transient {
+        message: String,
+        retry_after: Option<Duration>,
+    },
+    Overloaded {
+        message: String,
+        retry_after: Option<Duration>,
+    },
+}
+
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
+const MAX_BACKOFF: Duration = Duration::from_secs(30);
+const WHOLE_JOB_RETRIES: u32 = 5;
+const HOST_LIMIT_TTL: Duration = Duration::from_secs(10 * 60);
+const HOST_LIMIT_CAP: usize = 256;
+
+fn retry_after_from_headers(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
+    let raw = headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?;
+    let seconds: u64 = raw.trim().parse().ok()?;
+    Some(Duration::from_secs(seconds).min(MAX_RETRY_AFTER))
+}
+
+fn classify_status(
+    status: StatusCode,
+    headers: Option<&reqwest::header::HeaderMap>,
+    prefix: &str,
+) -> ChunkError {
+    let retry_after = headers.and_then(retry_after_from_headers);
+    match status.as_u16() {
+        416 => ChunkError::RangeRejected,
+        200 => ChunkError::RangeUnsupported,
+        429 | 503 => ChunkError::Overloaded {
+            message: format!("{prefix}: server overloaded (HTTP {status})"),
+            retry_after,
+        },
+        408 | 500..=599 => ChunkError::Transient {
+            message: format!("{prefix} with HTTP status {status}"),
+            retry_after,
+        },
+        _ => ChunkError::Fatal(format!("{prefix} with HTTP status {status}")),
+    }
+}
+
+fn is_disk_full(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::StorageFull
+        || error.raw_os_error() == Some(28)
+        || error
+            .to_string()
+            .to_ascii_lowercase()
+            .contains("no space left")
+}
+
+fn local_write_error(context: &str, error: &std::io::Error) -> ChunkError {
+    if is_disk_full(error) {
+        ChunkError::Fatal(format!("{context}: disk full ({error})"))
+    } else {
+        ChunkError::Fatal(format!("{context}: {error}"))
+    }
+}
+
+fn host_limits() -> &'static StdMutex<HashMap<String, (usize, Instant)>> {
+    static MAP: OnceLock<StdMutex<HashMap<String, (usize, Instant)>>> = OnceLock::new();
+    MAP.get_or_init(|| StdMutex::new(HashMap::new()))
+}
+
+fn host_limit_key(url: &str) -> Option<String> {
+    let parsed = url::Url::parse(url).ok()?;
+    let host = parsed.host_str()?;
+    let port = parsed.port_or_known_default()?;
+    Some(format!("{host}:{port}"))
+}
+
+fn remembered_host_limit(url: &str) -> Option<usize> {
+    let key = host_limit_key(url)?;
+    let mut map = host_limits().lock().ok()?;
+    let now = Instant::now();
+    if let Some((limit, at)) = map.get(&key).copied() {
+        if now.duration_since(at) < HOST_LIMIT_TTL {
+            return Some(limit.max(1));
+        }
+    }
+    map.remove(&key);
+    None
+}
+
+fn remember_host_limit(url: &str, limit: usize) {
+    let Some(key) = host_limit_key(url) else {
+        return;
+    };
+    let Ok(mut map) = host_limits().lock() else {
+        return;
+    };
+    let now = Instant::now();
+    if map.len() >= HOST_LIMIT_CAP {
+        map.retain(|_, (_, at)| now.duration_since(*at) < HOST_LIMIT_TTL);
+        if map.len() >= HOST_LIMIT_CAP {
+            map.clear();
+        }
+    }
+    let limit = limit.max(1);
+    match map.get_mut(&key) {
+        Some((stored, at)) if now.duration_since(*at) < HOST_LIMIT_TTL => {
+            *stored = (*stored).min(limit).max(1);
+            *at = now;
+        }
+        _ => {
+            map.insert(key, (limit, now));
+        }
+    }
+}
+
+fn mix64(mut x: u64) -> u64 {
+    x ^= x >> 30;
+    x = x.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x ^= x >> 27;
+    x = x.wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
+}
+
+static JITTER_COUNTER: AtomicU64 = AtomicU64::new(0x9E37_79B9_7F4A_7C15);
+
+fn entropy_seed() -> u64 {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos() as u64)
+        .unwrap_or(0);
+    let counter = JITTER_COUNTER.fetch_add(0x9E37_79B9_7F4A_7C15, Ordering::Relaxed);
+    mix64(nanos ^ counter.rotate_left(17))
+}
+
+fn backoff_hi(attempt: u32, base_ms: u64, cap: Duration) -> Duration {
+    let shift = attempt.min(20);
+    Duration::from_millis(base_ms.saturating_mul(1u64 << shift)).min(cap)
+}
+
+fn full_jitter(hi: Duration, seed: u64) -> Duration {
+    if hi.is_zero() {
+        return Duration::ZERO;
+    }
+    let nanos = hi.as_nanos().min(u64::MAX as u128) as u64;
+    let value = ((mix64(seed) >> 11) as u128 * nanos as u128) >> 53;
+    Duration::from_nanos(value as u64)
+}
+
+fn jittered_backoff(attempt: u32, base_ms: u64, cap: Duration) -> Duration {
+    full_jitter(backoff_hi(attempt, base_ms, cap), entropy_seed())
+}
+
+/// Sleeps for `delay`, checking cancel/abort at most every 250 ms. Returns
+/// `false` when the wait was interrupted by cancellation or abort.
+async fn sleep_cancel_aware(
+    cancel: &AtomicBool,
+    abort: Option<&AtomicBool>,
+    delay: Duration,
+) -> bool {
+    let mut remaining = delay;
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return false;
+        }
+        if let Some(abort) = abort {
+            if abort.load(Ordering::Relaxed) {
+                return false;
+            }
+        }
+        if remaining.is_zero() {
+            return true;
+        }
+        let step = remaining.min(Duration::from_millis(250));
+        tokio::time::sleep(step).await;
+        remaining = remaining.saturating_sub(step);
+    }
+}
+
+fn segment_downloaded(shared: &Shared, index: usize) -> u64 {
+    let segments = shared.segments.lock().unwrap();
+    segments
+        .get(index)
+        .map(|segment| segment.progress_pair().0)
+        .unwrap_or(0)
 }
 
 struct ActiveGuard<'a> {
@@ -694,9 +909,7 @@ async fn download_chunk(
         return Err(ChunkError::Cancelled);
     }
     if shared.abort.load(Ordering::Relaxed) {
-        return Err(ChunkError::Message(
-            "aborted because another segment failed".to_string(),
-        ));
+        return Ok(());
     }
 
     let start = segment.start + existing;
@@ -709,10 +922,23 @@ async fn download_chunk(
     if existing > 0 && !etag.trim().is_empty() && etag.starts_with('"') {
         request = request.header(reqwest::header::IF_RANGE, etag.to_string());
     }
-    let response = request
-        .send()
-        .await
-        .map_err(|error| ChunkError::Message(format!("segment request failed: {error}")))?;
+    let response = match request.send().await {
+        Ok(response) => response,
+        Err(error) => {
+            let message = format!("segment request failed: {error}");
+            let (done, _) = segment.progress_pair();
+            if error.is_connect() || done == existing {
+                return Err(ChunkError::Overloaded {
+                    message,
+                    retry_after: None,
+                });
+            }
+            return Err(ChunkError::Transient {
+                message,
+                retry_after: None,
+            });
+        }
+    };
 
     let status = response.status();
     if status == StatusCode::RANGE_NOT_SATISFIABLE {
@@ -726,9 +952,11 @@ async fn download_chunk(
         return Err(ChunkError::RangeUnsupported);
     }
     if !status.is_success() {
-        return Err(ChunkError::Message(format!(
-            "segment failed with HTTP status {status}"
-        )));
+        return Err(classify_status(
+            status,
+            Some(response.headers()),
+            "segment failed",
+        ));
     }
 
     let guard = ActiveGuard::new(shared, segment.clone());
@@ -736,10 +964,10 @@ async fn download_chunk(
         .write(true)
         .open(&store)
         .await
-        .map_err(|error| ChunkError::Message(format!("cannot open scratch file: {error}")))?;
+        .map_err(|error| local_write_error("cannot open scratch file", &error))?;
     file.seek(std::io::SeekFrom::Start(start))
         .await
-        .map_err(|error| ChunkError::Message(format!("cannot seek scratch file: {error}")))?;
+        .map_err(|error| local_write_error("cannot seek scratch file", &error))?;
 
     let mut stream = response.bytes_stream();
     while let Some(item) = stream.next().await {
@@ -751,12 +979,12 @@ async fn download_chunk(
         if shared.abort.load(Ordering::Relaxed) {
             let _ = file.flush().await;
             drop(guard);
-            return Err(ChunkError::Message(
-                "aborted because another segment failed".to_string(),
-            ));
+            return Ok(());
         }
-        let bytes =
-            item.map_err(|error| ChunkError::Message(format!("segment stream failed: {error}")))?;
+        let bytes = item.map_err(|error| ChunkError::Transient {
+            message: format!("segment stream failed: {error}"),
+            retry_after: None,
+        })?;
         if bytes.is_empty() {
             continue;
         }
@@ -774,7 +1002,7 @@ async fn download_chunk(
         }
         file.write_all(&bytes[..take])
             .await
-            .map_err(|error| ChunkError::Message(format!("cannot write segment: {error}")))?;
+            .map_err(|error| local_write_error("cannot write segment", &error))?;
         let written = take as u64;
         {
             let mut b = segment.bounds.lock().unwrap();
@@ -789,24 +1017,75 @@ async fn download_chunk(
     }
     file.flush()
         .await
-        .map_err(|error| ChunkError::Message(format!("cannot flush segment: {error}")))?;
+        .map_err(|error| local_write_error("cannot flush segment", &error))?;
     drop(guard);
 
     let (downloaded, current_length) = segment.progress_pair();
     if downloaded < current_length {
-        return Err(ChunkError::Message(format!(
-            "segment {} ended early ({downloaded}/{current_length} bytes)",
-            segment.index
-        )));
+        return Err(ChunkError::Transient {
+            message: format!(
+                "segment {} ended early ({downloaded}/{current_length} bytes)",
+                segment.index
+            ),
+            retry_after: None,
+        });
     }
     Ok(())
+}
+
+async fn publish_no_clobber(part: &Path, dest: &Path) -> Result<PathBuf, String> {
+    match tokio::fs::hard_link(part, dest).await {
+        Ok(()) => {
+            tokio::fs::remove_file(part)
+                .await
+                .map_err(|error| format!("cannot remove scratch file after linking: {error}"))?;
+            Ok(dest.to_path_buf())
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let parent = dest.parent().unwrap_or_else(|| Path::new("."));
+            let stem = dest
+                .file_stem()
+                .map(|value| value.to_os_string())
+                .unwrap_or_else(|| std::ffi::OsString::from("download"));
+            let ext = dest.extension().map(|value| value.to_os_string());
+            for number in 1..=1000_u32 {
+                let mut name = stem.clone();
+                name.push(format!(" ({number})"));
+                if let Some(ext) = &ext {
+                    name.push(".");
+                    name.push(ext);
+                }
+                let candidate = parent.join(name);
+                match tokio::fs::hard_link(part, &candidate).await {
+                    Ok(()) => {
+                        tokio::fs::remove_file(part).await.map_err(|error| {
+                            format!("cannot remove scratch file after linking: {error}")
+                        })?;
+                        return Ok(candidate);
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(error) => {
+                        return Err(format!(
+                            "cannot publish download at {}: {error}",
+                            candidate.display()
+                        ));
+                    }
+                }
+            }
+            Err("cannot choose a free file name: too many existing copies".to_string())
+        }
+        Err(error) => Err(format!(
+            "cannot publish download at {} without overwriting existing files: {error}",
+            dest.display()
+        )),
+    }
 }
 
 async fn finalize(
     dest: &Path,
     part: &Path,
     expected_sha256: Option<&str>,
-) -> Result<(u64, Option<String>), String> {
+) -> Result<(PathBuf, u64, Option<String>), String> {
     let size = part_size(part).await;
     let digest = if let Some(expected) = expected_sha256 {
         let path = part.to_path_buf();
@@ -825,28 +1104,16 @@ async fn finalize(
         None
     };
 
-    if tokio::fs::metadata(dest).await.is_ok() {
-        tokio::fs::remove_file(dest)
-            .await
-            .map_err(|error| format!("cannot replace existing destination: {error}"))?;
-    }
-    tokio::fs::rename(part, dest)
-        .await
-        .map_err(|error| format!("cannot move download into place: {error}"))?;
-    Ok((size, digest))
+    let published = publish_no_clobber(part, dest).await?;
+    Ok((published, size, digest))
 }
 
-async fn single_stream(
-    client: Client,
-    req: IdmRequest,
-    progress: Arc<dyn Fn(IdmProgress) + Send + Sync>,
-) -> Result<IdmOutcome, String> {
+async fn single_stream_attempt(
+    client: &Client,
+    req: &IdmRequest,
+    progress: &Arc<dyn Fn(IdmProgress) + Send + Sync>,
+) -> Result<IdmOutcome, ChunkError> {
     let dest = req.dest.clone();
-    if req.cancel.load(Ordering::Relaxed) {
-        return Ok(IdmOutcome::Paused {
-            segments: req.resume.clone(),
-        });
-    }
     let part = single_part_path(&dest);
     let rate = RateLimiter::new(req.rate.clone());
     let mut existing = part_size(&part).await;
@@ -861,6 +1128,9 @@ async fn single_stream(
     // the same rejected range; a second rejection is a real server error.
     let mut restarted_from_zero = false;
     let response = loop {
+        if req.cancel.load(Ordering::Relaxed) {
+            return Err(ChunkError::Cancelled);
+        }
         let mut request = client.get(&req.probe.final_url);
         if existing > 0 {
             request = request.header(RANGE, format!("bytes={existing}-"));
@@ -869,10 +1139,20 @@ async fn single_stream(
                 request = request.header(reqwest::header::IF_RANGE, etag.to_string());
             }
         }
-        let response = request
-            .send()
-            .await
-            .map_err(|error| format!("download request failed: {error}"))?;
+        let response = request.send().await.map_err(|error| {
+            let message = format!("download request failed: {error}");
+            if error.is_connect() {
+                ChunkError::Overloaded {
+                    message,
+                    retry_after: None,
+                }
+            } else {
+                ChunkError::Transient {
+                    message,
+                    retry_after: None,
+                }
+            }
+        })?;
         let status = response.status();
         if !status.is_success() {
             if status == StatusCode::RANGE_NOT_SATISFIABLE {
@@ -882,12 +1162,16 @@ async fn single_stream(
                     restarted_from_zero = true;
                     continue;
                 }
-                return Err(errors::raise(
+                return Err(ChunkError::Fatal(errors::raise(
                     "download.range_rejected",
                     "server rejected the download range (HTTP 416)",
-                ));
+                )));
             }
-            return Err(format!("download failed with HTTP status {status}"));
+            return Err(classify_status(
+                status,
+                Some(response.headers()),
+                "download failed",
+            ));
         }
         break response;
     };
@@ -914,7 +1198,7 @@ async fn single_stream(
         .truncate(!resumed)
         .open(&part)
         .await
-        .map_err(|error| format!("cannot open partial file: {error}"))?;
+        .map_err(|error| local_write_error("cannot open partial file", &error))?;
     // One sequential writer: pool network chunks into 1 MiB before each
     // blocking-pool write instead of one fs round-trip per socket read.
     let mut file = tokio::io::BufWriter::with_capacity(1024 * 1024, file);
@@ -930,13 +1214,14 @@ async fn single_stream(
         done: AtomicBool::new(false),
         done_notify: Notify::new(),
         abort: AtomicBool::new(false),
+        worker_limit: AtomicUsize::new(1),
     };
     let shared_arc = Arc::new(shared);
-    let reporter = spawn_reporter(shared_arc.clone(), progress);
+    let reporter = spawn_reporter(shared_arc.clone(), progress.clone());
 
     let mut stream = response.bytes_stream();
     let mut paused = false;
-    let mut failure: Option<String> = None;
+    let mut failure: Option<ChunkError> = None;
     while let Some(item) = stream.next().await {
         if req.cancel.load(Ordering::Relaxed) {
             paused = true;
@@ -946,9 +1231,10 @@ async fn single_stream(
             Ok(bytes) => bytes,
             Err(error) => {
                 let _ = file.flush().await;
-                failure = Some(format!(
-                    "download stream failed, partial file kept: {error}"
-                ));
+                failure = Some(ChunkError::Transient {
+                    message: format!("download stream failed, partial file kept: {error}"),
+                    retry_after: None,
+                });
                 break;
             }
         };
@@ -958,7 +1244,10 @@ async fn single_stream(
         let written = bytes.len() as u64;
         if let Err(error) = file.write_all(&bytes).await {
             let _ = file.flush().await;
-            failure = Some(format!("download interrupted, partial file kept: {error}"));
+            failure = Some(local_write_error(
+                "download interrupted, partial file kept",
+                &error,
+            ));
             break;
         }
         downloaded += written;
@@ -971,7 +1260,7 @@ async fn single_stream(
     }
     if failure.is_none() {
         if let Err(error) = file.flush().await {
-            failure = Some(format!("cannot flush partial file: {error}"));
+            failure = Some(local_write_error("cannot flush partial file", &error));
         }
     }
     drop(file);
@@ -997,17 +1286,112 @@ async fn single_stream(
     }
 
     if total > 0 && downloaded != total {
-        return Err(format!(
-            "download ended early ({downloaded}/{total} bytes); partial file kept"
-        ));
+        return Err(ChunkError::Transient {
+            message: format!(
+                "download ended early ({downloaded}/{total} bytes); partial file kept"
+            ),
+            retry_after: None,
+        });
     }
 
-    let (bytes, sha) = finalize(&dest, &part, req.expected_sha256.as_deref()).await?;
+    let (path, bytes, sha) = finalize(&dest, &part, req.expected_sha256.as_deref())
+        .await
+        .map_err(ChunkError::Fatal)?;
     Ok(IdmOutcome::Completed {
+        path,
         bytes,
         sha256: sha,
         resumed,
     })
+}
+
+async fn single_stream(
+    client: Client,
+    req: IdmRequest,
+    progress: Arc<dyn Fn(IdmProgress) + Send + Sync>,
+) -> Result<IdmOutcome, String> {
+    if req.cancel.load(Ordering::Relaxed) {
+        return Ok(IdmOutcome::Paused {
+            segments: req.resume.clone(),
+        });
+    }
+    let part = single_part_path(&req.dest);
+    let mut retries: u32 = 0;
+    loop {
+        if req.cancel.load(Ordering::Relaxed) {
+            let existing = part_size(&part).await;
+            let total = req.probe.content_length.unwrap_or(0);
+            return Ok(IdmOutcome::Paused {
+                segments: vec![SegmentRecord {
+                    index: 0,
+                    start: 0,
+                    end: total.saturating_sub(1),
+                    downloaded: existing,
+                }],
+            });
+        }
+        let before = part_size(&part).await;
+        let failure = match single_stream_attempt(&client, &req, &progress).await {
+            Ok(outcome) => return Ok(outcome),
+            Err(ChunkError::Cancelled) => {
+                let existing = part_size(&part).await;
+                let total = req.probe.content_length.unwrap_or(0);
+                return Ok(IdmOutcome::Paused {
+                    segments: vec![SegmentRecord {
+                        index: 0,
+                        start: 0,
+                        end: total.saturating_sub(1),
+                        downloaded: existing,
+                    }],
+                });
+            }
+            Err(ChunkError::Fatal(message)) => return Err(message),
+            Err(ChunkError::RangeRejected) => {
+                return Err(errors::raise(
+                    "download.range_rejected",
+                    "server rejected the download range (HTTP 416)",
+                ))
+            }
+            Err(ChunkError::RangeUnsupported) => {
+                return Err(
+                    "download failed: server does not support the requested transfer".to_string(),
+                )
+            }
+            Err(ChunkError::Transient {
+                message,
+                retry_after,
+            })
+            | Err(ChunkError::Overloaded {
+                message,
+                retry_after,
+            }) => (message, retry_after),
+        };
+        let (message, retry_after) = failure;
+        let after = part_size(&part).await;
+        if after > before {
+            retries = 0;
+        }
+        retries += 1;
+        if retries > WHOLE_JOB_RETRIES {
+            return Err(message);
+        }
+        let delay = match retry_after {
+            Some(delay) => delay.min(MAX_RETRY_AFTER),
+            None => jittered_backoff(retries.saturating_sub(1), 1000, MAX_BACKOFF),
+        };
+        if !sleep_cancel_aware(&req.cancel, None, delay).await {
+            let existing = part_size(&part).await;
+            let total = req.probe.content_length.unwrap_or(0);
+            return Ok(IdmOutcome::Paused {
+                segments: vec![SegmentRecord {
+                    index: 0,
+                    start: 0,
+                    end: total.saturating_sub(1),
+                    downloaded: existing,
+                }],
+            });
+        }
+    }
 }
 
 fn spawn_reporter(
@@ -1057,6 +1441,7 @@ where
     F: Fn(IdmProgress) + Send + Sync + 'static,
 {
     let progress: Arc<dyn Fn(IdmProgress) + Send + Sync> = Arc::new(progress);
+    let _ = &req.warn;
     if req.cancel.load(Ordering::Relaxed) {
         return Ok(IdmOutcome::Paused {
             segments: req.resume.clone(),
@@ -1075,11 +1460,18 @@ where
     }
 
     let mut restart_from_zero = false;
+    let mut range_restart_used = false;
+    let mut whole_attempt: u32 = 0;
+    let mut resume_cursor: Vec<SegmentRecord> = req.resume.clone();
     loop {
         // Resume only when the stored plan still matches the remote size and
         // this attempt is not a clean restart from zero.
-        let resume_records: &[SegmentRecord] = if restart_from_zero { &[] } else { &req.resume };
-        let mut segments: Vec<PlannedSegment> = resume_records
+        let attempt_resume: Vec<SegmentRecord> = if restart_from_zero {
+            Vec::new()
+        } else {
+            resume_cursor.clone()
+        };
+        let mut segments: Vec<PlannedSegment> = attempt_resume
             .iter()
             .map(|record| PlannedSegment {
                 index: record.index,
@@ -1109,7 +1501,7 @@ where
         let mut resume_progress: std::collections::HashMap<u32, u64> =
             std::collections::HashMap::new();
         if resume_valid && store_size == total {
-            for record in resume_records {
+            for record in &attempt_resume {
                 resume_progress.insert(record.index, record.downloaded);
             }
         } else {
@@ -1143,6 +1535,12 @@ where
         }
 
         let initial_len = live.len();
+        let requested_workers = (req.connections as usize).max(2);
+        let capped_workers = match remembered_host_limit(&req.probe.final_url) {
+            Some(limit) => requested_workers.min(limit.max(1)),
+            None => requested_workers,
+        };
+        let worker_count = capped_workers.min(initial_len).max(1);
         let shared = Arc::new(Shared {
             total: AtomicU64::new(total),
             downloaded: AtomicU64::new(initial_downloaded),
@@ -1152,14 +1550,14 @@ where
             done: AtomicBool::new(false),
             done_notify: Notify::new(),
             abort: AtomicBool::new(false),
+            worker_limit: AtomicUsize::new(worker_count),
         });
         let reporter = spawn_reporter(shared.clone(), progress.clone());
 
         let queue = Arc::new(Mutex::new(VecDeque::from_iter(0..initial_len)));
         let mut handles = Vec::new();
-        let worker_count = (req.connections as usize).max(2).min(initial_len);
         let rate = RateLimiter::new(req.rate.clone());
-        for _ in 0..worker_count {
+        for worker_id in 0..worker_count {
             let client = client.clone();
             let url = req.probe.final_url.clone();
             let etag = req.probe.etag.clone();
@@ -1168,24 +1566,34 @@ where
             let queue = queue.clone();
             let rate = rate.clone();
             handles.push(tokio::spawn(async move {
-                loop {
+                'worker: loop {
                     if shared.abort.load(Ordering::Relaxed) || shared.cancel.load(Ordering::Relaxed)
                     {
-                        break;
+                        break 'worker;
+                    }
+                    if worker_id >= shared.worker_limit.load(Ordering::Relaxed) {
+                        break 'worker;
                     }
                     let next_index = { queue.lock().await.pop_front() };
                     let index = match next_index {
                         Some(idx) => idx,
                         None => match shared.steal_work(MIN_STEAL_BYTES) {
                             Some(idx) => idx,
-                            None => break,
+                            None => break 'worker,
                         },
                     };
-                    if shared.cancel.load(Ordering::Relaxed) {
-                        break;
-                    }
                     let mut attempt = 0_u32;
                     loop {
+                        if shared.abort.load(Ordering::Relaxed)
+                            || shared.cancel.load(Ordering::Relaxed)
+                        {
+                            break 'worker;
+                        }
+                        if worker_id >= shared.worker_limit.load(Ordering::Relaxed) {
+                            queue.lock().await.push_front(index);
+                            break 'worker;
+                        }
+                        let before = segment_downloaded(&shared, index);
                         match download_chunk(&client, &url, &etag, &dest, &shared, index, &rate)
                             .await
                         {
@@ -1201,19 +1609,69 @@ where
                                 shared.abort.store(true, Ordering::Relaxed);
                                 return Err(ChunkError::RangeRejected);
                             }
-                            Err(ChunkError::Message(message)) => {
+                            Err(ChunkError::Fatal(message)) => {
+                                shared.abort.store(true, Ordering::Relaxed);
+                                return Err(ChunkError::Fatal(message));
+                            }
+                            Err(ChunkError::Overloaded {
+                                message: _,
+                                retry_after,
+                            }) => {
+                                let after = segment_downloaded(&shared, index);
+                                if after > before {
+                                    attempt = 0;
+                                }
+                                let new_limit = shared.halve_worker_limit();
+                                remember_host_limit(&url, new_limit);
+                                queue.lock().await.push_front(index);
+                                attempt += 1;
+                                let delay = match retry_after {
+                                    Some(delay) => delay.min(MAX_RETRY_AFTER),
+                                    None => jittered_backoff(
+                                        attempt.saturating_sub(1),
+                                        400,
+                                        MAX_BACKOFF,
+                                    ),
+                                };
+                                if !sleep_cancel_aware(&shared.cancel, Some(&shared.abort), delay)
+                                    .await
+                                {
+                                    return Ok(());
+                                }
+                                break;
+                            }
+                            Err(ChunkError::Transient {
+                                message,
+                                retry_after,
+                            }) => {
+                                let after = segment_downloaded(&shared, index);
+                                if after > before {
+                                    attempt = 0;
+                                }
                                 attempt += 1;
                                 if attempt >= 3
                                     || shared.cancel.load(Ordering::Relaxed)
                                     || shared.abort.load(Ordering::Relaxed)
                                 {
                                     shared.abort.store(true, Ordering::Relaxed);
-                                    return Err(ChunkError::Message(message));
+                                    return Err(ChunkError::Transient {
+                                        message,
+                                        retry_after,
+                                    });
                                 }
-                                tokio::time::sleep(Duration::from_millis(
-                                    400 * attempt as u64 * attempt as u64,
-                                ))
-                                .await;
+                                let delay = match retry_after {
+                                    Some(delay) => delay.min(MAX_RETRY_AFTER),
+                                    None => jittered_backoff(
+                                        attempt.saturating_sub(1),
+                                        400,
+                                        MAX_BACKOFF,
+                                    ),
+                                };
+                                if !sleep_cancel_aware(&shared.cancel, Some(&shared.abort), delay)
+                                    .await
+                                {
+                                    return Ok(());
+                                }
                             }
                         }
                     }
@@ -1222,7 +1680,8 @@ where
             }));
         }
 
-        let mut first_error: Option<ChunkError> = None;
+        let mut fatal_message: Option<String> = None;
+        let mut transient_error: Option<String> = None;
         let mut range_rejected = false;
         let mut range_unsupported = false;
         for handle in handles {
@@ -1230,26 +1689,25 @@ where
                 Ok(Ok(())) => {}
                 Ok(Err(ChunkError::RangeRejected)) => {
                     range_rejected = true;
-                    if first_error.is_none() {
-                        first_error = Some(ChunkError::RangeRejected);
-                    }
                 }
                 Ok(Err(ChunkError::RangeUnsupported)) => {
                     range_unsupported = true;
-                    if first_error.is_none() {
-                        first_error = Some(ChunkError::RangeUnsupported);
+                }
+                Ok(Err(ChunkError::Fatal(message))) => {
+                    if fatal_message.is_none() {
+                        fatal_message = Some(message);
                     }
                 }
-                Ok(Err(error)) => {
-                    if first_error.is_none() {
-                        first_error = Some(error);
+                Ok(Err(ChunkError::Transient { message, .. }))
+                | Ok(Err(ChunkError::Overloaded { message, .. })) => {
+                    if transient_error.is_none() {
+                        transient_error = Some(message);
                     }
                 }
+                Ok(Err(ChunkError::Cancelled)) => {}
                 Err(error) => {
-                    if first_error.is_none() {
-                        first_error = Some(ChunkError::Message(format!(
-                            "segment worker panicked: {error}"
-                        )));
+                    if fatal_message.is_none() {
+                        fatal_message = Some(format!("segment worker panicked: {error}"));
                     }
                 }
             }
@@ -1272,13 +1730,15 @@ where
             let mut stale = shared.records();
             stale.extend_from_slice(&req.resume);
             cleanup_segment_parts(&req.dest, &stale).await;
-            if restart_from_zero {
+            if range_restart_used {
                 return Err(errors::raise(
                     "download.range_rejected",
                     "server rejected the download range (HTTP 416) even after restarting from zero",
                 ));
             }
+            range_restart_used = true;
             restart_from_zero = true;
+            resume_cursor.clear();
             continue;
         }
         if range_unsupported {
@@ -1287,26 +1747,25 @@ where
             cleanup_segment_parts(&req.dest, &shared.records()).await;
             return single_stream(client, req, progress).await;
         }
-        if let Some(error) = first_error {
-            match error {
-                ChunkError::Cancelled => {
-                    return Ok(IdmOutcome::Paused {
-                        segments: shared.records(),
-                    })
-                }
-                ChunkError::RangeUnsupported => {
-                    // Handled above via the dedicated flag.
-                    return single_stream(client, req, progress).await;
-                }
-                ChunkError::RangeRejected => {
-                    // Reported by at least one worker; handled above.
-                    return Err(errors::raise(
-                        "download.range_rejected",
-                        "server rejected the download range (HTTP 416)",
-                    ));
-                }
-                ChunkError::Message(message) => return Err(message),
+        if let Some(message) = fatal_message {
+            return Err(message);
+        }
+        if let Some(message) = transient_error {
+            if whole_attempt >= WHOLE_JOB_RETRIES {
+                return Err(message);
             }
+            let delay = jittered_backoff(whole_attempt, 1000, MAX_BACKOFF);
+            // Keep the durable scratch file and the current in-memory progress
+            // so the next attempt resumes where this one stopped.
+            resume_cursor = shared.records();
+            restart_from_zero = false;
+            whole_attempt += 1;
+            if !sleep_cancel_aware(&req.cancel, None, delay).await {
+                return Ok(IdmOutcome::Paused {
+                    segments: shared.records(),
+                });
+            }
+            continue;
         }
 
         let final_segments = shared.segments.lock().unwrap().clone();
@@ -1321,7 +1780,7 @@ where
         }
 
         // The scratch file is already byte-for-byte the final payload, so the
-        // rename below is instant instead of a full second copy.
+        // link below is instant instead of a full second copy.
         {
             let scratch = tokio::fs::OpenOptions::new()
                 .write(true)
@@ -1334,8 +1793,10 @@ where
                 .map_err(|error| format!("cannot flush scratch file: {error}"))?;
         }
 
-        let (bytes, sha) = finalize(&req.dest, &store, req.expected_sha256.as_deref()).await?;
+        let (path, bytes, sha) =
+            finalize(&req.dest, &store, req.expected_sha256.as_deref()).await?;
         return Ok(IdmOutcome::Completed {
+            path,
             bytes,
             sha256: sha,
             resumed: initial_downloaded > 0,
@@ -1538,6 +1999,7 @@ mod tests {
                 expected_sha256: Some(digest.clone()),
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
             },
             |_| {},
         )
@@ -1602,6 +2064,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel,
+                warn: None,
             },
             move |progress| {
                 if progress.downloaded_bytes > 0 {
@@ -1642,6 +2105,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(true)),
+                warn: None,
             },
             |_| {},
         )
@@ -1752,6 +2216,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
             },
             move |p| {
                 max_segments_cb.fetch_max(p.segments.len() as u32, Ordering::Relaxed);
@@ -1882,6 +2347,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
             },
             |_| {},
         )
@@ -1900,14 +2366,24 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         std::thread::spawn(move || {
-            let Ok((mut stream, _)) = listener.accept() else {
-                return;
-            };
-            let _ = read_request(&mut stream);
-            let header = "HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\nConnection: close\r\n\r\n";
-            let _ = stream.write_all(header.as_bytes());
-            let _ = stream.write_all(&[7_u8; 4096]);
-            // Closing after 4 KiB while promising 1 MiB triggers a stream error.
+            for attempt in 0..8 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let _ = read_request(&mut stream);
+                if attempt == 0 {
+                    let header =
+                        "HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\nConnection: close\r\n\r\n";
+                    let _ = stream.write_all(header.as_bytes());
+                    let _ = stream.write_all(&[7_u8; 4096]);
+                    // Closing after 4 KiB while promising 1 MiB triggers a stream error.
+                } else {
+                    // Every retry hits an overloaded reply with no delay so the
+                    // exhaustion path finishes quickly.
+                    let header = "HTTP/1.1 503 Service Unavailable\r\nRetry-After: 0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let _ = stream.write_all(header.as_bytes());
+                }
+            }
         });
         let dir = std::env::temp_dir().join(format!("zylra-idm-reporter-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1926,6 +2402,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
             },
             move |_| {
                 counter.fetch_add(1, Ordering::Relaxed);
@@ -1934,7 +2411,7 @@ mod tests {
         .await
         .expect_err("a truncated stream must fail");
         assert!(
-            error.contains("download stream failed"),
+            error.contains("download stream failed") || error.contains("503"),
             "unexpected error: {error}"
         );
         let after_error = events.load(Ordering::Relaxed);
@@ -1988,6 +2465,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
             },
             |_| {},
         )
@@ -2174,6 +2652,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
             },
             |_| {},
         )
@@ -2216,6 +2695,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
             },
             |_| {},
         )
@@ -2255,6 +2735,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
             },
             |_| {},
         )
@@ -2293,6 +2774,7 @@ mod tests {
                 expected_sha256: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
             },
             |_| {},
         )
@@ -2304,5 +2786,502 @@ mod tests {
         );
         assert!(!segment_store_path(&dest).exists());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn sha256_hex(data: &[u8]) -> String {
+        let mut hasher = Sha256::new();
+        hasher.update(data);
+        hasher
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
+    fn send_body_response(
+        stream: &mut std::net::TcpStream,
+        data: &[u8],
+        text: &str,
+        truncate: Option<usize>,
+        stall: Option<Duration>,
+    ) {
+        let total = data.len();
+        let (status, start, end) = match request_range(text) {
+            Some((start, end)) => {
+                let start = start.min(total - 1);
+                let end = end.min(total - 1);
+                ("206 Partial Content", start, end)
+            }
+            None => ("200 OK", 0, total - 1),
+        };
+        let chunk = &data[start..=end];
+        let mut header = format!(
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n",
+            chunk.len()
+        );
+        if status.starts_with("206") {
+            header.push_str(&format!("Content-Range: bytes {start}-{end}/{total}\r\n"));
+        }
+        header.push_str("\r\n");
+        if stream.write_all(header.as_bytes()).is_err() {
+            return;
+        }
+        if let Some(stall) = stall {
+            std::thread::sleep(stall);
+            return;
+        }
+        let limit = truncate
+            .map(|value| value.min(chunk.len()))
+            .unwrap_or(chunk.len());
+        let _ = stream.write_all(&chunk[..limit]);
+    }
+
+    #[tokio::test]
+    async fn finalize_does_not_clobber_existing_destination() {
+        let body: Vec<u8> = (0..(512 * 1024)).map(|index| (index % 239) as u8).collect();
+        let (url, _accepts) = serve_ranges(body.clone(), 16);
+        let dir = std::env::temp_dir().join(format!("zylra-idm-noclobber-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("payload.bin");
+        std::fs::write(&dest, b"existing bytes must survive").unwrap();
+        let probe = manual_probe(&url, body.len() as u64);
+        let outcome = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe,
+                connections: 4,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        let expected_path = dir.join("payload (1).bin");
+        match outcome {
+            IdmOutcome::Completed { path, bytes, .. } => {
+                assert_eq!(path, expected_path);
+                assert_eq!(bytes, body.len() as u64);
+            }
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(
+            std::fs::read(&dest).unwrap(),
+            b"existing bytes must survive"
+        );
+        assert_eq!(std::fs::read(&expected_path).unwrap(), body);
+        assert!(!segment_store_path(&dest).exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn client_read_timeout_allows_slow_drip_and_rejects_stall() {
+        let drip_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let drip_addr = drip_listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = drip_listener.accept() {
+                let _ = read_request(&mut stream);
+                let header = "HTTP/1.1 200 OK\r\nContent-Length: 12\r\nConnection: close\r\n\r\n";
+                if stream.write_all(header.as_bytes()).is_err() {
+                    return;
+                }
+                for index in 0..12u8 {
+                    std::thread::sleep(Duration::from_millis(40));
+                    if stream.write_all(&[index]).is_err() {
+                        return;
+                    }
+                }
+            }
+        });
+        let stall_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let stall_addr = stall_listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = stall_listener.accept() {
+                let _ = read_request(&mut stream);
+                let header = "HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n";
+                let _ = stream.write_all(header.as_bytes());
+                std::thread::sleep(Duration::from_millis(1500));
+            }
+        });
+
+        let client =
+            build_client_with_timeouts(None, Duration::from_secs(2), Duration::from_millis(250))
+                .unwrap();
+        let drip_response = client
+            .get(format!("http://{drip_addr}/drip.bin"))
+            .send()
+            .await
+            .unwrap();
+        let drip_body = drip_response.bytes().await.unwrap();
+        assert_eq!(drip_body.len(), 12);
+
+        let started = Instant::now();
+        let stalled: Result<usize, String> = async {
+            let response = client
+                .get(format!("http://{stall_addr}/stall.bin"))
+                .send()
+                .await
+                .map_err(|error| error.to_string())?;
+            let body = response.bytes().await.map_err(|error| error.to_string())?;
+            Ok(body.len())
+        }
+        .await;
+        let elapsed = started.elapsed();
+        assert!(stalled.is_err(), "stalled body unexpectedly completed");
+        assert!(
+            elapsed >= Duration::from_millis(100),
+            "stalled request failed too early: {elapsed:?}"
+        );
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "read timeout did not bound the stalled request: {elapsed:?}"
+        );
+        // The production client still builds with its own longer timeouts.
+        assert!(build_client().is_ok());
+    }
+
+    #[tokio::test]
+    async fn overloaded_429_retry_after_is_honored_then_completes() {
+        let body: Vec<u8> = (0..(3 * 1024 * 1024))
+            .map(|index| (index % 251) as u8)
+            .collect();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let served = Arc::new(body.clone());
+        let throttle = Arc::new(AtomicU32::new(0));
+        let throttle_server = throttle.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let data = served.clone();
+                let throttle = throttle_server.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let text = read_request(&mut stream);
+                    let seen = throttle.fetch_add(1, Ordering::Relaxed);
+                    if seen < 2 {
+                        let header = "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                        let _ = stream.write_all(header.as_bytes());
+                        return;
+                    }
+                    send_body_response(&mut stream, &data, &text, None, None);
+                });
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("zylra-idm-429-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("throttled.bin");
+        let url = format!("http://{address}/throttled.bin");
+        let digest = sha256_hex(&body);
+        let started = Instant::now();
+        let outcome = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe: manual_probe(&url, body.len() as u64),
+                connections: 4,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: Some(digest.clone()),
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed >= Duration::from_millis(800),
+            "Retry-After was not honored: {elapsed:?}"
+        );
+        match outcome {
+            IdmOutcome::Completed {
+                path,
+                bytes,
+                sha256,
+                ..
+            } => {
+                assert_eq!(path, dest);
+                assert_eq!(bytes, body.len() as u64);
+                assert_eq!(sha256.as_deref(), Some(digest.as_str()));
+            }
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), body);
+        assert!(throttle.load(Ordering::Relaxed) >= 2);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn transient_reset_responses_are_retried_until_success() {
+        let body: Vec<u8> = (0..(3 * 1024 * 1024))
+            .map(|index| (index % 241) as u8)
+            .collect();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let served = Arc::new(body.clone());
+        let requests = Arc::new(AtomicU32::new(0));
+        let request_counter = requests.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let data = served.clone();
+                let requests = request_counter.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let text = read_request(&mut stream);
+                    let seen = requests.fetch_add(1, Ordering::Relaxed);
+                    let truncate = if seen < 2 { Some(64 * 1024) } else { None };
+                    send_body_response(&mut stream, &data, &text, truncate, None);
+                });
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("zylra-idm-reset-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("reset.bin");
+        let url = format!("http://{address}/reset.bin");
+        let digest = sha256_hex(&body);
+        let outcome = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe: manual_probe(&url, body.len() as u64),
+                connections: 4,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: Some(digest.clone()),
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed {
+                path,
+                bytes,
+                sha256,
+                ..
+            } => {
+                assert_eq!(path, dest);
+                assert_eq!(bytes, body.len() as u64);
+                assert_eq!(sha256.as_deref(), Some(digest.as_str()));
+            }
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), body);
+        assert!(requests.load(Ordering::Relaxed) >= 5);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn connection_cap_throttles_workers_and_remembers_host_limit() {
+        let body: Vec<u8> = (0..(12 * 1024 * 1024))
+            .map(|index| (index % 251) as u8)
+            .collect();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let served = Arc::new(body.clone());
+        let active = Arc::new(AtomicU32::new(0));
+        let peak = Arc::new(AtomicU32::new(0));
+        let active_server = active.clone();
+        let peak_server = peak.clone();
+        let requests = Arc::new(AtomicU32::new(0));
+        let request_counter = requests.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let data = served.clone();
+                let active = active_server.clone();
+                let peak = peak_server.clone();
+                let requests = request_counter.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let text = read_request(&mut stream);
+                    requests.fetch_add(1, Ordering::Relaxed);
+                    let now_active = active.fetch_add(1, Ordering::Relaxed) + 1;
+                    peak.fetch_max(now_active, Ordering::Relaxed);
+                    if now_active > 4 {
+                        active.fetch_sub(1, Ordering::Relaxed);
+                        // Close the excess connection without a response.
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(60));
+                    send_body_response(&mut stream, &data, &text, None, None);
+                    std::thread::sleep(Duration::from_millis(60));
+                    active.fetch_sub(1, Ordering::Relaxed);
+                });
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("zylra-idm-cap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("capped.bin");
+        let url = format!("http://{address}/capped.bin");
+        let digest = sha256_hex(&body);
+        let outcome = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe: manual_probe(&url, body.len() as u64),
+                connections: 12,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: Some(digest.clone()),
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed {
+                path,
+                bytes,
+                sha256,
+                ..
+            } => {
+                assert_eq!(path, dest);
+                assert_eq!(bytes, body.len() as u64);
+                assert_eq!(sha256.as_deref(), Some(digest.as_str()));
+            }
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), body);
+        assert!(peak.load(Ordering::Relaxed) > 4);
+        assert!(requests.load(Ordering::Relaxed) > 12);
+        let remembered = remembered_host_limit(&url);
+        assert!(
+            matches!(remembered, Some(limit) if limit <= 4),
+            "expected a remembered limit <= 4, got {remembered:?}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn fatal_404_on_single_stream_is_not_retried() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let hits = Arc::new(AtomicU32::new(0));
+        let hit_counter = hits.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let hits = hit_counter.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let _ = read_request(&mut stream);
+                    hits.fetch_add(1, Ordering::Relaxed);
+                    let header =
+                        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let _ = stream.write_all(header.as_bytes());
+                });
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("zylra-idm-404-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("missing.bin");
+        let url = format!("http://{address}/missing.bin");
+        let error = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe: manual_probe(&url, 128 * 1024),
+                connections: 1,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .expect_err("HTTP 404 must fail");
+        assert!(error.contains("404"), "unexpected error: {error}");
+        assert_eq!(hits.load(Ordering::Relaxed), 1, "404 must not be retried");
+        assert!(!dest.exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn fatal_404_on_segmented_job_is_not_retried() {
+        let body: Vec<u8> = (0..(3 * 1024 * 1024))
+            .map(|index| (index % 239) as u8)
+            .collect();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let hits = Arc::new(AtomicU32::new(0));
+        let hit_counter = hits.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let hits = hit_counter.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let _ = read_request(&mut stream);
+                    hits.fetch_add(1, Ordering::Relaxed);
+                    let header =
+                        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let _ = stream.write_all(header.as_bytes());
+                });
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("zylra-idm-404seg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("missing-seg.bin");
+        let url = format!("http://{address}/missing-seg.bin");
+        let error = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe: manual_probe(&url, body.len() as u64),
+                connections: 2,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_sha256: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .expect_err("HTTP 404 must fail");
+        assert!(error.contains("404"), "unexpected error: {error}");
+        let seen = hits.load(Ordering::Relaxed);
+        assert!(seen >= 1 && seen <= 2, "segmented 404 was retried: {seen}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn backoff_jitter_stays_within_cap() {
+        let cap = Duration::from_secs(30);
+        assert_eq!(backoff_hi(0, 1000, cap), Duration::from_millis(1000));
+        assert_eq!(backoff_hi(1, 1000, cap), Duration::from_millis(2000));
+        assert_eq!(backoff_hi(3, 1000, cap), Duration::from_millis(8000));
+        assert_eq!(backoff_hi(10, 1000, cap), cap);
+        assert_eq!(backoff_hi(0, 400, cap), Duration::from_millis(400));
+        assert_eq!(backoff_hi(1, 400, cap), Duration::from_millis(800));
+        let hi = backoff_hi(2, 400, cap);
+        for seed in 0..512u64 {
+            let delay = full_jitter(hi, seed);
+            assert!(delay <= hi, "jitter {delay:?} exceeded {hi:?}");
+        }
+        assert_eq!(full_jitter(Duration::ZERO, 99), Duration::ZERO);
+        assert_eq!(full_jitter(hi, 42), full_jitter(hi, 42));
+        let varied = (0..32u64)
+            .map(|seed| full_jitter(hi, seed))
+            .collect::<std::collections::HashSet<_>>();
+        assert!(varied.len() > 1, "jitter did not vary across seeds");
+        for attempt in 0..8u32 {
+            assert!(jittered_backoff(attempt, 1000, cap) <= cap);
+        }
     }
 }

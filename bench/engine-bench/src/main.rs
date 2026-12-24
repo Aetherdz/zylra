@@ -173,6 +173,7 @@ async fn run_one(
         expected_sha256: None,
         resume,
         cancel,
+        warn: None,
     };
     let stats_cb = stats.clone();
     let state_cb = state_path.map(Path::to_path_buf);
