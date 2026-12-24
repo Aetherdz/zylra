@@ -363,6 +363,7 @@ export const en = {
   extensionHostMissing: 'Not installed',
   extensionSocket: 'Private channel',
   extensionIdLabel: 'Extension ID',
+  extensionEdgeIdLabel: 'Edge Add-ons ID',
   extensionPrivacy:
     'Nothing is fetched from the internet by the extension. The channel is local to this computer and protected by a per-user token.',
   extensionClients: '{count} browser windows are attached right now.',
@@ -1018,6 +1019,7 @@ const ar: Record<TranslationKey, string> = {
   extensionHostMissing: 'غير مثبّت',
   extensionSocket: 'القناة الخاصة',
   extensionIdLabel: 'معرّف الإضافة',
+  extensionEdgeIdLabel: 'معرّف إضافة إيدج',
   extensionPrivacy:
     'الإضافة لا تجلب أي شيء من الإنترنت. القناة محلية على هذا الجهاز ومحمية برمز خاص بالمستخدم.',
   extensionClients: '{count} نوافذ متصفح متصلة الآن.',

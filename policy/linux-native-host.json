@@ -3,5 +3,8 @@
   "description": "Zylra desktop downloader bridge",
   "path": "/usr/local/bin/zylra-host",
   "type": "stdio",
-  "allowed_origins": ["chrome-extension://ddohmgenibpfpkokfihlndlbdmohchip/"]
+  "allowed_origins": [
+    "chrome-extension://ddohmgenibpfpkokfihlndlbdmohchip/",
+    "chrome-extension://copoalgejiimjkgkfbomhcmlpjkipobb/"
+  ]
 }

@@ -18,6 +18,10 @@ use serde_json::json;
 
 pub const HOST_NAME: &str = "com.zylra.bridge";
 pub const CHROME_EXTENSION_ID: &str = "ddohmgenibpfpkokfihlndlbdmohchip";
+/// The Edge Add-ons listing is a separate store item with its own id. Edge
+/// still identifies extension origins with the `chrome-extension://` scheme,
+/// so this id must appear beside the pinned one in `allowed_origins`.
+pub const EDGE_ADDONS_EXTENSION_ID: &str = "copoalgejiimjkgkfbomhcmlpjkipobb";
 pub const GECKO_ID: &str = "zylra@zylra.app";
 
 /// Browsers can fail to open native-messaging manifests at very deep paths;
@@ -279,7 +283,10 @@ fn chromium_manifest(host_path: &str) -> serde_json::Value {
         "description": "Zylra desktop downloader bridge",
         "path": host_path,
         "type": "stdio",
-        "allowed_origins": [format!("chrome-extension://{CHROME_EXTENSION_ID}/")],
+        "allowed_origins": [
+            format!("chrome-extension://{CHROME_EXTENSION_ID}/"),
+            format!("chrome-extension://{EDGE_ADDONS_EXTENSION_ID}/"),
+        ],
     })
 }
 
@@ -1053,8 +1060,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            manifest["allowed_origins"][0],
-            format!("chrome-extension://{CHROME_EXTENSION_ID}/")
+            manifest["allowed_origins"],
+            json!([
+                "chrome-extension://ddohmgenibpfpkokfihlndlbdmohchip/",
+                "chrome-extension://copoalgejiimjkgkfbomhcmlpjkipobb/",
+            ])
         );
         assert_eq!(report.host_version, "1.0.4");
 
@@ -1192,12 +1202,17 @@ mod tests {
     fn manifests_carry_the_right_ids() {
         let chromium = chromium_manifest("/tmp/zylra-host");
         assert_eq!(
-            chromium["allowed_origins"][0],
-            format!("chrome-extension://{CHROME_EXTENSION_ID}/")
+            chromium["allowed_origins"],
+            json!([
+                "chrome-extension://ddohmgenibpfpkokfihlndlbdmohchip/",
+                "chrome-extension://copoalgejiimjkgkfbomhcmlpjkipobb/",
+            ])
         );
         let firefox = firefox_manifest("/tmp/zylra-host");
-        assert_eq!(firefox["allowed_extensions"][0], GECKO_ID);
+        assert_eq!(firefox["allowed_extensions"], json!([GECKO_ID]));
         assert!(chromium.get("allowed_extensions").is_none());
+        assert!(firefox.get("allowed_origins").is_none());
+        assert_eq!(EDGE_ADDONS_EXTENSION_ID, "copoalgejiimjkgkfbomhcmlpjkipobb");
     }
 }
 

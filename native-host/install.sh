@@ -14,6 +14,7 @@ set -euo pipefail
 
 HOST_NAME="com.zylra.bridge"
 CHROME_EXTENSION_ID="ddohmgenibpfpkokfihlndlbdmohchip"
+EDGE_EXTENSION_ID="copoalgejiimjkgkfbomhcmlpjkipobb"
 GECKO_ID="zylra@zylra.app"
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -151,7 +152,10 @@ write_chrome_manifest() {
   "description": "Zylra desktop downloader bridge",
   "path": "$(json_escape "$installed_bin")",
   "type": "stdio",
-  "allowed_origins": ["chrome-extension://$CHROME_EXTENSION_ID/"]
+  "allowed_origins": [
+    "chrome-extension://$CHROME_EXTENSION_ID/",
+    "chrome-extension://$EDGE_EXTENSION_ID/"
+  ]
 }
 JSON
 }

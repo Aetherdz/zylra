@@ -18,6 +18,7 @@ $ErrorActionPreference = "Stop"
 
 $HostName = "com.zylra.bridge"
 $ChromeExtensionId = "ddohmgenibpfpkokfihlndlbdmohchip"
+$EdgeExtensionId = "copoalgejiimjkgkfbomhcmlpjkipobb"
 $GeckoId = "zylra@zylra.app"
 
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
@@ -96,7 +97,10 @@ $chromiumBody = [ordered]@{
     description = "Zylra desktop downloader bridge"
     path = $InstalledBin
     type = "stdio"
-    allowed_origins = @("chrome-extension://$ChromeExtensionId/")
+    allowed_origins = @(
+        "chrome-extension://$ChromeExtensionId/",
+        "chrome-extension://$EdgeExtensionId/"
+    )
 }
 $firefoxBody = [ordered]@{
     name = $HostName
@@ -123,6 +127,7 @@ foreach ($root in $RegistryBrowsers) {
 Write-Host ""
 Write-Host "Registered $HostName for $registered registry location(s)."
 Write-Host "Extension ID (Chromium): chrome-extension://$ChromeExtensionId/"
+Write-Host "Extension ID (Edge Add-ons): chrome-extension://$EdgeExtensionId/"
 Write-Host ""
 Write-Host "Next: load the unpacked extension from extension\.output\chrome-mv3, then"
 Write-Host "open the Zylra icon on any page."

@@ -333,6 +333,7 @@ export const zhCN: Record<TranslationKey, string> = {
   extensionHostMissing: "未安装",
   extensionSocket: "私有通道",
   extensionIdLabel: "扩展程序 ID",
+  extensionEdgeIdLabel: "Edge 加载项 ID",
   extensionPrivacy: "扩展程序不会从互联网获取任何内容。通道仅限本机，并由每用户令牌保护。",
   extensionClients: "当前已连接 {count} 个浏览器窗口。",
   extensionHostReady: "可安装",

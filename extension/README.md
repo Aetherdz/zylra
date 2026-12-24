@@ -79,13 +79,19 @@ Both hops use the same envelope. Framing differs by hop:
 
 | Method | Payload | Result |
 | --- | --- | --- |
-| `hello` | `{ extVersion, browser, protocol }` (host adds `token`, `hostVersion`) | `{ appVersion, protocol: {min,max}, appRunning, hostVersion }` |
+| `hello` | `{ extVersion, browser, protocol, passive? }` (host adds `token`, `hostVersion`) | `{ appVersion, protocol: {min,max}, appRunning, hostVersion, appStarting? }` |
 | `probe` | `{ url }` | `{ url, engine, title, extractor, thumbnail, duration, formats[] }` |
 | `enqueue` | `{ url, preset, formatId?, audioFormatId?, playlist, title? }` | `{ jobId, duplicate }` |
 | `cancel` | `{ jobId }` | `{}` |
 | `listJobs` | — | `{ jobs: Job[] }` |
 | `revealFile` | `{ jobId }` | `{}` |
 | `openApp` | — | `{}` |
+
+An optional `passive: true` on `hello` asks the host to connect only if the
+desktop app is already reachable; it never launches the app. Background
+auto-connect uses passive hellos on startup, install/startup events and a
+one-minute alarm, while popup/options requests use active hellos (no `passive`
+flag) that may launch the app and report `appStarting`.
 
 Events pushed by the app: `jobUpdate`, `jobDone`, `jobError`; lifecycle events
 from the host: `disconnected`.
@@ -117,8 +123,9 @@ returned by the probe.
   are validated inside the app; yt-dlp is invoked with `--` before the URL and
   without a shell.
 - **Least privilege.** `nativeMessaging`, `contextMenus`, `activeTab`,
-  `storage`, `notifications`, and one optional shortcut. No `<all_urls>`, no
-  `tabs`, no `webRequest`, no `cookies`.
+  `storage`, `notifications`, `alarms` (one-minute passive re-handshake), and
+  one optional shortcut. No `<all_urls>`, no `tabs`, no `webRequest`, no
+  `cookies`.
 - **Self-launch is a whitelist.** The host never accepts a path from the
   browser: it uses `<app-data>/extension_app_path` (written by the app on every
   start), `$ZYLRA_APP_PATH`, or fixed install locations, then PATH.
@@ -179,7 +186,9 @@ Firefox: `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on** �
 Firefox exits; a permanent install needs a signed XPI.
 
 Chromium keeps the ID `ddohmgenibpfpkokfihlndlbdmohchip` because the manifest
-carries the pinned public key. Firefox uses `zylra@zylra.app`.
+carries the pinned public key. The Edge Add-ons listing is a separate store
+item with id `copoalgejiimjkgkfbomhcmlpjkipobb`; native host manifests allow
+both Chromium origins. Firefox uses `zylra@zylra.app`.
 
 ### From a release archive
 
@@ -218,9 +227,17 @@ templates are ready; only the host name and version need editing.
    folder and points `HKCU\Software\<browser>\NativeMessagingHosts` at them.
 4. Returns the browser list and any per-browser warning, which the card shows.
 
-If no Chromium profile exists yet, Chrome and Chromium are pre-registered so a
-later install needs no extra step. If no browser at all is found, the command
-fails with a plain message instead of pretending to succeed.
+The Chromium manifest allows both the pinned CRX id and the Edge Add-ons id,
+so an Edge store install reaches the same host. If no Chromium profile exists
+yet, Chrome and Chromium are pre-registered so a later install needs no extra
+step. If no browser at all is found, the command fails with a plain message
+instead of pretending to succeed.
+
+The background worker runs a passive `hello` on startup, install/update,
+browser startup and a one-minute alarm. Passive hellos never launch the
+desktop app; they connect as soon as an already-running app answers, so the
+bridge recovers without clicking. Popup and options requests keep the active
+`hello` that may launch the app.
 
 ## Verification performed
 

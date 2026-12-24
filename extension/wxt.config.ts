@@ -27,6 +27,7 @@ export default defineConfig({
       'activeTab',
       'storage',
       'notifications',
+      'alarms',
     ],
     action: {
       default_title: '__MSG_actionTitle__',

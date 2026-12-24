@@ -2708,6 +2708,7 @@ pub fn extension_status(
         "socket": crate::ext_bridge::socket_description(&state.app_data_dir),
         "appDataDir": state.app_data_dir.to_string_lossy(),
         "extensionId": crate::ext_install::CHROME_EXTENSION_ID,
+        "edgeExtensionId": crate::ext_install::EDGE_ADDONS_EXTENSION_ID,
         "geckoId": crate::ext_install::GECKO_ID,
         "hostInstalled": crate::ext_bridge::host_binary_present(&state.app_data_dir),
         "hostSource": host_source,

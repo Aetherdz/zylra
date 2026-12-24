@@ -13,5 +13,5 @@
       "wxt/browser": ["../node_modules/wxt/dist/browser.d.mts"]
     }
   },
-  "include": ["../lib/native.ts", "../lib/protocol.ts", "../lib/download.ts"]
+  "include": ["../lib/native.ts", "../lib/protocol.ts", "../lib/download.ts", "../lib/autoconnect.ts"]
 }

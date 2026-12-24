@@ -545,6 +545,10 @@ export function ExtensionView({
             <code className="mono small" dir="ltr">
               {status?.extensionId || "—"}
             </code>
+            <span className="muted small">{t("extensionEdgeIdLabel")}</span>
+            <code className="mono small" dir="ltr">
+              {status?.edgeExtensionId || "—"}
+            </code>
             <span className="muted small">{t("extensionFirefoxIdLabel")}</span>
             <code className="mono small" dir="ltr">
               {status?.geckoId || "—"}

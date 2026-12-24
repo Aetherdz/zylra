@@ -323,6 +323,7 @@ export interface ExtensionStatus {
   socket: string;
   appDataDir: string;
   extensionId: string;
+  edgeExtensionId: string;
   geckoId: string;
   hostInstalled: boolean;
   hostSource: string | null;

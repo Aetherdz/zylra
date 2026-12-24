@@ -21,6 +21,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 $ExtensionId = "ddohmgenibpfpkokfihlndlbdmohchip"
+$EdgeExtensionId = "copoalgejiimjkgkfbomhcmlpjkipobb"
 $HostName = "com.zylra.bridge"
 $GeckoId = "zylra@zylra.app"
 
@@ -102,7 +103,10 @@ if ($HostBinary) {
         description     = "Zylra desktop downloader bridge"
         path            = (Resolve-Path $HostBinary).Path
         type            = "stdio"
-        allowed_origins = @("chrome-extension://$ExtensionId/")
+        allowed_origins = @(
+            "chrome-extension://$ExtensionId/",
+            "chrome-extension://$EdgeExtensionId/"
+        )
         allowed_extensions = @($GeckoId)
     }
     $manifest | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 $manifestPath
@@ -116,6 +120,7 @@ if ($HostBinary) {
 
 Write-Host ""
 Write-Host "Extension id : $ExtensionId"
+Write-Host "Edge store id: $EdgeExtensionId"
 Write-Host "Update URL   : $UpdateUrl"
 if ($HostBinary) { Write-Host "Host binary  : $HostBinary" }
 Write-Host "Open chrome://policy to confirm the policy is applied."

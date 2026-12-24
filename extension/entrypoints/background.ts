@@ -3,6 +3,7 @@ import { browser } from 'wxt/browser';
 import { errorText, t, initI18n } from '../lib/i18n';
 import { getSettings } from '../lib/settings';
 import { isDownloadableUrl, pickUrl } from '../lib/download';
+import { createAutoConnect } from '../lib/autoconnect';
 import {
   AppUnavailableError,
   HostForbiddenError,
@@ -36,6 +37,9 @@ const PRESETS = [
 const RECENT_KEY = 'recent';
 const RECENT_LIMIT = 8;
 const STATUS_KEY = 'status';
+const AUTOCONNECT_ALARM = 'zylra-autoconnect';
+/** Fast enough to notice the app, sparse enough not to spawn the host constantly. */
+const AUTOCONNECT_PERIOD_MINUTES = 1;
 
 async function buildMenus() {
   await initI18n();
@@ -147,11 +151,46 @@ function rememberStatus(payload: StatusPayload) {
   });
 }
 
-function publishStatus(): StatusPayload {
-  const payload = status();
+function commitStatus(payload: StatusPayload) {
   rememberStatus(payload);
   broadcast({ v: 1, type: 'status', payload });
+}
+
+function publishStatus(): StatusPayload {
+  const payload = status();
+  commitStatus(payload);
   return payload;
+}
+
+const autoConnect = createAutoConnect({
+  readyPassive: () => native.readyPassive(),
+  snapshot: status,
+  lastPublished: () => cachedStatus,
+  publish: commitStatus,
+});
+
+async function ensureAutoConnectAlarm() {
+  try {
+    const alarms = await browser.alarms.getAll();
+    if (alarms.some((alarm) => alarm.name === AUTOCONNECT_ALARM)) return;
+    await browser.alarms.create(AUTOCONNECT_ALARM, {
+      periodInMinutes: AUTOCONNECT_PERIOD_MINUTES,
+    });
+  } catch {
+    // Alarms are a recovery aid; startup and lifecycle handshakes still run.
+  }
+}
+
+async function startAutoConnect() {
+  await hydration;
+  await ensureAutoConnectAlarm();
+  await autoConnect();
+}
+
+function kickAutoConnect() {
+  void startAutoConnect().catch(() => {
+    // Passive auto-connect is best effort; `status()` carries any failure.
+  });
 }
 
 native.onEvent((event) => {
@@ -232,9 +271,11 @@ async function handleRequest(request: BackgroundRequest): Promise<unknown> {
 
 export default defineBackground(() => {
   void buildMenus();
+  kickAutoConnect();
 
   browser.runtime.onInstalled.addListener((details) => {
     void buildMenus();
+    kickAutoConnect();
     if (details.reason === 'install') {
       void browser.tabs.create({ url: browser.runtime.getURL('/onboarding.html') });
     }
@@ -242,6 +283,12 @@ export default defineBackground(() => {
 
   browser.runtime.onStartup.addListener(() => {
     void buildMenus();
+    kickAutoConnect();
+  });
+
+  browser.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name !== AUTOCONNECT_ALARM) return;
+    kickAutoConnect();
   });
 
   browser.contextMenus.onClicked.addListener(async (info) => {
@@ -316,10 +363,14 @@ export default defineBackground(() => {
       });
   });
 
-  // Never connect here: a background service worker starts with the browser,
-  // and an eager connect would launch the desktop app on every boot. The popup,
-  // options and onboarding pages connect on demand. `native.onDisconnect` only
-  // clears the port; the next request reconnects lazily (no reconnect loop).
+  // Background auto-connect uses the passive hello (`native.readyPassive`):
+  // the host connects only to an app that is already reachable and never
+  // launches it on browser boot. Worker startup, install/update, browser
+  // startup and a one-minute alarm recover the bridge without user clicks,
+  // including after host install, disconnect or app close. The popup and
+  // options pages still call active `native.ready()`, which may launch the
+  // app and report `appStarting`. NativeClient itself stays lazy after a
+  // disconnect (D11); only this background alarm re-handshakes periodically.
 });
 
 export type { Job };

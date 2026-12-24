@@ -96,9 +96,12 @@ function randomId(): string {
   return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+type ConnectMode = 'active' | 'passive';
+
 export class NativeClient {
   private port: Browser.runtime.Port | null = null;
   private connecting: Promise<void> | null = null;
+  private connectingMode: ConnectMode | null = null;
   private pending = new Map<string, Pending>();
   private listeners = new Set<EventListener>();
   private lastErrorText = '';
@@ -212,6 +215,7 @@ export class NativeClient {
       this.lastErrorText = message;
       this.port = null;
       this.connecting = null;
+      this.connectingMode = null;
       this.hello = null;
       this.hostSeen = false;
       this.failureKind = kind;
@@ -251,17 +255,21 @@ export class NativeClient {
     return this.sendOn(port, type, payload, timeoutMs);
   }
 
-  private async handshake(port: Browser.runtime.Port, gen: number): Promise<HelloAck> {
-    const ack = (await this.sendOn(
-      port,
-      'hello',
-      {
-        extVersion: browser.runtime.getManifest().version,
-        browser: navigator.userAgent.includes('Firefox') ? 'firefox' : 'chromium',
-        protocol: PROTOCOL_VERSION,
-      },
-      HELLO_TIMEOUT_MS,
-    )) as HelloAck;
+  private async handshake(
+    port: Browser.runtime.Port,
+    gen: number,
+    passive: boolean,
+  ): Promise<HelloAck> {
+    // Active hellos omit `passive` entirely and keep the v1 behaviour: the host
+    // may launch the app and report `appStarting`. Passive hellos ask the host
+    // to connect only to an app that is already reachable.
+    const payload = {
+      extVersion: browser.runtime.getManifest().version,
+      browser: navigator.userAgent.includes('Firefox') ? 'firefox' : 'chromium',
+      protocol: PROTOCOL_VERSION,
+      ...(passive ? { passive: true } : {}),
+    };
+    const ack = (await this.sendOn(port, 'hello', payload, HELLO_TIMEOUT_MS)) as HelloAck;
     if (gen !== this.generation || this.port !== port) {
       throw new AppUnavailableError('connection was replaced');
     }
@@ -278,7 +286,7 @@ export class NativeClient {
     throw new AppUnavailableError(BRIDGE_DID_NOT_ANSWER);
   }
 
-  private async open(): Promise<void> {
+  private async open(passive: boolean): Promise<void> {
     const gen = this.generation;
     let port: Browser.runtime.Port;
     try {
@@ -299,7 +307,7 @@ export class NativeClient {
     this.port = port;
     this.attach(port);
     try {
-      const ack = await this.handshake(port, gen);
+      const ack = await this.handshake(port, gen, passive);
       if (gen !== this.generation || this.port !== port) return;
       this.hello = ack;
       this.lastErrorText = '';
@@ -327,12 +335,12 @@ export class NativeClient {
   }
 
   /** Re-sends hello on an already open port (D2 retry, D7 reconnect). */
-  private async rehandshake(): Promise<void> {
+  private async rehandshake(passive: boolean): Promise<void> {
     const port = this.port;
     if (!port) return;
     const gen = this.generation;
     try {
-      const ack = await this.handshake(port, gen);
+      const ack = await this.handshake(port, gen, passive);
       if (gen !== this.generation || this.port !== port) return;
       this.hello = ack;
       this.lastErrorText = '';
@@ -347,16 +355,61 @@ export class NativeClient {
     }
   }
 
-  async ready(): Promise<void> {
-    if (this.port && this.hello?.appRunning === true) return;
-    if (this.connecting) return this.connecting;
-    const promise = this.port ? this.rehandshake() : this.open();
+  private track(promise: Promise<void>, mode: ConnectMode): Promise<void> {
     this.connecting = promise;
+    this.connectingMode = mode;
     const clear = () => {
-      if (this.connecting === promise) this.connecting = null;
+      if (this.connecting === promise) {
+        this.connecting = null;
+        this.connectingMode = null;
+      }
     };
     promise.then(clear, clear);
     return promise;
+  }
+
+  private ensure(passive: boolean): Promise<void> {
+    if (this.port && this.hello?.appRunning === true) return Promise.resolve();
+    const current = this.connecting;
+    if (current) {
+      if (passive || this.connectingMode === 'active') return current;
+      // An active caller arrived while a passive handshake was in flight. A
+      // passive reply may legitimately say appRunning:false without launching
+      // anything, which is not an active answer, so wait for it to settle and
+      // then send a real active hello. `track()` replaces `connecting` first
+      // so the passive promise's cleanup cannot clear this active attempt.
+      const gen = this.generation;
+      const promise = (async () => {
+        try {
+          await current;
+        } catch {
+          // The passive attempt already recorded its failure; the active
+          // attempt below classifies the current state again.
+        }
+        if (gen !== this.generation) {
+          throw new AppUnavailableError('connection was replaced');
+        }
+        if (this.port && this.hello?.appRunning === true) return;
+        if (this.port) await this.rehandshake(false);
+        else await this.open(false);
+      })();
+      return this.track(promise, 'active');
+    }
+    const promise = this.port ? this.rehandshake(passive) : this.open(passive);
+    return this.track(promise, passive ? 'passive' : 'active');
+  }
+
+  /** Active hello: may launch the desktop app and reports appStarting (D2). */
+  ready(): Promise<void> {
+    return this.ensure(false);
+  }
+
+  /**
+   * Passive hello: the host connects only if the app is already reachable and
+   * must not launch it. Used by background auto-connect on browser startup.
+   */
+  readyPassive(): Promise<void> {
+    return this.ensure(true);
   }
 
   async request<T>(type: string, payload?: unknown, timeoutMs = 45000): Promise<T> {
@@ -370,6 +423,7 @@ export class NativeClient {
     this.port = null;
     this.hello = null;
     this.connecting = null;
+    this.connectingMode = null;
     this.lastErrorText = '';
     this.failureKind = null;
     this.hostSeen = false;

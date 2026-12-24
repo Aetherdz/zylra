@@ -359,6 +359,7 @@ export const hi: Record<TranslationKey, string> = {
   extensionHostMissing: "इंस्टॉल नहीं",
   extensionSocket: "निजी चैनल",
   extensionIdLabel: "एक्सटेंशन ID",
+  extensionEdgeIdLabel: "Edge ऐड-ऑन ID",
   extensionPrivacy:
     "एक्सटेंशन इंटरनेट से कुछ भी नहीं लाता। चैनल इसी कंप्यूटर तक सीमित है और हर उपयोगकर्ता के टोकन से सुरक्षित है।",
   extensionClients: "अभी {count} ब्राउज़र विंडो जुड़ी हैं।",

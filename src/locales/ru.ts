@@ -359,6 +359,7 @@ export const ru: Record<TranslationKey, string> = {
   extensionHostMissing: "Не установлен",
   extensionSocket: "Частный канал",
   extensionIdLabel: "ID расширения",
+  extensionEdgeIdLabel: "ID надстройки Edge",
   extensionPrivacy:
     "Расширение ничего не запрашивает из интернета. Канал локален для этого компьютера и защищён токеном пользователя.",
   extensionClients: "Сейчас подключено окон браузера: {count}.",

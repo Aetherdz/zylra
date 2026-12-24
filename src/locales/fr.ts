@@ -355,6 +355,7 @@ export const fr: Record<TranslationKey, string> = {
   extensionHostMissing: "Non installé",
   extensionSocket: "Canal privé",
   extensionIdLabel: "ID de l’extension",
+  extensionEdgeIdLabel: "ID Edge Add-ons",
   extensionPrivacy:
     "L’extension ne récupère rien sur Internet. Le canal est local à cet ordinateur et protégé par un jeton propre à chaque utilisateur.",
   extensionClients: "{count} fenêtres de navigateur sont connectées en ce moment.",
