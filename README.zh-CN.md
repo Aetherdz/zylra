@@ -22,6 +22,14 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/Aetherdz/zylra/releases/latest"><b>下载</b></a> ·
+  <a href="https://zylra.aether-dz.cv/"><b>网站</b></a> ·
+  <a href="https://zylra.aether-dz.cv/#app"><b>在线演示</b></a> ·
+  <a href="#install">安装</a> ·
+  <a href="#build-from-source">构建</a>
+</p>
+
+<p align="center">
   <a href="#why">为什么选择 Zylra</a> · <a href="#whats-new">0.6.3 更新</a> · <a href="#compare">对比</a> ·
   <a href="#screenshots">截图</a> · <a href="#install">安装</a> ·
   <a href="#build-from-source">构建</a> · <a href="#security-model">安全</a>
