@@ -1,5 +1,6 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { probeEnabled } from "./devProbe";
 import type {
   AddSummary,
   AppUpdateInfo,
@@ -14,7 +15,8 @@ import type {
   DiskUsage,
   ExtensionStatus,
   InstallReport,
-  HistoryItem,
+  HistoryCursor,
+  HistoryPage,
   MediaStreamInfo,
   PlayerRemuxProgress,
   RuntimeInfo,
@@ -30,28 +32,51 @@ import type {
 export const isTauri =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-const THUMBNAIL_URL_PREFIXES = [
-  "data:",
-  "http://",
-  "https://",
-  "blob:",
-  "asset:",
-];
+const THUMBNAIL_URL_PREFIXES = ["data:", "blob:", "asset:"];
 
 /**
  * Maps a stored thumbnail value to an image source the WebView can load.
- * Remote URLs and legacy data URLs pass through unchanged; local thumbnail
- * files are served through Tauri's asset protocol in the desktop app.
+ * Remote http(s) previews are never loaded directly: they resolve to an empty
+ * source so the list shows its fallback label until Rust downloads and resizes
+ * the image into a local file. Local thumbnail files are served through
+ * Tauri's asset protocol in the desktop app; demo data/blob/asset URLs pass
+ * through unchanged.
  */
 export function thumbnailSource(value: string): string {
   const trimmed = value.trim();
   if (!trimmed) return "";
   // Only inspect the first bytes so legacy base64 values are not copied whole.
   const schemeHead = trimmed.slice(0, 8).toLowerCase();
+  if (schemeHead.startsWith("http://") || schemeHead.startsWith("https://")) {
+    return "";
+  }
   if (THUMBNAIL_URL_PREFIXES.some((prefix) => schemeHead.startsWith(prefix))) {
     return trimmed;
   }
   return isTauri ? convertFileSrc(trimmed) : trimmed;
+}
+
+type DevProbeWindow = Window & {
+  __zylraIpcCalls?: number;
+  __zylraResetIpcCalls?: () => void;
+  __zylraProgressBatches?: number;
+  __zylraProgressItems?: number;
+  __zylraProgressFirstAt?: number;
+  __zylraProgressLastAt?: number;
+  __zylraProgressMinGapMs?: number;
+  __zylraProgressWindow?: number[];
+  __zylraProgressMaxPerSecond?: number;
+  __zylraProgressTimes?: number[];
+};
+
+/** Dev-only acceptance probe: mirrors counters to localStorage so an external
+ * harness can read them from the WebView profile without touching the app. */
+function persistDevProbe(name: string, value: string | number): void {
+  try {
+    window.localStorage.setItem(name, String(value));
+  } catch {
+    // Storage can be unavailable in private or restricted profiles.
+  }
 }
 
 async function call<T>(
@@ -61,11 +86,57 @@ async function call<T>(
   if (!isTauri) {
     throw new Error("backend-unavailable");
   }
+  if (probeEnabled) {
+    const scope = window as DevProbeWindow;
+    const calls = (scope.__zylraIpcCalls ?? 0) + 1;
+    scope.__zylraIpcCalls = calls;
+    persistDevProbe("zylra.dev.ipcCalls", calls);
+    scope.__zylraResetIpcCalls = () => {
+      scope.__zylraIpcCalls = 0;
+      persistDevProbe("zylra.dev.ipcCalls", 0);
+    };
+  }
   return invoke<T>(command, args);
+}
+
+function recordProgressBatch(event: { payload: DownloadTelemetry[] }): void {
+  if (!probeEnabled) return;
+  const scope = window as DevProbeWindow;
+  const now = Date.now();
+  const batches = (scope.__zylraProgressBatches ?? 0) + 1;
+  scope.__zylraProgressBatches = batches;
+  scope.__zylraProgressItems =
+    (scope.__zylraProgressItems ?? 0) + event.payload.length;
+  if (scope.__zylraProgressLastAt !== undefined) {
+    const gap = now - scope.__zylraProgressLastAt;
+    if (scope.__zylraProgressMinGapMs === undefined || gap < scope.__zylraProgressMinGapMs) {
+      scope.__zylraProgressMinGapMs = gap;
+      persistDevProbe("zylra.dev.progressMinGapMs", gap);
+    }
+  } else {
+    scope.__zylraProgressFirstAt = now;
+    persistDevProbe("zylra.dev.progressFirstAt", now);
+  }
+  scope.__zylraProgressLastAt = now;
+  const times = [...(scope.__zylraProgressTimes ?? []), now].slice(-300);
+  scope.__zylraProgressTimes = times;
+  persistDevProbe("zylra.dev.progressTimes", JSON.stringify(times));
+  const recent = (scope.__zylraProgressWindow ?? []).filter((at) => now - at < 1000);
+  recent.push(now);
+  scope.__zylraProgressWindow = recent;
+  if (recent.length > (scope.__zylraProgressMaxPerSecond ?? 0)) {
+    scope.__zylraProgressMaxPerSecond = recent.length;
+    persistDevProbe("zylra.dev.progressMaxPerSecond", recent.length);
+  }
+  persistDevProbe("zylra.dev.progressBatches", batches);
+  persistDevProbe("zylra.dev.progressItems", scope.__zylraProgressItems);
+  persistDevProbe("zylra.dev.progressLastAt", now);
 }
 
 export const api = {
   getSettings: () => call<Settings>("get_settings"),
+  setWindowHidden: (hidden: boolean) =>
+    call<void>("set_window_hidden", { hidden }),
   saveSettings: (settings: Settings) =>
     call<Settings>("save_settings", { settings }),
   runtimeInfo: () => call<RuntimeInfo>("runtime_info"),
@@ -93,13 +164,19 @@ export const api = {
   resumeDownload: (id: number) => call<void>("resume_download", { id }),
   retryDownload: (id: number) => call<void>("retry_download", { id }),
   restartDownload: (id: number) => call<void>("restart_download", { id }),
+  setDownloadMirrors: (id: number, mirrors: string[]) =>
+    call<string[]>("set_download_mirrors", { id, mirrors }),
+  replaceDownloadUrl: (id: number, url: string) =>
+    call<void>("replace_download_url", { id, url }),
   removeDownload: (id: number) => call<void>("remove_download", { id }),
   pauseAll: () => call<number>("pause_all"),
   resumeAll: () => call<number>("resume_all"),
   clearFinished: () => call<number>("clear_finished"),
-  listHistory: () => call<HistoryItem[]>("list_history"),
-  searchHistory: (query: string) =>
-    call<HistoryItem[]>("search_history", { query }),
+  listHistoryPage: (
+    query: string,
+    cursor: HistoryCursor | null,
+    limit = 100,
+  ) => call<HistoryPage>("list_history_page", { query, cursor, limit }),
   clearHistory: () => call<number>("clear_history"),
   detectBinaries: () => call<BinariesReport>("detect_binaries"),
   checkYtDlpUpdate: () => call<UpdateCheck>("check_ytdlp_update"),
@@ -147,13 +224,14 @@ export async function listenHistoryChanged(
   return listen("history-changed", () => handler());
 }
 
-export async function listenDownloadProgress(
-  handler: (payload: DownloadTelemetry) => void,
+export async function listenProgressBatch(
+  handler: (payload: DownloadTelemetry[]) => void,
 ): Promise<UnlistenFn> {
   if (!isTauri) return () => undefined;
-  return listen<DownloadTelemetry>("download-progress", (event) =>
-    handler(event.payload),
-  );
+  return listen<DownloadTelemetry[]>("progress-batch", (event) => {
+    recordProgressBatch(event);
+    handler(event.payload);
+  });
 }
 
 export async function listenArchiveProgress(
@@ -207,6 +285,15 @@ export async function listenPlaylistDuplicates(
 ): Promise<UnlistenFn> {
   if (!isTauri) return () => undefined;
   return listen<{ count: number }>("playlist-duplicates", (event) =>
+    handler(event.payload),
+  );
+}
+
+export async function listenDownloadWarning(
+  handler: (payload: { id: number; code: string }) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return () => undefined;
+  return listen<{ id: number; code: string }>("download-warning", (event) =>
     handler(event.payload),
   );
 }

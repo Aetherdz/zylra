@@ -60,6 +60,9 @@ pub struct Settings {
     pub embed_thumbnail: bool,
     #[serde(default)]
     pub paste_starts_download: bool,
+    /// Browser to pull cookies from for manually pasted yt-dlp links (`--cookies-from-browser`).
+    #[serde(default)]
+    pub cookies_from_browser: String,
 }
 
 fn default_video_option() -> String {
@@ -155,29 +158,6 @@ impl From<&ArchiveOptions> for PersistedArchiveOptions {
     }
 }
 
-#[cfg(test)]
-mod archive_option_tests {
-    use super::*;
-
-    #[test]
-    fn archive_password_is_neither_persisted_nor_loaded() {
-        let value = ArchiveOptions {
-            enabled: true,
-            password: "private-secret".to_string(),
-            ..ArchiveOptions::default()
-        };
-        let encoded = serde_json::to_string(&PersistedArchiveOptions::from(&value)).unwrap();
-        assert!(!encoded.contains("password"));
-        assert!(!encoded.contains("private-secret"));
-
-        let loaded: ArchiveOptions = serde_json::from_str(
-            r#"{"enabled":true,"format":"zip","mode":"batch","level":"fast","deleteOriginals":false,"nameTemplate":"x","splitSize":"","password":"from-old-db"}"#,
-        )
-        .unwrap();
-        assert!(loaded.password.is_empty());
-    }
-}
-
 impl Default for ArchiveOptions {
     fn default() -> Self {
         Self {
@@ -235,8 +215,18 @@ impl Settings {
             embed_metadata: false,
             embed_thumbnail: false,
             paste_starts_download: false,
+            cookies_from_browser: String::new(),
         }
     }
+}
+
+/// Browser request context captured with a download from the extension.
+/// Kept in memory only: never serialized, stored in SQLite, or written to logs.
+#[derive(Clone)]
+pub struct RequestContext {
+    pub referrer: String,
+    pub user_agent: String,
+    pub cookie: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -361,6 +351,8 @@ pub struct DownloadItem {
     pub scheduled: bool,
     #[serde(default)]
     pub error_code: String,
+    #[serde(default)]
+    pub mirrors: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -405,6 +397,7 @@ pub struct QueueRow {
     pub subtitle_langs: String,
     pub category: String,
     pub etag: String,
+    pub last_modified: String,
     pub source_url: String,
     pub video_format_id: String,
     pub audio_format_id: String,
@@ -420,6 +413,8 @@ pub struct QueueRow {
     pub video_container: String,
     pub embed_metadata: bool,
     pub embed_thumbnail: bool,
+    /// JSON array of alternative source URLs, normalized by the backend.
+    pub mirrors: String,
 }
 
 #[derive(Debug, Clone)]
@@ -500,6 +495,22 @@ pub struct HistoryItem {
     pub file_path: String,
     pub completed_at: i64,
     pub thumbnail_url: String,
+}
+
+/// Keyset cursor for history pages: the last row of the previous page in
+/// `(completed_at DESC, id DESC)` order.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryCursor {
+    pub completed_at: i64,
+    pub id: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryPage {
+    pub items: Vec<HistoryItem>,
+    pub next_cursor: Option<HistoryCursor>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -680,15 +691,18 @@ pub struct SegmentTelemetry {
     pub active: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadTelemetry {
     pub id: i64,
     pub downloaded_bytes: u64,
     pub total_bytes: u64,
+    pub percent: f64,
     pub speed_bps: u64,
+    pub eta: String,
     pub connections_active: u32,
-    pub segments: Vec<SegmentTelemetry>,
+    pub fragment_index: Option<u32>,
+    pub fragment_count: Option<u32>,
 }
 
 /// One compression job. A batch job can span several queue rows; a link job
@@ -723,4 +737,27 @@ pub struct ArchiveProgress {
     pub state: String,
     pub entries: u32,
     pub failures: Vec<String>,
+}
+
+#[cfg(test)]
+mod archive_option_tests {
+    use super::*;
+
+    #[test]
+    fn archive_password_is_neither_persisted_nor_loaded() {
+        let value = ArchiveOptions {
+            enabled: true,
+            password: "private-secret".to_string(),
+            ..ArchiveOptions::default()
+        };
+        let encoded = serde_json::to_string(&PersistedArchiveOptions::from(&value)).unwrap();
+        assert!(!encoded.contains("password"));
+        assert!(!encoded.contains("private-secret"));
+
+        let loaded: ArchiveOptions = serde_json::from_str(
+            r#"{"enabled":true,"format":"zip","mode":"batch","level":"fast","deleteOriginals":false,"nameTemplate":"x","splitSize":"","password":"from-old-db"}"#,
+        )
+        .unwrap();
+        assert!(loaded.password.is_empty());
+    }
 }

@@ -1,0 +1,592 @@
+{
+  "schema": 1,
+  "platform": "linux",
+  "metric": "pss",
+  "app": "zylra",
+  "started_at": "2026-12-23T16:49:18.842935+00:00",
+  "duration_sec": 9.673,
+  "sample_interval_sec": 0.5,
+  "selection": {
+    "pids_requested": [],
+    "roots": [
+      19193
+    ],
+    "pids": [
+      19193,
+      19210
+    ]
+  },
+  "samples": [
+    {
+      "total_bytes": 51978240,
+      "processes": [
+        {
+          "pid": 19193,
+          "ppid": 19142,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 51493888,
+          "cpu_percent": null,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra --hidden"
+        },
+        {
+          "pid": 19210,
+          "ppid": 19142,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 484352,
+          "cpu_percent": null,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 0.006,
+      "timestamp": "2026-12-23T16:49:18.855896+00:00"
+    },
+    {
+      "total_bytes": 51978240,
+      "processes": [
+        {
+          "pid": 19193,
+          "ppid": 19142,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 51493888,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra --hidden"
+        },
+        {
+          "pid": 19210,
+          "ppid": 19142,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 484352,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 0.513,
+      "timestamp": "2026-12-23T16:49:19.363844+00:00"
+    },
+    {
+      "total_bytes": 51986432,
+      "processes": [
+        {
+          "pid": 19193,
+          "ppid": 19142,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 51502080,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra --hidden"
+        },
+        {
+          "pid": 19210,
+          "ppid": 19142,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 484352,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 1.021,
+      "timestamp": "2026-12-23T16:49:19.871840+00:00"
+    },
+    {
+      "total_bytes": 51986432,
+      "processes": [
+        {
+          "pid": 19193,
+          "ppid": 19142,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 51502080,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra --hidden"
+        },
+        {
+          "pid": 19210,
+          "ppid": 19142,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 484352,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 1.529,
+      "timestamp": "2026-12-23T16:49:20.379810+00:00"
+    },
+    {
+      "total_bytes": 51986432,
+      "processes": [
+        {
+          "pid": 19193,
+          "ppid": 19142,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 51502080,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra --hidden"
+        },
+        {
+          "pid": 19210,
+          "ppid": 19142,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 484352,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 2.037,
+      "timestamp": "2026-12-23T16:49:20.888469+00:00"
+    },
+    {
+      "total_bytes": 51986432,
+      "processes": [
+        {
+          "pid": 19193,
+          "ppid": 19142,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 51502080,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra --hidden"
+        },
+        {
+          "pid": 19210,
+          "ppid": 19142,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 484352,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 2.546,
+      "timestamp": "2026-12-23T16:49:21.398266+00:00"
+    },
+    {
+      "total_bytes": 51986432,
+      "processes": [
+        {
+          "pid": 19193,
+          "ppid": 19142,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 51502080,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra --hidden"
+        },
+        {
+          "pid": 19210,
+          "ppid": 19142,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 484352,
+          "cpu_percent": 1.96,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 3.055,
+      "timestamp": "2026-12-23T16:49:21.912097+00:00"
+    },
+    {
+      "total_bytes": 51986432,
+      "processes": [
+        {
+          "pid": 19193,
+          "ppid": 19142,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 51502080,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra --hidden"
+        },
+        {
+          "pid": 19210,
+          "ppid": 19142,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 484352,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 3.569,
+      "timestamp": "2026-12-23T16:49:22.419497+00:00"
+    },
+    {
+      "total_bytes": 51986432,
+      "processes": [
+        {
+          "pid": 19193,
+          "ppid": 19142,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 51502080,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra --hidden"
+        },
+        {
+          "pid": 19210,
+          "ppid": 19142,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 484352,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 4.077,
+      "timestamp": "2026-12-23T16:49:22.927810+00:00"
+    },
+    {
+      "total_bytes": 51986432,
+      "processes": [
+        {
+          "pid": 19193,
+          "ppid": 19142,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 51502080,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra --hidden"
+        },
+        {
+          "pid": 19210,
+          "ppid": 19142,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 484352,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 4.585,
+      "timestamp": "2026-12-23T16:49:23.441751+00:00"
+    },
+    {
+      "total_bytes": 51986432,
+      "processes": [
+        {
+          "pid": 19193,
+          "ppid": 19142,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 51502080,
+          "cpu_percent": 1.95,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra --hidden"
+        },
+        {
+          "pid": 19210,
+          "ppid": 19142,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 484352,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 5.099,
+      "timestamp": "2026-12-23T16:49:23.949793+00:00"
+    },
+    {
+      "total_bytes": 51986432,
+      "processes": [
+        {
+          "pid": 19193,
+          "ppid": 19142,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 51502080,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra --hidden"
+        },
+        {
+          "pid": 19210,
+          "ppid": 19142,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 484352,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 5.607,
+      "timestamp": "2026-12-23T16:49:24.457516+00:00"
+    },
+    {
+      "total_bytes": 51986432,
+      "processes": [
+        {
+          "pid": 19193,
+          "ppid": 19142,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 51502080,
+          "cpu_percent": 1.97,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra --hidden"
+        },
+        {
+          "pid": 19210,
+          "ppid": 19142,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 484352,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 6.115,
+      "timestamp": "2026-12-23T16:49:24.965443+00:00"
+    },
+    {
+      "total_bytes": 51986432,
+      "processes": [
+        {
+          "pid": 19193,
+          "ppid": 19142,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 51502080,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra --hidden"
+        },
+        {
+          "pid": 19210,
+          "ppid": 19142,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 484352,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 6.623,
+      "timestamp": "2026-12-23T16:49:25.474451+00:00"
+    },
+    {
+      "total_bytes": 51986432,
+      "processes": [
+        {
+          "pid": 19193,
+          "ppid": 19142,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 51502080,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra --hidden"
+        },
+        {
+          "pid": 19210,
+          "ppid": 19142,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 484352,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 7.132,
+      "timestamp": "2026-12-23T16:49:25.982693+00:00"
+    },
+    {
+      "total_bytes": 51986432,
+      "processes": [
+        {
+          "pid": 19193,
+          "ppid": 19142,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 51502080,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra --hidden"
+        },
+        {
+          "pid": 19210,
+          "ppid": 19142,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 484352,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 7.64,
+      "timestamp": "2026-12-23T16:49:26.489600+00:00"
+    },
+    {
+      "total_bytes": 51986432,
+      "processes": [
+        {
+          "pid": 19193,
+          "ppid": 19142,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 51502080,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra --hidden"
+        },
+        {
+          "pid": 19210,
+          "ppid": 19142,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 484352,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 8.147,
+      "timestamp": "2026-12-23T16:49:26.998558+00:00"
+    },
+    {
+      "total_bytes": 51986432,
+      "processes": [
+        {
+          "pid": 19193,
+          "ppid": 19142,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 51502080,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra --hidden"
+        },
+        {
+          "pid": 19210,
+          "ppid": 19142,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 484352,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 8.656,
+      "timestamp": "2026-12-23T16:49:27.507624+00:00"
+    },
+    {
+      "total_bytes": 51986432,
+      "processes": [
+        {
+          "pid": 19193,
+          "ppid": 19142,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 51502080,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra --hidden"
+        },
+        {
+          "pid": 19210,
+          "ppid": 19142,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 484352,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 9.165,
+      "timestamp": "2026-12-23T16:49:28.015932+00:00"
+    },
+    {
+      "total_bytes": 51986432,
+      "processes": [
+        {
+          "pid": 19193,
+          "ppid": 19142,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 51502080,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra --hidden"
+        },
+        {
+          "pid": 19210,
+          "ppid": 19142,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 484352,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 9.673,
+      "timestamp": "2026-12-23T16:49:28.523888+00:00"
+    }
+  ],
+  "summary": {
+    "sample_count": 20,
+    "median_total_bytes": 51986432,
+    "mean_total_bytes": 51985612,
+    "min_total_bytes": 51978240,
+    "max_total_bytes": 51986432,
+    "median_by_role": {
+      "app": 51502080,
+      "bridge-host": 484352
+    },
+    "median_ui_cpu_percent": 0.0,
+    "median_total_cpu_percent": 0.0,
+    "median_processes": [
+      {
+        "pid": 19193,
+        "name": "zylra",
+        "role": "app",
+        "median_bytes": 51502080,
+        "max_bytes": 51502080,
+        "median_cpu_percent": 0.0
+      },
+      {
+        "pid": 19210,
+        "name": "zylra-host-x86_",
+        "role": "bridge-host",
+        "median_bytes": 484352,
+        "max_bytes": 484352,
+        "median_cpu_percent": 0.0
+      }
+    ]
+  }
+}

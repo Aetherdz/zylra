@@ -42,7 +42,7 @@ const MAX_TO_BROWSER: usize = 1024 * 1024;
 const MAX_APP_FRAME: usize = 4 * 1024 * 1024;
 
 const PROTOCOL_MIN: u32 = 1;
-const PROTOCOL_MAX: u32 = 1;
+const PROTOCOL_MAX: u32 = 2;
 
 const HOST_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// How long a cold app start may take before the host gives up.
@@ -60,6 +60,7 @@ const RELAUNCH_COOLDOWN: Duration = Duration::from_secs(20);
 const HELLO_DEADLINE: Duration = Duration::from_secs(3);
 const PROBE_DEADLINE: Duration = Duration::from_secs(20);
 const ENQUEUE_DEADLINE: Duration = Duration::from_secs(20);
+const CAPTURE_DEADLINE: Duration = Duration::from_secs(20);
 const SHORT_JOB_DEADLINE: Duration = Duration::from_secs(12);
 /// Bounded FIFO queue between the stdin reader and the single job worker (Imp 4).
 const QUEUE_CAPACITY: usize = 64;
@@ -634,7 +635,8 @@ fn abandon_writer(shared: &Shared, gen: u64) {
 /// One non-blocking connection attempt for `hello`. Returns the writer
 /// generation when the app is reachable, or `Err(starting)` when it is not
 /// (with the starting/closed signal computed from state, never a fixed sleep).
-fn ensure_writer_now(shared: &Arc<Shared>) -> Result<u64, bool> {
+/// A passive hello probes the app without launching it.
+fn ensure_writer_now(shared: &Arc<Shared>, passive: bool) -> Result<u64, bool> {
     if let Some((gen, _)) = writer_handle(shared, None) {
         return Ok(gen);
     }
@@ -665,7 +667,7 @@ fn ensure_writer_now(shared: &Arc<Shared>) -> Result<u64, bool> {
                         }
                     }
                 }
-            } else {
+            } else if !passive {
                 maybe_launch(shared);
             }
         }
@@ -719,6 +721,7 @@ fn deadline_for(kind: &str) -> Duration {
     match kind {
         "probe" => PROBE_DEADLINE,
         "enqueue" => ENQUEUE_DEADLINE,
+        "capture" => CAPTURE_DEADLINE,
         _ => SHORT_JOB_DEADLINE,
     }
 }
@@ -986,8 +989,9 @@ fn send_hello_without_app(shared: &Shared, id: Option<&str>, starting: bool) {
     }
 }
 
-/// Imp 3: the extension sends `protocol: 1` in the hello payload; compare it
-/// with the host's advertised range instead of advertising it unused.
+/// Imp 3: the extension sends its offered `protocol` version in the hello
+/// payload; compare it with the host's advertised range instead of advertising
+/// it unused.
 fn check_hello_protocol(outbound: &Value) -> Result<(), String> {
     let offered = outbound
         .pointer("/payload/protocol")
@@ -1028,16 +1032,26 @@ fn inject_hello_fields(outbound: &mut Value, token: &str) -> bool {
     }
 }
 
+/// Passive hellos (auto-connect probes) ask whether the app is reachable
+/// without starting it. Only an explicit JSON `true` counts.
+fn hello_is_passive(outbound: &Value) -> bool {
+    outbound
+        .pointer("/payload/passive")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
 /// `hello` stays inline on the stdin loop (Imp 4) and never waits for a cold
 /// app start: if the app is reachable the frame is forwarded, otherwise the
 /// host answers the handshake itself with `appRunning:false` and the D2
-/// `appStarting` signal.
+/// `appStarting` signal. `payload.passive: true` (auto-connect probing) makes
+/// the same attempt without launching the app.
 fn handle_hello_inline(shared: &Arc<Shared>, mut outbound: Value, id: Option<String>) {
     if let Err(message) = check_hello_protocol(&outbound) {
         shared.send_error(id.as_deref(), "PROTOCOL_UNSUPPORTED", &message);
         return;
     }
-    let gen = match ensure_writer_now(shared) {
+    let gen = match ensure_writer_now(shared, hello_is_passive(&outbound)) {
         Ok(gen) => gen,
         Err(starting) => {
             send_hello_without_app(shared, id.as_deref(), starting);
@@ -1223,11 +1237,15 @@ mod tests {
         }
     }
 
-    fn test_shared() -> (Arc<Shared>, Arc<Mutex<Vec<u8>>>) {
+    fn test_shared_with_dir(dir: PathBuf) -> (Arc<Shared>, Arc<Mutex<Vec<u8>>>) {
         let buffer = Arc::new(Mutex::new(Vec::new()));
-        let mut shared = Shared::new(PathBuf::from("/tmp/zylra-test"));
+        let mut shared = Shared::new(dir);
         shared.browser_out = Mutex::new(Box::new(TestWriter(buffer.clone())));
         (Arc::new(shared), buffer)
+    }
+
+    fn test_shared() -> (Arc<Shared>, Arc<Mutex<Vec<u8>>>) {
+        test_shared_with_dir(PathBuf::from("/tmp/zylra-test"))
     }
 
     fn browser_frames(buffer: &Arc<Mutex<Vec<u8>>>) -> Vec<Value> {
@@ -1412,8 +1430,88 @@ mod tests {
             envelope
         };
         assert!(check_hello_protocol(&hello(Some(1))).is_ok());
+        assert!(check_hello_protocol(&hello(Some(2))).is_ok());
         assert!(check_hello_protocol(&hello(Some(0))).is_err());
-        assert!(check_hello_protocol(&hello(Some(2))).is_err());
+        assert!(check_hello_protocol(&hello(Some(3))).is_err());
         assert!(check_hello_protocol(&hello(None)).is_err());
+    }
+
+    #[test]
+    fn hello_self_answer_advertises_protocol_range_without_token() {
+        let dir = std::env::temp_dir().join(format!("zylra-host-proto-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let token = "a".repeat(64);
+        std::fs::write(dir.join(TOKEN_FILE), &token).unwrap();
+        let (shared, buffer) = test_shared_with_dir(dir.clone());
+        send_hello_without_app(&shared, Some("req-proto"), false);
+        let frames = browser_frames(&buffer);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0]["payload"]["protocol"]["min"], PROTOCOL_MIN);
+        assert_eq!(frames[0]["payload"]["protocol"]["max"], PROTOCOL_MAX);
+        assert_eq!(frames[0]["payload"]["protocol"]["min"], 1);
+        assert_eq!(frames[0]["payload"]["protocol"]["max"], 2);
+        assert!(frames[0]["payload"].get("token").is_none());
+        assert!(!String::from_utf8_lossy(&buffer.lock().unwrap()).contains(&token));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn capture_and_enqueue_deadlines_are_twenty_seconds() {
+        assert_eq!(deadline_for("capture"), Duration::from_secs(20));
+        assert_eq!(deadline_for("enqueue"), Duration::from_secs(20));
+    }
+
+    #[test]
+    fn passive_flag_only_reads_boolean_true() {
+        assert!(!hello_is_passive(
+            &json!({ "v": 1, "type": "hello", "payload": { "protocol": 1 } })
+        ));
+        assert!(!hello_is_passive(&json!({
+            "v": 1,
+            "type": "hello",
+            "payload": { "protocol": 1, "passive": false }
+        })));
+        assert!(!hello_is_passive(&json!({
+            "v": 1,
+            "type": "hello",
+            "payload": { "protocol": 1, "passive": "true" }
+        })));
+        assert!(!hello_is_passive(&json!({
+            "v": 1,
+            "type": "hello",
+            "payload": { "protocol": 1, "passive": 1 }
+        })));
+        assert!(hello_is_passive(&json!({
+            "v": 1,
+            "type": "hello",
+            "payload": { "protocol": 1, "passive": true }
+        })));
+    }
+
+    #[test]
+    fn passive_hello_offline_never_launches_or_leaks_token() {
+        let dir = std::env::temp_dir().join(format!("zylra-host-passive-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (shared, buffer) = test_shared_with_dir(dir.clone());
+        let hello = json!({
+            "v": 1,
+            "type": "hello",
+            "id": "passive-1",
+            "payload": { "protocol": 1, "passive": true },
+        });
+        handle_hello_inline(&shared, hello, Some("passive-1".to_string()));
+        let frames = browser_frames(&buffer);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0]["type"], "hello");
+        assert_eq!(frames[0]["id"], "passive-1");
+        assert_eq!(frames[0]["payload"]["appRunning"], false);
+        assert_eq!(frames[0]["payload"]["appStarting"], false);
+        assert_eq!(frames[0]["payload"]["hostVersion"], HOST_VERSION);
+        assert!(frames[0]["payload"].get("token").is_none());
+        assert!(shared.last_launch.lock().unwrap().is_none());
+        assert!(shared.launched_at.lock().unwrap().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

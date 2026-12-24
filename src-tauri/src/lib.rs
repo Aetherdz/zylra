@@ -5,15 +5,20 @@ mod bridge;
 mod commands;
 mod db;
 pub mod downloader;
+mod emit;
 mod errors;
 mod ext_bridge;
 mod ext_install;
 mod ext_policy;
 mod idm_engine;
+pub mod memory;
 mod models;
 mod player;
+mod progress;
+mod renderer_memory;
 mod router;
 mod system_open;
+mod thumbnails;
 mod update;
 mod util;
 mod validate;
@@ -26,7 +31,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use db::Db;
-use tauri::{Emitter, Manager, WindowEvent};
+use tauri::{Manager, WindowEvent};
 
 pub type ChildHandle = Arc<Mutex<Child>>;
 
@@ -49,6 +54,13 @@ pub struct AppState {
     pub playlist_expansions: Arc<Mutex<HashSet<i64>>>,
     pub media_prep_cancels: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     pub player_children: Arc<Mutex<HashMap<String, ChildHandle>>>,
+    pub progress: Arc<progress::ProgressHub>,
+    /// Captured browser request context for active/paused jobs, keyed by queue id.
+    /// Memory-only: never logged or persisted.
+    pub request_contexts: Arc<Mutex<HashMap<i64, crate::models::RequestContext>>>,
+    /// Contexts registered before a queue row exists, keyed by normalized URL.
+    /// Closes the race where the scheduler wakes before the row -> id mapping.
+    pub pending_contexts: Arc<Mutex<HashMap<String, crate::models::RequestContext>>>,
 }
 
 impl AppState {
@@ -69,8 +81,11 @@ impl AppState {
         )?;
         let _ = db.recover_interrupted();
         let bridge_token = Arc::new(bridge::load_or_create_token(&app_data_dir)?);
+        let db = Arc::new(db);
+        let progress = Arc::new(progress::ProgressHub::new());
+        progress.attach_writer(db.clone());
         Ok(Self {
-            db: Arc::new(db),
+            db,
             app_data_dir,
             default_download_dir,
             bridge_token,
@@ -89,6 +104,9 @@ impl AppState {
             playlist_expansions: Arc::new(Mutex::new(HashSet::new())),
             media_prep_cancels: Arc::new(Mutex::new(HashMap::new())),
             player_children: Arc::new(Mutex::new(HashMap::new())),
+            progress,
+            request_contexts: Arc::new(Mutex::new(HashMap::new())),
+            pending_contexts: Arc::new(Mutex::new(HashMap::new())),
         })
     }
 }
@@ -131,12 +149,14 @@ fn focus_main_window(app: &tauri::AppHandle) {
 /// close-to-tray destroyed it, so neither a background start nor a closed
 /// window keeps a WebView process in memory.
 fn build_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWindow> {
-    tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("/".into()))
+    let window = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("/".into()))
         .title("Zylra")
         .inner_size(1180.0, 800.0)
         .min_inner_size(820.0, 600.0)
         .center()
-        .build()
+        .build()?;
+    renderer_memory::configure(&window);
+    Ok(window)
 }
 
 /// Installs anything missing (launch only) and refreshes every managed tool.
@@ -150,14 +170,14 @@ fn refresh_toolchain(app: &tauri::AppHandle, state: &AppState, install_missing: 
     if install_missing && settings.auto_install_tools {
         let report = update::ensure_missing_tools(&dir);
         if report.any_updated {
-            let _ = app.emit("tools-updated", &report);
+            crate::emit::emit_main(&app, "tools-updated", &report);
         }
     }
 
     if settings.auto_update_tools {
         let report = update::update_managed_only(&dir);
         if report.any_updated {
-            let _ = app.emit("tools-updated", &report);
+            crate::emit::emit_main(&app, "tools-updated", &report);
         }
     }
 }
@@ -194,6 +214,18 @@ fn default_download_dir(platform_dir: Option<PathBuf>, app_data_dir: &Path) -> P
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Tauri's default multi-thread runtime keeps one worker per CPU and a
+    // 512-thread blocking pool alive for minutes. Install a bounded runtime
+    // before any plugin or setup hook can spawn onto it; keeping the runtime
+    // value in scope keeps its worker threads alive until the event loop ends.
+    let runtime = match memory::runtime_builder().build() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("cannot start the async runtime: {error}");
+            return;
+        }
+    };
+    tauri::async_runtime::set(runtime.handle().clone());
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             focus_main_window(app);
@@ -222,6 +254,7 @@ pub fn run() {
             ext_bridge::start(app.handle().clone(), state.clone());
             commands::start_scheduler(app.handle().clone(), state.clone());
             archive::start_scheduler(app.handle().clone(), state.clone());
+            progress::start_timer(app.handle().clone(), state.clone());
 
             let startup_app = app.handle().clone();
             let startup_state = state.clone();
@@ -300,8 +333,8 @@ pub fn run() {
 
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. } => {
                 if window.label() != "main" {
                     return;
                 }
@@ -320,8 +353,15 @@ pub fn run() {
                     if let Err(error) = window.destroy() {
                         eprintln!("could not destroy the main window for the tray: {error}");
                     }
+                    memory::trim_allocator();
                 }
             }
+            WindowEvent::Resized(_) | WindowEvent::Focused(_) => {
+                if window.label() == "main" {
+                    renderer_memory::sync_window_state(window);
+                }
+            }
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
@@ -329,10 +369,10 @@ pub fn run() {
             commands::runtime_info,
             commands::disk_usage,
             commands::list_queue,
-            commands::list_history,
-            commands::search_history,
+            commands::list_history_page,
             commands::get_telemetry,
             commands::get_segments,
+            commands::set_window_hidden,
             commands::detect_binaries,
             commands::add_downloads,
             commands::handle_deep_link,
@@ -353,6 +393,8 @@ pub fn run() {
             commands::open_downloaded_file,
             commands::reveal_in_folder,
             commands::probe_url_preview,
+            commands::set_download_mirrors,
+            commands::replace_download_url,
             commands::extension_status,
             commands::install_extension_host,
             commands::install_browser_extension,

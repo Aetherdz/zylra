@@ -1,9 +1,11 @@
+use serde::Deserialize;
 use std::env;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::models::QueueRow;
 use crate::validate::build_download_section;
@@ -543,6 +545,10 @@ pub fn is_video_path(path: &Path) -> bool {
     )
 }
 
+/// Shared resize filter for preview thumbnails: 320 px wide, height follows
+/// the source aspect ratio, and never upscales past the original size.
+pub(crate) const THUMBNAIL_SCALE_FILTER: &str = "scale=320:-2:force_original_aspect_ratio=decrease";
+
 /// Best-effort preview for a finished download: one scaled JPEG frame
 /// extracted with ffmpeg and kept at `<app data>/thumbnails/q<queue_id>.jpg`
 /// so the database only stores its path instead of base64 bytes. Returns the
@@ -577,7 +583,7 @@ pub fn extract_video_thumbnail(
             "-frames:v".to_string(),
             "1".to_string(),
             "-vf".to_string(),
-            "scale=320:-2:force_original_aspect_ratio=decrease".to_string(),
+            THUMBNAIL_SCALE_FILTER.to_string(),
             "-q:v".to_string(),
             "6".to_string(),
             output_path.to_string_lossy().into_owned(),
@@ -603,9 +609,15 @@ pub fn extract_video_thumbnail(
 }
 
 /// Removes every audio stream from a finished media file with ffmpeg stream
-/// copy, replacing the file in place. Used by the Mute download mode for
-/// combined-only sources that yt-dlp could not fetch as video-only.
-pub fn strip_audio(app_data_dir: &Path, file_path: &Path) -> Result<(), String> {
+/// copy, replacing the file in place. Registers the ffmpeg child under
+/// `queue_id` in the app's child table for the duration of the run so
+/// pause/remove can kill its process tree instead of leaving it running.
+pub fn strip_audio_tracked(
+    app_data_dir: &Path,
+    file_path: &Path,
+    children: Option<&Arc<Mutex<std::collections::HashMap<i64, crate::ChildHandle>>>>,
+    queue_id: i64,
+) -> Result<(), String> {
     if !file_path.is_file() {
         return Err(crate::errors::raise(
             "download.postprocess_failed",
@@ -654,15 +666,55 @@ pub fn strip_audio(app_data_dir: &Path, file_path: &Path) -> Result<(), String> 
         "-an".to_string(),
         temp_path.to_string_lossy().into_owned(),
     ];
-    let output = hidden_command(&ffmpeg)
+    let mut command = hidden_command(&ffmpeg);
+    command
         .args(&args)
-        .output()
-        .map_err(|error| {
-            crate::errors::raise("tool.spawn_failed", format!("cannot start ffmpeg: {error}"))
-        })?;
-    if !output.status.success() {
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command.spawn().map_err(|error| {
+        crate::errors::raise("tool.spawn_failed", format!("cannot start ffmpeg: {error}"))
+    })?;
+    // Drain stderr through the capped reader so a noisy ffmpeg cannot block on
+    // a full pipe or grow the buffer past MAX_DRAIN_BYTES.
+    let stderr_reader = drain_pipe(child.stderr.take());
+    let handle = Arc::new(Mutex::new(child));
+    if let Some(children) = children {
+        if let Ok(mut children) = children.lock() {
+            children.insert(queue_id, handle.clone());
+        }
+    }
+    let status = loop {
+        let polled = match handle.lock() {
+            Ok(mut child) => child.try_wait(),
+            Err(_) => break None,
+        };
+        match polled {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => thread::sleep(Duration::from_millis(50)),
+            Err(_) => break None,
+        }
+    };
+    if let Some(children) = children {
+        if let Ok(mut children) = children.lock() {
+            children.remove(&queue_id);
+        }
+    }
+    let stderr_bytes = stderr_reader.join().unwrap_or_default();
+    let Some(status) = status else {
         let _ = std::fs::remove_file(&temp_path);
-        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(crate::errors::raise(
+            "download.postprocess_failed",
+            "could not wait for ffmpeg to remove audio",
+        ));
+    };
+    if !status.success() {
+        let _ = std::fs::remove_file(&temp_path);
+        let stderr = String::from_utf8_lossy(&stderr_bytes);
         let tail: String = stderr
             .chars()
             .rev()
@@ -703,11 +755,30 @@ pub fn resolve_deno(app_data_dir: &Path) -> Option<PathBuf> {
     resolve_tool(app_data_dir, "deno")
 }
 
+/// Probe and version commands print a line or two, but a misbehaving child
+/// could emit megabytes before exiting. Keep a bounded prefix in memory while
+/// still draining the pipe so the child can never block on a full OS buffer.
+const MAX_DRAIN_BYTES: usize = 1024 * 1024;
+
 fn drain_pipe<R: Read + Send + 'static>(pipe: Option<R>) -> thread::JoinHandle<Vec<u8>> {
     thread::spawn(move || {
         let mut buffer = Vec::new();
         if let Some(mut pipe) = pipe {
-            let _ = pipe.read_to_end(&mut buffer);
+            let mut chunk = [0u8; 8192];
+            loop {
+                match pipe.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(read) => {
+                        let room = MAX_DRAIN_BYTES.saturating_sub(buffer.len());
+                        if room > 0 {
+                            let keep = read.min(room);
+                            buffer.extend_from_slice(&chunk[..keep]);
+                        }
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
+            }
         }
         buffer
     })
@@ -841,69 +912,133 @@ pub fn build_flat_playlist_args(url: &str) -> Vec<String> {
 /// Enumerates the videos in a playlist URL and returns the playlist title with
 /// its entries. Returns empty values when the URL is not a playlist, yt-dlp is
 /// missing, or enumeration fails.
+///
+/// The JSON document is parsed straight from the child's stdout pipe and
+/// unknown fields are skipped as they stream past, so a large playlist does not
+/// have to fit in the bounded probe buffer (or as a full JSON tree in memory).
 pub fn probe_playlist_with_title(binary: &Path, url: &str) -> (String, Vec<PlaylistEntry>) {
     let args = build_flat_playlist_args(url);
-    let Some(output) = run_with_timeout(binary, &args, Duration::from_secs(45)) else {
-        return (String::new(), Vec::new());
+    let timeout = Duration::from_secs(45);
+    let mut child = match hidden_command(binary)
+        .args(&args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(_) => return (String::new(), Vec::new()),
     };
-    if !output.status.success() {
-        return (String::new(), Vec::new());
+    let stdout = child.stdout.take();
+    let parsed = thread::spawn(move || {
+        let Some(stdout) = stdout else {
+            return (String::new(), Vec::new());
+        };
+        let mut reader = std::io::BufReader::new(stdout);
+        match parse_flat_playlist_reader(&mut reader) {
+            Some(result) => result,
+            None => {
+                // A malformed document should still let the child finish
+                // instead of blocking on a full pipe.
+                let mut sink = [0u8; 8192];
+                while matches!(reader.read(&mut sink), Ok(read) if read > 0) {}
+                (String::new(), Vec::new())
+            }
+        }
+    });
+    let stderr = drain_pipe(child.stderr.take());
+    let start = Instant::now();
+    let status_ok = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.success(),
+            Ok(None) => {
+                if start.elapsed() >= timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    // Do not join the readers: a grandchild that inherited the
+                    // pipes could keep them open past the kill.
+                    return (String::new(), Vec::new());
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return (String::new(), Vec::new());
+            }
+        }
+    };
+    let _ = stderr.join();
+    let parsed = parsed.join().unwrap_or_default();
+    if status_ok {
+        parsed
+    } else {
+        (String::new(), Vec::new())
     }
-    parse_flat_playlist_document(&String::from_utf8_lossy(&output.stdout))
 }
 
-pub fn parse_flat_playlist_document(raw: &str) -> (String, Vec<PlaylistEntry>) {
-    let Ok(root) = serde_json::from_str::<serde_json::Value>(raw) else {
-        return (String::new(), Vec::new());
-    };
-    let title = root
-        .get("title")
-        .and_then(|value| value.as_str())
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    let Some(entries) = root.get("entries").and_then(|value| value.as_array()) else {
-        return (title, Vec::new());
-    };
+#[derive(Debug, Default, Deserialize)]
+struct RawPlaylistEntry {
+    #[serde(rename = "_type", default)]
+    kind: Option<String>,
+    #[serde(default)]
+    webpage_url: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    extractor_key: Option<String>,
+    #[serde(default)]
+    extractor: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawPlaylistDocument {
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    entries: Option<Vec<RawPlaylistEntry>>,
+}
+
+fn map_flat_playlist(document: RawPlaylistDocument) -> (String, Vec<PlaylistEntry>) {
+    let title = document.title.unwrap_or_default().trim().to_string();
     let mut out = Vec::new();
-    for entry in entries {
-        if entry.get("_type").and_then(|value| value.as_str()) == Some("playlist") {
+    for entry in document.entries.unwrap_or_default() {
+        if entry.kind.as_deref() == Some("playlist") {
             continue;
         }
         let url = entry
-            .get("webpage_url")
-            .or_else(|| entry.get("url"))
-            .and_then(|value| value.as_str())
-            .unwrap_or("")
+            .webpage_url
+            .or(entry.url)
+            .unwrap_or_default()
             .trim()
             .to_string();
         if !(url.starts_with("http://") || url.starts_with("https://")) {
             continue;
         }
-        let video_id = entry
-            .get("id")
-            .and_then(|value| value.as_str())
-            .unwrap_or("")
-            .to_string();
-        let title = entry
-            .get("title")
-            .and_then(|value| value.as_str())
-            .unwrap_or("")
-            .to_string();
-        let extractor = entry
-            .get("extractor_key")
-            .or_else(|| entry.get("extractor"))
-            .and_then(|value| value.as_str())
-            .unwrap_or("")
-            .to_string();
         out.push(PlaylistEntry {
             url,
-            title,
-            extractor,
-            video_id,
+            title: entry.title.unwrap_or_default(),
+            extractor: entry.extractor_key.or(entry.extractor).unwrap_or_default(),
+            video_id: entry.id.unwrap_or_default(),
         });
     }
     (title, out)
+}
+
+fn parse_flat_playlist_reader<R: Read>(reader: R) -> Option<(String, Vec<PlaylistEntry>)> {
+    let document = serde_json::from_reader::<R, RawPlaylistDocument>(reader).ok()?;
+    Some(map_flat_playlist(document))
+}
+
+#[cfg(test)]
+pub fn parse_flat_playlist_document(raw: &str) -> (String, Vec<PlaylistEntry>) {
+    match serde_json::from_str::<RawPlaylistDocument>(raw) {
+        Ok(document) => map_flat_playlist(document),
+        Err(_) => (String::new(), Vec::new()),
+    }
 }
 
 fn format_duration_secs(seconds: u64) -> String {
@@ -1556,10 +1691,25 @@ pub fn build_download_args(item: &QueueRow, output_path: &Path) -> Result<Vec<St
     build_download_args_with_tools(item, output_path, None)
 }
 
+#[cfg(test)]
 pub fn build_download_args_with_tools(
     item: &QueueRow,
     output_path: &Path,
     app_data_dir: Option<&Path>,
+) -> Result<Vec<String>, String> {
+    build_download_args_with_context(item, output_path, app_data_dir, None, None, "")
+}
+
+/// Builds yt-dlp download arguments, optionally attaching request context
+/// captured from the browser extension. Browser-cookie integration is only
+/// allowed for manually pasted links, which have no captured request context.
+pub fn build_download_args_with_context(
+    item: &QueueRow,
+    output_path: &Path,
+    app_data_dir: Option<&Path>,
+    context: Option<&crate::models::RequestContext>,
+    cookies_file: Option<&Path>,
+    cookies_from_browser: &str,
 ) -> Result<Vec<String>, String> {
     let mut args: Vec<String> = vec![
         "--ignore-config".to_string(),
@@ -1823,11 +1973,172 @@ pub fn build_download_args_with_tools(
         args.push(item.rate_limit.clone());
     }
 
+    if let Some(ctx) = context {
+        // The Cookie header is never passed on the command line; the caller
+        // converts it into a short-lived --cookies jar with write_temp_cookies.
+        let _ = &ctx.cookie;
+        if has_header_control_chars(&ctx.referrer) {
+            return Err("captured referrer contains control characters".to_string());
+        }
+        if has_header_control_chars(&ctx.user_agent) {
+            return Err("captured user agent contains control characters".to_string());
+        }
+        let referrer = ctx.referrer.trim();
+        let user_agent = ctx.user_agent.trim();
+        if !referrer.is_empty() {
+            args.push("--referer".to_string());
+            args.push(referrer.to_string());
+        }
+        if !user_agent.is_empty() {
+            args.push("--user-agent".to_string());
+            args.push(user_agent.to_string());
+        }
+    } else {
+        let browser = crate::validate::validate_cookies_from_browser(cookies_from_browser)?;
+        if !browser.is_empty() {
+            args.push("--cookies-from-browser".to_string());
+            args.push(browser);
+        }
+    }
+    if let Some(path) = cookies_file {
+        args.push("--cookies".to_string());
+        args.push(path.to_string_lossy().into_owned());
+    }
+
     args.push("-o".to_string());
     args.push(output_path.to_string_lossy().into_owned());
     args.push("--".to_string());
     args.push(item.url.clone());
     Ok(args)
+}
+
+fn has_header_control_chars(value: &str) -> bool {
+    value.chars().any(char::is_control)
+}
+
+/// RAII guard for a short-lived Netscape cookie jar. The file is removed on
+/// drop so captured credentials never persist on disk.
+#[allow(dead_code)]
+pub struct TempCookieFile {
+    path: PathBuf,
+}
+
+#[allow(dead_code)]
+impl TempCookieFile {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempCookieFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+#[allow(dead_code)]
+fn valid_cookie_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+}
+
+#[allow(dead_code)]
+fn valid_cookie_value(value: &str) -> bool {
+    value
+        .bytes()
+        .all(|byte| (0x20..=0x7e).contains(&byte) && byte != b';')
+}
+
+/// Converts a `name=value; name2=value2` Cookie header into a Netscape cookie
+/// jar for one URL host, writes it 0600 and deletes it on drop.
+#[allow(dead_code)]
+pub fn write_temp_cookies(
+    app_data_dir: &Path,
+    url: &str,
+    cookie_header: &str,
+) -> Result<TempCookieFile, String> {
+    let parsed = url::Url::parse(url.trim())
+        .map_err(|_| "cannot write cookies for an invalid URL".to_string())?;
+    let scheme = parsed.scheme().to_ascii_lowercase();
+    if scheme != "http" && scheme != "https" {
+        return Err("cookies can only be written for http or https URLs".to_string());
+    }
+    let host = parsed
+        .host_str()
+        .filter(|host| !host.is_empty())
+        .ok_or_else(|| "cookie URL has no host".to_string())?;
+    let is_ip = host.parse::<std::net::IpAddr>().is_ok();
+    let domain = if is_ip {
+        host.to_string()
+    } else {
+        format!(".{}", host.trim_start_matches('.'))
+    };
+    let subdomains = if is_ip { "FALSE" } else { "TRUE" };
+    let secure = if scheme == "https" { "TRUE" } else { "FALSE" };
+
+    let header = "# Netscape HTTP Cookie File\n";
+    let mut lines = String::from(header);
+    for pair in cookie_header.split(';') {
+        let Some((name, value)) = pair.split_once('=') else {
+            continue;
+        };
+        let name = name.trim_matches(' ');
+        let value = value.trim_matches(' ');
+        if !valid_cookie_name(name) || !valid_cookie_value(value) {
+            continue;
+        }
+        lines.push_str(&format!(
+            "{domain}\t{subdomains}\t/\t{secure}\t0\t{name}\t{value}\n"
+        ));
+    }
+    if lines.len() == header.len() {
+        return Err("cookie header contains no valid cookies".to_string());
+    }
+
+    let tmp_dir = app_data_dir.join("tmp");
+    std::fs::create_dir_all(&tmp_dir)
+        .map_err(|error| format!("cannot create temporary cookie folder: {error}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp_dir, std::fs::Permissions::from_mode(0o700));
+    }
+
+    let pid = std::process::id();
+    let mut nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    loop {
+        let path = tmp_dir.join(format!("cookies-{pid}-{nonce}.txt"));
+        #[allow(unused_mut)]
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        match options.open(&path) {
+            Ok(mut file) => {
+                use std::io::Write;
+                if let Err(error) = file.write_all(lines.as_bytes()).and_then(|()| file.flush()) {
+                    let _ = std::fs::remove_file(&path);
+                    return Err(format!("cannot write temporary cookie file: {error}"));
+                }
+                return Ok(TempCookieFile { path });
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                nonce = nonce.wrapping_add(1);
+                continue;
+            }
+            Err(error) => {
+                return Err(format!("cannot create temporary cookie file: {error}"));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -2189,6 +2500,7 @@ mod tests {
             subtitle_langs: String::new(),
             category: "Videos".to_string(),
             etag: String::new(),
+            last_modified: String::new(),
             source_url: String::new(),
             video_format_id: String::new(),
             audio_format_id: String::new(),
@@ -2204,6 +2516,7 @@ mod tests {
             video_container: "auto".to_string(),
             embed_metadata: false,
             embed_thumbnail: false,
+            mirrors: String::new(),
         };
         let args = build_download_args(&item, Path::new("/tmp/%(title)s.%(ext)s")).unwrap();
         let position = args.iter().position(|arg| arg == "--").unwrap();
@@ -2261,6 +2574,7 @@ mod tests {
             subtitle_langs: String::new(),
             category: "Videos".to_string(),
             etag: String::new(),
+            last_modified: String::new(),
             source_url: String::new(),
             video_format_id: "137".to_string(),
             audio_format_id: "251".to_string(),
@@ -2276,6 +2590,7 @@ mod tests {
             video_container: "auto".to_string(),
             embed_metadata: false,
             embed_thumbnail: false,
+            mirrors: String::new(),
         };
         let args = build_download_args(&item, Path::new("/tmp/out.mp4")).unwrap();
         let idx = args.iter().position(|a| a == "-f").unwrap();
@@ -2345,6 +2660,52 @@ mod tests {
         assert_eq!(entries[1].url, "https://www.youtube.com/watch?v=v2");
     }
 
+    #[test]
+    fn flat_playlist_reader_streams_more_than_the_probe_buffer() {
+        let mut raw = String::from(r#"{"title":"Big list","entries":["#);
+        for index in 0..20_000 {
+            if index > 0 {
+                raw.push(',');
+            }
+            raw.push_str(&format!(
+                r#"{{"id":"v{index}","title":"Entry {index}","url":"https://example.com/v{index}","extractor_key":"Generic","formats":[{{"url":"https://cdn.example.com/{index}","filesize":123456}}]}}"#
+            ));
+        }
+        raw.push_str("]}");
+        assert!(raw.len() > MAX_DRAIN_BYTES);
+        let (title, entries) = parse_flat_playlist_reader(raw.as_bytes()).unwrap();
+        assert_eq!(title, "Big list");
+        assert_eq!(entries.len(), 20_000);
+        assert_eq!(entries[19_999].video_id, "v19999");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn probe_playlist_parses_from_the_stdout_pipe() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!(
+            "zylra-playlist-stub-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let stub = dir.join("yt-dlp");
+        std::fs::write(
+            &stub,
+            "#!/bin/sh\nprintf '%s' '{\"title\":\"Pipe\",\"entries\":[{\"id\":\"a\",\"title\":\"A\",\"url\":\"https://example.com/a\"}]}'\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (title, entries) = probe_playlist_with_title(&stub, "https://example.com/list");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(title, "Pipe");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].url, "https://example.com/a");
+    }
+
     fn preference_item() -> QueueRow {
         QueueRow {
             id: 1,
@@ -2387,6 +2748,7 @@ mod tests {
             subtitle_langs: String::new(),
             category: "Videos".to_string(),
             etag: String::new(),
+            last_modified: String::new(),
             source_url: String::new(),
             video_format_id: String::new(),
             audio_format_id: String::new(),
@@ -2402,6 +2764,7 @@ mod tests {
             video_container: "auto".to_string(),
             embed_metadata: false,
             embed_thumbnail: false,
+            mirrors: String::new(),
         }
     }
 
@@ -2507,10 +2870,73 @@ mod tests {
         assert_eq!(flag_value(&args, "-f"), Some("137/b"));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn strip_audio_registers_and_cancels_child() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("zylra-strip-track-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let bin = base.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let pid_file = base.join("ffmpeg.pid");
+        let ffmpeg = bin.join("ffmpeg");
+        std::fs::write(
+            &ffmpeg,
+            format!("#!/bin/sh\necho $$ > '{}'\nsleep 30\n", pid_file.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&ffmpeg, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let media = base.join("video.mp4");
+        std::fs::write(&media, b"fake media").unwrap();
+        let children: Arc<Mutex<std::collections::HashMap<i64, crate::ChildHandle>>> =
+            Arc::new(Mutex::new(std::collections::HashMap::new()));
+        let app_data = base.clone();
+        let handle_children = children.clone();
+        let worker = thread::spawn(move || {
+            strip_audio_tracked(&app_data, &media, Some(&handle_children), 77)
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Ok(text) = std::fs::read_to_string(&pid_file) {
+                if text.trim().parse::<i32>().is_ok() {
+                    break;
+                }
+            }
+            assert!(Instant::now() < deadline, "ffmpeg stub did not start");
+            thread::sleep(Duration::from_millis(20));
+        }
+        let registered = loop {
+            if let Ok(map) = children.lock() {
+                if let Some(handle) = map.get(&77).cloned() {
+                    break handle;
+                }
+            }
+            assert!(Instant::now() < deadline, "ffmpeg child was not registered");
+            thread::sleep(Duration::from_millis(20));
+        };
+        {
+            let mut child = registered.lock().unwrap();
+            let pid = child.id() as i32;
+            unsafe {
+                libc::kill(-pid, libc::SIGTERM);
+            }
+            let _ = child.wait();
+        }
+        let result = worker.join().unwrap();
+        assert!(result.is_err());
+        assert!(!children.lock().unwrap().contains_key(&77));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn strip_audio_classifies_missing_file() {
-        let error =
-            strip_audio(Path::new("/tmp"), Path::new("/tmp/zylra-missing-file.mp4")).unwrap_err();
+        let error = strip_audio_tracked(
+            Path::new("/tmp"),
+            Path::new("/tmp/zylra-missing-file.mp4"),
+            None,
+            0,
+        )
+        .unwrap_err();
         let (code, detail) = crate::errors::parse(&error).expect("tagged error");
         assert_eq!(code, "download.postprocess_failed");
         assert!(detail.contains("missing"));
@@ -2624,6 +3050,223 @@ mod tests {
         let args = build_download_args_with_tools(&item, Path::new("/tmp/out.%(ext)s"), Some(&dir))
             .unwrap();
         assert!(args.contains(&"--embed-thumbnail".to_string()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn context_args_carry_referrer_user_agent_and_cookies() {
+        use crate::models::RequestContext;
+
+        let item = preference_item();
+        let context = RequestContext {
+            referrer: "https://origin.example/page".to_string(),
+            user_agent: "ZylraCapture/1.0".to_string(),
+            cookie: "session=topsecret".to_string(),
+        };
+        let cookies_file = Path::new("/tmp/zylra-capture-cookies.txt");
+        let args = build_download_args_with_context(
+            &item,
+            Path::new("/tmp/out.%(ext)s"),
+            None,
+            Some(&context),
+            Some(cookies_file),
+            "firefox",
+        )
+        .unwrap();
+        assert_eq!(
+            flag_value(&args, "--referer"),
+            Some("https://origin.example/page")
+        );
+        assert_eq!(flag_value(&args, "--user-agent"), Some("ZylraCapture/1.0"));
+        assert_eq!(
+            flag_value(&args, "--cookies"),
+            Some("/tmp/zylra-capture-cookies.txt")
+        );
+        assert!(!args.contains(&"--cookies-from-browser".to_string()));
+        let output_index = args.iter().position(|arg| arg == "-o").unwrap();
+        for flag in ["--referer", "--user-agent", "--cookies"] {
+            assert!(args.iter().position(|arg| arg == flag).unwrap() < output_index);
+        }
+        assert_eq!(
+            args.iter().position(|arg| arg == "--").unwrap(),
+            args.len() - 2
+        );
+
+        let empty = RequestContext {
+            referrer: "  ".to_string(),
+            user_agent: String::new(),
+            cookie: String::new(),
+        };
+        let args = build_download_args_with_context(
+            &item,
+            Path::new("/tmp/out.%(ext)s"),
+            None,
+            Some(&empty),
+            None,
+            "",
+        )
+        .unwrap();
+        assert!(!args.contains(&"--referer".to_string()));
+        assert!(!args.contains(&"--user-agent".to_string()));
+        assert!(!args.contains(&"--cookies".to_string()));
+        assert!(!args.contains(&"--cookies-from-browser".to_string()));
+    }
+
+    #[test]
+    fn context_rejects_header_injection_characters() {
+        use crate::models::RequestContext;
+
+        let item = preference_item();
+        for bad in [
+            "https://a.example\r\nX-Injected: 1",
+            "https://a.example\n",
+            "a\0b",
+        ] {
+            let context = RequestContext {
+                referrer: bad.to_string(),
+                user_agent: "Agent".to_string(),
+                cookie: String::new(),
+            };
+            assert!(build_download_args_with_context(
+                &item,
+                Path::new("/tmp/out.%(ext)s"),
+                None,
+                Some(&context),
+                None,
+                "",
+            )
+            .is_err());
+        }
+        for bad in ["Agent\r\nX-Injected: 1", "Agent\n", "Agent\0"] {
+            let context = RequestContext {
+                referrer: "https://a.example".to_string(),
+                user_agent: bad.to_string(),
+                cookie: String::new(),
+            };
+            assert!(build_download_args_with_context(
+                &item,
+                Path::new("/tmp/out.%(ext)s"),
+                None,
+                Some(&context),
+                None,
+                "",
+            )
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn manual_links_allow_browser_cookies_but_captured_jobs_ignore_them() {
+        use crate::models::RequestContext;
+
+        let item = preference_item();
+        let args = build_download_args_with_context(
+            &item,
+            Path::new("/tmp/out.%(ext)s"),
+            None,
+            None,
+            None,
+            " Firefox ",
+        )
+        .unwrap();
+        assert_eq!(flag_value(&args, "--cookies-from-browser"), Some("firefox"));
+
+        let args = build_download_args_with_context(
+            &item,
+            Path::new("/tmp/out.%(ext)s"),
+            None,
+            None,
+            None,
+            "",
+        )
+        .unwrap();
+        assert!(!args.contains(&"--cookies-from-browser".to_string()));
+
+        assert!(build_download_args_with_context(
+            &item,
+            Path::new("/tmp/out.%(ext)s"),
+            None,
+            None,
+            None,
+            "lynx",
+        )
+        .is_err());
+
+        let context = RequestContext {
+            referrer: String::new(),
+            user_agent: String::new(),
+            cookie: "session=topsecret".to_string(),
+        };
+        let args = build_download_args_with_context(
+            &item,
+            Path::new("/tmp/out.%(ext)s"),
+            None,
+            Some(&context),
+            None,
+            "firefox",
+        )
+        .unwrap();
+        assert!(!args.contains(&"--cookies-from-browser".to_string()));
+    }
+
+    #[test]
+    fn temp_cookie_file_writes_netscape_jar_and_removes_on_drop() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let dir =
+            std::env::temp_dir().join(format!("zylra-cookie-jar-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let jar = write_temp_cookies(
+            &dir,
+            "https://example.com/watch?v=1",
+            "sid=abc123; theme=dark; bad\t=val; =empty; ctrl=a\nb; nul\0=x",
+        )
+        .unwrap();
+        let path = jar.path().to_path_buf();
+        assert_eq!(path.parent(), Some(dir.join("tmp").as_path()));
+        assert!(path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("cookies-") && name.ends_with(".txt")));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+            assert_eq!(
+                std::fs::metadata(dir.join("tmp"))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o700
+            );
+        }
+        let body = std::fs::read_to_string(&path).unwrap();
+        assert!(body.starts_with("# Netscape HTTP Cookie File\n"));
+        assert!(body.contains(".example.com\tTRUE\t/\tTRUE\t0\tsid\tabc123\n"));
+        assert!(body.contains(".example.com\tTRUE\t/\tTRUE\t0\ttheme\tdark\n"));
+        assert!(!body.contains("bad\t"));
+        assert!(!body.contains("=empty"));
+        assert!(!body.contains("ctrl"));
+        assert!(!body.contains("nul"));
+        assert_eq!(body.lines().count(), 3);
+        drop(jar);
+        assert!(!path.exists());
+
+        let http_jar = write_temp_cookies(&dir, "http://127.0.0.1:8080/v", "token=xyz").unwrap();
+        let http_body = std::fs::read_to_string(http_jar.path()).unwrap();
+        assert!(http_body.contains("127.0.0.1\tFALSE\t/\tFALSE\t0\ttoken\txyz\n"));
+        drop(http_jar);
+
+        assert!(write_temp_cookies(&dir, "file:///etc/passwd", "a=b").is_err());
+        assert!(write_temp_cookies(&dir, "https://example.com/v", "bad-header").is_err());
+        assert!(write_temp_cookies(&dir, "https://example.com/v", "a=b\rc=d").is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -24,7 +24,7 @@ use std::process::{Command, Stdio};
 
 use serde_json::{json, Value};
 
-use crate::ext_install::CHROME_EXTENSION_ID;
+use crate::ext_install::{CHROME_EXTENSION_ID, EDGE_ADDONS_EXTENSION_ID};
 
 /// Where the signed CRX and its update manifest are published.
 pub const UPDATE_URL: &str = "https://zylra.aether-dz.cv/extension/updates.xml";
@@ -816,6 +816,38 @@ fn installed_in(roots: &[PathBuf], id: &str) -> Option<String> {
     best
 }
 
+/// Chromium ids a profile can contain for the published extension: our pinned
+/// CRX and the separate Edge Add-ons listing.
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "windows", target_os = "macos")),
+    allow(dead_code)
+)]
+const PROFILE_EXTENSION_IDS: [&str; 2] = [CHROME_EXTENSION_ID, EDGE_ADDONS_EXTENSION_ID];
+
+/// Highest extension version in `roots` across both published Chromium ids, so
+/// status and installed-version detection also sees an Edge Add-ons install.
+/// Policy verification and purge still inspect only the pinned CRX id.
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "windows", target_os = "macos")),
+    allow(dead_code)
+)]
+fn installed_for_detection(roots: &[PathBuf]) -> Option<String> {
+    let mut best: Option<String> = None;
+    for id in PROFILE_EXTENSION_IDS {
+        let Some(version) = installed_in(roots, id) else {
+            continue;
+        };
+        let replace = match &best {
+            None => true,
+            Some(current) => version_newer(&version, current),
+        };
+        if replace {
+            best = Some(version);
+        }
+    }
+    best
+}
+
 /// Version folders below `Extensions/<id>` that are older than `latest`.
 /// Non-version folders (Chrome's `Temp`, `_metadata`) are left alone, and an
 /// empty latest version disables the purge entirely.
@@ -1199,12 +1231,10 @@ fn platform_installed_versions(_force: bool) -> Vec<BrowserExtension> {
     candidates(&home_dir(), &base)
         .into_iter()
         .filter_map(|candidate| {
-            installed_in(&candidate.roots(&base), CHROME_EXTENSION_ID).map(|version| {
-                BrowserExtension {
-                    label: candidate.label.to_string(),
-                    version,
-                    running: browser_running(Some(&commands), candidate.launcher),
-                }
+            installed_for_detection(&candidate.roots(&base)).map(|version| BrowserExtension {
+                label: candidate.label.to_string(),
+                version,
+                running: browser_running(Some(&commands), candidate.launcher),
             })
         })
         .collect()
@@ -1776,12 +1806,10 @@ fn platform_installed_versions(force: bool) -> Vec<BrowserExtension> {
         .iter()
         .filter(|(_, _, exe)| !exe.is_empty())
         .filter_map(|(label, _, exe)| {
-            installed_in(&profile_roots_for(label), CHROME_EXTENSION_ID).map(|version| {
-                BrowserExtension {
-                    label: (*label).to_string(),
-                    version,
-                    running: browser_running(commands.as_deref(), program_name(exe)),
-                }
+            installed_for_detection(&profile_roots_for(label)).map(|version| BrowserExtension {
+                label: (*label).to_string(),
+                version,
+                running: browser_running(commands.as_deref(), program_name(exe)),
             })
         })
         .collect()
@@ -1990,12 +2018,10 @@ fn platform_installed_versions(force: bool) -> Vec<BrowserExtension> {
     ["Google Chrome", "Microsoft Edge", "Brave", "Vivaldi"]
         .iter()
         .filter_map(|label| {
-            installed_in(&profile_roots_for(label), CHROME_EXTENSION_ID).map(|version| {
-                BrowserExtension {
-                    label: (*label).to_string(),
-                    version,
-                    running: browser_running(commands.as_deref(), label),
-                }
+            installed_for_detection(&profile_roots_for(label)).map(|version| BrowserExtension {
+                label: (*label).to_string(),
+                version,
+                running: browser_running(commands.as_deref(), label),
             })
         })
         .collect()
@@ -2260,6 +2286,52 @@ mod tests {
         assert!(version_newer("1.0.10", "1.0.2"));
         assert!(!version_newer("1.0.2", "1.0.10"));
         assert_eq!(installed_in(&[], CHROME_EXTENSION_ID), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn detection_accepts_pinned_and_edge_addons_ids() {
+        let root = std::env::temp_dir().join(format!("zylra-edge-detect-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let base = root.join("Default").join("Extensions");
+        let pinned = base.join(CHROME_EXTENSION_ID);
+        let edge = base.join(EDGE_ADDONS_EXTENSION_ID);
+
+        // Pinned CRX copy is detected as before.
+        std::fs::create_dir_all(pinned.join("1.0.4_0")).unwrap();
+        assert_eq!(
+            installed_for_detection(std::slice::from_ref(&root)),
+            Some("1.0.4".to_string())
+        );
+        assert_eq!(
+            installed_in(std::slice::from_ref(&root), EDGE_ADDONS_EXTENSION_ID),
+            None
+        );
+
+        // Edge Add-ons id alone is visible to status detection, while the
+        // policy verification lookup still checks only the pinned id.
+        let _ = std::fs::remove_dir_all(&pinned);
+        std::fs::create_dir_all(edge.join("1.0.6_0")).unwrap();
+        assert_eq!(
+            installed_for_detection(std::slice::from_ref(&root)),
+            Some("1.0.6".to_string())
+        );
+        assert_eq!(
+            installed_in(std::slice::from_ref(&root), CHROME_EXTENSION_ID),
+            None
+        );
+
+        // Both ids present: the highest version wins regardless of which id.
+        std::fs::create_dir_all(pinned.join("1.0.10")).unwrap();
+        assert_eq!(
+            installed_for_detection(std::slice::from_ref(&root)),
+            Some("1.0.10".to_string())
+        );
+        std::fs::create_dir_all(edge.join("1.0.12")).unwrap();
+        assert_eq!(
+            installed_for_detection(std::slice::from_ref(&root)),
+            Some("1.0.12".to_string())
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -1,10 +1,19 @@
 import { defineBackground } from 'wxt/utils/define-background';
-import { browser } from 'wxt/browser';
+import { browser, type Browser } from 'wxt/browser';
 import { errorText, t, initI18n } from '../lib/i18n';
 import { getSettings } from '../lib/settings';
+import {
+  buildCaptureRequest,
+  captureDecision,
+  minSizeBytes,
+  normalizeMinSizeMb,
+  type CookieLike,
+} from '../lib/capture';
 import { isDownloadableUrl, pickUrl } from '../lib/download';
+import { createAutoConnect } from '../lib/autoconnect';
 import {
   AppUnavailableError,
+  capture,
   HostForbiddenError,
   HostMissingError,
   ProtocolTimeoutError,
@@ -36,6 +45,10 @@ const PRESETS = [
 const RECENT_KEY = 'recent';
 const RECENT_LIMIT = 8;
 const STATUS_KEY = 'status';
+const AUTOCONNECT_ALARM = 'zylra-autoconnect';
+const CAPTURE_AUTH_NOTIFICATION_ID = 'zylra-capture-auth';
+/** Fast enough to notice the app, sparse enough not to spawn the host constantly. */
+const AUTOCONNECT_PERIOD_MINUTES = 1;
 
 async function buildMenus() {
   await initI18n();
@@ -72,6 +85,103 @@ async function notify(title: string, message: string) {
     });
   } catch {
     // Notifications are optional; never fail a job because of them.
+  }
+}
+
+/** Fixed id replaces an earlier auth notice instead of stacking duplicates. */
+async function notifyCaptureAuth() {
+  try {
+    await initI18n();
+    await browser.notifications.create(CAPTURE_AUTH_NOTIFICATION_ID, {
+      type: 'basic',
+      iconUrl: browser.runtime.getURL('/icon/128.png'),
+      title: t('captureAuthTitle'),
+      message: t('captureAuthBody'),
+    });
+  } catch {
+    // Notifications are optional; never fail a download because of them.
+  }
+}
+
+async function handleCapturedDownload(item: Browser.downloads.DownloadItem) {
+  try {
+    const settings = await getSettings();
+    if (!settings.captureEnabled) return;
+    const candidate = {
+      id: item.id,
+      url: item.url,
+      finalUrl: item.finalUrl,
+      mime: item.mime,
+      totalBytes: item.totalBytes,
+      fileSize: item.fileSize,
+      filename: item.filename,
+      referrer: item.referrer,
+      byExtensionId: item.byExtensionId,
+    };
+    const decision = captureDecision(candidate, settings, {
+      extensionId: browser.runtime.id,
+    });
+    if (!decision.capture || !decision.url) return;
+
+    let cookies: CookieLike[] = [];
+    try {
+      if (browser.cookies) {
+        cookies = await browser.cookies.getAll({ url: decision.url });
+      }
+    } catch {
+      // Cookies are optional; a download without them can still be captured.
+    }
+    const min = minSizeBytes(normalizeMinSizeMb(settings.captureMinSizeMb));
+    const request = buildCaptureRequest(
+      decision.url,
+      { filename: item.filename, referrer: item.referrer },
+      {
+        cookies,
+        userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : undefined,
+        minSizeBytes: min > 0 ? min : undefined,
+      },
+    );
+    let result;
+    try {
+      result = await capture(request);
+    } catch {
+      // App unavailable, older app/protocol or timeout: leave the browser download alone.
+      return;
+    }
+    if (!result.captured) {
+      if (result.reason === 'html' || result.reason === 'auth') {
+        await notifyCaptureAuth();
+      }
+      return;
+    }
+    // Only cancel the browser download once Zylra confirmed the capture.
+    try {
+      await browser.downloads.cancel(item.id);
+    } catch {
+      // The download may already have completed or been cancelled by the user.
+    }
+    try {
+      await browser.downloads.erase({ id: item.id });
+    } catch {
+      // Removing the history entry is best effort.
+    }
+  } catch {
+    // A capture failure must never break background features.
+  }
+}
+
+let captureListenerAttached = false;
+
+function attachCaptureListener() {
+  if (captureListenerAttached) return;
+  try {
+    if (!browser.downloads?.onCreated) return;
+    browser.downloads.onCreated.addListener((item) => {
+      void handleCapturedDownload(item);
+    });
+    captureListenerAttached = true;
+  } catch {
+    // The downloads API is unavailable until the optional permission is granted.
   }
 }
 
@@ -147,11 +257,46 @@ function rememberStatus(payload: StatusPayload) {
   });
 }
 
-function publishStatus(): StatusPayload {
-  const payload = status();
+function commitStatus(payload: StatusPayload) {
   rememberStatus(payload);
   broadcast({ v: 1, type: 'status', payload });
+}
+
+function publishStatus(): StatusPayload {
+  const payload = status();
+  commitStatus(payload);
   return payload;
+}
+
+const autoConnect = createAutoConnect({
+  readyPassive: () => native.readyPassive(),
+  snapshot: status,
+  lastPublished: () => cachedStatus,
+  publish: commitStatus,
+});
+
+async function ensureAutoConnectAlarm() {
+  try {
+    const alarms = await browser.alarms.getAll();
+    if (alarms.some((alarm) => alarm.name === AUTOCONNECT_ALARM)) return;
+    await browser.alarms.create(AUTOCONNECT_ALARM, {
+      periodInMinutes: AUTOCONNECT_PERIOD_MINUTES,
+    });
+  } catch {
+    // Alarms are a recovery aid; startup and lifecycle handshakes still run.
+  }
+}
+
+async function startAutoConnect() {
+  await hydration;
+  await ensureAutoConnectAlarm();
+  await autoConnect();
+}
+
+function kickAutoConnect() {
+  void startAutoConnect().catch(() => {
+    // Passive auto-connect is best effort; `status()` carries any failure.
+  });
 }
 
 native.onEvent((event) => {
@@ -232,9 +377,20 @@ async function handleRequest(request: BackgroundRequest): Promise<unknown> {
 
 export default defineBackground(() => {
   void buildMenus();
+  kickAutoConnect();
+  attachCaptureListener();
+
+  try {
+    browser.permissions.onAdded.addListener(() => {
+      attachCaptureListener();
+    });
+  } catch {
+    // Optional permissions are best effort.
+  }
 
   browser.runtime.onInstalled.addListener((details) => {
     void buildMenus();
+    kickAutoConnect();
     if (details.reason === 'install') {
       void browser.tabs.create({ url: browser.runtime.getURL('/onboarding.html') });
     }
@@ -242,6 +398,12 @@ export default defineBackground(() => {
 
   browser.runtime.onStartup.addListener(() => {
     void buildMenus();
+    kickAutoConnect();
+  });
+
+  browser.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name !== AUTOCONNECT_ALARM) return;
+    kickAutoConnect();
   });
 
   browser.contextMenus.onClicked.addListener(async (info) => {
@@ -316,10 +478,14 @@ export default defineBackground(() => {
       });
   });
 
-  // Never connect here: a background service worker starts with the browser,
-  // and an eager connect would launch the desktop app on every boot. The popup,
-  // options and onboarding pages connect on demand. `native.onDisconnect` only
-  // clears the port; the next request reconnects lazily (no reconnect loop).
+  // Background auto-connect uses the passive hello (`native.readyPassive`):
+  // the host connects only to an app that is already reachable and never
+  // launches it on browser boot. Worker startup, install/update, browser
+  // startup and a one-minute alarm recover the bridge without user clicks,
+  // including after host install, disconnect or app close. The popup and
+  // options pages still call active `native.ready()`, which may launch the
+  // app and report `appStarting`. NativeClient itself stays lazy after a
+  // disconnect (D11); only this background alarm re-handshakes periodically.
 });
 
 export type { Job };

@@ -19,6 +19,9 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PINNED_ID = "ddohmgenibpfpkokfihlndlbdmohchip";
+// The Edge Add-ons listing is a separate store item; native host manifests
+// must allow it beside the pinned id.
+const EDGE_ADDONS_ID = "copoalgejiimjkgkfbomhcmlpjkipobb";
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;
 
 function fail(message) {
@@ -341,6 +344,18 @@ function validate(release) {
     if (!id) fail(`${file} no longer mentions the pinned id ${PINNED_ID}`);
     if (file.startsWith("src-tauri/") || file.includes("windows-register") || file.includes("linux-native-host")) {
       if (!text.includes("com.zylra.bridge")) fail(`${file} no longer mentions com.zylra.bridge`);
+    }
+  }
+  for (const file of [
+    "src-tauri/src/ext_install.rs",
+    "policy/windows-register.ps1",
+    "policy/linux-native-host.json",
+    "native-host/install.sh",
+    "native-host/install.ps1",
+  ]) {
+    const text = readFileSync(join(ROOT, file), "utf8");
+    if (!text.includes(EDGE_ADDONS_ID)) {
+      fail(`${file} no longer allows the Edge Add-ons id ${EDGE_ADDONS_ID}`);
     }
   }
   for (const file of [

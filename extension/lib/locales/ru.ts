@@ -101,6 +101,29 @@ export const ru: Record<ExtensionTranslationKey, string> = {
   duration: "Длительность",
   playlistItems: "Элементов: {count}",
   unknownExtractor: "этот сайт",
+  captureSection: "Перехват загрузок браузера",
+  captureEnabled: "Перехватывать загрузки браузера",
+  captureEnabledHint:
+    "При включении запрашивает разрешения «Загрузки», «Файлы cookie» и доступ к сайтам. Zylra отменяет загрузку в браузере только после подтверждения от приложения; иначе загрузка продолжается как обычно.",
+  capturePaused: "Приостановить перехват",
+  capturePausedHint:
+    "Временно разрешить загрузки в браузере без Zylra. После снятия паузы перехват возобновится.",
+  captureMinSize: "Минимальный размер файла (МБ)",
+  captureMinSizeHint:
+    "Пропускать загрузки браузера меньше указанного размера. Значение 0 отключает ограничение.",
+  captureExclusions: "Исключённые сайты",
+  captureExclusionsHint:
+    "По одному шаблону на строку: домены, домены с подстановкой, префиксы URL или типы файлов, например example.com, *.example.org/private или *.iso.",
+  captureExclusionsPlaceholder: "example.com\n*.example.org/private\n*.iso",
+  capturePermissionDenied: "Разрешения не выданы. Перехват загрузок остаётся выключенным.",
+  capturePermissionMissing:
+    "Перехват включён, но не хватает разрешений. Выключите и снова включите его, чтобы выдать их.",
+  captureToggleOn: "Перехват включён — нажмите для паузы",
+  captureTogglePaused: "Перехват на паузе — нажмите для возобновления",
+  captureToggleOff: "Перехват выключен — нажмите для настройки",
+  captureAuthTitle: "Zylra не может перехватить эту загрузку",
+  captureAuthBody:
+    "Ссылка вернула веб-страницу или требует входа в учётную запись. Войдите на сайт и повторите попытку либо позвольте браузеру скачать файл обычным способом.",
   "error.backend.unavailable":
     "Бэкенд Zylra недоступен. Откройте настольное приложение и повторите попытку.",
   "error.tool.ytdlp_missing": "yt-dlp не установлен. Установите его в Zylra: «Настройки → Медиаинструменты».",

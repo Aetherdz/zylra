@@ -22,6 +22,14 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/Aetherdz/zylra/releases/latest"><b>Скачать</b></a> ·
+  <a href="https://zylra.aether-dz.cv/"><b>Сайт</b></a> ·
+  <a href="https://zylra.aether-dz.cv/#app"><b>Живое демо</b></a> ·
+  <a href="#install">Установка</a> ·
+  <a href="#build-from-source">Сборка</a>
+</p>
+
+<p align="center">
   <a href="#why">Зачем Zylra</a> · <a href="#whats-new">0.6.3</a> · <a href="#compare">Сравнение</a> ·
   <a href="#screenshots">Скриншоты</a> · <a href="#install">Установка</a> ·
   <a href="#build-from-source">Сборка</a> · <a href="#security-model">Безопасность</a>

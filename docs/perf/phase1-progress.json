@@ -1,0 +1,37 @@
+{
+  "date": "2026-12-24",
+  "binary": "/tmp/opencode/target-ci/debug/zylra",
+  "dev_build": "cargo build --manifest-path src-tauri/Cargo.toml (devUrl localhost:1420)",
+  "display": "Xvfb :99 1920x1080x24 + openbox",
+  "idle_60s": {
+    "seconds": 60,
+    "ipc_before": 9,
+    "ipc_after": 9,
+    "ipc_delta": 0,
+    "progress_batches": 0,
+    "passed": true
+  },
+  "three_active_downloads": {
+    "active_seconds": 20.0,
+    "emitted_batches": 22,
+    "emitted_per_second": 1.1,
+    "emitted_min_gap_ms": 501,
+    "emitted_max_in_any_1s": 2,
+    "client_received_batches": 22,
+    "client_received_min_gap_ms": 461,
+    "client_received_max_in_any_1s": 3,
+    "items": 63,
+    "passed_rate": true,
+    "minimized_seconds": 10,
+    "minimized_emitted_batches": 0,
+    "minimized_batches": 0,
+    "minimized_items": 0,
+    "hidden_state_ipc": 1,
+    "passed_minimized": true,
+    "restore_batches": 2,
+    "restore_items": 6,
+    "passed_restore_snapshot": true
+  },
+  "final_db_values_test": "cargo test --manifest-path src-tauri/Cargo.toml --lib progress::tests::final_writes_leave_correct_db_values_on_pause_complete_and_error",
+  "passed": true
+}

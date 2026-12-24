@@ -102,6 +102,9 @@ a manifest instead:
   manifest path as the default value (`windows-register.ps1` does this).
 * Firefox: `/usr/lib/mozilla/native-messaging-hosts/com.zylra.bridge.json` with
   `allowed_extensions: ["zylra@zylra.app"]` instead of `allowed_origins`.
+* Chromium manifests allow both the pinned CRX id and the Edge Add-ons store
+  id (`copoalgejiimjkgkfbomhcmlpjkipobb`), so an Edge store install reaches the
+  same native host.
 
 The in-app button still wins when present: it copies the binary into the user's
 app-data folder and writes user-level manifests, which is what a non-managed

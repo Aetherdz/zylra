@@ -1,12 +1,12 @@
 use std::collections::{HashSet, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
@@ -16,11 +16,12 @@ use crate::db;
 use crate::idm_engine::{self, IdmOutcome, IdmRequest};
 use crate::models::{
     AddResult, AddSummary, AppUpdateInfo, AppUpdateInstallResult, ArchiveJob, ArchiveOptions,
-    BinariesReport, DiskUsage, DownloadItem, DownloadOptions, HistoryItem, MediaStreamInfo,
-    NewQueueItem, NormalizedOptions, RuntimeInfo, SegmentRecord, Settings, Telemetry, ToolInfo,
-    ToolsBootstrapReport, UpdateCheck, UpdateResult, UrlPreview,
+    BinariesReport, DiskUsage, DownloadItem, DownloadOptions, HistoryCursor, HistoryPage,
+    MediaStreamInfo, NewQueueItem, NormalizedOptions, RequestContext, RuntimeInfo, SegmentRecord,
+    Settings, Telemetry, ToolInfo, ToolsBootstrapReport, UpdateCheck, UpdateResult, UrlPreview,
 };
 use crate::router;
+use crate::thumbnails;
 use crate::update;
 use crate::validate;
 use crate::ytdlp;
@@ -29,17 +30,18 @@ use crate::AppState;
 const MAX_URLS_PER_BATCH: usize = 200;
 
 fn emit_queue(app: &AppHandle) {
-    let _ = app.emit("queue-changed", ());
+    crate::emit::emit_main_empty(app, "queue-changed");
 }
 
 fn emit_history(app: &AppHandle) {
-    let _ = app.emit("history-changed", ());
+    crate::emit::emit_main_empty(app, "history-changed");
 }
 
 /// After a video finishes, grab one frame from the file in the background when
-/// no thumbnail came with the metadata. The JPEG is kept under the app data
-/// thumbnails folder and its path is stored on the queue row and its history
-/// entry, then the UI is told to refresh.
+/// no thumbnail came with the metadata, or schedule the local conversion of a
+/// remote HTTPS preview that was not converted yet. The JPEG is kept under the
+/// app data thumbnails folder and its path is stored on the queue row and its
+/// history entry, then the UI is told to refresh.
 fn schedule_thumbnail_enrichment(app: &AppHandle, state: &AppState, id: i64, file_path: &str) {
     let path = PathBuf::from(file_path);
     if !ytdlp::is_video_path(&path) || !path.is_file() {
@@ -48,7 +50,20 @@ fn schedule_thumbnail_enrichment(app: &AppHandle, state: &AppState, id: i64, fil
     let Ok(Some(row)) = state.db.get_queue_row(id) else {
         return;
     };
-    if !row.thumbnail_url.trim().is_empty() {
+    let remote = row.thumbnail_url.trim().to_string();
+    if !remote.is_empty() {
+        if thumbnails::needs_conversion(&remote) {
+            let proxy = if row.proxy.trim().is_empty() {
+                state
+                    .db
+                    .get_settings()
+                    .map(|settings| settings.proxy)
+                    .unwrap_or_default()
+            } else {
+                row.proxy.clone()
+            };
+            thumbnails::schedule_queue(app, &state.db, &state.app_data_dir, &proxy, id, &remote);
+        }
         return;
     }
     let app_data_dir = state.app_data_dir.clone();
@@ -61,14 +76,41 @@ fn schedule_thumbnail_enrichment(app: &AppHandle, state: &AppState, id: i64, fil
                 return;
             };
             let thumb_path_string = thumb_path.to_string_lossy();
-            if db
-                .set_completed_thumbnail(id, thumb_path_string.as_ref())
-                .is_ok()
-            {
-                emit_queue(&app);
-                emit_history(&app);
+            match db.set_completed_thumbnail(id, thumb_path_string.as_ref()) {
+                Ok(count) if count > 0 => {
+                    emit_queue(&app);
+                    emit_history(&app);
+                }
+                // The queue row (and its history row) disappeared while the
+                // frame was extracted: do not leave the preview orphaned.
+                _ => {
+                    let _ = std::fs::remove_file(&thumb_path);
+                }
             }
         });
+}
+
+/// Queues local conversion for every queue row that still stores a remote
+/// HTTPS preview, bounded by the shared two-worker thumbnail scheduler.
+fn schedule_queue_thumbnails<'a>(
+    app: &AppHandle,
+    state: &AppState,
+    items: impl Iterator<Item = (i64, &'a str)>,
+) {
+    let candidates: Vec<(i64, &str)> = items
+        .filter(|(_, url)| thumbnails::needs_conversion(url))
+        .collect();
+    if candidates.is_empty() {
+        return;
+    }
+    let proxy = state
+        .db
+        .get_settings()
+        .map(|settings| settings.proxy)
+        .unwrap_or_default();
+    for (id, url) in candidates {
+        thumbnails::schedule_queue(app, &state.db, &state.app_data_dir, &proxy, id, url);
+    }
 }
 
 fn rate_limit_bps(raw: &str) -> u64 {
@@ -195,6 +237,9 @@ fn normalize_settings_inner(settings: Settings) -> Result<Settings, String> {
         embed_metadata: settings.embed_metadata,
         embed_thumbnail: settings.embed_thumbnail,
         paste_starts_download: settings.paste_starts_download,
+        cookies_from_browser: validate::validate_cookies_from_browser(
+            &settings.cookies_from_browser,
+        )?,
     })
 }
 
@@ -427,27 +472,81 @@ pub fn disk_usage(path: String) -> Result<DiskUsage, String> {
     })
 }
 
-#[tauri::command]
-pub fn list_queue(state: State<'_, AppState>) -> Result<Vec<DownloadItem>, String> {
-    state.db.list_queue()
+#[tauri::command(async)]
+pub fn list_queue(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<DownloadItem>, String> {
+    let items = state.db.list_queue()?;
+    schedule_queue_thumbnails(
+        &app,
+        &state,
+        items
+            .iter()
+            .map(|item| (item.id, item.thumbnail_url.as_str())),
+    );
+    Ok(items)
 }
 
-#[tauri::command]
-pub fn list_history(state: State<'_, AppState>) -> Result<Vec<HistoryItem>, String> {
-    state.db.list_history()
-}
-
-#[tauri::command]
-pub fn search_history(
+/// One page of history (100 rows by default) with keyset cursor
+/// `(completed_at, id)`. The frontend fetches only while the history tab is
+/// open and clears the loaded pages when leaving it.
+#[tauri::command(async)]
+pub fn list_history_page(
+    app: AppHandle,
     state: State<'_, AppState>,
     query: String,
-) -> Result<Vec<HistoryItem>, String> {
-    state.db.search_history(&query)
+    cursor: Option<HistoryCursor>,
+    limit: Option<u32>,
+) -> Result<HistoryPage, String> {
+    let cursor = cursor.map(|value| (value.completed_at, value.id));
+    let page = state
+        .db
+        .history_page(&query, cursor, limit.unwrap_or(100) as usize)?;
+    if page
+        .items
+        .iter()
+        .any(|item| thumbnails::needs_conversion(&item.thumbnail_url))
+    {
+        let proxy = state
+            .db
+            .get_settings()
+            .map(|settings| settings.proxy)
+            .unwrap_or_default();
+        for item in &page.items {
+            if !thumbnails::needs_conversion(&item.thumbnail_url) {
+                continue;
+            }
+            match state.db.history_queue_id(item.id).ok().flatten() {
+                Some(queue_id) => thumbnails::schedule_queue(
+                    &app,
+                    &state.db,
+                    &state.app_data_dir,
+                    &proxy,
+                    queue_id,
+                    &item.thumbnail_url,
+                ),
+                None => thumbnails::schedule_history(
+                    &app,
+                    &state.db,
+                    &state.app_data_dir,
+                    &proxy,
+                    item.id,
+                    &item.thumbnail_url,
+                ),
+            }
+        }
+    }
+    Ok(page)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_telemetry(state: State<'_, AppState>) -> Result<Telemetry, String> {
     state.db.telemetry()
+}
+
+/// Tracks whether the page is hidden so the progress timer sends nothing to
+/// an invisible WebView and emits one full snapshot when it becomes visible.
+#[tauri::command]
+pub fn set_window_hidden(state: State<'_, AppState>, hidden: bool) {
+    state.progress.set_hidden(hidden);
 }
 
 #[tauri::command]
@@ -586,13 +685,304 @@ fn archive_json_for(options: &NormalizedOptions) -> String {
     }
 }
 
+/// Contexts are memory-only and keyed either by queue id (active/paused jobs)
+/// or by normalized URL (registered before the queue row exists).
+fn lookup_request_context(state: &AppState, id: i64, url: &str) -> Option<RequestContext> {
+    if let Ok(contexts) = state.request_contexts.lock() {
+        if let Some(context) = contexts.get(&id) {
+            return Some(context.clone());
+        }
+    }
+    let pending = state
+        .pending_contexts
+        .lock()
+        .ok()
+        .and_then(|mut pending| pending.remove(url));
+    if let Some(context) = pending {
+        if let Ok(mut contexts) = state.request_contexts.lock() {
+            contexts.insert(id, context.clone());
+        }
+        return Some(context);
+    }
+    None
+}
+
+/// Moves a still-pending context to `id` after insertion, or cleans up when
+/// the engine already claimed it. Never holds both locks at once.
+fn claim_pending_context(state: &AppState, id: i64, url: &str) {
+    let pending = state
+        .pending_contexts
+        .lock()
+        .ok()
+        .and_then(|mut pending| pending.remove(url));
+    if let Some(context) = pending {
+        if let Ok(mut contexts) = state.request_contexts.lock() {
+            contexts.entry(id).or_insert(context);
+        }
+    }
+}
+
+fn clear_request_context(state: &AppState, id: i64) {
+    if let Ok(mut contexts) = state.request_contexts.lock() {
+        contexts.remove(&id);
+    }
+}
+
+/// Shared DownloadOptions baseline for extension requests and browser capture.
+pub(crate) fn download_options_from_settings(settings: &Settings) -> DownloadOptions {
+    DownloadOptions {
+        download_dir: settings.download_dir.clone(),
+        preset: "best".to_string(),
+        template: settings.template.clone(),
+        concurrent_fragments: settings.concurrent_fragments,
+        sponsorblock_enabled: settings.sponsorblock_enabled,
+        sponsorblock_mode: settings.sponsorblock_mode.clone(),
+        sponsorblock_categories: settings.sponsorblock_categories.clone(),
+        trim_start: String::new(),
+        trim_end: String::new(),
+        proxy: String::new(),
+        rate_limit: String::new(),
+        engine: "auto".to_string(),
+        allow_playlist: false,
+        download_subtitles: false,
+        subtitle_langs: String::new(),
+        connections: settings.idm_connections,
+        video_format_id: String::new(),
+        audio_format_id: String::new(),
+        archive: Default::default(),
+        scheduled_at: 0,
+        download_mode: "auto".to_string(),
+        video_codec: settings.video_codec.clone(),
+        video_container: settings.video_container.clone(),
+        template_style: settings.template_style.clone(),
+        embed_metadata: settings.embed_metadata,
+        embed_thumbnail: settings.embed_thumbnail,
+    }
+}
+
 pub(crate) fn add_urls(
     app: &AppHandle,
     state: &AppState,
     urls: Vec<String>,
     options: DownloadOptions,
 ) -> Result<AddSummary, String> {
-    add_urls_inner(app, state, urls, options).map_err(crate::errors::tag)
+    add_urls_with_context(app, state, urls, options, None, None)
+}
+
+/// Adds URLs while registering a browser-captured context for `context_url`
+/// before any queue row can be inserted (and before the scheduler can wake).
+pub(crate) fn add_urls_with_context(
+    app: &AppHandle,
+    state: &AppState,
+    urls: Vec<String>,
+    options: DownloadOptions,
+    context_url: Option<String>,
+    context: Option<RequestContext>,
+) -> Result<AddSummary, String> {
+    if let (Some(url), Some(context)) = (context_url.as_deref(), context) {
+        if let Ok(parsed) = validate::validate_url(url) {
+            if let Ok(mut pending) = state.pending_contexts.lock() {
+                pending.insert(parsed.to_string(), context);
+            }
+        }
+    }
+    let summary = add_urls_inner(app, state, urls, options).map_err(crate::errors::tag)?;
+    if let Some(url) = context_url {
+        let normalized = validate::validate_url(&url)
+            .map(|parsed| parsed.to_string())
+            .unwrap_or(url);
+        let added_id = summary
+            .results
+            .iter()
+            .find(|result| result.url == normalized)
+            .and_then(|result| result.id);
+        match added_id {
+            Some(id) => claim_pending_context(state, id, &normalized),
+            None => {
+                if let Ok(mut pending) = state.pending_contexts.lock() {
+                    pending.remove(&normalized);
+                }
+            }
+        }
+    }
+    Ok(summary)
+}
+
+pub(crate) struct CaptureOutcome {
+    pub captured: bool,
+    pub reason: Option<&'static str>,
+    pub job_id: Option<i64>,
+    pub duplicate: bool,
+    pub file_name: Option<String>,
+    pub size_bytes: Option<u64>,
+    pub message: Option<String>,
+}
+
+impl CaptureOutcome {
+    fn rejected(reason: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            captured: false,
+            reason: Some(reason),
+            job_id: None,
+            duplicate: false,
+            file_name: None,
+            size_bytes: None,
+            message: Some(message.into()),
+        }
+    }
+}
+
+/// Pure probe rejection policy shared with `capture_download`.
+pub(crate) fn capture_probe_rejection(
+    probe: &idm_engine::ProbeResult,
+    min_size_bytes: u64,
+) -> Option<&'static str> {
+    if idm_engine::is_html_content_type(&probe.content_type) {
+        return Some("html");
+    }
+    if min_size_bytes > 0
+        && probe
+            .content_length
+            .is_some_and(|size| size < min_size_bytes)
+    {
+        return Some("too_small");
+    }
+    None
+}
+
+pub(crate) fn capture_probe_error_reason(message: &str) -> &'static str {
+    let lower = message.to_ascii_lowercase();
+    if lower.contains("http status 401") || lower.contains("http status 403") {
+        "auth"
+    } else {
+        "unavailable"
+    }
+}
+
+/// Probes a browser download with captured request context and queues it only
+/// when it is a real, sufficiently large, non-HTML file. Never caches the probe
+/// globally and never logs context values.
+pub(crate) async fn capture_download(
+    app: &AppHandle,
+    state: &AppState,
+    url: String,
+    context: RequestContext,
+    filename: String,
+    min_size_bytes: u64,
+) -> CaptureOutcome {
+    let parsed = match validate::validate_url(&url) {
+        Ok(parsed) => parsed,
+        Err(message) => return CaptureOutcome::rejected("invalid", message),
+    };
+    let url_text = parsed.to_string();
+    if let Ok(Some(_)) = state.db.find_duplicate_url(&url_text) {
+        return CaptureOutcome {
+            captured: true,
+            reason: None,
+            job_id: None,
+            duplicate: true,
+            file_name: None,
+            size_bytes: None,
+            message: None,
+        };
+    }
+    let settings = match state.db.get_settings() {
+        Ok(settings) => settings,
+        Err(message) => return CaptureOutcome::rejected("unavailable", message),
+    };
+    let proxy = if settings.proxy.trim().is_empty() {
+        None
+    } else {
+        Some(settings.proxy.as_str())
+    };
+    let client = match idm_engine::build_context_client(proxy, &context, settings.idm_connections) {
+        Ok(client) => client,
+        Err(message) => return CaptureOutcome::rejected("unavailable", message),
+    };
+    let probe = match idm_engine::probe_direct_url(&client, &url_text).await {
+        Ok(probe) => probe,
+        Err(message) => {
+            return CaptureOutcome::rejected(capture_probe_error_reason(&message), message)
+        }
+    };
+    if let Some(reason) = capture_probe_rejection(&probe, min_size_bytes) {
+        let message = match reason {
+            "html" => "the server returned an HTML page instead of a file".to_string(),
+            "too_small" => {
+                format!("file is smaller than the minimum capture size ({min_size_bytes} bytes)")
+            }
+            _ => String::new(),
+        };
+        return CaptureOutcome::rejected(reason, message);
+    }
+
+    let options = download_options_from_settings(&settings);
+    let add_app = app.clone();
+    let add_state = state.clone();
+    let add_url = url_text.clone();
+    let context_url = url_text.clone();
+    let summary = tauri::async_runtime::spawn_blocking(move || {
+        add_urls_with_context(
+            &add_app,
+            &add_state,
+            vec![add_url],
+            options,
+            Some(context_url),
+            Some(context),
+        )
+    })
+    .await;
+    let summary = match summary {
+        Ok(Ok(summary)) => summary,
+        Ok(Err(message)) => return CaptureOutcome::rejected("unavailable", message),
+        Err(error) => {
+            return CaptureOutcome::rejected("unavailable", format!("add task failed: {error}"))
+        }
+    };
+    let Some(result) = summary.results.into_iter().next() else {
+        return CaptureOutcome::rejected("unavailable", "no result for url".to_string());
+    };
+    let file_name = if probe.file_name.trim().is_empty() {
+        Some(filename.clone())
+    } else {
+        Some(probe.file_name.clone())
+    };
+    match result.status.as_str() {
+        "added" => {
+            if let Some(id) = result.id.filter(|id| *id > 0) {
+                let title = filename.trim();
+                if !title.is_empty() {
+                    let _ = state.db.update_metadata(id, "", "", title);
+                }
+            }
+            CaptureOutcome {
+                captured: true,
+                reason: None,
+                job_id: result.id,
+                duplicate: false,
+                file_name,
+                size_bytes: probe.content_length,
+                message: None,
+            }
+        }
+        "duplicate" => CaptureOutcome {
+            captured: true,
+            reason: None,
+            job_id: None,
+            duplicate: true,
+            file_name,
+            size_bytes: probe.content_length,
+            message: None,
+        },
+        _ => {
+            let reason = if result.code == "url.invalid" {
+                "invalid"
+            } else {
+                "unavailable"
+            };
+            CaptureOutcome::rejected(reason, result.message)
+        }
+    }
 }
 
 fn options_target_audio(options: &NormalizedOptions) -> bool {
@@ -993,7 +1383,8 @@ async fn expand_playlist(app: &AppHandle, state: &AppState, id: i64, url: String
             // yt-dlp download the entire playlist again with --yes-playlist.
             let _ = state.db.delete_queue(id);
             if duplicates == total_entries {
-                let _ = app.emit(
+                crate::emit::emit_main(
+                    app,
                     "playlist-duplicates",
                     serde_json::json!({ "count": duplicates }),
                 );
@@ -1044,6 +1435,63 @@ pub async fn handle_deep_link(
     result
 }
 
+/// Sends SIGTERM to the child's process group, waits briefly for the leader to
+/// exit, then SIGKILLs the whole group so grandchildren (yt-dlp's ffmpeg) die
+/// too even when the leader already exited.
+#[cfg(unix)]
+fn terminate_process_tree(child: &mut std::process::Child) {
+    let pid = child.id() as i32;
+    if pid > 0 {
+        // The child was spawned as its own process group leader.
+        unsafe {
+            libc::kill(-pid, libc::SIGTERM);
+        }
+    }
+    // Give yt-dlp/ffmpeg a moment to flush partial files before the hard kill,
+    // instead of SIGKILL-ing immediately.
+    let deadline = Instant::now() + Duration::from_millis(800);
+    let mut exited = false;
+    while Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(_)) => {
+                exited = true;
+                break;
+            }
+            Ok(None) => thread::sleep(Duration::from_millis(50)),
+            Err(_) => break,
+        }
+    }
+    if pid > 0 {
+        unsafe {
+            libc::kill(-pid, libc::SIGKILL);
+        }
+    }
+    if !exited {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+}
+
+/// Windows has no process groups for console-less children; taskkill /T walks
+/// the process tree, with child.kill() as fallback.
+#[cfg(windows)]
+fn terminate_process_tree(child: &mut std::process::Child) {
+    use std::os::windows::process::CommandExt;
+    let pid = child.id();
+    let killed = std::process::Command::new("taskkill")
+        .args(["/PID", &pid.to_string(), "/T", "/F"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .creation_flags(0x0800_0000)
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+    if !killed {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+}
+
 fn kill_child(state: &AppState, id: i64) {
     let handle = state
         .children
@@ -1052,28 +1500,7 @@ fn kill_child(state: &AppState, id: i64) {
         .and_then(|children| children.get(&id).cloned());
     if let Some(handle) = handle {
         if let Ok(mut child) = handle.lock() {
-            #[cfg(unix)]
-            {
-                let pid = child.id() as i32;
-                if pid > 0 {
-                    // The child was spawned as its own process group leader.
-                    unsafe {
-                        libc::kill(-pid, libc::SIGTERM);
-                    }
-                }
-                // Give yt-dlp/ffmpeg a moment to flush partial files before the
-                // hard kill, instead of SIGKILL-ing immediately.
-                let deadline = Instant::now() + Duration::from_millis(800);
-                while Instant::now() < deadline {
-                    match child.try_wait() {
-                        Ok(Some(_)) => return,
-                        Ok(None) => thread::sleep(Duration::from_millis(50)),
-                        Err(_) => break,
-                    }
-                }
-            }
-            let _ = child.kill();
-            let _ = child.wait();
+            terminate_process_tree(&mut child);
         }
     }
 }
@@ -1222,6 +1649,9 @@ pub(crate) fn remove_download_internal(
     }
     cancel_idm(state, id);
     kill_child(state, id);
+    // Flush and forget any active progress entry before the row disappears so
+    // a later batch can never touch a deleted queue id.
+    state.progress.finish(&state.db, id);
     if let Ok(Some(row)) = state.db.get_queue_row(id) {
         if !row.file_path.trim().is_empty() {
             cleanup_partial_files(Path::new(&row.file_path));
@@ -1229,6 +1659,7 @@ pub(crate) fn remove_download_internal(
         crate::player::clear_cached_item(&state.app_data_dir, id);
     }
     state.db.delete_queue(id)?;
+    clear_request_context(state, id);
     emit_queue(app);
     Ok(())
 }
@@ -1350,7 +1781,7 @@ pub async fn toggle_turtle_mode(
         .rate
         .store(effective_rate(&settings), Ordering::Relaxed);
     state.db.save_settings(&settings)?;
-    let _ = app.emit("settings-changed", ());
+    crate::emit::emit_main_empty(&app, "settings-changed");
     Ok(settings.turtle_mode)
 }
 
@@ -1411,6 +1842,87 @@ pub(crate) fn reveal_in_folder_internal(
     app.opener()
         .reveal_item_in_dir(&target)
         .map_err(|error| format!("cannot reveal item: {error}"))
+}
+
+/// Stores alternate source URLs for a download. Mirrors are tried, in order,
+/// when the primary link stops working; they must serve the same file to reuse
+/// partial data.
+#[tauri::command]
+pub fn set_download_mirrors(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+    mirrors: Vec<String>,
+) -> Result<Vec<String>, String> {
+    let id = validate::validate_id(id)?;
+    let row = state
+        .db
+        .get_queue_row(id)?
+        .ok_or_else(|| crate::errors::raise("download.not_found", "download not found"))?;
+    let cleaned = normalize_mirrors(&row.url, mirrors)?;
+    let json = serde_json::to_string(&cleaned)
+        .map_err(|error| format!("cannot encode mirror links: {error}"))?;
+    state.db.set_queue_mirrors(id, &json)?;
+    emit_queue(&app);
+    Ok(cleaned)
+}
+
+/// Replaces an expired or revoked download URL while keeping checkpointed
+/// segments. The new URL must probe to the same size and validator as the
+/// saved file when progress exists; otherwise the row is left untouched.
+#[tauri::command]
+pub async fn replace_download_url(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+    url: String,
+) -> Result<(), String> {
+    let id = validate::validate_id(id)?;
+    let row = state
+        .db
+        .get_queue_row(id)?
+        .ok_or_else(|| crate::errors::raise("download.not_found", "download not found"))?;
+    if !matches!(
+        row.status.as_str(),
+        "error" | "paused" | "canceled" | "queued" | "scheduled"
+    ) {
+        return Err(crate::errors::raise(
+            "download.link_not_replaceable",
+            "only queued, paused, canceled or failed downloads can change their link",
+        ));
+    }
+    let parsed = validate::validate_url(&url).map_err(crate::errors::tag)?;
+    let new_url = parsed.to_string();
+    let settings = state.db.get_settings()?;
+    let proxy = settings.proxy.trim();
+    let client =
+        idm_engine::build_client_with_proxy(if proxy.is_empty() { None } else { Some(proxy) })?;
+    let probe = idm_engine::probe_direct_url(&client, &new_url)
+        .await
+        .map_err(crate::errors::tag)?;
+    let resume = state.db.load_segments(id)?;
+    let progressed = resume.iter().any(|segment| segment.downloaded > 0);
+    if progressed
+        && !mirror_probe_compatible(row.total_bytes, &row.etag, &row.last_modified, &probe)
+    {
+        return Err(crate::errors::raise(
+            "download.link_mismatch",
+            "the new link does not serve the same file; existing progress was kept",
+        ));
+    }
+    idm_engine::remember_probe(&probe);
+    state.db.replace_queue_link(
+        id,
+        &new_url,
+        &probe.final_url,
+        &probe.etag,
+        &probe.last_modified,
+        probe.content_length.unwrap_or(row.total_bytes),
+        row.connections,
+    )?;
+    emit_queue(&app);
+    state.scheduler.notify_one();
+    Ok(())
 }
 
 #[tauri::command]
@@ -1527,7 +2039,7 @@ pub async fn ensure_missing_tools(
         tauri::async_runtime::spawn_blocking(move || update::ensure_missing_tools(&app_data_dir))
             .await
             .map_err(|error| format!("tool installation task failed: {error}"))?;
-    let _ = app.emit("tools-updated", &report);
+    crate::emit::emit_main(&app, "tools-updated", &report);
     Ok(report)
 }
 
@@ -1541,7 +2053,7 @@ pub async fn update_all_tools(
         tauri::async_runtime::spawn_blocking(move || update::update_all_tools(&app_data_dir))
             .await
             .map_err(|error| format!("tool update task failed: {error}"))?;
-    let _ = app.emit("tools-updated", &report);
+    crate::emit::emit_main(&app, "tools-updated", &report);
     Ok(report)
 }
 
@@ -1598,7 +2110,8 @@ pub async fn prepare_media_playback(
                     return;
                 }
                 last_percent = percent;
-                let _ = progress_app.emit(
+                crate::emit::emit_main(
+                    &progress_app,
                     "player-remux-progress",
                     serde_json::json!({
                         "kind": progress_kind,
@@ -1717,6 +2230,39 @@ fn notify_complete(app: &AppHandle, state: &AppState, title: &str) {
         .show();
 }
 
+/// Maximum number of yt-dlp jobs that may run at once. A yt-dlp process can
+/// spawn its own ffmpeg children and uses more memory than an IDM transfer, so
+/// it gets its own cap inside the total concurrency limit.
+const YTDLP_MAX_CONCURRENT: usize = 2;
+
+/// Picks queued rows that fit both the total and the yt-dlp concurrency
+/// budgets. IDM rows are still admitted while yt-dlp slots are full.
+fn select_startable(
+    queued: &[(i64, String)],
+    running_total: usize,
+    running_ytdlp: usize,
+    max_total: usize,
+    max_ytdlp: usize,
+) -> Vec<i64> {
+    let mut picked = Vec::new();
+    let mut total = running_total;
+    let mut ytdlp = running_ytdlp;
+    for (id, engine) in queued {
+        if total >= max_total {
+            break;
+        }
+        if engine == "ytdlp" {
+            if ytdlp >= max_ytdlp {
+                continue;
+            }
+            ytdlp += 1;
+        }
+        total += 1;
+        picked.push(*id);
+    }
+    picked
+}
+
 pub fn start_scheduler(app: AppHandle, state: AppState) {
     tauri::async_runtime::spawn(async move {
         loop {
@@ -1740,16 +2286,44 @@ pub fn start_scheduler(app: AppHandle, state: AppState) {
             if running_snapshot.len() >= max {
                 continue;
             }
-            let slots = max - running_snapshot.len();
+            let running_ytdlp = running_snapshot
+                .iter()
+                .filter(|id| {
+                    state
+                        .db
+                        .get_queue_row(**id)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|row| router::resolve_engine(&row.engine, &row.url) == "ytdlp")
+                })
+                .count();
             let queued = match state.db.list_queued_ids() {
                 Ok(queued) => queued,
                 Err(_) => continue,
             };
-            let mut started = 0;
+            let candidates: Vec<(i64, String)> = queued
+                .iter()
+                .map(|id| {
+                    let engine = state
+                        .db
+                        .get_queue_row(*id)
+                        .ok()
+                        .flatten()
+                        .map(|row| router::resolve_engine(&row.engine, &row.url))
+                        .unwrap_or_else(|| "idm".to_string());
+                    (*id, engine)
+                })
+                .collect();
+            let planned: HashSet<i64> = select_startable(
+                &candidates,
+                running_snapshot.len(),
+                running_ytdlp,
+                max,
+                YTDLP_MAX_CONCURRENT,
+            )
+            .into_iter()
+            .collect();
             for id in queued {
-                if started >= slots {
-                    break;
-                }
                 if running_snapshot.contains(&id) {
                     continue;
                 }
@@ -1766,24 +2340,40 @@ pub fn start_scheduler(app: AppHandle, state: AppState) {
                     }
                     continue;
                 }
+                if !planned.contains(&id) {
+                    continue;
+                }
                 if state.db.mark_downloading(id).is_err() {
                     continue;
                 }
                 if let Ok(mut running) = state.running.lock() {
                     running.insert(id);
                 }
-                started += 1;
                 let app = app.clone();
                 let state = state.clone();
                 emit_queue(&app);
                 tauri::async_runtime::spawn(async move {
                     let result = run_download_task(&app, &state, id).await;
+                    // Pause, completion and failure paths flush and forget the
+                    // item themselves; this covers early task errors as well.
+                    state.progress.finish(&state.db, id);
                     if let Err(error) = result {
                         if let Ok(Some(row)) = state.db.get_queue_row(id) {
                             if row.status == "queued" || row.status == "downloading" {
                                 let _ = state.db.mark_error(id, &error);
                             }
                         }
+                    }
+                    // Keep captured context while paused (for resume) or
+                    // re-queued (retries); drop it for every terminal status.
+                    let final_status = state
+                        .db
+                        .get_queue_row(id)
+                        .ok()
+                        .flatten()
+                        .map(|row| row.status);
+                    if !matches!(final_status.as_deref(), Some("paused") | Some("queued")) {
+                        clear_request_context(&state, id);
                     }
                     // Archiving starts only once the whole batch settled; the
                     // check is a no-op for items that are not packaging.
@@ -1816,11 +2406,14 @@ async fn run_download_task(app: &AppHandle, state: &AppState, id: i64) -> Result
     let engine = router::resolve_engine(&row.engine, &row.url);
     state.db.set_engine_info(
         id,
-        &engine,
-        &row.etag,
-        &row.source_url,
-        row.total_bytes,
-        row.connections,
+        &db::EngineInfo {
+            engine: &engine,
+            etag: &row.etag,
+            last_modified: &row.last_modified,
+            source_url: &row.source_url,
+            total_bytes: row.total_bytes,
+            connections: row.connections,
+        },
     )?;
 
     if engine == "idm" {
@@ -1834,11 +2427,46 @@ async fn run_download_task(app: &AppHandle, state: &AppState, id: i64) -> Result
     }
 }
 
-fn unique_destination(dir: &Path, file_name: &str) -> PathBuf {
-    let candidate = dir.join(file_name);
-    if !candidate.exists() {
-        return candidate;
+/// Checks that the target volume can hold `needed` more bytes before a
+/// destination name is reserved or a transfer starts. `fs2::available_space`
+/// reports the volume, not this process, so concurrent downloads on the same
+/// disk all see the same headroom.
+fn ensure_free_space(dir: &Path, needed: u64) -> Result<(), String> {
+    if needed == 0 {
+        return Ok(());
     }
+    match fs2::available_space(dir) {
+        Ok(available) if available < needed => Err(crate::errors::raise(
+            "disk.full",
+            format!(
+                "not enough free space: need {needed} bytes but only {available} bytes are available"
+            ),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Bytes still to fetch for a transfer with a persisted segment plan. Bytes
+/// already checkpointed are on disk and do not need to be reserved again.
+fn remaining_bytes(total: u64, resume: &[crate::models::SegmentRecord]) -> u64 {
+    let durable = resume
+        .iter()
+        .map(|segment| segment.downloaded)
+        .fold(0u64, u64::saturating_add);
+    total.saturating_sub(durable)
+}
+
+/// Claims a destination name atomically. The final path is never created here;
+/// instead the engine's temporary file for the chosen mode is created with
+/// `create_new`, so two rows downloading `setup.exe` at once cannot share
+/// `.part` / `.part.seg` bytes, and every queue row's reserved path is checked.
+fn allocate_destination(
+    db: &db::Db,
+    queue_id: i64,
+    dir: &Path,
+    file_name: &str,
+    segmented: bool,
+) -> Result<PathBuf, String> {
     let path = Path::new(file_name);
     let stem = path
         .file_stem()
@@ -1848,18 +2476,203 @@ fn unique_destination(dir: &Path, file_name: &str) -> PathBuf {
         .extension()
         .map(|value| value.to_string_lossy().into_owned())
         .unwrap_or_default();
-    for counter in 1..1000 {
-        let name = if extension.is_empty() {
+    for counter in 0..1000 {
+        let name = if counter == 0 {
+            file_name.to_string()
+        } else if extension.is_empty() {
             format!("{stem} ({counter})")
         } else {
             format!("{stem} ({counter}).{extension}")
         };
-        let candidate = dir.join(name);
-        if !candidate.exists() {
-            return candidate;
+        let candidate = dir.join(&name);
+        let single = idm_engine::single_part_path(&candidate);
+        let store = idm_engine::segment_store_path(&candidate);
+        if candidate.exists() || single.exists() || store.exists() {
+            continue;
+        }
+        if db
+            .path_in_use(&candidate.to_string_lossy(), queue_id)?
+            .is_some()
+        {
+            continue;
+        }
+        let reservation = if segmented { &store } else { &single };
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(reservation)
+        {
+            Ok(_) => return Ok(candidate),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(format!(
+                    "cannot reserve destination file {}: {error}",
+                    candidate.display()
+                ))
+            }
         }
     }
-    dir.join(file_name)
+    Err("cannot find a free destination file name".to_string())
+}
+
+/// Rebuilds the stored transfer metadata when a fresh probe fails
+/// transiently. The saved validator keeps If-Range working instead of
+/// collapsing a segmented resume into a single-stream restart from zero.
+fn stored_probe(row: &crate::models::QueueRow) -> idm_engine::ProbeResult {
+    let file_name = if !row.file_path.trim().is_empty() {
+        Path::new(&row.file_path)
+            .file_name()
+            .map(|value| value.to_string_lossy().into_owned())
+            .unwrap_or_else(|| idm_engine::filename_from_url(&row.url))
+    } else {
+        idm_engine::filename_from_url(&row.url)
+    };
+    idm_engine::ProbeResult {
+        url: row.url.clone(),
+        final_url: if row.source_url.trim().is_empty() {
+            row.url.clone()
+        } else {
+            row.source_url.clone()
+        },
+        content_length: (row.total_bytes > 0).then_some(row.total_bytes),
+        accepts_ranges: row.total_bytes > 0 && row.connections > 1,
+        etag: row.etag.clone(),
+        last_modified: row.last_modified.clone(),
+        content_type: String::new(),
+        file_name,
+        requires_https: row.url.starts_with("https://"),
+    }
+}
+
+/// True when authoritative headers prove the remote file changed since the
+/// partial data was written: different size, different ETag, different
+/// Last-Modified, or a previously present validator that disappeared.
+fn probe_invalidates_resume(
+    row: &crate::models::QueueRow,
+    probe: &idm_engine::ProbeResult,
+) -> bool {
+    if row.total_bytes > 0
+        && probe.content_length.unwrap_or(0) > 0
+        && row.total_bytes != probe.content_length.unwrap_or(0)
+    {
+        return true;
+    }
+    let saved_etag = row.etag.trim();
+    let new_etag = probe.etag.trim();
+    let saved_lm = row.last_modified.trim();
+    let new_lm = probe.last_modified.trim();
+    let saved_has = !saved_etag.is_empty() || !saved_lm.is_empty();
+    let new_has = !new_etag.is_empty() || !new_lm.is_empty();
+    if saved_has && !new_has {
+        return true;
+    }
+    if !saved_etag.is_empty() && !new_etag.is_empty() {
+        return !saved_etag.eq_ignore_ascii_case(new_etag);
+    }
+    if !saved_lm.is_empty() && !new_lm.is_empty() {
+        return !saved_lm.eq_ignore_ascii_case(new_lm);
+    }
+    false
+}
+
+/// Upper bound on stored alternate links per download.
+const MAX_MIRRORS: usize = 8;
+
+fn parse_mirror_list(raw: &str) -> Vec<String> {
+    serde_json::from_str::<Vec<String>>(raw).unwrap_or_default()
+}
+
+/// Validates and deduplicates a mirror list. The primary URL is never kept
+/// as its own mirror and only HTTP(S) URLs without embedded credentials pass.
+fn normalize_mirrors(primary: &str, raw: Vec<String>) -> Result<Vec<String>, String> {
+    let mut cleaned: Vec<String> = Vec::new();
+    for candidate in raw {
+        let trimmed = candidate.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let parsed = validate::validate_url(trimmed).map_err(crate::errors::tag)?;
+        let text = parsed.to_string();
+        if text == primary.trim() || cleaned.iter().any(|existing| existing == &text) {
+            continue;
+        }
+        if cleaned.len() >= MAX_MIRRORS {
+            return Err(crate::errors::raise(
+                "url.too_many",
+                format!("at most {MAX_MIRRORS} mirror links are allowed"),
+            ));
+        }
+        cleaned.push(text);
+    }
+    Ok(cleaned)
+}
+
+/// Ordered source URLs for an IDM transfer: the URL that last worked, the
+/// queue's primary link, then configured mirrors.
+fn source_candidates(row: &crate::models::QueueRow) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |raw: &str| {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        if !out.iter().any(|existing| existing == trimmed) {
+            out.push(trimmed.to_string());
+        }
+    };
+    push(&row.source_url);
+    push(&row.url);
+    for mirror in parse_mirror_list(&row.mirrors) {
+        push(&mirror);
+    }
+    if out.is_empty() {
+        out.push(row.url.trim().to_string());
+    }
+    out
+}
+
+/// True when a mirror or replacement probe describes the same file as the
+/// saved metadata. Partial bytes are only reused when the size and the saved
+/// validator agree: a different strong validator cannot prove it serves the
+/// same revision, so the candidate is skipped instead of mixing bytes.
+fn mirror_probe_compatible(
+    total_bytes: u64,
+    etag: &str,
+    last_modified: &str,
+    probe: &idm_engine::ProbeResult,
+) -> bool {
+    if total_bytes > 0 {
+        match probe.content_length {
+            Some(length) if length == total_bytes => {}
+            _ => return false,
+        }
+    }
+    let saved_etag = etag.trim();
+    let saved_lm = last_modified.trim();
+    if !saved_etag.is_empty() {
+        return !probe.etag.trim().is_empty() && probe.etag.trim().eq_ignore_ascii_case(saved_etag);
+    }
+    if !saved_lm.is_empty() {
+        return !probe.last_modified.trim().is_empty()
+            && probe.last_modified.trim().eq_ignore_ascii_case(saved_lm);
+    }
+    // No saved validator: a matching size is all that can be checked here;
+    // the engine still verifies tail bytes before trusting a resume.
+    true
+}
+
+/// HTTP statuses that usually mean an expiring or revoked link went stale.
+fn is_link_expired_error(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    [
+        "http status 401",
+        "http status 403",
+        "http status 404",
+        "http status 410",
+        "http status 451",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
 }
 
 async fn run_idm(
@@ -1869,12 +2682,22 @@ async fn run_idm(
     row: crate::models::QueueRow,
 ) -> Result<(), String> {
     let settings = state.db.get_settings()?;
+    let ctx = lookup_request_context(state, id, &row.url);
     let proxy = if settings.proxy.trim().is_empty() {
         None
     } else {
         Some(settings.proxy.as_str())
     };
-    let client = idm_engine::build_client_with_proxy(proxy)?;
+    let client = match ctx.as_ref() {
+        Some(context) => idm_engine::build_context_client(proxy, context, row.connections)
+            .map_err(|error| {
+                crate::errors::raise(
+                    "download.failed",
+                    format!("cannot use captured context: {error}"),
+                )
+            })?,
+        None => idm_engine::build_download_client(proxy, row.connections)?,
+    };
     // Register the cancel flag before the network probe. A pause or removal
     // that lands while the probe is still in flight must be remembered so the
     // download never starts afterwards for a paused or deleted row.
@@ -1883,8 +2706,95 @@ async fn run_idm(
         cancels.insert(id, cancel.clone());
     }
     // The preview already asked once; reuse it so the first byte does not wait
-    // behind metadata the app already knows.
-    let probe = idm_engine::probe_or_start(&client, &row.url).await;
+    // behind metadata the app already knows. A resumed row asks fresh headers
+    // so validator changes are detected, and if the probe fails transiently the
+    // last saved ETag/Last-Modified/size are kept instead of being wiped.
+    let has_saved =
+        !row.etag.trim().is_empty() || !row.last_modified.trim().is_empty() || row.total_bytes > 0;
+    let initial_resume = state.db.load_segments(id)?;
+    let has_progress = initial_resume.iter().any(|segment| segment.downloaded > 0);
+    let candidates = source_candidates(&row);
+    let primary = row.url.trim().to_string();
+
+    // Choose the first usable source. The single-source zero-copy path keeps
+    // consuming the `Range: bytes=0-` opening response as segment zero. When a
+    // saved plan or mirrors exist, metadata probes decide which source matches
+    // the saved file so a dead primary link never blocks or corrupts progress.
+    let (mut probe, authoritative, mut opening, mut next_candidate) =
+        if !has_saved && candidates.len() == 1 {
+            // Context jobs never touch the global probe cache.
+            let (probe, opening) = if ctx.is_some() {
+                match idm_engine::open_probe(&client, &row.url).await {
+                    Ok(result) => result,
+                    Err(_) => (idm_engine::minimal_probe(&row.url), None),
+                }
+            } else {
+                idm_engine::open_or_start(&client, &row.url).await
+            };
+            (probe, true, opening, candidates.len())
+        } else {
+            let mut chosen: Option<(usize, idm_engine::ProbeResult)> = None;
+            for (index, candidate) in candidates.iter().enumerate() {
+                let mut attempt = 0_u32;
+                let probed = loop {
+                    match idm_engine::probe_direct_url(&client, candidate).await {
+                        Ok(probe) => break Ok(probe),
+                        Err(_) if attempt == 0 => {
+                            attempt = 1;
+                            tokio::time::sleep(Duration::from_millis(250)).await;
+                        }
+                        Err(error) => break Err(error),
+                    }
+                };
+                let Ok(candidate_probe) = probed else {
+                    continue;
+                };
+                let is_primary = candidate.trim() == primary;
+                if !is_primary
+                    && has_progress
+                    && !mirror_probe_compatible(
+                        row.total_bytes,
+                        &row.etag,
+                        &row.last_modified,
+                        &candidate_probe,
+                    )
+                {
+                    continue;
+                }
+                if ctx.is_none() {
+                    idm_engine::remember_probe(&candidate_probe);
+                }
+                chosen = Some((index, candidate_probe));
+                break;
+            }
+            match chosen {
+                Some((index, probe)) => (probe, true, None, index + 1),
+                None => {
+                    let probe = if has_saved {
+                        stored_probe(&row)
+                    } else {
+                        idm_engine::minimal_probe(&row.url)
+                    };
+                    (probe, false, None, candidates.len())
+                }
+            }
+        };
+
+    // A captured browser download must never turn a login/HTML page into a
+    // saved file. Reject before reserving a destination on disk.
+    if ctx.is_some() && idm_engine::is_html_content_type(&probe.content_type) {
+        state.db.mark_error(
+            id,
+            &crate::errors::raise(
+                "download.html_page",
+                "the server returned an HTML page instead of a file",
+            ),
+        )?;
+        emit_queue(app);
+        clear_request_context(state, id);
+        return Ok(());
+    }
+
     let still_wanted = !cancel.load(Ordering::Relaxed)
         && state
             .db
@@ -1911,33 +2821,75 @@ async fn run_idm(
     tokio::fs::create_dir_all(&dir)
         .await
         .map_err(|error| format!("cannot create download category folder: {error}"))?;
-    // Reuse the path fixed on the first attempt so a resume lands on the same
-    // `.part` files instead of a `name (1).ext` duplicate.
-    let dest = if row.file_path.trim().is_empty() {
-        unique_destination(&dir, &file_name)
+    let connections = row.connections.clamp(1, 16);
+    let segmented =
+        probe.accepts_ranges && probe.content_length.unwrap_or(0) > 0 && connections > 1;
+
+    // A changed validator or size invalidates any partial data from an older
+    // revision. When the probe failed transiently, keep the stored metadata so
+    // the transfer can still resume with its saved If-Range validator. Decide
+    // this before reserving a destination so the free-space check counts only
+    // the bytes that are still going to be fetched.
+    let mut resume = if has_progress {
+        initial_resume
     } else {
-        PathBuf::from(&row.file_path)
+        state.db.load_segments(id)?
     };
-    state.db.set_file_path(id, &dest.to_string_lossy())?;
+    let changed = authoritative && probe_invalidates_resume(&row, &probe);
+    let expected_total = probe.content_length.unwrap_or(row.total_bytes);
+    let needed = if changed {
+        expected_total
+    } else {
+        remaining_bytes(expected_total, &resume)
+    };
+    ensure_free_space(&dir, needed)?;
 
-    state.db.set_engine_info(
-        id,
-        "idm",
-        &probe.etag,
-        &probe.final_url,
-        probe.content_length.unwrap_or(0),
-        row.connections,
-    )?;
+    // Reuse the path fixed on the first attempt so a resume lands on the same
+    // `.part` files instead of a `name (1).ext` duplicate. A legacy duplicate
+    // (two rows carrying the same path) gets a fresh name instead.
+    let dest =
+        if row.file_path.trim().is_empty() || state.db.path_in_use(&row.file_path, id)?.is_some() {
+            allocate_destination(&state.db, id, &dir, &file_name, segmented)?
+        } else {
+            PathBuf::from(&row.file_path)
+        };
+    if let Err(error) = state.db.set_file_path(id, &dest.to_string_lossy()) {
+        if row.file_path.trim().is_empty() {
+            cleanup_partial_files(&dest);
+        }
+        return Err(error);
+    }
 
-    // A changed ETag invalidates any partial data from an older revision.
-    let mut resume = state.db.load_segments(id)?;
-    let etag_changed = !row.etag.is_empty()
-        && !probe.etag.is_empty()
-        && !row.etag.eq_ignore_ascii_case(&probe.etag);
-    if etag_changed {
+    if resume.iter().any(|segment| segment.downloaded > 0) {
+        // An opening response always starts at byte zero; resume bytes need
+        // their own ranged requests from the persisted offsets.
+        opening = None;
+    }
+    if changed {
         state.db.clear_segments(id)?;
-        idm_engine::cleanup_segment_parts(&dest, &resume).await;
+        cleanup_partial_files(&dest);
         resume.clear();
+        opening = None;
+        if ctx.is_none() {
+            idm_engine::forget_probe(&row.url);
+        }
+    }
+    let fresh_metadata = authoritative
+        || (row.etag.trim().is_empty()
+            && row.last_modified.trim().is_empty()
+            && row.total_bytes == 0);
+    if fresh_metadata {
+        state.db.set_engine_info(
+            id,
+            &db::EngineInfo {
+                engine: "idm",
+                etag: &probe.etag,
+                last_modified: &probe.last_modified,
+                source_url: &probe.final_url,
+                total_bytes: probe.content_length.unwrap_or(row.total_bytes),
+                connections: row.connections,
+            },
+        )?;
     }
 
     let expected = if row.expected_sha256.trim().is_empty() {
@@ -1945,51 +2897,115 @@ async fn run_idm(
     } else {
         Some(row.expected_sha256.clone())
     };
-    let request = IdmRequest {
-        dest: dest.clone(),
-        probe,
-        connections: row.connections.clamp(1, 16),
-        rate: state.rate.clone(),
-        proxy: settings.proxy.clone(),
-        expected_sha256: expected,
-        resume,
-        cancel,
-    };
+    let app_for_warning = app.clone();
+    let warn: idm_engine::WarnHandle = Arc::new(move |code: &str| {
+        crate::emit::emit_main(
+            &app_for_warning,
+            "download-warning",
+            serde_json::json!({ "id": id, "code": code }),
+        );
+    });
 
-    let db = state.db.clone();
-    let app_for_progress = app.clone();
-    let last_save = Arc::new(AtomicU64::new(0));
-    let progress = move |progress: idm_engine::IdmProgress| {
-        let _ = db.update_idm_progress(
-            id,
-            progress.downloaded_bytes,
-            progress.total_bytes,
-            progress.speed_bps,
-            progress.connections_active,
-        );
-        let _ = app_for_progress.emit(
-            "download-progress",
-            idm_engine::telemetry_for(id, &progress),
-        );
-        let now = crate::db::now_secs();
-        let last = last_save.load(Ordering::Relaxed);
-        if now as u64 > last {
-            last_save.store(now as u64, Ordering::Relaxed);
-            let records: Vec<SegmentRecord> = progress
-                .segments
-                .iter()
-                .map(|segment| SegmentRecord {
-                    index: segment.index,
-                    start: segment.start,
-                    end: segment.end,
-                    downloaded: segment.downloaded,
-                })
-                .collect();
-            let _ = db.replace_segments(id, &records);
+    let outcome: Result<IdmOutcome, String> = loop {
+        let request = IdmRequest {
+            dest: dest.clone(),
+            probe: probe.clone(),
+            connections,
+            rate: state.rate.clone(),
+            proxy: settings.proxy.clone(),
+            expected_sha256: expected.clone(),
+            resume: resume.clone(),
+            cancel: cancel.clone(),
+            warn: Some(warn.clone()),
+            context: ctx.clone(),
+        };
+
+        let hub = state.progress.clone();
+        let progress = move |progress: idm_engine::IdmProgress| {
+            // Offsets in engine callbacks are durable checkpoints; the hub
+            // batches both the UI event and the SQLite upsert.
+            hub.record_idm(id, &progress);
+        };
+
+        match idm_engine::download_started(request, opening.take(), progress).await {
+            Ok(outcome) => break Ok(outcome),
+            Err(error) => {
+                // Persist the last durable checkpoints so a mirror attempt
+                // continues from them instead of byte zero.
+                state.progress.finish(&state.db, id);
+                let paused = state
+                    .db
+                    .get_queue_row(id)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|current| current.status == "paused");
+                if paused || cancel.load(Ordering::Relaxed) || !is_link_expired_error(&error) {
+                    break Err(error);
+                }
+                let mut switched = false;
+                let mut last_mismatch: Option<String> = None;
+                while next_candidate < candidates.len() && !cancel.load(Ordering::Relaxed) {
+                    let candidate = &candidates[next_candidate];
+                    next_candidate += 1;
+                    if candidate.trim() == probe.url.trim()
+                        || candidate.trim() == probe.final_url.trim()
+                    {
+                        continue;
+                    }
+                    let next_probe = match idm_engine::probe_direct_url(&client, candidate).await {
+                        Ok(probe)
+                            if !(ctx.is_some()
+                                && idm_engine::is_html_content_type(&probe.content_type)) =>
+                        {
+                            probe
+                        }
+                        _ => continue,
+                    };
+                    let last_segments = state.db.load_segments(id)?;
+                    let progressed = last_segments.iter().any(|segment| segment.downloaded > 0);
+                    let saved_total = probe.content_length.unwrap_or(row.total_bytes);
+                    if progressed
+                        && !mirror_probe_compatible(
+                            saved_total,
+                            &probe.etag,
+                            &probe.last_modified,
+                            &next_probe,
+                        )
+                    {
+                        last_mismatch = Some(crate::errors::raise(
+                            "download.link_mismatch",
+                            format!("mirror does not serve the same file: {candidate}"),
+                        ));
+                        continue;
+                    }
+                    let total_bytes = next_probe.content_length.unwrap_or(saved_total);
+                    state.db.set_engine_info(
+                        id,
+                        &db::EngineInfo {
+                            engine: "idm",
+                            etag: &next_probe.etag,
+                            last_modified: &next_probe.last_modified,
+                            source_url: &next_probe.final_url,
+                            total_bytes,
+                            connections: row.connections,
+                        },
+                    )?;
+                    if ctx.is_none() {
+                        idm_engine::remember_probe(&next_probe);
+                    }
+                    probe = next_probe;
+                    opening = None;
+                    resume = last_segments;
+                    switched = true;
+                    break;
+                }
+                if switched {
+                    continue;
+                }
+                break Err(last_mismatch.unwrap_or(error));
+            }
         }
     };
-
-    let outcome = idm_engine::download(request, progress).await;
     let _ = state
         .idm_cancels
         .lock()
@@ -1997,14 +3013,17 @@ async fn run_idm(
 
     match outcome {
         Ok(IdmOutcome::Completed {
+            path: final_path,
             bytes,
             sha256,
             resumed,
         }) => {
+            cleanup_partial_files(&dest);
+            state.progress.finish(&state.db, id);
             if let Some(digest) = sha256 {
                 let _ = state.db.set_verified_sha256(id, &digest);
             }
-            let path = dest.to_string_lossy().into_owned();
+            let path = final_path.to_string_lossy().into_owned();
             state.db.mark_completed(id, &path)?;
             if let Ok(Some(history_row)) = state.db.get_queue_row(id) {
                 let _ = state.db.insert_history(id, &history_row);
@@ -2012,7 +3031,8 @@ async fn run_idm(
                 schedule_thumbnail_enrichment(app, state, id, &path);
                 notify_complete(app, state, &history_row.title);
             }
-            let _ = app.emit(
+            crate::emit::emit_main(
+                app,
                 "download-completed",
                 serde_json::json!({ "id": id, "path": path, "bytes": bytes, "resumed": resumed }),
             );
@@ -2020,6 +3040,7 @@ async fn run_idm(
             Ok(())
         }
         Ok(IdmOutcome::Paused { segments }) => {
+            state.progress.finish(&state.db, id);
             let _ = state.db.update_segments(id, &segments);
             if let Ok(Some(current)) = state.db.get_queue_row(id) {
                 if current.status == "downloading" {
@@ -2030,6 +3051,7 @@ async fn run_idm(
             Ok(())
         }
         Err(error) => {
+            state.progress.finish(&state.db, id);
             if let Ok(Some(current)) = state.db.get_queue_row(id) {
                 if current.status == "paused" {
                     return Ok(());
@@ -2106,13 +3128,29 @@ fn salvage_completed_file(row: &crate::models::QueueRow, produced_final: bool) -
     Some(path)
 }
 
+/// True when the queue row was paused, canceled or removed while a blocking
+/// post-processing step was running; such a step must not mark it completed or
+/// failed afterwards.
+fn queue_stopped_or_missing(state: &AppState, id: i64) -> bool {
+    match state.db.get_queue_row(id) {
+        Ok(Some(row)) => row.status == "paused" || row.status == "canceled",
+        Ok(None) => true,
+        Err(_) => false,
+    }
+}
+
 fn finalize_muted_download(
     state: &AppState,
     row: &crate::models::QueueRow,
     file_path: &str,
 ) -> Result<(), String> {
     if row.download_mode.trim().eq_ignore_ascii_case("mute") {
-        ytdlp::strip_audio(&state.app_data_dir, Path::new(file_path))?;
+        ytdlp::strip_audio_tracked(
+            &state.app_data_dir,
+            Path::new(file_path),
+            Some(&state.children),
+            row.id,
+        )?;
     }
     Ok(())
 }
@@ -2138,6 +3176,27 @@ fn run_ytdlp_with_cache(
     // Apply live settings so turtle mode and a proxy changed after the item was
     // queued still affect the running yt-dlp process.
     let settings = state.db.get_settings()?;
+    let ctx = lookup_request_context(state, id, &row.url);
+    // RAII temp cookie jar: removed on every exit path, including the retry.
+    let cookie_guard = match ctx.as_ref() {
+        Some(context) if !context.cookie.trim().is_empty() => {
+            match ytdlp::write_temp_cookies(&state.app_data_dir, &row.url, &context.cookie) {
+                Ok(guard) => Some(guard),
+                Err(error) => {
+                    state.db.mark_error(
+                        id,
+                        &crate::errors::raise(
+                            "download.failed",
+                            format!("cannot prepare captured cookies: {error}"),
+                        ),
+                    )?;
+                    emit_queue(app);
+                    return Ok(());
+                }
+            }
+        }
+        _ => None,
+    };
     if settings.turtle_mode && !settings.turtle_rate_limit.trim().is_empty() {
         row.rate_limit = settings.turtle_rate_limit.clone();
     }
@@ -2155,13 +3214,24 @@ fn run_ytdlp_with_cache(
         .or_else(|| update::ensure_ytdlp(&state.app_data_dir).ok())
         .ok_or_else(|| "yt-dlp was not found and automatic installation failed".to_string())?;
     let output_path = validate::build_output_path(&base_dir.to_string_lossy(), &row.template)?;
-    let mut args =
-        ytdlp::build_download_args_with_tools(&row, &output_path, Some(&state.app_data_dir))?;
+    let mut args = ytdlp::build_download_args_with_context(
+        &row,
+        &output_path,
+        Some(&state.app_data_dir),
+        ctx.as_ref(),
+        cookie_guard.as_ref().map(|guard| guard.path()),
+        &settings.cookies_from_browser,
+    )?;
     // A probe from the last few hours already contains every format URL. Feed
     // it back to yt-dlp so the click does not pay for a second extraction.
-    let cache = use_cache
-        .then(|| ytdlp::fresh_probe_cache(&state.app_data_dir, &row.url))
-        .flatten();
+    // Captured contexts have their own headers/cookies, so never reuse a cache.
+    let cache = if ctx.is_some() {
+        None
+    } else {
+        use_cache
+            .then(|| ytdlp::fresh_probe_cache(&state.app_data_dir, &row.url))
+            .flatten()
+    };
     if let Some(cache) = cache.as_ref() {
         let position = args.len().saturating_sub(2);
         args.insert(position, "--load-info-json".to_string());
@@ -2215,24 +3285,43 @@ fn run_ytdlp_with_cache(
     }
 
     let db = state.db.clone();
+    let hub_for_stdout = state.progress.clone();
     let app_for_stdout = app.clone();
+    let thumbnail_data_dir = state.app_data_dir.clone();
+    let thumbnail_proxy = row.proxy.clone();
+    let ytdlp_connections = row.connections;
     let saw_final = Arc::new(AtomicBool::new(false));
     let saw_final_writer = saw_final.clone();
     let saw_postprocess = Arc::new(AtomicBool::new(false));
     let saw_postprocess_writer = saw_postprocess.clone();
     let stdout_thread = thread::spawn(move || {
         let reader = BufReader::new(stdout);
-        let mut last_emit = Instant::now() - Duration::from_secs(1);
         let mut aggregator = ytdlp::ProgressAggregator::new();
         for line in reader.lines().map_while(Result::ok) {
             if let Some(metadata) = ytdlp::parse_metadata_line(&line) {
-                let _ = db.update_metadata_extended(
-                    id,
-                    &metadata.extractor,
-                    &metadata.id,
-                    &metadata.title,
-                    &metadata.thumbnail,
-                );
+                if db
+                    .update_metadata_extended(
+                        id,
+                        &metadata.extractor,
+                        &metadata.id,
+                        &metadata.title,
+                        &metadata.thumbnail,
+                    )
+                    .is_ok()
+                {
+                    // Title/thumbnail changes are structural queue updates.
+                    crate::emit::emit_main_empty(&app_for_stdout, "queue-changed");
+                    if !metadata.thumbnail.trim().is_empty() {
+                        thumbnails::schedule_queue(
+                            &app_for_stdout,
+                            &db,
+                            &thumbnail_data_dir,
+                            &thumbnail_proxy,
+                            id,
+                            &metadata.thumbnail,
+                        );
+                    }
+                }
                 continue;
             }
             if let Some(plan) = ytdlp::parse_plan_line(&line) {
@@ -2241,7 +3330,9 @@ fn run_ytdlp_with_cache(
             }
             if let Some(path) = ytdlp::parse_file_line(&line) {
                 saw_final_writer.store(true, Ordering::Relaxed);
-                let _ = db.set_file_path(id, &path);
+                if db.set_file_path(id, &path).is_ok() {
+                    crate::emit::emit_main_empty(&app_for_stdout, "queue-changed");
+                }
                 continue;
             }
             if let Some(path) = ytdlp::parse_postprocess_file_line(&line) {
@@ -2249,22 +3340,24 @@ fn run_ytdlp_with_cache(
                 // when a later step (cover embedding) aborts the process; it is
                 // only reported complete after salvage verifies the bytes.
                 saw_postprocess_writer.store(true, Ordering::Relaxed);
-                let _ = db.set_file_path(id, &path);
+                if db.set_file_path(id, &path).is_ok() {
+                    crate::emit::emit_main_empty(&app_for_stdout, "queue-changed");
+                }
                 continue;
             }
             if let Some(path) = ytdlp::parse_destination_line(&line) {
-                let _ = db.set_file_path(id, &path);
+                if db.set_file_path(id, &path).is_ok() {
+                    crate::emit::emit_main_empty(&app_for_stdout, "queue-changed");
+                }
                 continue;
             }
             if let Some(progress) =
                 ytdlp::parse_progress_marker(&line).or_else(|| ytdlp::parse_progress_line(&line))
             {
                 let progress = aggregator.push(progress);
-                let _ = db.update_progress(id, &progress);
-                if last_emit.elapsed() >= Duration::from_millis(350) {
-                    let _ = app_for_stdout.emit("queue-changed", ());
-                    last_emit = Instant::now();
-                }
+                // Progress goes through the hub: no per-line SQLite write and
+                // no queue-changed event that would refetch the whole list.
+                hub_for_stdout.record_ytdlp(id, &progress, ytdlp_connections);
             }
         }
     });
@@ -2305,6 +3398,7 @@ fn run_ytdlp_with_cache(
     if let Ok(mut children) = state.children.lock() {
         children.remove(&id);
     }
+    state.progress.finish(&state.db, id);
 
     let current = match state.db.get_queue_row(id)? {
         Some(current) => current,
@@ -2327,8 +3421,14 @@ fn run_ytdlp_with_cache(
     if exit_status.success() {
         let file_path = current.file_path.clone();
         if let Err(error) = finalize_muted_download(state, &current, &file_path) {
+            if queue_stopped_or_missing(state, id) {
+                return Ok(());
+            }
             state.db.mark_error(id, &error)?;
             emit_queue(app);
+            return Ok(());
+        }
+        if queue_stopped_or_missing(state, id) {
             return Ok(());
         }
         state.db.mark_completed(id, &file_path)?;
@@ -2345,8 +3445,14 @@ fn run_ytdlp_with_cache(
         // The media finished; only a post-processing step failed.
         let path_text = path.to_string_lossy().into_owned();
         if let Err(error) = finalize_muted_download(state, &current, &path_text) {
+            if queue_stopped_or_missing(state, id) {
+                return Ok(());
+            }
             state.db.mark_error(id, &error)?;
             emit_queue(app);
+            return Ok(());
+        }
+        if queue_stopped_or_missing(state, id) {
             return Ok(());
         }
         state.db.mark_completed(id, &path_text)?;
@@ -2360,6 +3466,7 @@ fn run_ytdlp_with_cache(
         // The cached info can expire or reference a moved format. Drop it and
         // let yt-dlp extract fresh once instead of failing the download.
         let _ = std::fs::remove_file(cache);
+        drop(cookie_guard);
         emit_queue(app);
         return run_ytdlp_with_cache(app, state, id, false);
     } else {
@@ -2464,6 +3571,7 @@ pub fn extension_status(
         "socket": crate::ext_bridge::socket_description(&state.app_data_dir),
         "appDataDir": state.app_data_dir.to_string_lossy(),
         "extensionId": crate::ext_install::CHROME_EXTENSION_ID,
+        "edgeExtensionId": crate::ext_install::EDGE_ADDONS_EXTENSION_ID,
         "geckoId": crate::ext_install::GECKO_ID,
         "hostInstalled": crate::ext_bridge::host_binary_present(&state.app_data_dir),
         "hostSource": host_source,
@@ -2590,9 +3698,53 @@ mod salvage_tests {
 
 #[cfg(test)]
 mod restart_tests {
-    use super::{cleanup_partial_files, restartable_status};
+    use super::{
+        allocate_destination, cleanup_partial_files, ensure_free_space, is_link_expired_error,
+        mirror_probe_compatible, normalize_mirrors, restartable_status, source_candidates,
+        MAX_MIRRORS,
+    };
+    use crate::db::Db;
     use crate::idm_engine::{segment_store_path, segmented_part_path, single_part_path};
     use std::path::Path;
+
+    fn test_queue_item(url: &str) -> crate::models::NewQueueItem {
+        crate::models::NewQueueItem {
+            url: url.to_string(),
+            title: String::new(),
+            extractor: String::new(),
+            video_id: String::new(),
+            preset: "best".to_string(),
+            template: "%(title)s.%(ext)s".to_string(),
+            download_dir: "/tmp/zylra-downloads".to_string(),
+            concurrent_fragments: 4,
+            sponsorblock_enabled: false,
+            sponsorblock_mode: "mark".to_string(),
+            sponsorblock_categories: String::new(),
+            trim_start: String::new(),
+            trim_end: String::new(),
+            proxy: String::new(),
+            rate_limit: String::new(),
+            engine: "idm".to_string(),
+            thumbnail_url: String::new(),
+            connections: 4,
+            allow_playlist: false,
+            download_subtitles: false,
+            subtitle_langs: String::new(),
+            category: String::new(),
+            video_format_id: String::new(),
+            audio_format_id: String::new(),
+            batch_id: String::new(),
+            group_id: String::new(),
+            playlist_title: String::new(),
+            archive_json: String::new(),
+            not_before: 0,
+            download_mode: "auto".to_string(),
+            video_codec: "auto".to_string(),
+            video_container: "auto".to_string(),
+            embed_metadata: false,
+            embed_thumbnail: false,
+        }
+    }
 
     #[test]
     fn restartable_statuses_cover_failed_canceled_and_paused() {
@@ -2625,5 +3777,398 @@ mod restart_tests {
         assert!(!segmented_part_path(&dest, 63).exists());
         assert!(dest.exists());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn destination_allocation_reserves_unique_names() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        let dir = std::env::temp_dir().join(format!("zylra-allocation-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = allocate_destination(&db, 1, &dir, "setup.exe", true).unwrap();
+        let second = allocate_destination(&db, 2, &dir, "setup.exe", true).unwrap();
+        assert_eq!(first, dir.join("setup.exe"));
+        assert_eq!(second, dir.join("setup (1).exe"));
+        assert!(segment_store_path(&first).exists());
+        assert!(segment_store_path(&second).exists());
+        // A final file that appears later also forces a new name.
+        std::fs::write(&first, b"already here").unwrap();
+        let third = allocate_destination(&db, 3, &dir, "setup.exe", false).unwrap();
+        assert_eq!(third, dir.join("setup (2).exe"));
+        assert!(single_part_path(&third).exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn free_space_check_rejects_impossible_reservations() {
+        let dir = std::env::temp_dir().join(format!("zylra-space-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let available = fs2::available_space(&dir).unwrap();
+        ensure_free_space(&dir, 0).unwrap();
+        ensure_free_space(&dir, available).unwrap();
+        let error = ensure_free_space(&dir, available.saturating_add(1)).unwrap_err();
+        assert!(error.starts_with("disk.full:"), "unexpected error: {error}");
+        assert!(error.contains("not enough free space"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn remaining_bytes_subtracts_checkpointed_segments() {
+        use crate::models::SegmentRecord;
+        let resume = vec![
+            SegmentRecord {
+                index: 0,
+                start: 0,
+                end: 99,
+                downloaded: 40,
+            },
+            SegmentRecord {
+                index: 1,
+                start: 100,
+                end: 199,
+                downloaded: 100,
+            },
+        ];
+        assert_eq!(super::remaining_bytes(200, &resume), 60);
+        assert_eq!(super::remaining_bytes(200, &[]), 200);
+        assert_eq!(super::remaining_bytes(50, &resume), 0);
+    }
+
+    #[test]
+    fn mirror_lists_are_validated_and_deduplicated() {
+        let primary = "https://example.com/file.bin";
+        let cleaned = normalize_mirrors(
+            primary,
+            vec![
+                " https://mirror.example.com/file.bin ".to_string(),
+                "https://mirror.example.com/file.bin".to_string(),
+                primary.to_string(),
+                "".to_string(),
+            ],
+        )
+        .unwrap();
+        assert_eq!(cleaned, vec!["https://mirror.example.com/file.bin"]);
+        assert!(
+            normalize_mirrors(primary, vec!["ftp://example.com/file.bin".to_string()]).is_err()
+        );
+        assert!(normalize_mirrors(primary, vec!["file:///etc/passwd".to_string()]).is_err());
+        let many: Vec<String> = (0..(MAX_MIRRORS + 1))
+            .map(|index| format!("https://mirror{index}.example.com/file.bin"))
+            .collect();
+        let error = normalize_mirrors(primary, many).unwrap_err();
+        assert!(
+            error.starts_with("url.too_many:"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn source_candidates_order_working_then_primary_then_mirrors() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        let id = db
+            .insert_queue(&test_queue_item("https://example.com/file.bin"))
+            .unwrap();
+        db.set_engine_info(
+            id,
+            &crate::db::EngineInfo {
+                engine: "idm",
+                etag: "\"abc\"",
+                last_modified: "",
+                source_url: "https://working.example.com/file.bin",
+                total_bytes: 10,
+                connections: 4,
+            },
+        )
+        .unwrap();
+        db.set_queue_mirrors(
+            id,
+            r#"["https://mirror1.example.com/file.bin","https://mirror2.example.com/file.bin"]"#,
+        )
+        .unwrap();
+        let row = db.get_queue_row(id).unwrap().unwrap();
+        assert_eq!(
+            source_candidates(&row),
+            vec![
+                "https://working.example.com/file.bin",
+                "https://example.com/file.bin",
+                "https://mirror1.example.com/file.bin",
+                "https://mirror2.example.com/file.bin",
+            ]
+        );
+    }
+
+    #[test]
+    fn mirror_probe_requires_matching_size_and_validator_for_progress() {
+        let probe = crate::idm_engine::ProbeResult {
+            url: "https://mirror.example.com/file.bin".to_string(),
+            final_url: "https://mirror.example.com/file.bin".to_string(),
+            content_length: Some(100),
+            accepts_ranges: true,
+            etag: "\"v1\"".to_string(),
+            last_modified: String::new(),
+            content_type: String::new(),
+            file_name: "file.bin".to_string(),
+            requires_https: true,
+        };
+        assert!(mirror_probe_compatible(100, "\"v1\"", "", &probe));
+        assert!(!mirror_probe_compatible(100, "\"v2\"", "", &probe));
+        assert!(!mirror_probe_compatible(101, "\"v1\"", "", &probe));
+        assert!(mirror_probe_compatible(100, "", "", &probe));
+        let mut no_length = probe.clone();
+        no_length.content_length = None;
+        assert!(!mirror_probe_compatible(100, "", "", &no_length));
+        assert!(mirror_probe_compatible(0, "\"v1\"", "", &no_length));
+        // Last-Modified is used only when no ETag was saved.
+        let by_date = crate::idm_engine::ProbeResult {
+            etag: String::new(),
+            last_modified: "Wed, 01 Jan 2026 00:00:00 GMT".to_string(),
+            ..probe.clone()
+        };
+        assert!(mirror_probe_compatible(
+            100,
+            "",
+            "Wed, 01 Jan 2026 00:00:00 GMT",
+            &by_date
+        ));
+    }
+
+    #[test]
+    fn expired_link_error_matches_http_statuses() {
+        assert!(is_link_expired_error(
+            "download failed with HTTP status 403"
+        ));
+        assert!(is_link_expired_error(
+            "segment 2 failed with http status 410"
+        ));
+        assert!(!is_link_expired_error(
+            "download failed with HTTP status 500"
+        ));
+        assert!(!is_link_expired_error("disk full"));
+    }
+}
+
+#[cfg(test)]
+mod capture_tests {
+    use super::{
+        capture_probe_error_reason, capture_probe_rejection, clear_request_context,
+        download_options_from_settings, lookup_request_context,
+    };
+    use crate::db::Db;
+    use crate::models::Settings;
+    use crate::AppState;
+
+    fn probe(content_type: &str, content_length: Option<u64>) -> crate::idm_engine::ProbeResult {
+        crate::idm_engine::ProbeResult {
+            url: "https://site.example/file.bin".to_string(),
+            final_url: "https://site.example/file.bin".to_string(),
+            content_length,
+            accepts_ranges: false,
+            etag: String::new(),
+            last_modified: String::new(),
+            content_type: content_type.to_string(),
+            file_name: "file.bin".to_string(),
+            requires_https: true,
+        }
+    }
+
+    #[test]
+    fn capture_probe_rejects_html_and_too_small_files() {
+        assert_eq!(
+            capture_probe_rejection(&probe("text/html; charset=utf-8", Some(999_999)), 1024),
+            Some("html")
+        );
+        assert_eq!(
+            capture_probe_rejection(&probe("application/xhtml+xml", None), 1024),
+            Some("html")
+        );
+        assert_eq!(
+            capture_probe_rejection(&probe("application/octet-stream", Some(500)), 1024),
+            Some("too_small")
+        );
+        assert_eq!(
+            capture_probe_rejection(&probe("application/octet-stream", Some(1024)), 1024),
+            None
+        );
+        assert_eq!(
+            capture_probe_rejection(&probe("application/octet-stream", None), 1024),
+            None
+        );
+        assert_eq!(
+            capture_probe_rejection(&probe("application/octet-stream", Some(10)), 0),
+            None
+        );
+    }
+
+    #[test]
+    fn capture_probe_errors_classify_auth_failures() {
+        assert_eq!(
+            capture_probe_error_reason("URL probe failed with HTTP status 401"),
+            "auth"
+        );
+        assert_eq!(
+            capture_probe_error_reason("URL probe failed with HTTP status 403"),
+            "auth"
+        );
+        assert_eq!(
+            capture_probe_error_reason("URL probe failed with HTTP status 404"),
+            "unavailable"
+        );
+        assert_eq!(
+            capture_probe_error_reason("URL probe failed: connection refused"),
+            "unavailable"
+        );
+    }
+
+    #[test]
+    fn download_options_from_settings_uses_expected_defaults() {
+        let mut settings = Settings::defaults("/tmp/downloads".to_string());
+        settings.preset = "audio_mp3".to_string();
+        let options = download_options_from_settings(&settings);
+        assert_eq!(options.preset, "best");
+        assert!(!options.allow_playlist);
+        assert_eq!(options.engine, "auto");
+        assert_eq!(options.download_mode, "auto");
+        assert_eq!(options.scheduled_at, 0);
+        assert!(options.proxy.is_empty());
+        assert!(options.trim_start.is_empty());
+        assert!(options.video_format_id.is_empty());
+    }
+
+    #[test]
+    fn request_context_moves_from_pending_to_queue_and_clears() {
+        let dir = std::env::temp_dir().join(format!("zylra-ctx-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Db::open(&dir.join("test.db")).unwrap();
+        db.init(&dir.to_string_lossy()).unwrap();
+        let state = AppState {
+            db: std::sync::Arc::new(db),
+            app_data_dir: dir.clone(),
+            default_download_dir: dir.clone(),
+            bridge_token: std::sync::Arc::new("test".to_string()),
+            bridge_port: std::sync::Arc::new(std::sync::atomic::AtomicU16::new(0)),
+            running: Default::default(),
+            children: Default::default(),
+            idm_cancels: Default::default(),
+            turtle: Default::default(),
+            rate: Default::default(),
+            scheduler: Default::default(),
+            archive_notify: Default::default(),
+            archive_busy: Default::default(),
+            archive_cancels: Default::default(),
+            playlist_expansions: Default::default(),
+            media_prep_cancels: Default::default(),
+            player_children: Default::default(),
+            progress: Default::default(),
+            request_contexts: Default::default(),
+            pending_contexts: Default::default(),
+        };
+        let url = "https://site.example/file.bin";
+        state.pending_contexts.lock().unwrap().insert(
+            url.to_string(),
+            crate::models::RequestContext {
+                referrer: "https://site.example/".to_string(),
+                user_agent: "UA".to_string(),
+                cookie: "a=b".to_string(),
+            },
+        );
+        let context = lookup_request_context(&state, 42, url).unwrap();
+        assert_eq!(context.cookie, "a=b");
+        assert!(state.pending_contexts.lock().unwrap().is_empty());
+        assert_eq!(
+            lookup_request_context(&state, 42, url).unwrap().cookie,
+            "a=b"
+        );
+        clear_request_context(&state, 42);
+        assert!(lookup_request_context(&state, 42, url).is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod scheduler_tests {
+    use super::*;
+
+    #[test]
+    fn ytdlp_default_cap_is_two() {
+        assert_eq!(YTDLP_MAX_CONCURRENT, 2);
+    }
+
+    #[test]
+    fn ytdlp_cap_allows_idm_when_ytdlp_slots_full() {
+        let queued = vec![
+            (1, "ytdlp".to_string()),
+            (2, "ytdlp".to_string()),
+            (3, "ytdlp".to_string()),
+            (4, "idm".to_string()),
+        ];
+        assert_eq!(select_startable(&queued, 0, 0, 5, 2), vec![1, 2, 4]);
+        assert_eq!(select_startable(&queued, 2, 2, 5, 2), vec![4]);
+        let idm_first = vec![(10, "idm".to_string()), (11, "ytdlp".to_string())];
+        assert_eq!(select_startable(&idm_first, 3, 2, 5, 2), vec![10]);
+        assert_eq!(select_startable(&queued, 0, 0, 2, 2), vec![1, 2]);
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod process_tree_tests {
+    use super::*;
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    fn alive(pid: i32) -> bool {
+        if unsafe { libc::kill(pid, 0) } != 0 {
+            return false;
+        }
+        match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+            Ok(stat) => {
+                let state = stat
+                    .rsplit_once(')')
+                    .and_then(|(_, rest)| rest.trim_start().chars().next());
+                state != Some('Z')
+            }
+            Err(_) => false,
+        }
+    }
+
+    #[test]
+    fn kill_child_terminates_grandchildren() {
+        let dir = std::env::temp_dir().join(format!("zylra-kill-tree-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let pid_file = dir.join("grandchild.pid");
+        let mut command = Command::new("sh");
+        command
+            .arg("-c")
+            .arg(format!(
+                "sleep 30 & echo $! > '{}'; wait",
+                pid_file.display()
+            ))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        command.process_group(0);
+        let mut child = command.spawn().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let grandchild = loop {
+            if let Ok(text) = std::fs::read_to_string(&pid_file) {
+                if let Ok(pid) = text.trim().parse::<i32>() {
+                    break pid;
+                }
+            }
+            assert!(Instant::now() < deadline, "grandchild pid not written");
+            thread::sleep(Duration::from_millis(20));
+        };
+        assert!(alive(grandchild));
+        terminate_process_tree(&mut child);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while alive(grandchild) {
+            assert!(Instant::now() < deadline, "grandchild survived");
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!alive(child.id() as i32));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

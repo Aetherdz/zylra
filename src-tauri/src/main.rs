@@ -38,6 +38,7 @@ fn configure_webkit_renderer() {
 }
 
 fn main() {
+    zylra_lib::memory::tune_allocator();
     #[cfg(target_os = "linux")]
     configure_webkit_renderer();
     zylra_lib::run();

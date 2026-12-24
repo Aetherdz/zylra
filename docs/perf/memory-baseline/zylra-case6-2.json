@@ -1,0 +1,1639 @@
+{
+  "schema": 1,
+  "platform": "linux",
+  "metric": "pss",
+  "app": "zylra",
+  "started_at": "2026-12-23T16:53:38.741085+00:00",
+  "duration_sec": 10.114,
+  "sample_interval_sec": 0.5,
+  "selection": {
+    "pids_requested": [],
+    "roots": [
+      20005
+    ],
+    "pids": [
+      20032,
+      20005,
+      20074,
+      20073,
+      20072,
+      20026,
+      20033
+    ]
+  },
+  "samples": [
+    {
+      "total_bytes": 378642432,
+      "processes": [
+        {
+          "pid": 20032,
+          "ppid": 20005,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 129731584,
+          "cpu_percent": null,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 21"
+        },
+        {
+          "pid": 20005,
+          "ppid": 19812,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 91665408,
+          "cpu_percent": null,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 20074,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45298688,
+          "cpu_percent": null,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20073,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45195264,
+          "cpu_percent": null,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20072,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45095936,
+          "cpu_percent": null,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20026,
+          "ppid": 20005,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21173248,
+          "cpu_percent": null,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 21"
+        },
+        {
+          "pid": 20033,
+          "ppid": 19812,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 482304,
+          "cpu_percent": null,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 0.006,
+      "timestamp": "2026-12-23T16:53:38.764941+00:00"
+    },
+    {
+      "total_bytes": 380346368,
+      "processes": [
+        {
+          "pid": 20032,
+          "ppid": 20005,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 130894848,
+          "cpu_percent": 27.01,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 21"
+        },
+        {
+          "pid": 20005,
+          "ppid": 19812,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 91681792,
+          "cpu_percent": 7.72,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 20074,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45495296,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20073,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45391872,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20072,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45227008,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20026,
+          "ppid": 20005,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21173248,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 21"
+        },
+        {
+          "pid": 20033,
+          "ppid": 19812,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 482304,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 0.524,
+      "timestamp": "2026-12-23T16:53:39.284654+00:00"
+    },
+    {
+      "total_bytes": 378654720,
+      "processes": [
+        {
+          "pid": 20032,
+          "ppid": 20005,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 128760832,
+          "cpu_percent": 13.47,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 21"
+        },
+        {
+          "pid": 20005,
+          "ppid": 19812,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 91665408,
+          "cpu_percent": 3.85,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 20074,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45626368,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20073,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45522944,
+          "cpu_percent": 1.92,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20072,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45423616,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20026,
+          "ppid": 20005,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21173248,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 21"
+        },
+        {
+          "pid": 20033,
+          "ppid": 19812,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 482304,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 1.044,
+      "timestamp": "2026-12-23T16:53:39.806606+00:00"
+    },
+    {
+      "total_bytes": 379334656,
+      "processes": [
+        {
+          "pid": 20032,
+          "ppid": 20005,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 128957440,
+          "cpu_percent": 13.41,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 21"
+        },
+        {
+          "pid": 20005,
+          "ppid": 19812,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 91685888,
+          "cpu_percent": 9.58,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 20074,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45822976,
+          "cpu_percent": 1.92,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20073,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45654016,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20072,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45554688,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20026,
+          "ppid": 20005,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21177344,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 21"
+        },
+        {
+          "pid": 20033,
+          "ppid": 19812,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 482304,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 1.566,
+      "timestamp": "2026-12-23T16:53:40.326579+00:00"
+    },
+    {
+      "total_bytes": 386281472,
+      "processes": [
+        {
+          "pid": 20032,
+          "ppid": 20005,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 135351296,
+          "cpu_percent": 30.58,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 21"
+        },
+        {
+          "pid": 20005,
+          "ppid": 19812,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 91685888,
+          "cpu_percent": 7.65,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 20074,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45962240,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20073,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45858816,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20072,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45759488,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20026,
+          "ppid": 20005,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21181440,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 21"
+        },
+        {
+          "pid": 20033,
+          "ppid": 19812,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 482304,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 2.089,
+      "timestamp": "2026-12-23T16:53:40.874946+00:00"
+    },
+    {
+      "total_bytes": 383864832,
+      "processes": [
+        {
+          "pid": 20032,
+          "ppid": 20005,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 132570112,
+          "cpu_percent": 49.54,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 21"
+        },
+        {
+          "pid": 20005,
+          "ppid": 19812,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 91665408,
+          "cpu_percent": 3.67,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 20074,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 46089216,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20073,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45985792,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20072,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45886464,
+          "cpu_percent": 1.83,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20026,
+          "ppid": 20005,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21185536,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 21"
+        },
+        {
+          "pid": 20033,
+          "ppid": 19812,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 482304,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 2.634,
+      "timestamp": "2026-12-23T16:53:41.390697+00:00"
+    },
+    {
+      "total_bytes": 384176128,
+      "processes": [
+        {
+          "pid": 20032,
+          "ppid": 20005,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 132357120,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 21"
+        },
+        {
+          "pid": 20005,
+          "ppid": 19812,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 91665408,
+          "cpu_percent": 1.94,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 20074,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 46285824,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20073,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 46182400,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20072,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 46017536,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20026,
+          "ppid": 20005,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21185536,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 21"
+        },
+        {
+          "pid": 20033,
+          "ppid": 19812,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 482304,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 3.15,
+      "timestamp": "2026-12-23T16:53:41.927321+00:00"
+    },
+    {
+      "total_bytes": 386605056,
+      "processes": [
+        {
+          "pid": 20032,
+          "ppid": 20005,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 135302144,
+          "cpu_percent": 18.61,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 21"
+        },
+        {
+          "pid": 20005,
+          "ppid": 19812,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 91673600,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 20073,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 46313472,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20072,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 46214144,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20074,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45433856,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20026,
+          "ppid": 20005,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21185536,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 21"
+        },
+        {
+          "pid": 20033,
+          "ppid": 19812,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 482304,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 3.687,
+      "timestamp": "2026-12-23T16:53:42.518606+00:00"
+    },
+    {
+      "total_bytes": 386359296,
+      "processes": [
+        {
+          "pid": 20032,
+          "ppid": 20005,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 136616960,
+          "cpu_percent": 82.96,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 21"
+        },
+        {
+          "pid": 20005,
+          "ppid": 19812,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 91698176,
+          "cpu_percent": 6.77,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 20074,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45560832,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20073,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45457408,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20072,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45358080,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20026,
+          "ppid": 20005,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21185536,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 21"
+        },
+        {
+          "pid": 20033,
+          "ppid": 19812,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 482304,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 4.278,
+      "timestamp": "2026-12-23T16:53:43.054265+00:00"
+    },
+    {
+      "total_bytes": 384327680,
+      "processes": [
+        {
+          "pid": 20032,
+          "ppid": 20005,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 134192128,
+          "cpu_percent": 54.13,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 21"
+        },
+        {
+          "pid": 20005,
+          "ppid": 19812,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 91698176,
+          "cpu_percent": 3.73,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 20074,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45691904,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20073,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45588480,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20072,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45489152,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20026,
+          "ppid": 20005,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21185536,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 21"
+        },
+        {
+          "pid": 20033,
+          "ppid": 19812,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 482304,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 4.813,
+      "timestamp": "2026-12-23T16:53:43.570970+00:00"
+    },
+    {
+      "total_bytes": 388194304,
+      "processes": [
+        {
+          "pid": 20032,
+          "ppid": 20005,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 137989120,
+          "cpu_percent": 98.72,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 21"
+        },
+        {
+          "pid": 20005,
+          "ppid": 19812,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 91657216,
+          "cpu_percent": 7.74,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 20074,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45728768,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20073,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45621248,
+          "cpu_percent": 1.94,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20072,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45526016,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20026,
+          "ppid": 20005,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21189632,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 21"
+        },
+        {
+          "pid": 20033,
+          "ppid": 19812,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 482304,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 5.33,
+      "timestamp": "2026-12-23T16:53:44.101651+00:00"
+    },
+    {
+      "total_bytes": 388399104,
+      "processes": [
+        {
+          "pid": 20032,
+          "ppid": 20005,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 138152960,
+          "cpu_percent": 79.14,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 21"
+        },
+        {
+          "pid": 20005,
+          "ppid": 19812,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 91685888,
+          "cpu_percent": 5.65,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 20074,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45732864,
+          "cpu_percent": 1.88,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20073,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45625344,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20072,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45530112,
+          "cpu_percent": 1.88,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20026,
+          "ppid": 20005,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21189632,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 21"
+        },
+        {
+          "pid": 20033,
+          "ppid": 19812,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 482304,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 5.861,
+      "timestamp": "2026-12-23T16:53:44.637280+00:00"
+    },
+    {
+      "total_bytes": 388636672,
+      "processes": [
+        {
+          "pid": 20032,
+          "ppid": 20005,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 138402816,
+          "cpu_percent": 100.81,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 21"
+        },
+        {
+          "pid": 20005,
+          "ppid": 19812,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 91673600,
+          "cpu_percent": 7.47,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 20074,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45732864,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20073,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45625344,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20072,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45530112,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20026,
+          "ppid": 20005,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21189632,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 21"
+        },
+        {
+          "pid": 20033,
+          "ppid": 19812,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 482304,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 6.396,
+      "timestamp": "2026-12-23T16:53:45.166151+00:00"
+    },
+    {
+      "total_bytes": 388423680,
+      "processes": [
+        {
+          "pid": 20032,
+          "ppid": 20005,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 138042368,
+          "cpu_percent": 35.93,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 21"
+        },
+        {
+          "pid": 20005,
+          "ppid": 19812,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 91689984,
+          "cpu_percent": 1.89,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 20074,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45773824,
+          "cpu_percent": 1.89,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20073,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45670400,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20072,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45571072,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20026,
+          "ppid": 20005,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21193728,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 21"
+        },
+        {
+          "pid": 20033,
+          "ppid": 19812,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 482304,
+          "cpu_percent": 1.89,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 6.925,
+      "timestamp": "2026-12-23T16:53:45.692635+00:00"
+    },
+    {
+      "total_bytes": 388772864,
+      "processes": [
+        {
+          "pid": 20032,
+          "ppid": 20005,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 137946112,
+          "cpu_percent": 102.49,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 21"
+        },
+        {
+          "pid": 20005,
+          "ppid": 19812,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 91662336,
+          "cpu_percent": 5.69,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 20074,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45969408,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20073,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45800448,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20072,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45702144,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20026,
+          "ppid": 20005,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21210112,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 21"
+        },
+        {
+          "pid": 20033,
+          "ppid": 19812,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 482304,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 7.452,
+      "timestamp": "2026-12-23T16:53:46.222964+00:00"
+    },
+    {
+      "total_bytes": 389101568,
+      "processes": [
+        {
+          "pid": 20032,
+          "ppid": 20005,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 138174464,
+          "cpu_percent": 83.02,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 21"
+        },
+        {
+          "pid": 20005,
+          "ppid": 19812,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 91612160,
+          "cpu_percent": 5.66,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 20074,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 46046208,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20073,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45870080,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20072,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45765632,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20026,
+          "ppid": 20005,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21151744,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 21"
+        },
+        {
+          "pid": 20033,
+          "ppid": 19812,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 481280,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 7.982,
+      "timestamp": "2026-12-23T16:53:46.751240+00:00"
+    },
+    {
+      "total_bytes": 389241856,
+      "processes": [
+        {
+          "pid": 20032,
+          "ppid": 20005,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 138287104,
+          "cpu_percent": 100.34,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 21"
+        },
+        {
+          "pid": 20005,
+          "ppid": 19812,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 91589632,
+          "cpu_percent": 7.57,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 20074,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 46154752,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20073,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45848576,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20072,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45744128,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20026,
+          "ppid": 20005,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21137408,
+          "cpu_percent": 1.89,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 21"
+        },
+        {
+          "pid": 20033,
+          "ppid": 19812,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 480256,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 8.51,
+      "timestamp": "2026-12-23T16:53:47.279116+00:00"
+    },
+    {
+      "total_bytes": 389612544,
+      "processes": [
+        {
+          "pid": 20032,
+          "ppid": 20005,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 138489856,
+          "cpu_percent": 54.94,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 21"
+        },
+        {
+          "pid": 20005,
+          "ppid": 19812,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 91614208,
+          "cpu_percent": 3.79,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 20074,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 46286848,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20073,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45849600,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20072,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45745152,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20026,
+          "ppid": 20005,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21145600,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 21"
+        },
+        {
+          "pid": 20033,
+          "ppid": 19812,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 481280,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 9.038,
+      "timestamp": "2026-12-23T16:53:47.817935+00:00"
+    },
+    {
+      "total_bytes": 392206336,
+      "processes": [
+        {
+          "pid": 20032,
+          "ppid": 20005,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 141342720,
+          "cpu_percent": 90.93,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 21"
+        },
+        {
+          "pid": 20005,
+          "ppid": 19812,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 91569152,
+          "cpu_percent": 7.42,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 20074,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 46229504,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20073,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45795328,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20072,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45689856,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20026,
+          "ppid": 20005,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21101568,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 21"
+        },
+        {
+          "pid": 20033,
+          "ppid": 19812,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 478208,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 9.577,
+      "timestamp": "2026-12-23T16:53:48.354582+00:00"
+    },
+    {
+      "total_bytes": 400200704,
+      "processes": [
+        {
+          "pid": 20032,
+          "ppid": 20005,
+          "name": "WebKitWebProces",
+          "role": "webview",
+          "bytes": 149471232,
+          "cpu_percent": 117.39,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 21"
+        },
+        {
+          "pid": 20005,
+          "ppid": 19812,
+          "name": "zylra",
+          "role": "app",
+          "bytes": 91556864,
+          "cpu_percent": 5.59,
+          "method": "pss",
+          "command": "/tmp/opencode/target-zylra/release/zylra"
+        },
+        {
+          "pid": 20074,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 46194688,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20073,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45759488,
+          "cpu_percent": 1.86,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20072,
+          "ppid": 20005,
+          "name": "yt-dlp",
+          "role": "tool:yt-dlp",
+          "bytes": 45657088,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/bin/python3 -m yt_dlp --ignore-config --no-color --newline --progress-template download:ZYLRAPROG:%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.status)s|%(info.format_id)s --no-quiet --progress --continue --window"
+        },
+        {
+          "pid": 20026,
+          "ppid": 20005,
+          "name": "WebKitNetworkPr",
+          "role": "webview",
+          "bytes": 21083136,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 21"
+        },
+        {
+          "pid": 20033,
+          "ppid": 19812,
+          "name": "zylra-host-x86_",
+          "role": "bridge-host",
+          "bytes": 478208,
+          "cpu_percent": 0.0,
+          "method": "pss",
+          "command": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu"
+        }
+      ],
+      "elapsed_sec": 10.114,
+      "timestamp": "2026-12-23T16:53:48.908621+00:00"
+    }
+  ],
+  "summary": {
+    "sample_count": 20,
+    "median_total_bytes": 387399680,
+    "mean_total_bytes": 386569113,
+    "min_total_bytes": 378642432,
+    "max_total_bytes": 400200704,
+    "median_by_role": {
+      "app": 91665408,
+      "bridge-host": 482304,
+      "tool:yt-dlp": 137251840,
+      "webview": 158479360
+    },
+    "median_ui_cpu_percent": 58.73,
+    "median_total_cpu_percent": 58.73,
+    "median_processes": [
+      {
+        "pid": 20032,
+        "name": "WebKitWebProces",
+        "role": "webview",
+        "median_bytes": 137281536,
+        "max_bytes": 149471232,
+        "median_cpu_percent": 54.94
+      },
+      {
+        "pid": 20005,
+        "name": "zylra",
+        "role": "app",
+        "median_bytes": 91665408,
+        "max_bytes": 91698176,
+        "median_cpu_percent": 5.66
+      },
+      {
+        "pid": 20074,
+        "name": "yt-dlp",
+        "role": "tool:yt-dlp",
+        "median_bytes": 45798400,
+        "max_bytes": 46286848,
+        "median_cpu_percent": 0.0
+      },
+      {
+        "pid": 20073,
+        "name": "yt-dlp",
+        "role": "tool:yt-dlp",
+        "median_bytes": 45714944,
+        "max_bytes": 46313472,
+        "median_cpu_percent": 0.0
+      },
+      {
+        "pid": 20072,
+        "name": "yt-dlp",
+        "role": "tool:yt-dlp",
+        "median_bytes": 45614080,
+        "max_bytes": 46214144,
+        "median_cpu_percent": 0.0
+      },
+      {
+        "pid": 20026,
+        "name": "WebKitNetworkPr",
+        "role": "webview",
+        "median_bytes": 21183488,
+        "max_bytes": 21210112,
+        "median_cpu_percent": 0.0
+      },
+      {
+        "pid": 20033,
+        "name": "zylra-host-x86_",
+        "role": "bridge-host",
+        "median_bytes": 482304,
+        "max_bytes": 482304,
+        "median_cpu_percent": 0.0
+      }
+    ]
+  }
+}

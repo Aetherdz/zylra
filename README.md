@@ -1,190 +1,132 @@
-<div align="center">
-  <img src="docs/readme/zylra-banner.svg" alt="Zylra — every download, engineered" width="100%" />
-</div>
+<p align="center">
+  <img src="docs/readme/zylra-mark.svg" width="96" alt="Zylra">
+</p>
 
-<div align="center">
-  <a href="https://github.com/Aetherdz/zylra/releases/latest"><img src="https://img.shields.io/github/v/release/Aetherdz/zylra?style=flat-square&label=release&color=3B82F6" alt="Latest release" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-10B981?style=flat-square" alt="MIT license" /></a>
-  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-0EA5E9?style=flat-square" alt="Linux, Windows and macOS" />
-  <img src="https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white" alt="Tauri 2" />
-  <img src="https://img.shields.io/badge/Rust-1.77%2B-B7410E?style=flat-square&logo=rust&logoColor=white" alt="Rust 1.77+" />
-  <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=06121F" alt="React 19" />
-  <a href="https://github.com/Aetherdz/zylra/actions/workflows/ci.yml"><img src="https://github.com/Aetherdz/zylra/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
-</div>
+<h1 align="center">Zylra</h1>
 
 <p align="center">
-  <strong>A fast, local-first download studio for the desktop.</strong><br />
-  Multi-connection Rust engine for direct files. Native <code>yt-dlp</code> for media. One quiet queue.
+  <b>Every download, engineered.</b><br>
+  The fast, local-first download studio for Linux, Windows and macOS.
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ru.md">Русский</a>
+  <a href="https://github.com/Aetherdz/zylra/releases/latest"><img src="https://img.shields.io/github/v/release/Aetherdz/zylra?style=flat-square&label=release&color=3B82F6" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-10B981?style=flat-square" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-0EA5E9?style=flat-square" alt="Linux, Windows and macOS">
+  <a href="https://github.com/Aetherdz/zylra/actions/workflows/ci.yml"><img src="https://github.com/Aetherdz/zylra/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
 </p>
 
 <p align="center">
-  <a href="#why">Why Zylra</a> · <a href="#whats-new">0.6.3</a> · <a href="#compare">Compare</a> ·
-  <a href="#screenshots">Screenshots</a> · <a href="#install">Install</a> ·
-  <a href="#build-from-source">Build</a> · <a href="#security-model">Security</a>
+  <a href="https://github.com/Aetherdz/zylra/releases/latest"><b>Download</b></a> ·
+  <a href="https://zylra.aether-dz.cv/"><b>Website</b></a> ·
+  <a href="https://zylra.aether-dz.cv/#app"><b>Try the live demo</b></a> ·
+  <a href="#browser-extension">Browser extension</a> ·
+  <a href="#build-from-source">Build from source</a> ·
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="README.ru.md">Русский</a>
 </p>
 
-<img src="docs/screenshots/zylra-downloads-dark.png" alt="Zylra downloads view" width="100%" />
+<img src="docs/screenshots/zylra-downloads-dark.png" alt="Zylra downloads view" width="860" />
 
 ---
 
-<a id="why"></a>
+Zylra splits direct files across up to **16 parallel HTTP range connections**, routes media
+pages to a native **yt-dlp** pipeline, and keeps the queue, history and settings in one local
+SQLite file. Click a link in your browser and Zylra takes over; pick a format on a video page
+and it downloads the quality you want or just the audio.
+
+Free, open source, no ads, no accounts, no telemetry.
+
 ## Why Zylra
 
-Zylra reads the link instead of asking a question. A native Rust engine splits
-direct files across HTTP range connections; media pages go to `yt-dlp` through
-a safe argument array. Both feed structured progress into one SQLite-backed
-queue, history and settings file. An interrupted download resumes from its
-per-chunk `.part` files or `yt-dlp -c`, not from zero; if a server rejects a
-stale resume range (HTTP 416), Zylra discards the rejected partial data and
-retries once from zero.
+| | |
+|---|---|
+| **Up to 16 connections** | A direct file is probed, split into parts and fetched over 1–16 range connections. When a worker finishes early it takes half of the largest remaining part, so the slow tail gets split down instead of holding up the queue. |
+| **Never start over** | Each part keeps its place in a sparse `.part.seg` file. Progress is checkpointed only after data is synced to disk, and resume checks size, ETag and Last-Modified with `If-Range`. If a server sends no validator, Zylra compares the last 64 KiB before continuing and tells you it could not verify the file. |
+| **Server-aware** | A direct download starts at four connections and ramps up while accepted. When a server refuses extra connections (429/503, or 403 while other parts still progress), the engine puts the part back, lowers its worker count, honours `Retry-After` and remembers the host's limit. It later probes one extra connection after 20 seconds, backing off up to five minutes if refused. |
+| **Lives in your browser** | A Manifest V3 extension for Chrome, Edge, Brave, Chromium and Vivaldi. It probes the page, sends the job to `zylra-host` over native messaging; the extension never downloads anything itself. Firefox loads as a temporary add-on. |
+| **Video and music** | Native `yt-dlp` integration: 4K–360p presets, MP3/M4A/Opus/FLAC/WAV audio, playlists, subtitles, SponsorBlock, trimming, proxy and speed limits. |
+| **Organised** | Queue, searchable history, built-in player, ZIP/7z/tar.gz packing with optional passwords and split archives, scheduled and rate-limited downloads. |
+| **Your language** | English, Arabic (right to left), Russian, Simplified Chinese, French and Hindi. Five accent palettes, light and dark themes, keyboard shortcuts and deep links. |
+| **Local-first** | No account, telemetry or cloud round-trip. The queue, history and settings stay in a local SQLite file, and the UI runs in the system webview — no Electron runtime. |
 
-No Electron shell, no Python sidecar, no account, telemetry or cloud round-trip.
-The app and extension UI ship in English, Arabic (RTL), Russian, Simplified Chinese,
-French and Hindi; these docs in English, Chinese and Russian.
+## Download
 
-<a id="whats-new"></a>
-## What's new in 0.6.3
+Grab the package for your system from the **[latest release](https://github.com/Aetherdz/zylra/releases/latest)**:
 
-- **Lower memory use on Linux.** Zylra now disables WebKitGTK's DMA-BUF renderer by default and falls back to software rendering. In local testing on Ubuntu 24.04 with WebKitGTK 2.52.6, the combined resident memory of Zylra and its WebKit processes fell from about 685 MiB to about 451 MiB (roughly a third); the interface and local video playback still worked. If you need hardware-accelerated compositing or video, launch Zylra with `ZYLRA_ENABLE_DMABUF_RENDERER=1`; explicit WebKitGTK renderer variables (such as `WEBKIT_DISABLE_DMABUF_RENDERER` or `WEBKIT_DMABUF_RENDERER_FORCE_SHM`) are also respected.
+| System | File |
+|---|---|
+| **Windows** 10 / 11 | NSIS installer (`.exe`) |
+| **macOS** | `.dmg` (drag Zylra to Applications) |
+| **Ubuntu / Debian / Mint** | `Zylra_<version>_amd64.deb` |
+| **Any Linux** | `Zylra_<version>_amd64.AppImage` |
 
-## What's new in 0.6.2
+Every release also publishes signed updater metadata (`latest.json`) and `SHA256SUMS`.
 
-- **Re-adding the extension no longer disables the installed copy.** Chromium keeps an installed extension in a `<version>_0` folder such as `1.0.5_0`. The `_0` suffix was read as an older version, so every **Add to browser** deleted the working folder and asked for approval again: with the browser open it only opened the extensions page, and after a restart the extension was disabled. Zylra now strips that suffix when comparing versions, keeps the live `1.0.5_0` folder, and on Linux skips rewriting the policy when the current copy and a matching policy file are already in place: no `pkexec` prompt and, with the browser open, no extra window.
-- **Extension controls line up.** The browser picker, **Add to browser** and **Refresh** share one 30 px height, and **Refresh** stays beside **Add to browser** instead of dropping alone onto a second line.
+## Browser extension
 
-## What's new in 0.6.1
+Open Zylra → **Extension** → **Add to browser**. The app configures exactly one Chromium
+browser (Chrome by default, Brave when Chrome is absent), installs the native bridge and opens
+only that browser. On managed Chromium installs this writes the enterprise policy; when the
+browser ignores it, Zylra stages the extension folder for a one-time **Load unpacked**.
 
-- **Fixes the Windows “Not written” extension install.** Zylra 0.6.0 tried to write the browser policy under `HKCU\Software\Policies`, which Windows reserves for Administrators and SYSTEM, so the write was denied. 0.6.1 asks for Administrator approval once through UAC, imports the policy into `HKLM\Software\Policies\<browser>\ExtensionSettings` (pinned extension id, signed update URL and `toolbar_pin: force_pinned`) and reads all three values back before reporting it as written. Cancelling the prompt now says the approval was cancelled instead of showing the generic registry error. The extension stays at 1.0.5 — only the desktop app changed.
-- **One-time Load unpacked on unmanaged PCs.** Chrome, Edge and Brave ignore a self-hosted force-install policy unless the PC is Active Directory or Azure AD joined, MDM-managed or enrolled in Chrome Enterprise Core. When the extension does not appear after the wait, 0.6.1 unpacks its bundled Chromium build to `%APPDATA%\app.zylra.desktop\extension-unpacked`, opens the browser's extensions page and shows the folder with **Copy path** and **Show in folder** for a one-time **Load unpacked**.
-- **Windows install script moved to HKLM.** `install-windows.ps1` now writes the machine policy (`HKLM\SOFTWARE\Policies\...`, including Vivaldi and Chromium) and refuses to run outside an elevated PowerShell.
-- **Sidebar and theme controls fit the window.** On short windows the sidebar now tightens its spacing instead of growing a side scrollbar, so the footer controls stay visible down to the 600px minimum window height. The light and dark theme buttons now split the footer row evenly instead of sitting as two small squares.
+Manual install, Firefox and managed-fleet scripts: [`extension/README.md`](extension/README.md)
+and [`policy/README.md`](policy/README.md).
 
-## What's new in 0.6.0
+Browser capture is opt-in: enabling it asks for the optional downloads, cookies and host
+permissions, passes the browser's Referer, User-Agent and cookies to the engine (in memory only)
+so signed-in or referer-checked links work, and leaves the browser download untouched unless
+the app confirms it accepted the job.
 
-- **Recovers from rejected ranges.** When a stale partial file makes a server answer HTTP 416, Zylra deletes the rejected partial data and retries the transfer once from zero instead of repeating the same invalid range. A second rejection stops with the tagged `download.range_rejected` error so the queue explains what happened.
-- **Restart from zero.** Failed, canceled and paused downloads now have a **Restart from zero** action in their menu. After confirmation it stops any worker, removes leftover `.part`, `.part.seg` and segment files, clears the saved segments and queues a fresh transfer.
-- **Six interface languages.** The app and browser extension UI now ship in English, Arabic (RTL), Russian, Simplified Chinese, French and Hindi. A fresh install starts in English and remembers the language you choose; the extension also keeps **Follow browser** and detects the browser locale for all six languages. These READMEs remain in English, Chinese and Russian.
-- **A richer built-in player.** Finished audio and video stream through the authenticated loopback range server with buffered seeking, cover art or poster, fullscreen, resume-position memory and expanded shortcuts (play/pause, ±5/±10 s seek, volume, speed and 0–9 jumps). MKV, AVI, FLV, WMV and TS files are remuxed with `ffmpeg` into a cache capped at 512 MB—H.264 video and AAC audio are copied, other codecs are transcoded to MP4—with a live progress overlay and cancel. Sidecar `.srt`/`.vtt` subtitles render as selectable tracks, and Settings can clear the playback cache.
-- **Readable text on every system.** The UI bundles self-hosted Noto Sans SC, Devanagari and Cyrillic fallback fonts so Chinese, Hindi and Russian labels no longer depend on OS fonts, the amber palette's progress bars now use its teal accent for contrast, and Theme offers Light and Dark without a separate System option (stored legacy `system` values resolve once to Light or Dark).
-
-<a id="compare"></a>
-## How it compares
-
-Zylra is not a replacement for every downloader. It is a desktop queue for direct
-files and media pages, without a browser session or a folder of one-off scripts.
-Browser and CLI behavior varies by vendor, version and configuration; the table
-describes common defaults.
-
-### Zylra, a browser downloader, and plain yt-dlp
-
-| | **Zylra** | **Typical browser downloader** | **Plain `yt-dlp` CLI** |
-| --- | --- | --- | --- |
-| Interface | Desktop app with queue, history, player and settings | Panel or shelf inside the browser | Terminal |
-| Direct files | Segmented engine, 1–16 range connections, per-chunk resume | Usually one connection; resume depends on the browser and server | Not a general-purpose file downloader |
-| Media pages | Routes to `yt-dlp` with presets, playlists, subtitles and SponsorBlock | Saves the link or a single stream; format control varies | Native, extensive format and extractor control |
-| Queue across restarts | SQLite-backed; interrupted items recover on launch | Usually session-scoped | Manual scripts or external tooling |
-| Browser hand-off | MV3 extension over local native messaging | Built into the browser | Copy the URL into a command |
-| Privacy | No account, telemetry or cloud round-trip; files stay local | Depends on the browser vendor's sync and telemetry settings | Local; network behavior depends on flags and site |
-| Platforms | Linux, Windows, macOS | Wherever the browser runs | Python or a standalone binary, plus `ffmpeg`, on any supported OS |
-| Automation | GUI presets, extension, deep links | Limited to browser behavior | Fully scriptable |
-| License | MIT | Varies by vendor | Unlicense |
-
-### Platform and package support
-
-| Platform | Packages | In-app browser setup | Notes |
-| --- | --- | --- | --- |
-| Linux | `.deb`, `.AppImage` | Yes, one selected Chromium browser | The policy write may ask for authorization once through `pkexec`. |
-| Windows | NSIS `.exe` | Yes, one selected Chromium browser | Policy written under `HKLM` with one UAC prompt; unmanaged PCs get the staged folder for `Load unpacked`. |
-| macOS | `.dmg`, `.app` | Yes, one selected Chromium browser | Chrome and Edge read the configuration profile after approval. |
-| Chrome, Edge, Brave, Chromium, Vivaldi | MV3 extension | Yes, policy for the one selected browser | Chrome is the default; Brave is the fallback when Chrome is absent. |
-| Opera | MV3 extension | Manual ZIP | Opera is not part of the in-app policy flow. |
-| Firefox | MV3 extension | Manual temporary add-on | A permanent install needs a Mozilla-signed XPI. |
-
-### Engine routing
-
-| Input | Engine | What happens |
-| --- | --- | --- |
-| Direct HTTP(S) file | Segmented Rust engine | A bounded range probe plans chunks; 1–16 connections download them with per-chunk `.part` files, ETag validation and optional SHA-256. |
-| Media page or supported host | Native `yt-dlp` | Formats are inspected, video and audio are downloaded and merged; playlists, subtitles, SponsorBlock, trim, proxy and rate limits are available. |
-| Explicit override | Selected engine | **Auto route** can be replaced per batch with **Multi-connection** or **yt-dlp**. |
-
-<a id="screenshots"></a>
 ## Screenshots
 
-Views of the app UI and extension popup. The website embeds the real React UI
-in demo mode at [zylra.aether-dz.cv](https://zylra.aether-dz.cv/#app).
-
-| Downloads — dark, English | Downloads — light, Arabic RTL |
+| Downloads — dark | Downloads — Arabic, RTL |
 | :---: | :---: |
-| [<img src="docs/screenshots/zylra-downloads-dark.png" alt="Downloads, dark theme" />](docs/screenshots/zylra-downloads-dark.png)<br/><sub>Two engines, one queue: segmented HTTP and yt-dlp with per-segment progress.</sub> | [<img src="docs/screenshots/zylra-downloads-rtl.png" alt="Downloads, Arabic RTL" />](docs/screenshots/zylra-downloads-rtl.png)<br/><sub>The same queue in Arabic, with a full right-to-left layout.</sub> |
-
-| History | Settings |
-| :---: | :---: |
-| [<img src="docs/screenshots/zylra-history.png" alt="Download history" />](docs/screenshots/zylra-history.png)<br/><sub>Finished downloads stay one click away from playing, opening or revealing the file.</sub> | [<img src="docs/screenshots/zylra-settings.png" alt="Settings" />](docs/screenshots/zylra-settings.png)<br/><sub>Folders, theme, connections, network limits, tools and updates.</sub> |
+| [<img src="docs/screenshots/zylra-downloads-dark.png" alt="Downloads, dark theme">](docs/screenshots/zylra-downloads-dark.png) | [<img src="docs/screenshots/zylra-downloads-rtl.png" alt="Downloads, Arabic RTL">](docs/screenshots/zylra-downloads-rtl.png) |
+| **History** | **Settings** |
+| [<img src="docs/screenshots/zylra-history.png" alt="Download history">](docs/screenshots/zylra-history.png) | [<img src="docs/screenshots/zylra-settings.png" alt="Settings">](docs/screenshots/zylra-settings.png) |
 
 <p align="center">
-  <a href="docs/screenshots/preview-popup-dark.webp"><img src="docs/screenshots/preview-popup-dark.webp" alt="Extension popup" width="360" /></a><br/>
+  <a href="docs/screenshots/preview-popup-dark.webp"><img src="docs/screenshots/preview-popup-dark.webp" alt="Extension popup" width="320"></a><br>
   <sub>Extension popup: probe the page, choose a preset and send the job to the app.</sub>
 </p>
 
-<a id="features"></a>
-## Features
+## How it works
 
-| Area | What you get |
-| --- | --- |
-| **Download engine** | HTTP range probing, 1–16 connections, dynamic chunk distribution, resumable `.part` files, ETag validation, optional SHA-256, Turtle Mode and a configurable speed cap. |
-| **Media pipeline** | `yt-dlp` integration with format inspection, 4K–360p presets, MP3/M4A/Opus/FLAC/WAV audio, playlists, subtitles, SponsorBlock, trimming, proxy and rate limits. |
-| **Queue and history** | Persistent SQLite queue with 1–6 parallel downloads, cancellation, retry, duplicate detection and searchable history. |
-| **Browser extension** | Manifest V3 popup, context menu, keyboard shortcut and onboarding. It never downloads anything itself: it probes the page, sends a job to `zylra-host` over native messaging, and the app downloads over local IPC. |
-| **Built-in player** | Finished audio and video play inside Zylra through an authenticated loopback HTTP 206 range server with buffered seeking, poster or cover art, fullscreen, resume positions and keyboard shortcuts. MKV/AVI/FLV/WMV/TS files remux via `ffmpeg` into a 512 MB cache with progress and cancel; sidecar SRT/VTT subtitles become selectable tracks. |
-| **Packaging** | Finished downloads can be packed into ZIP, 7z or tar.gz with streaming compression, optional password protection for ZIP and 7z, integrity checks and split archives. |
-| **Tools and updates** | One button installs or updates `yt-dlp`, `ffmpeg` and `deno`; a signed updater checks GitHub Releases and verifies checksums. |
-| **Interface** | React 19 desktop UI with five switchable palettes (Amber default), light and dark themes, six UI languages (English, Arabic RTL, Russian, Simplified Chinese, French and Hindi), keyboard shortcuts and deep links. |
-| **Privacy and footprint** | No account, telemetry or cloud round-trip. The queue, history and settings stay in a local SQLite file; the app uses the system webview, not an Electron runtime. |
+- **Dynamic segmentation.** A bounded range probe checks length, ranges and validators. Every
+  worker streams one segment, and an idle worker steals the tail of the largest segment so all
+  connections stay busy until the last byte.
+- **Server-aware.** A server that answers 429/503 (or 403 while other parts progress) settles
+  the worker count for that host, and the job resumes from the parts already on disk instead of
+  failing. Later jobs start low, ramp while accepted and probe one extra connection after a
+  longer delay.
+- **Straight to disk.** Data is written at its final offset inside one sparse scratch file, so
+  there is no slow merging pass at the end; the finished file is published with an atomic link
+  and an existing destination is never overwritten.
+- **Crash-safe.** Offsets are committed only after the bytes are flushed and synced, checked
+  every two seconds. Resume validates `Content-Range` and the file validator, restarts from zero
+  when the remote file changed, and compares the tail when no validator was sent.
+- **Batched progress.** Engines feed one shared progress hub; a single 500 ms timer emits one
+  `progress-batch` of changed items and parks completely when nothing is downloading. Progress
+  is flushed to SQLite every two seconds in one transaction, and the queue reloads only on
+  structural changes. Acceptance: [`docs/perf/phase1-progress.md`](docs/perf/phase1-progress.md).
+- **Rust + Tauri.** A Rust engine (tokio, rustls), a React 19 interface in a Tauri 2 shell with
+  the system webview. Memory measurements and methodology: [`docs/perf/memory-baseline.md`](docs/perf/memory-baseline.md).
 
-<a id="install"></a>
-## Install
+```text
+src-tauri/src/idm_engine.rs   segmented HTTP engine: probe, workers, retry, resume, validators
+src-tauri/src/ytdlp.rs        yt-dlp pipeline: presets, formats, progress, tool updates
+src-tauri/src/downloader.rs   queue orchestration, concurrency limits, cancellation
+src-tauri/src/player.rs       token-gated loopback range server and remux hand-off
+src-tauri/src/archive.rs      streaming ZIP, 7z and tar.gz packaging
+src-tauri/src/db.rs           SQLite schema, migrations, queue and history
+src-tauri/src/ext_bridge.rs   local IPC for the extension; native-host bridge in native-host/
+src/                          React 19 UI (downloads, history, settings, player)
+extension/                    MV3 browser extension (WXT + TypeScript)
+native-host/                  zylra-host native messaging bridge
+website/                      zylra.aether-dz.cv site and live demo
+```
 
-Grab the package for your platform from
-**[GitHub Releases](https://github.com/Aetherdz/zylra/releases/latest)**.
-
-| Platform | Package | Install |
-| --- | --- | --- |
-| Debian / Ubuntu | `.deb` | `sudo dpkg -i Zylra_<version>_amd64.deb` |
-| Any Linux | `.AppImage` | `chmod +x Zylra_<version>_amd64.AppImage && ./Zylra_<version>_amd64.AppImage` |
-| Windows | NSIS `.exe` | Run the installer |
-| macOS | `.dmg` | Open the disk image and drag Zylra to Applications |
-
-Releases also publish signed updater metadata (`latest.json`) and `SHA256SUMS`.
-The site in [`website/`](website) runs at [zylra.aether-dz.cv](https://zylra.aether-dz.cv/);
-a copy is deployed to GitHub Pages by `.github/workflows/pages.yml`.
-
-### Browser extension
-
-Open Zylra → **Extension** → **Add to browser**. App `0.6.3` · extension `1.0.5` · native host `1.0.4`.
-
-- The app selects exactly one browser and opens only that one. Chrome is the default even when Brave or another Chromium browser is installed; Brave is used only when Chrome is absent. When more than one Chromium browser is available, the app shows an optional picker.
-- **Install bridge** registers `zylra-host` for every browser it finds without administrator rights. **Add to browser** writes the `ExtensionSettings` policy that force-installs and pins the signed CRX, then opens that browser: one `pkexec` prompt on Linux, one UAC prompt on Windows (`HKLM\Software\Policies\...`, read back to verify), a configuration profile on macOS. No other browser is configured, launched or kept running.
-- When the browser ignores the policy — Chrome, Edge and Brave only honor a self-hosted force-install on managed Windows PCs — Zylra stages its bundled Chromium build in the app data folder, opens the browser's extensions page and shows the folder for a one-time **Load unpacked**.
-- Zylra can start hidden with the computer (Settings → **Start with the computer**), so the extension keeps working while the window stays closed.
-- The extension never downloads anything itself. It probes the page or video, sends the job to `zylra-host` over native messaging, and the app downloads over a local socket or named pipe. The browser writes no download file.
-
-<details>
-<summary><strong>Manual install and managed deployments</strong></summary>
-
-**Chromium (manual):** unzip the release, open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select the folder. Press **Install bridge** on Zylra's Extension page.
-
-**Firefox (manual):** open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `manifest.json`. Firefox removes temporary add-ons on exit; permanent installs need a Mozilla-signed XPI.
-
-**Managed fleets:** [`policy/README.md`](policy/README.md) documents templates and the published installers (`install-linux.sh`, `install-windows.ps1`, `install-macos.sh`), which write policy for every detected Chromium browser — separate from the in-app one-browser setup. Run `install-windows.ps1` from an elevated PowerShell; it writes the policy under `HKLM`.
-
-</details>
-
-<a id="build-from-source"></a>
 ## Build from source
 
 ```bash
@@ -195,20 +137,21 @@ npm run build            # type-check + production frontend
 npm run tauri build      # bundle for the host OS
 ```
 
-**Prerequisites:** Rust stable and Cargo (MSRV 1.77); Node.js 20.19+ or 22.12+ and
-npm (CI uses Node 22); Tauri 2 system libraries. On Ubuntu 22.04+:
+Prerequisites: Rust stable (MSRV 1.77), Node.js 20.19+ or 22.12+ and npm (CI uses Node 22),
+and Tauri 2 system libraries. On Ubuntu 22.04+:
 
 ```bash
 sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
   librsvg2-dev libsoup-3.0-dev build-essential patchelf
 ```
 
-Use `npm run tauri dev` for hot reload. `tauri.conf.json` runs `npm run build && node scripts/build-sidecar.mjs` before bundling, so the native messaging host ships next to the app in every installer. Release CI builds `.deb`/`.AppImage` on Linux, NSIS on Windows, and `.dmg`/`.app` on macOS.
-
-The site and interface demo build with `cd website && npm ci && cd ..`, then `npm run build:site` (outputs to `docs/`).
+Use `npm run tauri dev` for hot reload. Releases build `.deb`/`.AppImage` on Linux, NSIS on
+Windows and `.dmg`/`.app` on macOS from the same source in `.github/workflows/release.yml`.
+The website and embedded interface demo build with `cd website && npm ci && cd ..`, then
+`npm run build:site`.
 
 <details>
-<summary><strong>Updater signing key</strong></summary>
+<summary><b>Updater signing key</b></summary>
 
 Builds need the private key matching the public key in `src-tauri/tauri.conf.json`:
 
@@ -218,111 +161,92 @@ export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
 npm run tauri build
 ```
 
-Store the full key in the `TAURI_SIGNING_PRIVATE_KEY` repository secret for GitHub Actions. `.updater-key*` is ignored by git.
-
+Store the private key in the `TAURI_SIGNING_PRIVATE_KEY` repository secret for GitHub Actions.
+`.updater-key*` is ignored by git.
 </details>
 
-<a id="architecture"></a>
-## Architecture
-
-| Path | Responsibility |
-| --- | --- |
-| `src-tauri/src/router.rs` | URL classification between the segmented engine and `yt-dlp`. |
-| `src-tauri/src/idm_engine.rs` | Range probing, chunk planning, worker pool, resume, ETag, SHA-256. |
-| `src-tauri/src/ytdlp.rs` | Process spawning, progress parsing, format inspection, tool updates. |
-| `src-tauri/src/downloader.rs` | Queue orchestration, concurrency limits, cancellation. |
-| `src-tauri/src/player.rs` | Token-gated loopback HTTP range server and remux hand-off. |
-| `src-tauri/src/archive.rs` | Streaming ZIP, 7z and tar.gz packaging with verification. |
-| `src-tauri/src/db.rs` | SQLite schema, versioned migrations, queue and history queries. |
-| `src-tauri/src/validate.rs` | Every user input validated in Rust before use. |
-| `src-tauri/src/ext_bridge.rs` | Local IPC for the extension: Unix socket / named pipe, token auth, queue events. |
-| `src-tauri/src/ext_install.rs` | Registration of the native-messaging host for the selected browser. |
-| `src-tauri/src/ext_policy.rs` | One-browser policy install for the signed CRX; Chrome default, Brave fallback. |
-| `src-tauri/src/app_updater.rs` | Signed updater flow, GitHub Releases fallback, checksum checks. |
-| `extension/` | MV3 extension (WXT + TypeScript), UI in English, Arabic, Russian, Simplified Chinese, French and Hindi. |
-| `native-host/` | `zylra-host`, the native messaging bridge; headless installers. |
-| `src/components/*` | React 19 views for downloads, history, settings and the player. |
-
-```mermaid
-flowchart LR
-  A["URL batch<br/>paste · .txt · drop"] --> B{"URL router"}
-  E["Browser extension<br/>popup · context menu"] --> H["zylra-host<br/>native messaging"]
-  H -->|"local socket / named pipe"| I["App IPC and command layer"]
-  B -->|"direct HTTP file"| C["Segmented Rust engine<br/>1–16 range connections"]
-  B -->|"media page"| D["Native yt-dlp<br/>video + audio · subtitles"]
-  C --> Q[("SQLite<br/>queue · history · settings")]
-  D --> Q
-  I --> Q
-  Q --> F["React 19 interface<br/>live progress · history · player"]
-```
-
-The extension architecture, protocol and install paths are documented in [`extension/README.md`](extension/README.md).
-
-<a id="security-model"></a>
 ## Security model
 
-- `yt-dlp` is an external binary and is never bundled as source in this repo.
-- Processes are spawned with `std::process::Command` and an argument array. No shell string is built, and every URL is placed after `--`.
-- `file://` and non-HTTP(S) URLs are rejected. `zylra://add?url=…` and `zylra://download?url=…` deep links are validated before use.
-- User inputs — preset, template, trim times, proxy, rate limit, SponsorBlock categories, ids and download folder — are validated in Rust.
-- Archive passwords are used only for the current add request; queue metadata stores no password and cannot restore one after restart.
-- The extension never talks HTTP. It reaches the app through a per-user socket or named pipe, authenticated by a `0600` token; it requests no cookies, no tab access and no `<all_urls>` permission.
-- The in-app extension setup writes a managed policy for exactly one selected Chromium browser and opens only that browser. It does not configure other browser profiles.
-- Archive paths are rendered as a single sanitized filename inside the chosen download folder; existing names are never overwritten. Split archives are verified by joining their temporary parts before publication, and originals are retained for split outputs.
-- The Tauri capability grants window controls plus only the dialog, opener, notification, process and updater plugins the interface uses — no shell or filesystem plugin access. File writes are limited to the download folder (sanitized names) and Zylra's app-data directory.
+- `yt-dlp`, `ffmpeg` and `deno` are external tools managed by the app, never bundled as source.
+- Processes are spawned with an argument array and no shell string; URLs go after `--`.
+- Non-HTTP(S) URLs are rejected; deep links and every user input are validated in Rust.
+- The extension never makes HTTP requests. It reaches the app through a per-user socket or named
+  pipe with a `0600` token. It asks for no cookies, tab access or `<all_urls>` permission unless
+  you explicitly enable browser capture; those permissions are optional and requested only at
+  that moment. Capture cookies stay in app memory for the job, are stripped on cross-origin
+  redirects, and are never written to the database or logs.
+- Archive passwords are used only for the current add request and are never stored in the queue.
+  Existing files are never overwritten; split archives are verified before publication.
+- The Tauri capability grants only the window, dialog, opener, notification, process and updater
+  plugins the interface uses — no shell or filesystem plugin access.
 
-<a id="verification"></a>
-## Verification
+## FAQ
 
-CI runs on pushes and pull requests to `main`. Release builds run formatting,
-lint, Rust tests, frontend and website builds before packaging signed bundles
-on `v*` tags. The commands below are defined in the repository.
+<details><summary><b>Is it really free?</b></summary>
 
-| Check | Command | Where |
-| --- | --- | --- |
-| Rust formatting | `cargo fmt --manifest-path src-tauri/Cargo.toml --check` | CI + local |
-| Rust lint | `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` | CI + local |
-| Rust tests | `cargo test --manifest-path src-tauri/Cargo.toml` | CI + local |
-| Windows app tests | `cargo test --manifest-path src-tauri/Cargo.toml --lib` | Windows CI |
-| Windows host tests | `cargo test --manifest-path native-host/Cargo.toml` | Windows CI |
-| Frontend typecheck + build | `npm run typecheck && npm run build` | CI + local |
-| Theme contrast | `npm run test:contrast` | CI + local |
-| i18n fallback | `node scripts/test-i18n-fallback.mjs` | CI + local |
-| Extension release consistency | `node scripts/check-extension-release.mjs` | CI + local |
-| Extension build | `cd extension && npm ci && npm run build` | Local |
-| Website + demo build | `npm run build:site` | CI + local |
-| Signed bundles | `.github/workflows/release.yml` on `v*` tags | Release CI |
+Yes. MIT-licensed, no ads, no trial, no account, no telemetry. The extension talks only to the
+app on your own computer.
+</details>
 
-<a id="roadmap"></a>
-## Roadmap
+<details><summary><b>Windows or macOS says the installer is unsafe.</b></summary>
 
-- [x] Segmented multi-connection engine with resume
-- [x] Native `yt-dlp` pipeline with format inspection
-- [x] Signed updater and managed tool installation
-- [x] Built-in range-server media player
-- [x] English, Arabic (RTL), Russian, Chinese, French and Hindi
-- [ ] Automatic clipboard watcher
-- [x] Browser extension with a native bridge
-- [ ] Batch converter
-- [x] Global keyboard accelerators
+The installers are not signed with a paid OS certificate. Every release is built by GitHub
+Actions from this repository and ships `SHA256SUMS` to verify the file. macOS may need
+*System Settings → Privacy & Security → Open Anyway* on first launch.
+</details>
 
-<a id="licensing"></a>
-## Licensing and credits
+<details><summary><b>Which sites can it download video from?</b></summary>
 
-Zylra is released under the **MIT License** — see [`LICENSE`](LICENSE). It is a
-clean-room implementation; no GPL-3.0 or reference-project source was copied.
-Direct dependency licenses are in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md);
+Every site supported by [yt-dlp](https://github.com/yt-dlp/yt-dlp), which Zylra installs and
+keeps up to date together with `ffmpeg`. Please download only content you have the right to
+download.
+</details>
+
+<details><summary><b>Do I need the browser extension?</b></summary>
+
+No. Paste a link into Zylra and it downloads. The extension saves the copy and paste and lets
+you choose from what a page offers.
+</details>
+
+<details><summary><b>How do I install the extension without a store?</b></summary>
+
+Open Zylra → **Extension** → **Add to browser**, or unzip the release build and load the folder
+from your browser's extensions page. Chromium browsers take the Chromium build; Firefox takes
+its own and keeps it until the browser closes. Opera always loads the ZIP manually.
+</details>
+
+<details><summary><b>Which systems are supported?</b></summary>
+
+Linux as `.deb` and `.AppImage`, Windows as an NSIS installer, and macOS as a `.dmg`. All three
+are built from the same source in this repository. CI runs formatting, clippy, Rust tests,
+frontend typecheck and build, contrast, i18n fallback and extension release checks on every
+push and pull request.
+</details>
+
+<details><summary><b>Why does Zylra use so much less RAM than an Electron app?</b></summary>
+
+It uses the system webview (WebKitGTK on Linux, WebView2 on Windows, WKWebView on macOS)
+instead of bundling a browser runtime, and Zylra 0.6.3 disables WebKitGTK's DMA-BUF renderer by
+default on Linux. Set `ZYLRA_ENABLE_DMABUF_RENDERER=1` if you need hardware-accelerated
+compositing.
+</details>
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Open an issue with steps to reproduce, the
+platform and Zylra version; keep user-visible strings in all six UI languages.
+
+## License
+
+[MIT](LICENSE). Direct dependency licenses are in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md);
 the clean-room decision is recorded in [`docs/LICENSING.md`](docs/LICENSING.md).
 
-Built with [Tauri 2](https://tauri.app/), [Rust](https://www.rust-lang.org/) and
-[React 19](https://react.dev/); the MV3 extension uses WXT and TypeScript.
-Media extraction uses [yt-dlp](https://github.com/yt-dlp/yt-dlp); `ffmpeg` and
-Deno are external tools managed by the app. None are bundled as source here.
+Zylra is an independent project, not affiliated with or derived from Internet Download Manager
+or any other download manager; all names are trademarks of their respective owners.
 
 <div align="center">
-  <br />
-  <a href="https://github.com/Aetherdz/zylra"><img src="docs/readme/zylra-lockup.svg" alt="Zylra" width="260" /></a>
-  <br /><br />
-  <sub><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ru.md">Русский</a></sub><br />
-  <sub>Built with Tauri 2, Rust and React 19 · MIT</sub>
+  <br>
+  <a href="https://zylra.aether-dz.cv/"><img src="docs/readme/zylra-lockup.svg" alt="Zylra" width="220"></a>
+  <br><br>
+  <sub><a href="https://zylra.aether-dz.cv/">zylra.aether-dz.cv</a> · MIT · Built with Tauri 2, Rust and React 19</sub>
 </div>

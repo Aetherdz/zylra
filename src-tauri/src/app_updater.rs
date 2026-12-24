@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::Value;
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 use tauri_plugin_updater::UpdaterExt;
 
 use crate::models::{AppUpdateInfo, AppUpdateInstallResult};
@@ -272,7 +272,8 @@ pub async fn install_fallback(
         file.write_all(&chunk)
             .map_err(|error| format!("cannot write update package: {error}"))?;
         downloaded += chunk.len() as u64;
-        let _ = app.emit(
+        crate::emit::emit_main(
+            &app,
             "app-update-progress",
             serde_json::json!({ "downloaded": downloaded, "total": total }),
         );
@@ -317,7 +318,11 @@ pub async fn install_fallback(
 
 /// Emits a stage so the update dialog can explain what is happening.
 fn emit_update_stage(app: &AppHandle, stage: &str) {
-    let _ = app.emit("app-update-stage", serde_json::json!({ "stage": stage }));
+    crate::emit::emit_main(
+        &app,
+        "app-update-stage",
+        serde_json::json!({ "stage": stage }),
+    );
 }
 
 /// The package manager command for the bundle Zylra was installed from.
@@ -490,7 +495,8 @@ async fn install_update(
             .download(
                 move |chunk, total| {
                     downloaded += chunk as u64;
-                    let _ = progress.emit(
+                    crate::emit::emit_main(
+                        &progress,
                         "app-update-progress",
                         serde_json::json!({ "downloaded": downloaded, "total": total }),
                     );
@@ -538,7 +544,8 @@ async fn install_update(
             .download_and_install(
                 move |chunk, total| {
                     downloaded += chunk as u64;
-                    let _ = progress.emit(
+                    crate::emit::emit_main(
+                        &progress,
                         "app-update-progress",
                         serde_json::json!({ "downloaded": downloaded, "total": total }),
                     );

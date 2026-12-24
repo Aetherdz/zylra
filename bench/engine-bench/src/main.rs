@@ -1,11 +1,17 @@
 //! Dev-only headless driver for the real Zylra IDM engine.
 //!
 //! Compiles `src-tauri/src/idm_engine.rs` verbatim through `#[path]` with tiny
-//! shims for the three crate items it references (models, util, validate), so
-//! the benchmark runs the same code the app runs without Tauri.
+//! shims for the four crate items it references (errors, models, util,
+//! validate), so the benchmark runs the same code the app runs without Tauri.
 
 #[path = "../../../src-tauri/src/idm_engine.rs"]
 mod idm_engine;
+
+mod errors {
+    pub fn raise(code: &str, detail: impl AsRef<str>) -> String {
+        format!("{code}: {}", detail.as_ref().trim())
+    }
+}
 
 mod models {
     use serde::{Deserialize, Serialize};
@@ -35,9 +41,12 @@ mod models {
         pub id: i64,
         pub downloaded_bytes: u64,
         pub total_bytes: u64,
+        pub percent: f64,
         pub speed_bps: u64,
+        pub eta: String,
         pub connections_active: u32,
-        pub segments: Vec<SegmentTelemetry>,
+        pub fragment_index: Option<u32>,
+        pub fragment_count: Option<u32>,
     }
 }
 
@@ -167,6 +176,7 @@ async fn run_one(
         expected_sha256: None,
         resume,
         cancel,
+        warn: None,
     };
     let stats_cb = stats.clone();
     let state_cb = state_path.map(Path::to_path_buf);

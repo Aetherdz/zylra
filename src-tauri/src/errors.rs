@@ -56,9 +56,12 @@ pub fn classify(raw: &str) -> (String, String) {
     let trimmed = raw.trim();
     let lower = trimmed.to_ascii_lowercase();
 
-    let code = if lower.contains("backend-unavailable")
-        || lower.contains("backend is not available")
+    let code = if lower.contains("html_page")
+        || lower.contains("html page")
+        || lower.contains("html instead of")
     {
+        "download.html_page"
+    } else if lower.contains("backend-unavailable") || lower.contains("backend is not available") {
         "backend.unavailable"
     } else if lower.contains("rejected the download range")
         || lower.contains("rejected a segment range")
@@ -73,6 +76,12 @@ pub fn classify(raw: &str) -> (String, String) {
         "tool.spawn_failed"
     } else if lower.contains("no space left") {
         "disk.full"
+    } else if lower.contains("http status 401")
+        || lower.contains("http status 403")
+        || lower.contains("http status 410")
+        || lower.contains("http status 451")
+    {
+        "download.link_expired"
     } else if lower.contains("yt-dlp exited")
         || lower.contains("could not wait for yt-dlp")
         || lower.contains("cannot capture yt-dlp")
@@ -251,6 +260,10 @@ mod tests {
         assert_eq!(classify("unknown preset: ultra").0, "setting.invalid");
         assert_eq!(classify("download not found").0, "download.not_found");
         assert_eq!(
+            classify("download failed with HTTP status 410").0,
+            "download.link_expired"
+        );
+        assert_eq!(
             classify("The proxy scheme is not supported").0,
             "setting.proxy"
         );
@@ -282,6 +295,22 @@ mod tests {
         assert_eq!(
             classify("tool.ffmpeg_missing: ffmpeg is required to remove audio").0,
             "tool.ffmpeg_missing"
+        );
+        assert_eq!(
+            classify("the server returned an HTML page instead of a file").0,
+            "download.html_page"
+        );
+        assert_eq!(
+            classify("server answered with an html_page").0,
+            "download.html_page"
+        );
+        assert_eq!(
+            tag("the server returned an HTML page instead of a file"),
+            "download.html_page: the server returned an HTML page instead of a file"
+        );
+        assert_eq!(
+            classify("download.html_page: the server returned an HTML page instead of a file").0,
+            "download.html_page"
         );
         assert_eq!(
             classify("something completely unexpected").0,

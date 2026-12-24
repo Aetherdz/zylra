@@ -101,6 +101,29 @@ export const fr: Record<ExtensionTranslationKey, string> = {
   duration: "Durée",
   playlistItems: "{count} éléments",
   unknownExtractor: "ce site",
+  captureSection: "Capture des téléchargements du navigateur",
+  captureEnabled: "Capturer les téléchargements du navigateur",
+  captureEnabledHint:
+    "Demande les autorisations « Téléchargements », « Cookies » et l’accès aux sites lors de l’activation. Zylra n’annule un téléchargement du navigateur qu’après l’avoir accepté ; sinon le téléchargement continue normalement.",
+  capturePaused: "Mettre la capture en pause",
+  capturePausedHint:
+    "Laisse temporairement les téléchargements du navigateur se faire sans Zylra. La capture reprend lorsque vous la relancez.",
+  captureMinSize: "Taille minimale du fichier (Mo)",
+  captureMinSizeHint:
+    "Ignore les téléchargements du navigateur plus petits que cette taille. 0 désactive la limite.",
+  captureExclusions: "Sites exclus",
+  captureExclusionsHint:
+    "Un motif par ligne : noms de domaine, domaines avec joker, préfixes d’URL ou types de fichier, par exemple example.com, *.example.org/private ou *.iso.",
+  captureExclusionsPlaceholder: "example.com\n*.example.org/private\n*.iso",
+  capturePermissionDenied: "Les autorisations n’ont pas été accordées. La capture reste désactivée.",
+  capturePermissionMissing:
+    "La capture est activée mais des autorisations manquent. Désactivez-la puis réactivez-la pour les accorder.",
+  captureToggleOn: "Capture active — cliquer pour mettre en pause",
+  captureTogglePaused: "Capture en pause — cliquer pour reprendre",
+  captureToggleOff: "Capture désactivée — cliquer pour configurer",
+  captureAuthTitle: "Zylra ne peut pas capturer ce téléchargement",
+  captureAuthBody:
+    "Ce lien a renvoyé une page web ou nécessite une connexion. Connectez-vous au site puis réessayez, ou laissez le navigateur le télécharger normalement.",
   "error.backend.unavailable":
     "Le service Zylra n’est pas disponible. Ouvrez l’application de bureau et réessayez.",
   "error.tool.ytdlp_missing": "yt-dlp est manquant. Installez-le dans Zylra via Paramètres → Outils multimédias.",

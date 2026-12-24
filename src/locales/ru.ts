@@ -76,6 +76,7 @@ export const ru: Record<TranslationKey, string> = {
   addSummaryDuplicates: "Дубликаты: {count}",
   addSummaryInvalid: "Некорректные: {count}",
   playlistAllDuplicates: "Все элементы плейлиста ({count}) уже в очереди или истории.",
+  resumeUnverifiedNotice: "Сервер не прислал идентификатор версии файла, поэтому продолжение загрузки не удалось проверить.",
   resultAdded: "Добавлено",
   resultDuplicate: "Дубликат",
   resultInvalid: "Некорректно",
@@ -91,6 +92,15 @@ export const ru: Record<TranslationKey, string> = {
   resume: "Продолжить",
   retry: "Повторить",
   restartFromZero: "Начать заново",
+  editLinks: "Ссылка и зеркала",
+  editLinksTitle: "Ссылка на загрузку и зеркала",
+  primaryLinkLabel: "Основная ссылка",
+  mirrorLinksLabel: "Зеркальные ссылки",
+  mirrorLinksHint:
+    "По одной ссылке в строке, до 8. Замена основной ссылки сохраняет прогресс, только если новая ссылка ведёт на тот же файл.",
+  mirrorsCount: "Зеркала: {count}",
+  linksSaved: "Ссылки сохранены.",
+  saving: "Сохранение…",
   remove: "Удалить",
   statusQueued: "В очереди",
   statusDownloading: "Скачивание",
@@ -358,6 +368,7 @@ export const ru: Record<TranslationKey, string> = {
   extensionHostMissing: "Не установлен",
   extensionSocket: "Частный канал",
   extensionIdLabel: "ID расширения",
+  extensionEdgeIdLabel: "ID надстройки Edge",
   extensionPrivacy:
     "Расширение ничего не запрашивает из интернета. Канал локален для этого компьютера и защищён токеном пользователя.",
   extensionClients: "Сейчас подключено окон браузера: {count}.",
@@ -613,6 +624,19 @@ export const ru: Record<TranslationKey, string> = {
   embedThumbnailLabel: "Встраивать обложку",
   embedThumbnailHint:
     "Добавляет миниатюру страницы как обложку. Поддерживается в MP4, MKV, MP3 и M4A; в WebM пропускается.",
+  "settings.cookiesFromBrowser": "Куки браузера для вставленных ссылок",
+  "settings.cookiesFromBrowserHint":
+    "Позволяет yt-dlp использовать cookies входа из выбранного браузера для ссылок, вставленных вручную. Захват из расширения передаёт собственные cookies. Закройте браузер, если он блокирует доступ к базе cookies, и не включайте это на общем компьютере.",
+  "settings.cookiesFromBrowser.off": "Нет",
+  "settings.cookiesFromBrowser.chrome": "Chrome",
+  "settings.cookiesFromBrowser.edge": "Microsoft Edge",
+  "settings.cookiesFromBrowser.chromium": "Chromium",
+  "settings.cookiesFromBrowser.firefox": "Firefox",
+  "settings.cookiesFromBrowser.brave": "Brave",
+  "settings.cookiesFromBrowser.opera": "Opera",
+  "settings.cookiesFromBrowser.vivaldi": "Vivaldi",
+  "settings.cookiesFromBrowser.whale": "Whale",
+  "settings.cookiesFromBrowser.safari": "Safari",
   "error.backend.unavailable":
     "Бэкенд Zylra недоступен. Откройте настольное приложение и повторите попытку.",
   "error.tool.ytdlp_missing": "yt-dlp не установлен. Установите его в «Настройки → Медиаинструменты».",
@@ -627,6 +651,14 @@ export const ru: Record<TranslationKey, string> = {
     "Этот сайт не предоставил видео для скачивания. Проверьте ссылку или попробуйте другую страницу.",
   "error.network.failed": "Соединение не удалось. Проверьте сеть или прокси и повторите попытку.",
   "error.download.failed": "Загрузка не удалась. Повторите попытку.",
+  "error.download.link_expired":
+    "Срок действия ссылки истёк или она больше недоступна. Обновите ссылку или добавьте зеркало и повторите попытку.",
+  "error.download.html_page":
+    "Страница вернула страницу входа или HTML вместо файла. Войдите на сайт в браузере и повторите захват.",
+  "error.download.link_mismatch":
+    "Новая ссылка ведёт на другое содержимое. Текущий прогресс сохранён.",
+  "error.download.link_not_replaceable":
+    "Менять ссылку можно только у загрузок в очереди, на паузе, отменённых или завершившихся с ошибкой.",
   "error.url.too_many": "Слишком много ссылок в одном пакете. Добавляйте до 200 за раз.",
   "error.queue.duplicate": "Эта ссылка уже в очереди.",
   "error.download.not_pausable": "Приостановить можно только загрузки в очереди или активные.",

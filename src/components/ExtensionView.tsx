@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, isTauri } from "../api";
 import { errorMessage } from "../errors";
 import type { TFunction } from "../i18n";
+import { useVisibleInterval } from "../useVisibleInterval";
 import type {
   BrowserSetupReport,
   ExtensionStatus,
@@ -71,11 +72,8 @@ export function ExtensionView({
 
   useEffect(() => {
     void refresh(false);
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refresh(false);
-    }, 10000);
-    return () => window.clearInterval(timer);
   }, [refresh]);
+  useVisibleInterval(() => void refresh(false), 10000);
 
   const install = useCallback(
     async (path?: string) => {
@@ -544,6 +542,10 @@ export function ExtensionView({
             <span className="muted small">{t("extensionIdLabel")}</span>
             <code className="mono small" dir="ltr">
               {status?.extensionId || "—"}
+            </code>
+            <span className="muted small">{t("extensionEdgeIdLabel")}</span>
+            <code className="mono small" dir="ltr">
+              {status?.edgeExtensionId || "—"}
             </code>
             <span className="muted small">{t("extensionFirefoxIdLabel")}</span>
             <code className="mono small" dir="ltr">

@@ -39,6 +39,14 @@ use crate::AppState;
 const MAX_FRAME: usize = 4 * 1024 * 1024;
 /// How often the pump re-reads the queue while an extension is connected.
 const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(700);
+/// Protocol versions offered in `hello` (wire envelope `v` stays 1).
+const PROTOCOL_MIN: u8 = 1;
+const PROTOCOL_MAX: u8 = 2;
+const MAX_CAPTURE_REFERRER_BYTES: usize = 2048;
+const MAX_CAPTURE_USER_AGENT_BYTES: usize = 512;
+const MAX_CAPTURE_COOKIE_BYTES: usize = 8192;
+const MAX_CAPTURE_FILENAME_BYTES: usize = 255;
+const MAX_CAPTURE_MIN_SIZE_BYTES: u64 = 100 * 1024 * 1024 * 1024;
 
 static CLIENTS: AtomicU32 = AtomicU32::new(0);
 
@@ -255,42 +263,123 @@ fn settings_options(state: &AppState, request: &Value) -> Result<DownloadOptions
         .and_then(Value::as_str)
         .map(|value| value.eq_ignore_ascii_case("all"))
         .unwrap_or(false);
-    Ok(DownloadOptions {
-        download_dir: settings.download_dir,
-        preset,
-        template: settings.template,
-        concurrent_fragments: settings.concurrent_fragments,
-        sponsorblock_enabled: settings.sponsorblock_enabled,
-        sponsorblock_mode: settings.sponsorblock_mode,
-        sponsorblock_categories: settings.sponsorblock_categories,
-        trim_start: String::new(),
-        trim_end: String::new(),
-        proxy: String::new(),
-        rate_limit: String::new(),
-        engine: "auto".to_string(),
-        allow_playlist: playlist_all,
-        download_subtitles: false,
-        subtitle_langs: String::new(),
-        connections: settings.idm_connections,
-        video_format_id: request
-            .get("formatId")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-        audio_format_id: request
-            .get("audioFormatId")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-        archive: Default::default(),
-        scheduled_at: 0,
-        download_mode: "auto".to_string(),
-        video_codec: settings.video_codec,
-        video_container: settings.video_container,
-        template_style: settings.template_style,
-        embed_metadata: settings.embed_metadata,
-        embed_thumbnail: settings.embed_thumbnail,
-    })
+    let mut options = commands::download_options_from_settings(&settings);
+    options.preset = preset;
+    options.allow_playlist = playlist_all;
+    options.video_format_id = request
+        .get("formatId")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    options.audio_format_id = request
+        .get("audioFormatId")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    Ok(options)
+}
+
+/// The extension offers its protocol version in `hello`. Missing/null means v1;
+/// anything outside `PROTOCOL_MIN..=PROTOCOL_MAX` (or non-integer) is rejected
+/// with a protocol error before any further frames are served.
+fn negotiate_protocol(hello: &Value) -> Result<u8, String> {
+    let Some(value) = hello
+        .get("payload")
+        .and_then(|payload| payload.get("protocol"))
+    else {
+        return Ok(PROTOCOL_MIN);
+    };
+    if value.is_null() {
+        return Ok(PROTOCOL_MIN);
+    }
+    let Some(version) = value.as_u64() else {
+        return Err("protocol must be an integer".to_string());
+    };
+    if version < u64::from(PROTOCOL_MIN) || version > u64::from(PROTOCOL_MAX) {
+        return Err(format!("unsupported protocol version: {version}"));
+    }
+    Ok(version as u8)
+}
+
+fn truncate_utf8_bytes(raw: &str, max: usize) -> String {
+    if raw.len() <= max {
+        return raw.trim_end().to_string();
+    }
+    let mut end = max;
+    while end > 0 && !raw.is_char_boundary(end) {
+        end -= 1;
+    }
+    raw[..end].trim_end().to_string()
+}
+
+fn sanitize_capture_referrer(raw: &str) -> Option<String> {
+    let mut parsed = url::Url::parse(raw.trim()).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    let _ = parsed.set_username("");
+    let _ = parsed.set_password(None);
+    parsed.set_fragment(None);
+    let serialized = parsed.to_string();
+    if serialized.len() > MAX_CAPTURE_REFERRER_BYTES || serialized.chars().any(char::is_control) {
+        return None;
+    }
+    Some(serialized)
+}
+
+fn sanitize_capture_user_agent(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect();
+    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    truncate_utf8_bytes(&collapsed, MAX_CAPTURE_USER_AGENT_BYTES)
+}
+
+fn sanitize_capture_cookie(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.chars().any(char::is_control) || trimmed.len() > MAX_CAPTURE_COOKIE_BYTES {
+        return Err("invalid cookie header".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+fn sanitize_capture_filename(raw: &str) -> String {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or("");
+    let cleaned: String = base.chars().filter(|ch| !ch.is_control()).collect();
+    let cleaned = truncate_utf8_bytes(cleaned.trim(), MAX_CAPTURE_FILENAME_BYTES);
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        String::new()
+    } else {
+        cleaned
+    }
+}
+
+fn clamp_capture_min_size(raw: Option<u64>) -> u64 {
+    raw.unwrap_or(0).min(MAX_CAPTURE_MIN_SIZE_BYTES)
+}
+
+fn capture_outcome_json(outcome: &commands::CaptureOutcome) -> Value {
+    let mut payload = json!({ "captured": outcome.captured });
+    if let Some(reason) = outcome.reason {
+        payload["reason"] = json!(reason);
+    }
+    if let Some(job_id) = outcome.job_id {
+        payload["jobId"] = json!(job_id);
+    }
+    if outcome.duplicate {
+        payload["duplicate"] = json!(true);
+    }
+    if let Some(file_name) = &outcome.file_name {
+        payload["fileName"] = json!(file_name);
+    }
+    if let Some(size_bytes) = outcome.size_bytes {
+        payload["sizeBytes"] = json!(size_bytes);
+    }
+    if let Some(message) = &outcome.message {
+        payload["message"] = json!(message);
+    }
+    payload
 }
 
 fn probe_json(preview: crate::models::UrlPreview) -> Value {
@@ -328,7 +417,7 @@ fn probe_json(preview: crate::models::UrlPreview) -> Value {
     })
 }
 
-async fn dispatch(app: AppHandle, state: AppState, envelope: Value) -> Value {
+async fn dispatch(app: AppHandle, state: AppState, envelope: Value, negotiated: u8) -> Value {
     let id = envelope.get("id").and_then(Value::as_str);
     let kind = envelope.get("type").and_then(Value::as_str).unwrap_or("");
     let payload = envelope.get("payload").cloned().unwrap_or(Value::Null);
@@ -340,11 +429,62 @@ async fn dispatch(app: AppHandle, state: AppState, envelope: Value) -> Value {
             "hello",
             json!({
                 "appVersion": app.package_info().version.to_string(),
-                "protocol": { "min": 1, "max": 1 },
+                "protocol": { "min": PROTOCOL_MIN, "max": PROTOCOL_MAX },
                 "appRunning": true,
                 "hostVersion": "",
             }),
         ),
+        "capture" => {
+            if negotiated < 2 {
+                return fail(
+                    "PROTOCOL_UNSUPPORTED",
+                    "capture requires protocol 2".to_string(),
+                );
+            }
+            let Some(url) = payload.get("url").and_then(Value::as_str) else {
+                return fail("BAD_REQUEST", "capture needs a url".to_string());
+            };
+            let url_text = match validate::validate_url(url) {
+                Ok(parsed) => parsed.to_string(),
+                Err(message) => {
+                    return response_frame(
+                        id,
+                        "capture",
+                        json!({ "captured": false, "reason": "invalid", "message": message }),
+                    );
+                }
+            };
+            let cookie = match sanitize_capture_cookie(
+                payload.get("cookie").and_then(Value::as_str).unwrap_or(""),
+            ) {
+                Ok(cookie) => cookie,
+                Err(message) => return fail("BAD_REQUEST", message),
+            };
+            let context = crate::models::RequestContext {
+                referrer: payload
+                    .get("referrer")
+                    .and_then(Value::as_str)
+                    .and_then(sanitize_capture_referrer)
+                    .unwrap_or_default(),
+                user_agent: payload
+                    .get("userAgent")
+                    .and_then(Value::as_str)
+                    .map(sanitize_capture_user_agent)
+                    .unwrap_or_default(),
+                cookie,
+            };
+            let filename = payload
+                .get("filename")
+                .and_then(Value::as_str)
+                .map(sanitize_capture_filename)
+                .unwrap_or_default();
+            let min_size =
+                clamp_capture_min_size(payload.get("minSizeBytes").and_then(Value::as_u64));
+            let outcome =
+                commands::capture_download(&app, &state, url_text, context, filename, min_size)
+                    .await;
+            response_frame(id, "capture", capture_outcome_json(&outcome))
+        }
         "probe" => {
             let Some(url) = payload.get("url").and_then(Value::as_str) else {
                 return fail("BAD_REQUEST", "probe needs a url".to_string());
@@ -547,6 +687,22 @@ async fn serve_connection<S>(
         return;
     }
 
+    let negotiated = match negotiate_protocol(&first) {
+        Ok(version) => version,
+        Err(message) => {
+            let frame = encode_frame(&error_frame(
+                first.get("id").and_then(Value::as_str),
+                "PROTOCOL_UNSUPPORTED",
+                &message,
+            ));
+            if let Some(frame) = frame {
+                let _ = write_half.write_all(&frame).await;
+            }
+            let _ = write_half.shutdown().await;
+            return;
+        }
+    };
+
     let _client = ClientGuard::new();
     let (tx_out, mut rx_out) = mpsc::channel::<Vec<u8>>(64);
     let mut rx_events = events.subscribe();
@@ -578,7 +734,9 @@ async fn serve_connection<S>(
     });
 
     // Answer the handshake exactly once, then serve requests in order.
-    if let Some(frame) = encode_frame(&dispatch(app.clone(), state.clone(), first).await) {
+    if let Some(frame) =
+        encode_frame(&dispatch(app.clone(), state.clone(), first, negotiated).await)
+    {
         if tx_out.send(frame).await.is_err() {
             return;
         }
@@ -598,7 +756,7 @@ async fn serve_connection<S>(
         let tx = tx_out.clone();
         tauri::async_runtime::spawn(async move {
             let _permit = permit;
-            if let Some(frame) = encode_frame(&dispatch(app, state, envelope).await) {
+            if let Some(frame) = encode_frame(&dispatch(app, state, envelope, negotiated).await) {
                 let _ = tx.send(frame).await;
             }
         });
@@ -695,5 +853,131 @@ pub fn start(app: AppHandle, state: AppState) {
                 tokio::spawn(serve_connection(app, state, token, connected, events));
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn hello_with_protocol(value: Value) -> Value {
+        json!({ "type": "hello", "payload": { "protocol": value } })
+    }
+
+    #[test]
+    fn protocol_negotiation_accepts_missing_1_and_2_only() {
+        assert_eq!(negotiate_protocol(&json!({ "type": "hello" })), Ok(1));
+        assert_eq!(negotiate_protocol(&hello_with_protocol(Value::Null)), Ok(1));
+        assert_eq!(negotiate_protocol(&hello_with_protocol(json!(1))), Ok(1));
+        assert_eq!(negotiate_protocol(&hello_with_protocol(json!(2))), Ok(2));
+        assert!(negotiate_protocol(&hello_with_protocol(json!(0))).is_err());
+        assert!(negotiate_protocol(&hello_with_protocol(json!(3))).is_err());
+        assert!(negotiate_protocol(&hello_with_protocol(json!("2"))).is_err());
+        assert!(negotiate_protocol(&hello_with_protocol(json!(1.5))).is_err());
+        assert!(negotiate_protocol(&hello_with_protocol(json!(true))).is_err());
+    }
+
+    #[test]
+    fn capture_referrer_strips_credentials_and_fragment() {
+        assert_eq!(
+            sanitize_capture_referrer("https://user:pass@site.example:8443/path?a=1#frag"),
+            Some("https://site.example:8443/path?a=1".to_string())
+        );
+        assert_eq!(sanitize_capture_referrer("javascript:alert(1)"), None);
+        assert_eq!(sanitize_capture_referrer("file:///etc/passwd"), None);
+        assert_eq!(sanitize_capture_referrer("not a url"), None);
+        let long = format!("https://site.example/{}", "a".repeat(2100));
+        assert_eq!(sanitize_capture_referrer(&long), None);
+    }
+
+    #[test]
+    fn capture_user_agent_sanitizes_control_chars_and_truncates() {
+        assert_eq!(
+            sanitize_capture_user_agent("  My\tBrowser\r\n  Name\u{0007}  "),
+            "My Browser Name"
+        );
+        let long = "x".repeat(600);
+        assert_eq!(sanitize_capture_user_agent(&long).len(), 512);
+        let multibyte = "é".repeat(400);
+        let truncated = sanitize_capture_user_agent(&multibyte);
+        assert!(truncated.len() <= 512);
+        assert!(truncated.is_char_boundary(truncated.len()));
+    }
+
+    #[test]
+    fn capture_cookie_rejects_control_chars_and_oversized_headers() {
+        assert_eq!(
+            sanitize_capture_cookie("  a=1; b=2  "),
+            Ok("a=1; b=2".to_string())
+        );
+        assert!(sanitize_capture_cookie("a=1\r\nX-Evil: 1").is_err());
+        assert!(sanitize_capture_cookie("a=1\nb=2").is_err());
+        assert!(sanitize_capture_cookie("a=1\0b=2").is_err());
+        assert!(sanitize_capture_cookie(&"x".repeat(8193)).is_err());
+    }
+
+    #[test]
+    fn capture_filename_keeps_basename_and_drops_traversal() {
+        assert_eq!(
+            sanitize_capture_filename("C:\\Users\\me\\..\\report.pdf"),
+            "report.pdf"
+        );
+        assert_eq!(
+            sanitize_capture_filename("https://site.example/downloads\\movie.mp4"),
+            "movie.mp4"
+        );
+        assert_eq!(sanitize_capture_filename("../../"), "");
+        assert_eq!(sanitize_capture_filename("."), "");
+        assert_eq!(sanitize_capture_filename(".."), "");
+        assert_eq!(
+            sanitize_capture_filename("bad\u{0007}name.bin"),
+            "badname.bin"
+        );
+        let long = format!("{}.bin", "a".repeat(300));
+        assert_eq!(sanitize_capture_filename(&long).len(), 255);
+    }
+
+    #[test]
+    fn capture_min_size_defaults_and_clamps() {
+        assert_eq!(clamp_capture_min_size(None), 0);
+        assert_eq!(clamp_capture_min_size(Some(1024)), 1024);
+        assert_eq!(
+            clamp_capture_min_size(Some(100 * 1024 * 1024 * 1024 + 1)),
+            100 * 1024 * 1024 * 1024
+        );
+    }
+
+    #[test]
+    fn capture_outcome_payload_contains_only_safe_fields() {
+        let payload = capture_outcome_json(&commands::CaptureOutcome {
+            captured: true,
+            reason: None,
+            job_id: Some(7),
+            duplicate: false,
+            file_name: Some("movie.mp4".to_string()),
+            size_bytes: Some(4096),
+            message: None,
+        });
+        assert_eq!(payload["captured"], json!(true));
+        assert_eq!(payload["jobId"], json!(7));
+        assert_eq!(payload["fileName"], json!("movie.mp4"));
+        assert_eq!(payload["sizeBytes"], json!(4096));
+        assert!(payload.get("cookie").is_none());
+        assert!(payload.get("referrer").is_none());
+        assert!(payload.get("userAgent").is_none());
+
+        let rejected = capture_outcome_json(&commands::CaptureOutcome {
+            captured: false,
+            reason: Some("auth"),
+            job_id: None,
+            duplicate: false,
+            file_name: None,
+            size_bytes: None,
+            message: Some("HTTP status 403".to_string()),
+        });
+        assert_eq!(rejected["reason"], json!("auth"));
+        assert_eq!(rejected["message"], json!("HTTP status 403"));
+        assert!(rejected.get("jobId").is_none());
     }
 }

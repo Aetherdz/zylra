@@ -145,6 +145,7 @@ export interface Settings {
   embedMetadata: boolean;
   embedThumbnail: boolean;
   pasteStartsDownload: boolean;
+  cookiesFromBrowser: string;
 }
 
 export interface DownloadOptions {
@@ -214,6 +215,7 @@ export interface DownloadItem {
   notBefore: number;
   scheduled: boolean;
   errorCode: string;
+  mirrors: string[];
 }
 
 export interface AddResult {
@@ -240,10 +242,22 @@ export interface HistoryItem {
   filePath: string;
   completedAt: number;
   /**
-   * Remote metadata URL, local thumbnail file path served through Tauri's
-   * asset protocol, or a legacy data URL.
+   * Local thumbnail file path, legacy data URL, or a remote metadata URL
+   * awaiting conversion. Remote URLs are never loaded directly by the UI;
+   * only local files and in-app demo URLs are rendered.
    */
   thumbnailUrl: string;
+}
+
+/** Keyset cursor for history pagination: the last row of the previous page. */
+export interface HistoryCursor {
+  completedAt: number;
+  id: number;
+}
+
+export interface HistoryPage {
+  items: HistoryItem[];
+  nextCursor: HistoryCursor | null;
 }
 
 export interface ToolInfo {
@@ -311,6 +325,7 @@ export interface ExtensionStatus {
   socket: string;
   appDataDir: string;
   extensionId: string;
+  edgeExtensionId: string;
   geckoId: string;
   hostInstalled: boolean;
   hostSource: string | null;
@@ -449,17 +464,16 @@ export interface SegmentRecord {
   downloaded: number;
 }
 
-export interface SegmentTelemetry extends SegmentRecord {
-  active: boolean;
-}
-
 export interface DownloadTelemetry {
   id: number;
   downloadedBytes: number;
   totalBytes: number;
+  percent: number;
   speedBps: number;
+  eta: string;
   connectionsActive: number;
-  segments: SegmentTelemetry[];
+  fragmentIndex: number | null;
+  fragmentCount: number | null;
 }
 
 export interface TelemetryItem {

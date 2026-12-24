@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 use crate::models::{ArchiveJob, ArchiveOptions, ArchiveProgress, QueueRow};
 use crate::validate;
@@ -75,7 +75,10 @@ pub fn start_scheduler(app: AppHandle, state: AppState) {
                 let worker_app = app.clone();
                 let worker_state = state.clone();
                 let outcome = tauri::async_runtime::spawn_blocking(move || {
-                    run_job(&worker_app, &worker_state, job_id)
+                    let outcome = run_job(&worker_app, &worker_state, job_id);
+                    // 7z/zip buffers are the largest allocations in the app.
+                    crate::memory::trim_allocator();
+                    outcome
                 })
                 .await;
                 if let Ok(Err(error)) = outcome {
@@ -84,7 +87,8 @@ pub fn start_scheduler(app: AppHandle, state: AppState) {
                         .set_archive_job_state(job_id, "failed", "", &error, &[]);
                     if let Ok(Some(job)) = state.db.get_archive_job(job_id) {
                         mark_scope(&state, &job, "failed", "");
-                        let _ = app.emit(
+                        crate::emit::emit_main(
+                            &app,
                             "archive-progress",
                             ArchiveProgress {
                                 job_id,
@@ -96,11 +100,11 @@ pub fn start_scheduler(app: AppHandle, state: AppState) {
                                 failures: vec![error],
                             },
                         );
-                        let _ = app.emit("archive-changed", ());
+                        crate::emit::emit_main_empty(&app, "archive-changed");
                     }
                 }
                 state.archive_busy.store(false, Ordering::Relaxed);
-                let _ = app.emit("archive-changed", ());
+                crate::emit::emit_main_empty(&app, "archive-changed");
                 state.archive_notify.notify_one();
             });
         }
@@ -137,7 +141,7 @@ pub fn on_playlist_expanded(
     if rows.iter().any(|row| row.status == "expanding") || inserted == 0 {
         return Ok(());
     }
-    let _ = app.emit("archive-changed", ());
+    crate::emit::emit_main_empty(&app, "archive-changed");
     Ok(())
 }
 
@@ -194,7 +198,7 @@ fn try_enqueue(app: &AppHandle, state: &AppState, queue_id: i64) -> Result<(), S
             state.db.set_archive_state(member.id, "queued")?;
         }
     }
-    let _ = app.emit("archive-changed", ());
+    crate::emit::emit_main_empty(&app, "archive-changed");
     wake(state);
     Ok(())
 }
@@ -467,7 +471,8 @@ impl Sink {
         } else {
             (done as f64 / self.total as f64 * 100.0).clamp(0.0, 100.0)
         };
-        let _ = app.emit(
+        crate::emit::emit_main(
+            &app,
             "archive-progress",
             ArchiveProgress {
                 job_id: self.job_id,
@@ -529,6 +534,18 @@ impl Level {
             Level::Fast => 1,
             Level::Normal => 6,
             Level::Maximum => 9,
+        }
+    }
+
+    /// LZMA2 dictionary size for 7z archives. The encoder allocates memory in
+    /// proportion to this value, so the smallest level gets the 4 KiB minimum
+    /// and higher levels trade memory for longer match distances.
+    fn lzma2_dict(self) -> u32 {
+        match self {
+            Level::Store => 1 << 12,
+            Level::Fast => 1 << 20,
+            Level::Normal => 8 << 20,
+            Level::Maximum => 32 << 20,
         }
     }
 }
@@ -599,7 +616,8 @@ pub fn run_job(app: &AppHandle, state: &AppState, job_id: i64) -> Result<(), Str
             let first_path = outcome.path.lines().next().unwrap_or_default();
             let archive_path = first_path.to_string();
             mark_scope(state, &job, "done", &archive_path);
-            let _ = app.emit(
+            crate::emit::emit_main(
+                &app,
                 "archive-progress",
                 ArchiveProgress {
                     job_id,
@@ -611,7 +629,8 @@ pub fn run_job(app: &AppHandle, state: &AppState, job_id: i64) -> Result<(), Str
                     failures: outcome.failures.clone(),
                 },
             );
-            let _ = app.emit(
+            crate::emit::emit_main(
+                &app,
                 "archive-completed",
                 serde_json::json!({
                     "jobId": job_id,
@@ -620,7 +639,7 @@ pub fn run_job(app: &AppHandle, state: &AppState, job_id: i64) -> Result<(), Str
                     "failures": outcome.failures,
                 }),
             );
-            let _ = app.emit("archive-changed", ());
+            crate::emit::emit_main_empty(&app, "archive-changed");
             Ok(())
         }
         Err(Failure::Canceled) => {
@@ -628,8 +647,9 @@ pub fn run_job(app: &AppHandle, state: &AppState, job_id: i64) -> Result<(), Str
                 .db
                 .set_archive_job_state(job_id, "canceled", "", "canceled", &[])?;
             mark_scope(state, &job, "", "");
-            let _ = app.emit("archive-changed", ());
-            let _ = app.emit(
+            crate::emit::emit_main_empty(&app, "archive-changed");
+            crate::emit::emit_main(
+                &app,
                 "archive-progress",
                 ArchiveProgress {
                     job_id,
@@ -761,7 +781,8 @@ fn run_job_inner(
             .db
             .set_archive_job_state(job.id, "verifying", "", "", &[])?;
         mark_scope(state, job, "verifying", "");
-        let _ = app.emit(
+        crate::emit::emit_main(
+            &app,
             "archive-progress",
             ArchiveProgress {
                 job_id: job.id,
@@ -1049,20 +1070,24 @@ fn write_sevenz(
     sink: &Arc<Sink>,
     cancel: &Arc<AtomicBool>,
 ) -> Result<(), Failure> {
-    use sevenz_rust::{Password, SevenZArchiveEntry, SevenZMethod, SevenZWriter};
+    use sevenz_rust::{
+        Password, SevenZArchiveEntry, SevenZMethod, SevenZMethodConfiguration, SevenZWriter,
+    };
 
     let file = File::create(path).map_err(|error| format!("cannot create archive: {error}"))?;
     let mut writer =
         SevenZWriter::new(file).map_err(|error| format!("cannot start 7z archive: {error}"))?;
-    // 7z only ships an LZMA2 encoder upstream, so the level toggle maps to
-    // LZMA2 for this format; zip and tar.gz honour Store exactly.
-    let _ = level;
+    // 7z only ships an LZMA2 encoder upstream and cannot write uncompressed
+    // entries, so every level uses LZMA2 with a dictionary sized by the level:
+    // smaller dictionaries cut encoder memory while maximum keeps long matches.
+    let lzma2 = SevenZMethodConfiguration::new(SevenZMethod::LZMA2)
+        .with_options(sevenz_rust::MethodOptions::from(level.lzma2_dict()));
+    let mut methods = Vec::with_capacity(2);
     if !password.is_empty() {
-        writer.set_content_methods(vec![
-            sevenz_rust::AesEncoderOptions::new(Password::from(password)).into(),
-            SevenZMethod::LZMA2.into(),
-        ]);
+        methods.push(sevenz_rust::AesEncoderOptions::new(Password::from(password)).into());
     }
+    methods.push(lzma2);
+    writer.set_content_methods(methods);
     writer.set_encrypt_header(!password.is_empty());
     let mut names = EntryName::new();
 
@@ -1672,6 +1697,37 @@ mod tests {
         .unwrap();
         verify_archive(&target, "sevenz", "pa55", &cancel).unwrap();
         assert!(verify_archive(&target, "sevenz", "", &cancel).is_err());
+    }
+
+    #[test]
+    fn sevenz_dictionary_size_follows_level() {
+        assert_eq!(Level::Store.lzma2_dict(), 4 * 1024);
+        assert_eq!(Level::Fast.lzma2_dict(), 1024 * 1024);
+        assert_eq!(Level::Normal.lzma2_dict(), 8 * 1024 * 1024);
+        assert_eq!(Level::Maximum.lzma2_dict(), 32 * 1024 * 1024);
+    }
+
+    #[test]
+    fn sevenz_roundtrip_at_every_level() {
+        for (index, level) in [Level::Store, Level::Fast, Level::Normal, Level::Maximum]
+            .into_iter()
+            .enumerate()
+        {
+            let dir = TempDir::new(&format!("sevenz-level-{index}"));
+            let sources = sample_sources(&dir.0);
+            let target = dir.0.join("bundle.7z");
+            let cancel = Arc::new(AtomicBool::new(false));
+            write_sevenz(
+                &target,
+                &sources,
+                level,
+                "",
+                &Sink::with_app(None, 20 + index as i64, 1),
+                &cancel,
+            )
+            .unwrap();
+            verify_archive(&target, "sevenz", "", &cancel).unwrap();
+        }
     }
 
     #[test]

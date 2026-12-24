@@ -10,6 +10,10 @@ export interface Settings {
   defaultPlaylist: PlaylistChoice;
   notifyOnComplete: boolean;
   language: 'auto' | ExtensionLanguage;
+  captureEnabled: boolean;
+  capturePaused: boolean;
+  captureMinSizeMb: number;
+  captureExclusions: string[];
 }
 
 export const DEFAULTS: Settings = {
@@ -17,6 +21,10 @@ export const DEFAULTS: Settings = {
   defaultPlaylist: 'item',
   notifyOnComplete: true,
   language: 'auto',
+  captureEnabled: false,
+  capturePaused: false,
+  captureMinSizeMb: 1,
+  captureExclusions: [],
 };
 
 export const PRESET_OPTIONS: { value: Preset; labelKey: string }[] = [
@@ -37,7 +45,25 @@ export async function getSettings(): Promise<Settings> {
   try {
     const stored = await browser.storage.local.get(KEY);
     const value = stored?.[KEY] as Partial<Settings> | undefined;
-    return { ...DEFAULTS, ...(value ?? {}) };
+    const merged = { ...DEFAULTS, ...(value ?? {}) };
+    return {
+      ...merged,
+      captureEnabled:
+        typeof value?.captureEnabled === 'boolean' ? value.captureEnabled : DEFAULTS.captureEnabled,
+      capturePaused:
+        typeof value?.capturePaused === 'boolean' ? value.capturePaused : DEFAULTS.capturePaused,
+      captureMinSizeMb:
+        typeof value?.captureMinSizeMb === 'number' &&
+        Number.isFinite(value.captureMinSizeMb) &&
+        value.captureMinSizeMb >= 0
+          ? value.captureMinSizeMb
+          : DEFAULTS.captureMinSizeMb,
+      captureExclusions:
+        Array.isArray(value?.captureExclusions) &&
+        value.captureExclusions.every((entry) => typeof entry === 'string')
+          ? [...value.captureExclusions]
+          : [...DEFAULTS.captureExclusions],
+    };
   } catch {
     return { ...DEFAULTS };
   }

@@ -53,6 +53,31 @@
         </section>
 
         <section class="panel">
+          <h2 id="capture-title"></h2>
+          <label class="check">
+            <input id="capture-enabled" type="checkbox" />
+            <span id="label-capture-enabled"></span>
+          </label>
+          <p id="capture-enabled-hint" class="help"></p>
+          <label class="check">
+            <input id="capture-paused" type="checkbox" />
+            <span id="label-capture-paused"></span>
+          </label>
+          <p id="capture-paused-hint" class="help"></p>
+          <div class="field">
+            <label for="capture-min-size" id="label-capture-min-size"></label>
+            <input id="capture-min-size" type="number" min="0" step="0.1" inputmode="decimal" />
+            <p id="capture-min-size-hint" class="help"></p>
+          </div>
+          <div class="field">
+            <label for="capture-exclusions" id="label-capture-exclusions"></label>
+            <textarea id="capture-exclusions" rows="4" spellcheck="false"></textarea>
+            <p id="capture-exclusions-hint" class="help"></p>
+          </div>
+          <p id="capture-status" class="help error-text" role="status"></p>
+        </section>
+
+        <section class="panel">
           <h2 id="diag-title"></h2>
           <dl class="diag">
             <dt id="diag-host-label"></dt><dd id="diag-host">—</dd>

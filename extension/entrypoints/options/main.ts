@@ -7,6 +7,7 @@ import {
   type ExtensionLanguage,
   type Preset,
 } from '../../lib/settings';
+import { normalizeExclusions, normalizeMinSizeMb } from '../../lib/capture';
 import type { BackgroundResponse, StatusPayload } from '../../lib/messages';
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -19,6 +20,11 @@ const presetSelect = byId<HTMLSelectElement>('default-preset');
 const playlistSelect = byId<HTMLSelectElement>('default-playlist');
 const notify = byId<HTMLInputElement>('notify');
 const language = byId<HTMLSelectElement>('language');
+const captureEnabled = byId<HTMLInputElement>('capture-enabled');
+const capturePaused = byId<HTMLInputElement>('capture-paused');
+const captureMinSize = byId<HTMLInputElement>('capture-min-size');
+const captureExclusions = byId<HTMLTextAreaElement>('capture-exclusions');
+const captureStatus = byId<HTMLElement>('capture-status');
 const saved = byId<HTMLElement>('saved');
 
 async function bg<T>(method: string, params?: Record<string, unknown>): Promise<T> {
@@ -46,6 +52,16 @@ function applyText() {
   byId('diag-app-label').textContent = t('appVersion');
   byId('diag-protocol-label').textContent = t('protocol');
   byId('diag-error-label').textContent = t('lastError');
+  byId('capture-title').textContent = t('captureSection');
+  byId('label-capture-enabled').textContent = t('captureEnabled');
+  byId('capture-enabled-hint').textContent = t('captureEnabledHint');
+  byId('label-capture-paused').textContent = t('capturePaused');
+  byId('capture-paused-hint').textContent = t('capturePausedHint');
+  byId('label-capture-min-size').textContent = t('captureMinSize');
+  byId('capture-min-size-hint').textContent = t('captureMinSizeHint');
+  byId('label-capture-exclusions').textContent = t('captureExclusions');
+  byId('capture-exclusions-hint').textContent = t('captureExclusionsHint');
+  captureExclusions.placeholder = t('captureExclusionsPlaceholder');
   byId('save').textContent = t('save');
   byId('open-app').textContent = t('openApp');
   byId('refresh').textContent = t('retry');
@@ -66,6 +82,26 @@ function fillPresets() {
   }
 }
 
+function syncCapturePausedState() {
+  capturePaused.disabled = !captureEnabled.checked;
+}
+
+async function checkCapturePermissions() {
+  if (!captureEnabled.checked) {
+    captureStatus.textContent = '';
+    return;
+  }
+  try {
+    const granted = await browser.permissions.contains({
+      permissions: ['downloads', 'cookies'],
+      origins: ['http://*/*', 'https://*/*'],
+    });
+    captureStatus.textContent = granted ? '' : t('capturePermissionMissing');
+  } catch {
+    // Best effort: permission status is optional.
+  }
+}
+
 async function load() {
   const settings = await getSettings();
   await initI18n();
@@ -76,6 +112,12 @@ async function load() {
   playlistSelect.value = settings.defaultPlaylist;
   notify.checked = settings.notifyOnComplete;
   language.value = settings.language;
+  captureEnabled.checked = settings.captureEnabled;
+  capturePaused.checked = settings.capturePaused;
+  captureMinSize.value = String(settings.captureMinSizeMb);
+  captureExclusions.value = settings.captureExclusions.join('\n');
+  syncCapturePausedState();
+  await checkCapturePermissions();
   try {
     const cached = await bg<StatusPayload>('cachedStatus');
     if (cached) applyStatus(cached);
@@ -160,13 +202,43 @@ presetSelect.addEventListener('change', () => void save());
 playlistSelect.addEventListener('change', () => void save());
 notify.addEventListener('change', () => void save());
 language.addEventListener('change', () => void save());
+captureEnabled.addEventListener('change', syncCapturePausedState);
 
 async function save() {
+  // Call permissions.request synchronously at the start of the async handler so
+  // the browser still considers this a user gesture.
+  let enabled = captureEnabled.checked;
+  if (enabled) {
+    let granted = false;
+    try {
+      granted = await browser.permissions.request({
+        permissions: ['downloads', 'cookies'],
+        origins: ['http://*/*', 'https://*/*'],
+      });
+    } catch {
+      granted = false;
+    }
+    if (!granted) {
+      enabled = false;
+      captureEnabled.checked = false;
+      captureStatus.textContent = t('capturePermissionDenied');
+    } else {
+      captureStatus.textContent = '';
+    }
+  } else {
+    captureStatus.textContent = '';
+  }
   const next = await saveSettings({
     defaultPreset: presetSelect.value as Preset,
     defaultPlaylist: playlistSelect.value === 'all' ? 'all' : 'item',
     notifyOnComplete: notify.checked,
     language: language.value as 'auto' | ExtensionLanguage,
+    captureEnabled: enabled,
+    capturePaused: capturePaused.checked,
+    captureMinSizeMb: normalizeMinSizeMb(
+      captureMinSize.value.trim() === '' ? undefined : Number(captureMinSize.value),
+    ),
+    captureExclusions: normalizeExclusions(captureExclusions.value.split(/\r?\n/)),
   });
   await initI18n();
   applyDirection();
@@ -176,6 +248,11 @@ async function save() {
   presetSelect.value = next.defaultPreset;
   playlistSelect.value = next.defaultPlaylist;
   language.value = next.language;
+  captureEnabled.checked = next.captureEnabled;
+  capturePaused.checked = next.capturePaused;
+  captureMinSize.value = String(next.captureMinSizeMb);
+  captureExclusions.value = next.captureExclusions.join('\n');
+  syncCapturePausedState();
   if (lastStatus) applyStatus(lastStatus);
   saved.textContent = t('saved');
   saved.classList.add('show');

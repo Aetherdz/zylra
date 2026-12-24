@@ -76,6 +76,7 @@ export const fr: Record<TranslationKey, string> = {
   addSummaryDuplicates: "Doublons : {count}",
   addSummaryInvalid: "Invalides : {count}",
   playlistAllDuplicates: "Les {count} éléments de la playlist sont déjà dans votre file d’attente ou votre historique.",
+  resumeUnverifiedNotice: "Le serveur n’a envoyé aucun validateur de fichier : la reprise n’a pas pu être vérifiée avant de continuer.",
   resultAdded: "Ajouté",
   resultDuplicate: "Doublon",
   resultInvalid: "Invalide",
@@ -91,6 +92,15 @@ export const fr: Record<TranslationKey, string> = {
   resume: "Reprendre",
   retry: "Réessayer",
   restartFromZero: "Relancer de zéro",
+  editLinks: "Lien et miroirs",
+  editLinksTitle: "Lien de téléchargement et miroirs",
+  primaryLinkLabel: "Lien principal",
+  mirrorLinksLabel: "Liens miroirs",
+  mirrorLinksHint:
+    "Une URL par ligne, jusqu’à 8. Changer le lien principal conserve la progression uniquement si le nouveau lien sert le même fichier.",
+  mirrorsCount: "{count} miroirs",
+  linksSaved: "Liens enregistrés.",
+  saving: "Enregistrement…",
   remove: "Retirer",
   statusQueued: "En attente",
   statusDownloading: "Téléchargement",
@@ -354,6 +364,7 @@ export const fr: Record<TranslationKey, string> = {
   extensionHostMissing: "Non installé",
   extensionSocket: "Canal privé",
   extensionIdLabel: "ID de l’extension",
+  extensionEdgeIdLabel: "ID Edge Add-ons",
   extensionPrivacy:
     "L’extension ne récupère rien sur Internet. Le canal est local à cet ordinateur et protégé par un jeton propre à chaque utilisateur.",
   extensionClients: "{count} fenêtres de navigateur sont connectées en ce moment.",
@@ -609,6 +620,19 @@ export const fr: Record<TranslationKey, string> = {
   embedThumbnailLabel: "Intégrer la pochette",
   embedThumbnailHint:
     "Ajoute la miniature de la page comme pochette. Pris en charge sur MP4, MKV, MP3 et M4A ; ignoré sur WebM.",
+  "settings.cookiesFromBrowser": "Cookies du navigateur pour les liens collés",
+  "settings.cookiesFromBrowserHint":
+    "Permet à yt-dlp d’utiliser les cookies de connexion du navigateur choisi pour les liens que vous collez vous-même. La capture depuis l’extension transmet ses propres cookies. Fermez le navigateur s’il verrouille sa base de cookies et n’activez jamais cette option sur un ordinateur partagé.",
+  "settings.cookiesFromBrowser.off": "Aucun",
+  "settings.cookiesFromBrowser.chrome": "Chrome",
+  "settings.cookiesFromBrowser.edge": "Microsoft Edge",
+  "settings.cookiesFromBrowser.chromium": "Chromium",
+  "settings.cookiesFromBrowser.firefox": "Firefox",
+  "settings.cookiesFromBrowser.brave": "Brave",
+  "settings.cookiesFromBrowser.opera": "Opera",
+  "settings.cookiesFromBrowser.vivaldi": "Vivaldi",
+  "settings.cookiesFromBrowser.whale": "Whale",
+  "settings.cookiesFromBrowser.safari": "Safari",
   "error.backend.unavailable":
     "Le service Zylra n’est pas disponible. Ouvrez l’application de bureau et réessayez.",
   "error.tool.ytdlp_missing": "yt-dlp est manquant. Installez-le depuis Paramètres → Outils multimédias.",
@@ -623,6 +647,14 @@ export const fr: Record<TranslationKey, string> = {
     "Ce site n’a pas fourni de vidéo téléchargeable. Vérifiez le lien ou essayez une autre page.",
   "error.network.failed": "La connexion a échoué. Vérifiez votre réseau ou votre proxy, puis réessayez.",
   "error.download.failed": "Le téléchargement a échoué. Réessayez.",
+  "error.download.link_expired":
+    "Le lien a expiré ou n’est plus disponible. Mettez-le à jour ou ajoutez un miroir, puis réessayez.",
+  "error.download.html_page":
+    "La page a renvoyé une page de connexion ou HTML au lieu d’un fichier. Connectez-vous au site dans votre navigateur, puis relancez la capture.",
+  "error.download.link_mismatch":
+    "Le nouveau lien sert un contenu différent. La progression existante a été conservée.",
+  "error.download.link_not_replaceable":
+    "Seuls les téléchargements en attente, en pause, annulés ou échoués peuvent changer de lien.",
   "error.url.too_many": "Trop de liens dans un lot. Ajoutez-en jusqu’à 200 à la fois.",
   "error.queue.duplicate": "Ce lien est déjà dans la file d’attente.",
   "error.download.not_pausable": "Seuls les téléchargements en attente ou actifs peuvent être mis en pause.",

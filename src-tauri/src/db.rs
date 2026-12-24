@@ -6,10 +6,20 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
 use crate::models::{
-    DownloadItem, HistoryItem, NewQueueItem, QueueRow, SegmentRecord, Settings, Telemetry,
-    TelemetryItem,
+    DownloadItem, HistoryCursor, HistoryItem, HistoryPage, NewQueueItem, QueueRow, SegmentRecord,
+    Settings, Telemetry, TelemetryItem,
 };
-use crate::ytdlp::ProgressUpdate;
+
+/// Segment checkpoints use an upsert instead of delete-and-reinsert so quiet
+/// intervals never churn the table or lose the row identity.
+const UPSERT_SEGMENT_SQL: &str = "INSERT INTO download_segments
+        (queue_id, segment_index, start_byte, end_byte, downloaded, updated_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+     ON CONFLICT(queue_id, segment_index) DO UPDATE SET
+        start_byte = excluded.start_byte,
+        end_byte = excluded.end_byte,
+        downloaded = excluded.downloaded,
+        updated_at = excluded.updated_at";
 
 pub struct Db {
     conn: Mutex<Connection>,
@@ -219,6 +229,16 @@ const QUEUE_COLUMNS_V9: &[(&str, &str)] = &[
     ("embed_thumbnail", "INTEGER NOT NULL DEFAULT 0"),
 ];
 
+/// Keeps the HTTP validator the server sent for a resumable transfer. ETag
+/// alone is not enough: many hosts only send Last-Modified, and comparing both
+/// is what stops a changed file from being stitched onto stale partial bytes.
+const QUEUE_COLUMNS_V11: &[(&str, &str)] = &[("last_modified", "TEXT NOT NULL DEFAULT ''")];
+
+const QUEUE_COLUMNS_V13: &[(&str, &str)] = &[("mirrors", "TEXT NOT NULL DEFAULT '[]'")];
+
+const SETTINGS_COLUMNS_V14: &[(&str, &str)] =
+    &[("cookies_from_browser", "TEXT NOT NULL DEFAULT ''")];
+
 const SCHEMA_V4_ARCHIVES: &str = "CREATE TABLE IF NOT EXISTS archive_jobs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         batch_id TEXT NOT NULL,
@@ -417,6 +437,43 @@ fn migrate(conn: &Connection) -> Result<(), String> {
             .map_err(|error| format!("cannot record database schema version: {error}"))?;
     }
 
+    if current < 11 {
+        for (column, declaration) in QUEUE_COLUMNS_V11 {
+            ensure_column(conn, "queue", column, declaration)?;
+        }
+        conn.pragma_update(None, "user_version", 11_i64)
+            .map_err(|error| format!("cannot record database schema version: {error}"))?;
+    }
+
+    if current < 12 {
+        // Keyset pagination walks (completed_at DESC, id DESC); the single
+        // column index cannot resolve the id tie-breaker.
+        conn.execute_batch(
+            "DROP INDEX IF EXISTS history_completed_idx;
+             CREATE INDEX IF NOT EXISTS history_completed_id_idx
+                 ON history(completed_at DESC, id DESC);",
+        )
+        .map_err(|error| format!("cannot create history pagination index: {error}"))?;
+        conn.pragma_update(None, "user_version", 12_i64)
+            .map_err(|error| format!("cannot record database schema version: {error}"))?;
+    }
+
+    if current < 13 {
+        for (column, declaration) in QUEUE_COLUMNS_V13 {
+            ensure_column(conn, "queue", column, declaration)?;
+        }
+        conn.pragma_update(None, "user_version", 13_i64)
+            .map_err(|error| format!("cannot record database schema version: {error}"))?;
+    }
+
+    if current < 14 {
+        for (column, declaration) in SETTINGS_COLUMNS_V14 {
+            ensure_column(conn, "settings", column, declaration)?;
+        }
+        conn.pragma_update(None, "user_version", 14_i64)
+            .map_err(|error| format!("cannot record database schema version: {error}"))?;
+    }
+
     Ok(())
 }
 
@@ -454,6 +511,48 @@ fn save_thumbnail(thumbnails_dir: &Path, file_name: &str, thumbnail_url: &str) -
     let bytes = decode_embedded_thumbnail(thumbnail_url)?;
     let path = write_thumbnail_file(thumbnails_dir, file_name, &bytes)?;
     Some(path.to_string_lossy().into_owned())
+}
+
+/// Path of a stored preview file inside `<data dir>/thumbnails/`. Anything
+/// else (remote URLs, data URLs, user files) is never deleted by cleanup.
+fn thumbnail_file_in_data_dir(data_dir: &Path, thumbnail_url: &str) -> Option<PathBuf> {
+    let trimmed = thumbnail_url.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(trimmed);
+    let thumbnails_dir = data_dir.join("thumbnails");
+    if path.parent() != Some(thumbnails_dir.as_path()) {
+        return None;
+    }
+    let name = path.file_name()?.to_str()?;
+    let stem = name.strip_prefix('q').or_else(|| name.strip_prefix('h'))?;
+    let digits = stem.strip_suffix(".jpg")?;
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    Some(path)
+}
+
+/// Removes a preview file once no queue row or history row points at it.
+fn cleanup_thumbnail_file(conn: &Connection, data_dir: Option<&Path>, thumbnail_url: &str) {
+    let Some(data_dir) = data_dir else {
+        return;
+    };
+    let Some(path) = thumbnail_file_in_data_dir(data_dir, thumbnail_url) else {
+        return;
+    };
+    let still_used: i64 = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM queue WHERE thumbnail_url = ?1)
+                 OR EXISTS(SELECT 1 FROM history WHERE thumbnail_url = ?1)",
+            params![thumbnail_url],
+            |row| row.get(0),
+        )
+        .unwrap_or(1);
+    if still_used == 0 {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 /// Moves legacy base64 thumbnails out of SQLite. Older builds stored frame
@@ -544,7 +643,7 @@ const SETTINGS_SELECT: &str =
             archive_delete_originals, archive_name_template, archive_split_size,
             archive_verify, site_profiles, run_in_background, density,
             video_codec, video_container, template_style, embed_metadata,
-            embed_thumbnail, paste_starts_download
+            embed_thumbnail, paste_starts_download, cookies_from_browser
      FROM settings WHERE id = 1";
 
 const SETTINGS_WRITE: &str = "INSERT OR REPLACE INTO settings
@@ -557,10 +656,10 @@ const SETTINGS_WRITE: &str = "INSERT OR REPLACE INTO settings
       archive_delete_originals, archive_name_template, archive_split_size,
       archive_verify, site_profiles, run_in_background, density,
       video_codec, video_container, template_style, embed_metadata,
-      embed_thumbnail, paste_starts_download)
+      embed_thumbnail, paste_starts_download, cookies_from_browser)
      VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
              ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27,
-             ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38)";
+             ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39)";
 
 fn read_settings(row: &Row<'_>) -> rusqlite::Result<Settings> {
     Ok(Settings {
@@ -602,10 +701,11 @@ fn read_settings(row: &Row<'_>) -> rusqlite::Result<Settings> {
         embed_metadata: row.get(35)?,
         embed_thumbnail: row.get(36)?,
         paste_starts_download: row.get(37)?,
+        cookies_from_browser: row.get(38)?,
     })
 }
 
-fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSql; 38] {
+fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSql; 39] {
     [
         &settings.download_dir,
         &settings.language,
@@ -645,7 +745,37 @@ fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSql; 38] {
         &settings.embed_metadata,
         &settings.embed_thumbnail,
         &settings.paste_starts_download,
+        &settings.cookies_from_browser,
     ]
+}
+
+/// Metadata written back after a probe: the validator pair, final source URL
+/// and the transfer shape the engine should reuse on resume.
+pub struct EngineInfo<'a> {
+    pub engine: &'a str,
+    pub etag: &'a str,
+    pub last_modified: &'a str,
+    pub source_url: &'a str,
+    pub total_bytes: u64,
+    pub connections: u32,
+}
+
+/// One row of the batched progress flush. `final_write` relaxes the status
+/// guard so a pause that already updated the row still persists its last
+/// pending progress.
+pub struct ProgressWrite {
+    pub id: i64,
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub percent: f64,
+    pub speed_bps: u64,
+    pub speed_label: String,
+    pub eta: String,
+    pub fragment_index: Option<u32>,
+    pub fragment_count: Option<u32>,
+    pub connections: Option<u32>,
+    pub segments: Option<Vec<SegmentRecord>>,
+    pub final_write: bool,
 }
 
 impl Db {
@@ -669,7 +799,8 @@ impl Db {
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
              PRAGMA foreign_keys = ON;
-             PRAGMA busy_timeout = 5000;",
+             PRAGMA busy_timeout = 5000;
+             PRAGMA synchronous = NORMAL;",
         )
         .map_err(|error| format!("cannot configure database: {error}"))?;
         Ok(Self {
@@ -828,7 +959,7 @@ impl Db {
                         allow_playlist, download_subtitles, subtitle_langs,
                         video_format_id, audio_format_id,
                         batch_id, group_id, playlist_title, archive_state, archive_path,
-                        not_before
+                        not_before, mirrors
                  FROM queue ORDER BY id DESC",
             )
             .map_err(|error| format!("cannot prepare queue query: {error}"))?;
@@ -853,7 +984,8 @@ impl Db {
                     category, etag, source_url, video_format_id, audio_format_id,
                     batch_id, group_id, playlist_title, archive_json, archive_state,
                     archive_path, not_before, download_mode, video_codec,
-                    video_container, embed_metadata, embed_thumbnail
+                    video_container, embed_metadata, embed_thumbnail, last_modified,
+                    mirrors
              FROM queue WHERE id = ?1",
             params![id],
             map_queue_row,
@@ -940,7 +1072,8 @@ impl Db {
                     category, etag, source_url, video_format_id, audio_format_id,
                     batch_id, group_id, playlist_title, archive_json, archive_state,
                     archive_path, not_before, download_mode, video_codec,
-                    video_container, embed_metadata, embed_thumbnail
+                    video_container, embed_metadata, embed_thumbnail, last_modified,
+                    mirrors
              FROM queue WHERE {column} = ?1 ORDER BY id ASC"
         );
         let mut statement = conn
@@ -1426,32 +1559,94 @@ impl Db {
         Ok(())
     }
 
-    pub fn set_engine_info(
-        &self,
-        id: i64,
-        engine: &str,
-        etag: &str,
-        source_url: &str,
-        total_bytes: u64,
-        connections: u32,
-    ) -> Result<(), String> {
+    pub fn set_engine_info(&self, id: i64, info: &EngineInfo<'_>) -> Result<(), String> {
         let conn = self.lock()?;
         conn.execute(
-            "UPDATE queue SET engine = ?2, etag = ?3, source_url = ?4,
-                    total_bytes = ?5, connections = ?6, updated_at = ?7
+            "UPDATE queue SET engine = ?2, etag = ?3, last_modified = ?4, source_url = ?5,
+                    total_bytes = ?6, connections = ?7, updated_at = ?8
              WHERE id = ?1",
             params![
                 id,
-                engine,
-                etag,
-                source_url,
-                total_bytes,
-                connections,
+                info.engine,
+                info.etag,
+                info.last_modified,
+                info.source_url,
+                info.total_bytes,
+                info.connections,
                 now_secs()
             ],
         )
         .map_err(|error| format!("cannot record engine metadata: {error}"))?;
         Ok(())
+    }
+
+    /// Replaces the stored mirror list (JSON array) for a queue row.
+    pub fn set_queue_mirrors(&self, id: i64, mirrors_json: &str) -> Result<(), String> {
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE queue SET mirrors = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, mirrors_json, now_secs()],
+        )
+        .map_err(|error| format!("cannot store download mirrors: {error}"))?;
+        Ok(())
+    }
+
+    /// Points a queued, paused, canceled or failed row at a replacement URL
+    /// without touching its checkpointed segments. The caller has already
+    /// verified that the new source matches the saved file metadata.
+    #[allow(clippy::too_many_arguments)]
+    pub fn replace_queue_link(
+        &self,
+        id: i64,
+        url: &str,
+        source_url: &str,
+        etag: &str,
+        last_modified: &str,
+        total_bytes: u64,
+        connections: u32,
+    ) -> Result<(), String> {
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE queue SET url = ?2, source_url = ?3, etag = ?4, last_modified = ?5,
+                    total_bytes = ?6, connections = ?7, error = '', speed = '', eta = '',
+                    speed_bps = 0, retry_count = 0,
+                    status = CASE WHEN status IN ('error', 'paused', 'canceled')
+                                  THEN 'queued' ELSE status END,
+                    updated_at = ?8
+             WHERE id = ?1
+               AND status IN ('error', 'paused', 'canceled', 'queued', 'scheduled')",
+            params![
+                id,
+                url,
+                source_url,
+                etag,
+                last_modified,
+                total_bytes,
+                connections,
+                now_secs()
+            ],
+        )
+        .map_err(|error| format!("cannot replace download link: {error}"))?;
+        Ok(())
+    }
+
+    /// Returns another queue row that already claimed this destination path.
+    /// Every status counts: a completed row still owns its history entry, and a
+    /// cancelled row may still have partial files next to the path.
+    pub fn path_in_use(&self, file_path: &str, exclude_id: i64) -> Result<Option<i64>, String> {
+        if file_path.trim().is_empty() {
+            return Ok(None);
+        }
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT id FROM queue
+             WHERE file_path = ?1 AND id <> ?2 AND file_path <> ''
+             ORDER BY id ASC LIMIT 1",
+            params![file_path, exclude_id],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()
+        .map_err(|error| format!("cannot check destination ownership: {error}"))
     }
 
     pub fn set_verified_sha256(&self, id: i64, digest: &str) -> Result<(), String> {
@@ -1464,101 +1659,72 @@ impl Db {
         Ok(())
     }
 
-    pub fn update_progress(&self, id: i64, progress: &ProgressUpdate) -> Result<(), String> {
-        let conn = self.lock()?;
-        conn.execute(
-            "UPDATE queue SET progress = ?2, speed = ?3, eta = ?4,
-                    fragment_index = ?5, fragment_count = ?6, speed_bps = ?7,
-                    downloaded_bytes = COALESCE(?9, downloaded_bytes),
-                    total_bytes = COALESCE(?10, total_bytes),
-                    updated_at = ?8
-             WHERE id = ?1 AND status = 'downloading'",
-            params![
-                id,
-                progress.percent,
-                progress.speed.clone().unwrap_or_default(),
-                progress.eta.clone().unwrap_or_default(),
-                progress.fragment_index,
-                progress.fragment_count,
-                progress.speed_bps,
-                now_secs(),
-                progress.downloaded_bytes.map(|value| value as i64),
-                progress.total_bytes.map(|value| value as i64),
-            ],
-        )
-        .map_err(|error| format!("cannot update progress: {error}"))?;
-        Ok(())
-    }
-
-    pub fn update_idm_progress(
-        &self,
-        id: i64,
-        downloaded: u64,
-        total: u64,
-        speed_bps: u64,
-        connections: u32,
-    ) -> Result<(), String> {
-        let percent = if total > 0 {
-            (downloaded as f64 / total as f64 * 100.0).clamp(0.0, 100.0)
-        } else {
-            0.0
-        };
-        let conn = self.lock()?;
-        conn.execute(
-            "UPDATE queue SET progress = ?2, downloaded_bytes = ?3, total_bytes = ?4,
-                    speed_bps = ?5, connections = ?6, speed = '', eta = '',
-                    updated_at = ?7
-             WHERE id = ?1 AND status = 'downloading'",
-            params![
-                id,
-                percent,
-                downloaded,
-                total,
-                speed_bps,
-                connections,
-                now_secs()
-            ],
-        )
-        .map_err(|error| format!("cannot update IDM progress: {error}"))?;
-        Ok(())
-    }
-
-    pub fn replace_segments(
-        &self,
-        queue_id: i64,
-        segments: &[SegmentRecord],
-    ) -> Result<(), String> {
+    /// Persists one batch of live download progress and its segment
+    /// checkpoints in a single transaction. Normal ticks run at most every two
+    /// seconds; pause/completion/failure call this once more with
+    /// `final_write` before changing the row status.
+    pub fn write_progress_batch(&self, updates: &[ProgressWrite]) -> Result<(), String> {
+        if updates.is_empty() {
+            return Ok(());
+        }
         let mut conn = self.lock()?;
         let transaction = conn
             .transaction()
-            .map_err(|error| format!("cannot start segment transaction: {error}"))?;
-        transaction
-            .execute(
-                "DELETE FROM download_segments WHERE queue_id = ?1",
-                params![queue_id],
-            )
-            .map_err(|error| format!("cannot reset segments: {error}"))?;
+            .map_err(|error| format!("cannot start progress transaction: {error}"))?;
         let now = now_secs();
-        for segment in segments {
+        for update in updates {
+            let sql = if update.final_write {
+                "UPDATE queue SET progress = ?2, downloaded_bytes = ?3,
+                        total_bytes = ?4, speed_bps = ?5, speed = ?6, eta = ?7,
+                        fragment_index = ?8, fragment_count = ?9,
+                        connections = COALESCE(?10, connections), updated_at = ?11
+                 WHERE id = ?1 AND status IN ('downloading', 'paused')"
+            } else {
+                "UPDATE queue SET progress = ?2, downloaded_bytes = ?3,
+                        total_bytes = ?4, speed_bps = ?5, speed = ?6, eta = ?7,
+                        fragment_index = ?8, fragment_count = ?9,
+                        connections = COALESCE(?10, connections), updated_at = ?11
+                 WHERE id = ?1 AND status = 'downloading'"
+            };
             transaction
                 .execute(
-                    "INSERT INTO download_segments
-                     (queue_id, segment_index, start_byte, end_byte, downloaded, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    sql,
                     params![
-                        queue_id,
-                        segment.index,
-                        segment.start,
-                        segment.end,
-                        segment.downloaded,
-                        now
+                        update.id,
+                        update.percent,
+                        update.downloaded_bytes,
+                        update.total_bytes,
+                        update.speed_bps,
+                        update.speed_label,
+                        update.eta,
+                        update.fragment_index,
+                        update.fragment_count,
+                        update.connections,
+                        now,
                     ],
                 )
-                .map_err(|error| format!("cannot store segment: {error}"))?;
+                .map_err(|error| format!("cannot write download progress: {error}"))?;
+            if let Some(segments) = update.segments.as_deref() {
+                for segment in segments {
+                    transaction
+                        .execute(
+                            UPSERT_SEGMENT_SQL,
+                            params![
+                                update.id,
+                                segment.index,
+                                segment.start,
+                                segment.end,
+                                segment.downloaded,
+                                now,
+                            ],
+                        )
+                        .map_err(|error| format!("cannot upsert segment: {error}"))?;
+                }
+            }
         }
         transaction
             .commit()
-            .map_err(|error| format!("cannot commit segments: {error}"))
+            .map_err(|error| format!("cannot commit progress batch: {error}"))
     }
 
     pub fn update_segments(&self, queue_id: i64, segments: &[SegmentRecord]) -> Result<(), String> {
@@ -1570,11 +1736,17 @@ impl Db {
         for segment in segments {
             transaction
                 .execute(
-                    "UPDATE download_segments SET downloaded = ?3, updated_at = ?4
-                     WHERE queue_id = ?1 AND segment_index = ?2",
-                    params![queue_id, segment.index, segment.downloaded, now],
+                    UPSERT_SEGMENT_SQL,
+                    params![
+                        queue_id,
+                        segment.index,
+                        segment.start,
+                        segment.end,
+                        segment.downloaded,
+                        now,
+                    ],
                 )
-                .map_err(|error| format!("cannot update segment: {error}"))?;
+                .map_err(|error| format!("cannot upsert segment: {error}"))?;
         }
         transaction
             .commit()
@@ -1615,29 +1787,80 @@ impl Db {
 
     pub fn delete_queue(&self, id: i64) -> Result<(), String> {
         let conn = self.lock()?;
+        let thumbnail: Option<String> = conn
+            .query_row(
+                "SELECT thumbnail_url FROM queue WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| format!("cannot read queue thumbnail: {error}"))?;
         conn.execute("DELETE FROM queue WHERE id = ?1", params![id])
             .map_err(|error| format!("cannot remove queue item: {error}"))?;
+        if let Some(thumbnail) = thumbnail {
+            cleanup_thumbnail_file(&conn, self.data_dir.as_deref(), &thumbnail);
+        }
         Ok(())
     }
 
     pub fn clear_finished(&self) -> Result<usize, String> {
         let conn = self.lock()?;
-        conn.execute(
-            "DELETE FROM queue WHERE status IN ('completed', 'canceled')
-             AND archive_state NOT IN ('queued', 'running', 'verifying')",
-            [],
-        )
-        .map_err(|error| format!("cannot clear finished items: {error}"))
+        let thumbnails: Vec<String> = {
+            let mut statement = conn
+                .prepare(
+                    "SELECT DISTINCT thumbnail_url FROM queue
+                     WHERE status IN ('completed', 'canceled')
+                       AND archive_state NOT IN ('queued', 'running', 'verifying')
+                       AND thumbnail_url <> ''",
+                )
+                .map_err(|error| format!("cannot prepare thumbnail cleanup: {error}"))?;
+            let rows = statement
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(|error| format!("cannot list finished thumbnails: {error}"))?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(|error| format!("cannot list finished thumbnails: {error}"))?
+        };
+        let affected = conn
+            .execute(
+                "DELETE FROM queue WHERE status IN ('completed', 'canceled')
+                 AND archive_state NOT IN ('queued', 'running', 'verifying')",
+                [],
+            )
+            .map_err(|error| format!("cannot clear finished items: {error}"))?;
+        for thumbnail in thumbnails {
+            cleanup_thumbnail_file(&conn, self.data_dir.as_deref(), &thumbnail);
+        }
+        Ok(affected)
     }
 
     pub fn clear_incomplete(&self) -> Result<usize, String> {
         let conn = self.lock()?;
-        conn.execute(
-            "DELETE FROM queue WHERE status IN ('queued', 'scheduled')
-             AND archive_state NOT IN ('queued', 'running', 'verifying')",
-            [],
-        )
-        .map_err(|error| format!("cannot clear queued items: {error}"))
+        let thumbnails: Vec<String> = {
+            let mut statement = conn
+                .prepare(
+                    "SELECT DISTINCT thumbnail_url FROM queue
+                     WHERE status IN ('queued', 'scheduled')
+                       AND archive_state NOT IN ('queued', 'running', 'verifying')
+                       AND thumbnail_url <> ''",
+                )
+                .map_err(|error| format!("cannot prepare thumbnail cleanup: {error}"))?;
+            let rows = statement
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(|error| format!("cannot list incomplete thumbnails: {error}"))?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(|error| format!("cannot list incomplete thumbnails: {error}"))?
+        };
+        let affected = conn
+            .execute(
+                "DELETE FROM queue WHERE status IN ('queued', 'scheduled')
+                 AND archive_state NOT IN ('queued', 'running', 'verifying')",
+                [],
+            )
+            .map_err(|error| format!("cannot clear queued items: {error}"))?;
+        for thumbnail in thumbnails {
+            cleanup_thumbnail_file(&conn, self.data_dir.as_deref(), &thumbnail);
+        }
+        Ok(affected)
     }
 
     pub fn recover_interrupted(&self) -> Result<usize, String> {
@@ -1684,68 +1907,116 @@ impl Db {
 
     /// Saves a preview path produced after completion (a frame grabbed from the
     /// finished file and kept under the app data thumbnails folder) on both the
-    /// queue row and its history entry.
+    /// queue row and its history entry. Returns how many rows were updated;
+    /// zero means the owner disappeared while the preview was being produced.
     pub fn set_completed_thumbnail(
         &self,
         queue_id: i64,
         thumbnail_url: &str,
-    ) -> Result<(), String> {
+    ) -> Result<usize, String> {
         let thumbnail_url = thumbnail_url.trim();
         if thumbnail_url.is_empty() {
-            return Ok(());
+            return Ok(0);
         }
         let conn = self.lock()?;
-        conn.execute(
-            "UPDATE queue SET thumbnail_url = ?2 WHERE id = ?1",
-            params![queue_id, thumbnail_url],
-        )
-        .map_err(|error| format!("cannot save queue thumbnail: {error}"))?;
-        conn.execute(
-            "UPDATE history SET thumbnail_url = ?2 WHERE queue_id = ?1",
-            params![queue_id, thumbnail_url],
-        )
-        .map_err(|error| format!("cannot save history thumbnail: {error}"))?;
-        Ok(())
-    }
-
-    pub fn list_history(&self) -> Result<Vec<HistoryItem>, String> {
-        let conn = self.lock()?;
-        let mut statement = conn
-            .prepare(
-                "SELECT id, url, title, extractor, video_id, file_path, completed_at, thumbnail_url
-                 FROM history ORDER BY completed_at DESC, id DESC",
+        let queue_changed = conn
+            .execute(
+                "UPDATE queue SET thumbnail_url = ?2 WHERE id = ?1",
+                params![queue_id, thumbnail_url],
             )
-            .map_err(|error| format!("cannot prepare history query: {error}"))?;
-        let rows = statement
-            .query_map([], map_history)
-            .map_err(|error| format!("cannot read history: {error}"))?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|error| format!("cannot map history: {error}"))
+            .map_err(|error| format!("cannot save queue thumbnail: {error}"))?;
+        let history_changed = conn
+            .execute(
+                "UPDATE history SET thumbnail_url = ?2 WHERE queue_id = ?1",
+                params![queue_id, thumbnail_url],
+            )
+            .map_err(|error| format!("cannot save history thumbnail: {error}"))?;
+        Ok(queue_changed + history_changed)
     }
 
-    pub fn search_history(&self, query: &str) -> Result<Vec<HistoryItem>, String> {
-        let needle = query.trim();
-        if needle.is_empty() {
-            return self.list_history();
+    /// Saves a preview path on one history entry whose queue row is gone.
+    pub fn set_history_thumbnail(
+        &self,
+        history_id: i64,
+        thumbnail_url: &str,
+    ) -> Result<usize, String> {
+        let thumbnail_url = thumbnail_url.trim();
+        if thumbnail_url.is_empty() {
+            return Ok(0);
         }
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE history SET thumbnail_url = ?2 WHERE id = ?1",
+            params![history_id, thumbnail_url],
+        )
+        .map_err(|error| format!("cannot save history thumbnail: {error}"))
+    }
+
+    /// Queue owner of a history row, when the history row still links to one.
+    pub fn history_queue_id(&self, history_id: i64) -> Result<Option<i64>, String> {
+        let conn = self.lock()?;
+        let queue_id: Option<Option<i64>> = conn
+            .query_row(
+                "SELECT queue_id FROM history WHERE id = ?1",
+                params![history_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| format!("cannot read history owner: {error}"))?;
+        Ok(queue_id.flatten())
+    }
+
+    /// One page of history ordered by `(completed_at DESC, id DESC)`. The
+    /// optional cursor is the last row of the previous page; `next_cursor` is
+    /// `None` once the last page is reached. The search filter matches the
+    /// same columns as the old unpaginated search.
+    pub fn history_page(
+        &self,
+        query: &str,
+        cursor: Option<(i64, i64)>,
+        limit: usize,
+    ) -> Result<HistoryPage, String> {
+        let limit = limit.clamp(1, 500);
+        let needle = query.trim();
+        let (cursor_at, cursor_id) = match cursor {
+            Some((completed_at, id)) => (Some(completed_at), Some(id)),
+            None => (None, None),
+        };
         let conn = self.lock()?;
         let mut statement = conn
             .prepare(
                 "SELECT id, url, title, extractor, video_id, file_path, completed_at, thumbnail_url
                  FROM history
-                 WHERE instr(lower(title), lower(?1)) > 0
-                    OR instr(lower(url), lower(?1)) > 0
-                    OR instr(lower(extractor), lower(?1)) > 0
-                    OR instr(lower(video_id), lower(?1)) > 0
-                    OR instr(lower(file_path), lower(?1)) > 0
-                 ORDER BY completed_at DESC, id DESC",
+                 WHERE (?1 = ''
+                        OR instr(lower(title), lower(?1)) > 0
+                        OR instr(lower(url), lower(?1)) > 0
+                        OR instr(lower(extractor), lower(?1)) > 0
+                        OR instr(lower(video_id), lower(?1)) > 0
+                        OR instr(lower(file_path), lower(?1)) > 0)
+                   AND (?2 IS NULL
+                        OR completed_at < ?2
+                        OR (completed_at = ?2 AND id < ?3))
+                 ORDER BY completed_at DESC, id DESC
+                 LIMIT ?4",
             )
-            .map_err(|error| format!("cannot prepare history search: {error}"))?;
+            .map_err(|error| format!("cannot prepare history page: {error}"))?;
+        let fetch = (limit + 1) as i64;
         let rows = statement
-            .query_map(params![needle], map_history)
-            .map_err(|error| format!("cannot search history: {error}"))?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|error| format!("cannot map history search: {error}"))
+            .query_map(params![needle, cursor_at, cursor_id, fetch], map_history)
+            .map_err(|error| format!("cannot read history page: {error}"))?;
+        let mut items = rows
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| format!("cannot map history page: {error}"))?;
+        let next_cursor = if items.len() > limit {
+            items.truncate(limit);
+            items.last().map(|last| HistoryCursor {
+                completed_at: last.completed_at,
+                id: last.id,
+            })
+        } else {
+            None
+        };
+        Ok(HistoryPage { items, next_cursor })
     }
 
     pub fn get_history(&self, id: i64) -> Result<Option<HistoryItem>, String> {
@@ -1762,16 +2033,47 @@ impl Db {
 
     pub fn delete_history(&self, id: i64) -> Result<bool, String> {
         let conn = self.lock()?;
+        let thumbnail: Option<String> = conn
+            .query_row(
+                "SELECT thumbnail_url FROM history WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| format!("cannot read history thumbnail: {error}"))?;
         let affected = conn
             .execute("DELETE FROM history WHERE id = ?1", params![id])
             .map_err(|error| format!("cannot delete history entry: {error}"))?;
+        if affected > 0 {
+            if let Some(thumbnail) = thumbnail {
+                cleanup_thumbnail_file(&conn, self.data_dir.as_deref(), &thumbnail);
+            }
+        }
         Ok(affected > 0)
     }
 
     pub fn clear_history(&self) -> Result<usize, String> {
         let conn = self.lock()?;
-        conn.execute("DELETE FROM history", [])
-            .map_err(|error| format!("cannot clear history: {error}"))
+        let thumbnails: Vec<String> = {
+            let mut statement = conn
+                .prepare(
+                    "SELECT DISTINCT thumbnail_url FROM history
+                     WHERE thumbnail_url <> ''",
+                )
+                .map_err(|error| format!("cannot prepare history thumbnail cleanup: {error}"))?;
+            let rows = statement
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(|error| format!("cannot list history thumbnails: {error}"))?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(|error| format!("cannot list history thumbnails: {error}"))?
+        };
+        let removed = conn
+            .execute("DELETE FROM history", [])
+            .map_err(|error| format!("cannot clear history: {error}"))?;
+        for thumbnail in thumbnails {
+            cleanup_thumbnail_file(&conn, self.data_dir.as_deref(), &thumbnail);
+        }
+        Ok(removed)
     }
 
     pub fn telemetry(&self) -> Result<Telemetry, String> {
@@ -1879,6 +2181,7 @@ fn map_download_item(row: &Row<'_>) -> rusqlite::Result<DownloadItem> {
         not_before: row.get(34)?,
         scheduled: row.get::<_, String>(5)? == "scheduled",
         error_code,
+        mirrors: serde_json::from_str(&row.get::<_, String>(35)?).unwrap_or_default(),
     })
 }
 
@@ -1943,6 +2246,8 @@ fn map_queue_row(row: &Row<'_>) -> rusqlite::Result<QueueRow> {
         video_container: row.get(52)?,
         embed_metadata: row.get(53)?,
         embed_thumbnail: row.get(54)?,
+        last_modified: row.get(55)?,
+        mirrors: row.get(56)?,
     })
 }
 
@@ -2084,16 +2389,25 @@ mod tests {
         db.mark_downloading(id).unwrap();
         db.set_file_path(id, "/tmp/zylra-downloads/retry.mp4")
             .unwrap();
-        db.update_idm_progress(id, 640, 1000, 2048, 4).unwrap();
-        db.replace_segments(
+        db.write_progress_batch(&[ProgressWrite {
             id,
-            &[SegmentRecord {
+            downloaded_bytes: 640,
+            total_bytes: 1000,
+            percent: 64.0,
+            speed_bps: 2048,
+            speed_label: String::new(),
+            eta: String::new(),
+            fragment_index: None,
+            fragment_count: None,
+            connections: Some(4),
+            segments: Some(vec![SegmentRecord {
                 index: 0,
                 start: 0,
                 end: 999,
                 downloaded: 640,
-            }],
-        )
+            }]),
+            final_write: false,
+        }])
         .unwrap();
         db.mark_error(id, "network dropped").unwrap();
 
@@ -2161,7 +2475,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_reaches_v10_and_adds_columns() {
+    fn migration_reaches_v12_and_adds_columns() {
         let db = Db::in_memory().unwrap();
         db.init("/tmp/zylra-downloads").unwrap();
         let version: i64 = db
@@ -2170,8 +2484,26 @@ mod tests {
             .unwrap()
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 10);
+        assert_eq!(version, 14);
         let guard = db.conn.lock().unwrap();
+        let index: i64 = guard
+            .query_row(
+                "SELECT count(*) FROM sqlite_master
+                 WHERE type = 'index' AND name = 'history_completed_id_idx'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(index, 1);
+        let legacy_index: i64 = guard
+            .query_row(
+                "SELECT count(*) FROM sqlite_master
+                 WHERE type = 'index' AND name = 'history_completed_idx'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(legacy_index, 0);
         assert!(column_exists(&guard, "history", "thumbnail_url").unwrap());
         assert!(column_exists(&guard, "queue", "engine").unwrap());
         assert!(column_exists(&guard, "queue", "video_format_id").unwrap());
@@ -2192,12 +2524,112 @@ mod tests {
         assert!(column_exists(&guard, "settings", "embed_metadata").unwrap());
         assert!(column_exists(&guard, "settings", "embed_thumbnail").unwrap());
         assert!(column_exists(&guard, "settings", "paste_starts_download").unwrap());
+        assert!(column_exists(&guard, "settings", "cookies_from_browser").unwrap());
         assert!(column_exists(&guard, "queue", "download_mode").unwrap());
         assert!(column_exists(&guard, "queue", "video_codec").unwrap());
         assert!(column_exists(&guard, "queue", "video_container").unwrap());
         assert!(column_exists(&guard, "queue", "embed_metadata").unwrap());
         assert!(column_exists(&guard, "queue", "embed_thumbnail").unwrap());
+        assert!(column_exists(&guard, "queue", "last_modified").unwrap());
+        assert!(column_exists(&guard, "queue", "mirrors").unwrap());
         assert!(table_exists(&guard, "archive_jobs"));
+    }
+
+    #[test]
+    fn migration_from_v10_preserves_rows_and_adds_last_modified() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        let item = sample_item("https://example.com/legacy");
+        let id = db.insert_queue(&item).unwrap();
+        let legacy_row = db.get_queue_row(id).unwrap().unwrap();
+        db.insert_history(id, &legacy_row).unwrap();
+        {
+            let guard = db.conn.lock().unwrap();
+            // Recreate the exact 0.6.3 schema: no last_modified column yet.
+            guard
+                .execute_batch(
+                    "ALTER TABLE queue DROP COLUMN last_modified;
+                     DROP INDEX IF EXISTS history_completed_id_idx;
+                     CREATE INDEX history_completed_idx ON history(completed_at DESC);",
+                )
+                .unwrap();
+            guard.pragma_update(None, "user_version", 10_i64).unwrap();
+            migrate(&guard).unwrap();
+            assert!(column_exists(&guard, "queue", "last_modified").unwrap());
+            assert!(column_exists(&guard, "queue", "mirrors").unwrap());
+            let version: i64 = guard
+                .pragma_query_value(None, "user_version", |row| row.get(0))
+                .unwrap();
+            assert_eq!(version, 14);
+        }
+        let history = db.history_page("", None, 100).unwrap();
+        assert_eq!(history.items.len(), 1);
+        assert_eq!(history.items[0].url, "https://example.com/legacy");
+        let row = db.get_queue_row(id).unwrap().unwrap();
+        assert_eq!(row.url, "https://example.com/legacy");
+        assert_eq!(row.last_modified, "");
+        db.set_engine_info(
+            id,
+            &EngineInfo {
+                engine: "idm",
+                etag: "\"v1\"",
+                last_modified: "Wed, 21 Oct 2015 07:28:00 GMT",
+                source_url: "https://example.com/legacy",
+                total_bytes: 42,
+                connections: 8,
+            },
+        )
+        .unwrap();
+        let row = db.get_queue_row(id).unwrap().unwrap();
+        assert_eq!(row.last_modified, "Wed, 21 Oct 2015 07:28:00 GMT");
+    }
+
+    #[test]
+    fn migration_from_v13_adds_cookies_from_browser_and_round_trips() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        {
+            let guard = db.conn.lock().unwrap();
+            // Recreate the 0.6.3 settings table: no cookies_from_browser column.
+            guard
+                .execute_batch("ALTER TABLE settings DROP COLUMN cookies_from_browser;")
+                .unwrap();
+            guard.pragma_update(None, "user_version", 13_i64).unwrap();
+            assert!(!column_exists(&guard, "settings", "cookies_from_browser").unwrap());
+            migrate(&guard).unwrap();
+            assert!(column_exists(&guard, "settings", "cookies_from_browser").unwrap());
+            let version: i64 = guard
+                .pragma_query_value(None, "user_version", |row| row.get(0))
+                .unwrap();
+            assert_eq!(version, 14);
+        }
+        let mut settings = db.get_settings().unwrap();
+        assert_eq!(settings.download_dir, "/tmp/zylra-downloads");
+        assert_eq!(settings.cookies_from_browser, "");
+        settings.cookies_from_browser = "firefox".to_string();
+        db.save_settings(&settings).unwrap();
+        let loaded = db.get_settings().unwrap();
+        assert_eq!(loaded.cookies_from_browser, "firefox");
+        assert_eq!(loaded.download_dir, "/tmp/zylra-downloads");
+    }
+
+    #[test]
+    fn path_in_use_finds_other_rows_only() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        let first = db
+            .insert_queue(&sample_item("https://example.com/one"))
+            .unwrap();
+        let mut second_item = sample_item("https://example.com/two");
+        second_item.video_id = "def".to_string();
+        let second = db.insert_queue(&second_item).unwrap();
+        let path = "/tmp/zylra-downloads/setup.exe";
+        db.set_file_path(first, path).unwrap();
+        assert_eq!(db.path_in_use(path, second).unwrap(), Some(first));
+        assert_eq!(db.path_in_use(path, first).unwrap(), None);
+        db.mark_completed(first, path).unwrap();
+        assert_eq!(db.path_in_use(path, second).unwrap(), Some(first));
+        assert_eq!(db.path_in_use("", second).unwrap(), None);
     }
 
     #[test]
@@ -2226,7 +2658,7 @@ mod tests {
             let version: i64 = guard
                 .pragma_query_value(None, "user_version", |row| row.get(0))
                 .unwrap();
-            assert_eq!(version, 10);
+            assert_eq!(version, 14);
             guard
                 .execute("UPDATE settings SET theme = 'dark' WHERE id = 1", [])
                 .unwrap();
@@ -2262,9 +2694,22 @@ mod tests {
                 .as_deref(),
             Some("Example")
         );
-        assert_eq!(db.search_history("EXAMPLE").unwrap().len(), 1);
-        assert_eq!(db.search_history("example.com").unwrap().len(), 1);
-        assert!(db.search_history("no-such-title").unwrap().is_empty());
+        assert_eq!(
+            db.history_page("EXAMPLE", None, 100).unwrap().items.len(),
+            1
+        );
+        assert_eq!(
+            db.history_page("example.com", None, 100)
+                .unwrap()
+                .items
+                .len(),
+            1
+        );
+        assert!(db
+            .history_page("no-such-title", None, 100)
+            .unwrap()
+            .items
+            .is_empty());
     }
 
     #[test]
@@ -2288,7 +2733,21 @@ mod tests {
                 downloaded: 0,
             },
         ];
-        db.replace_segments(id, &segments).unwrap();
+        db.write_progress_batch(&[ProgressWrite {
+            id,
+            downloaded_bytes: 0,
+            total_bytes: 0,
+            percent: 0.0,
+            speed_bps: 0,
+            speed_label: String::new(),
+            eta: String::new(),
+            fragment_index: None,
+            fragment_count: None,
+            connections: None,
+            segments: Some(segments),
+            final_write: false,
+        }])
+        .unwrap();
         let loaded = db.load_segments(id).unwrap();
         assert_eq!(loaded.len(), 2);
         assert_eq!(loaded[0].downloaded, 200);
@@ -2315,7 +2774,21 @@ mod tests {
             .insert_queue(&sample_item("https://example.com/b"))
             .unwrap();
         db.mark_downloading(id).unwrap();
-        db.update_idm_progress(id, 500, 1000, 1024, 8).unwrap();
+        db.write_progress_batch(&[ProgressWrite {
+            id,
+            downloaded_bytes: 500,
+            total_bytes: 1000,
+            percent: 50.0,
+            speed_bps: 1024,
+            speed_label: String::new(),
+            eta: String::new(),
+            fragment_index: None,
+            fragment_count: None,
+            connections: Some(8),
+            segments: None,
+            final_write: false,
+        }])
+        .unwrap();
         let row = db.get_queue_row(id).unwrap().unwrap();
         assert_eq!(row.downloaded_bytes, 500);
         assert_eq!(row.total_bytes, 1000);
@@ -2356,7 +2829,7 @@ mod tests {
 
         db.insert_history(id1, &db.get_queue_row(id1).unwrap().unwrap())
             .unwrap();
-        let list = db.list_history().unwrap();
+        let list = db.history_page("", None, 100).unwrap().items;
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].thumbnail_url, "https://img/1.jpg");
         let hist_id = list[0].id;
@@ -2374,6 +2847,90 @@ mod tests {
         assert!(db.get_history(hist_id).unwrap().is_some());
         assert!(db.delete_history(hist_id).unwrap());
         assert!(db.get_history(hist_id).unwrap().is_none());
+    }
+
+    #[test]
+    fn history_page_walks_cursor_without_duplicates_and_filters() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        let timestamps = [100_i64, 100, 90, 90, 80];
+        for (index, _completed_at) in timestamps.into_iter().enumerate() {
+            let mut item = sample_item(&format!("https://example.com/page/{index}"));
+            item.title = format!("Entry {index}");
+            item.extractor.clear();
+            item.video_id.clear();
+            let id = db.insert_queue(&item).unwrap();
+            let row = db.get_queue_row(id).unwrap().unwrap();
+            db.insert_history(id, &row).unwrap();
+        }
+        {
+            let guard = db.conn.lock().unwrap();
+            for (index, completed_at) in timestamps.into_iter().enumerate() {
+                guard
+                    .execute(
+                        "UPDATE history SET completed_at = ?2 WHERE url = ?1",
+                        params![format!("https://example.com/page/{index}"), completed_at],
+                    )
+                    .unwrap();
+            }
+        }
+        let mut seen: Vec<i64> = Vec::new();
+        let mut cursor: Option<(i64, i64)> = None;
+        let mut pages = 0;
+        loop {
+            let page = db.history_page("", cursor, 2).unwrap();
+            pages += 1;
+            for item in &page.items {
+                assert!(
+                    !seen.contains(&item.id),
+                    "duplicate history id across pages"
+                );
+                seen.push(item.id);
+            }
+            match page.next_cursor {
+                Some(next) => cursor = Some((next.completed_at, next.id)),
+                None => break,
+            }
+            assert!(pages < 10, "pagination did not terminate");
+        }
+        assert_eq!(pages, 3);
+        assert_eq!(seen.len(), 5);
+        let first_page = db.history_page("", None, 2).unwrap();
+        assert_eq!(first_page.items.len(), 2);
+        assert_eq!(first_page.items[0].completed_at, 100);
+        assert!(first_page.items[0].id > first_page.items[1].id);
+        assert_eq!(first_page.next_cursor.as_ref().unwrap().completed_at, 100);
+        let second_page = db
+            .history_page(
+                "",
+                first_page.next_cursor.map(|c| (c.completed_at, c.id)),
+                2,
+            )
+            .unwrap();
+        assert_eq!(second_page.items.len(), 2);
+        assert_eq!(second_page.items[0].completed_at, 90);
+        assert!(second_page.items[0].id > second_page.items[1].id);
+        let last_page = db
+            .history_page(
+                "",
+                second_page.next_cursor.map(|c| (c.completed_at, c.id)),
+                2,
+            )
+            .unwrap();
+        assert_eq!(last_page.items.len(), 1);
+        assert_eq!(last_page.items[0].completed_at, 80);
+        assert!(last_page.next_cursor.is_none());
+
+        let filtered = db.history_page("entry 3", None, 100).unwrap();
+        assert_eq!(filtered.items.len(), 1);
+        assert_eq!(filtered.items[0].title, "Entry 3");
+        assert!(filtered.next_cursor.is_none());
+        let url_match = db.history_page("page/4", None, 100).unwrap();
+        assert_eq!(url_match.items.len(), 1);
+        assert_eq!(url_match.items[0].title, "Entry 4");
+        let filtered_page = db.history_page("entry", None, 2).unwrap();
+        assert_eq!(filtered_page.items.len(), 2);
+        assert!(filtered_page.next_cursor.is_some());
     }
 
     #[test]
@@ -2443,7 +3000,7 @@ mod tests {
             "data:image/jpeg;base64,%%%not-base64%%%"
         );
 
-        let history = db.list_history().unwrap();
+        let history = db.history_page("", None, 100).unwrap().items;
         let legacy_history = history
             .iter()
             .find(|entry| entry.title == "Legacy Frame")
@@ -2470,5 +3027,124 @@ mod tests {
             orphan_history.thumbnail_url,
             orphan_path.to_string_lossy().into_owned()
         );
+    }
+    #[test]
+    fn thumbnail_files_are_removed_when_the_last_owner_disappears() {
+        let temp = temp_dir("thumbnail-cleanup");
+        let db_path = temp.0.join("zylra.db");
+        let db = Db::open(&db_path).unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        let thumbnails_dir = temp.0.join("thumbnails");
+        std::fs::create_dir_all(&thumbnails_dir).unwrap();
+
+        // A queue row and its history entry share one local preview file.
+        let shared_path = thumbnails_dir.join("q1.jpg");
+        std::fs::write(&shared_path, b"queue-thumb").unwrap();
+        let mut item = sample_item("https://example.com/shared-thumb");
+        item.thumbnail_url = shared_path.to_string_lossy().into_owned();
+        let queue_id = db.insert_queue(&item).unwrap();
+        let row = db.get_queue_row(queue_id).unwrap().unwrap();
+        db.insert_history(queue_id, &row).unwrap();
+        let history_id = db
+            .history_page("", None, 100)
+            .unwrap()
+            .items
+            .first()
+            .unwrap()
+            .id;
+        db.delete_queue(queue_id).unwrap();
+        assert!(shared_path.exists(), "history still owns the preview");
+        assert!(db.delete_history(history_id).unwrap());
+        assert!(!shared_path.exists(), "last owner removed the preview");
+
+        // Clearing finished rows removes previews owned only by the queue.
+        let finished_path = thumbnails_dir.join("q2.jpg");
+        std::fs::write(&finished_path, b"finished-thumb").unwrap();
+        let mut finished = sample_item("https://example.com/finished-thumb");
+        finished.thumbnail_url = finished_path.to_string_lossy().into_owned();
+        let finished_id = db.insert_queue(&finished).unwrap();
+        db.mark_completed(finished_id, "/tmp/zylra-downloads/finished.mp4")
+            .unwrap();
+        let finished_row = db.get_queue_row(finished_id).unwrap().unwrap();
+        db.insert_history(finished_id, &finished_row).unwrap();
+        let finished_history_id = db
+            .history_page("", None, 100)
+            .unwrap()
+            .items
+            .first()
+            .unwrap()
+            .id;
+        db.delete_history(finished_history_id).unwrap();
+        assert!(finished_path.exists(), "queue still owns the preview");
+        assert_eq!(db.clear_finished().unwrap(), 1);
+        assert!(
+            !finished_path.exists(),
+            "clear_finished removed the preview"
+        );
+
+        // A history-only entry (its queue row is gone) is cleaned by clear_history.
+        let orphan_path = thumbnails_dir.join("h9999.jpg");
+        std::fs::write(&orphan_path, b"history-thumb").unwrap();
+        let orphan_source = sample_item("https://example.com/orphan-history-thumb");
+        let orphan_queue_id = db.insert_queue(&orphan_source).unwrap();
+        let mut orphan_row = db.get_queue_row(orphan_queue_id).unwrap().unwrap();
+        orphan_row.thumbnail_url = orphan_path.to_string_lossy().into_owned();
+        db.delete_queue(orphan_queue_id).unwrap();
+        db.insert_history(9_999, &orphan_row).unwrap();
+        assert_eq!(db.clear_history().unwrap(), 1);
+        assert!(!orphan_path.exists(), "clear_history removed the preview");
+
+        // Files outside `<data dir>/thumbnails/` are never deleted by cleanup.
+        let outside_path = temp.0.join("keep.txt");
+        std::fs::write(&outside_path, b"user-file").unwrap();
+        let mut outside = sample_item("https://example.com/outside-thumb");
+        outside.thumbnail_url = outside_path.to_string_lossy().into_owned();
+        let outside_id = db.insert_queue(&outside).unwrap();
+        db.delete_queue(outside_id).unwrap();
+        assert!(outside_path.exists());
+    }
+
+    #[test]
+    fn replace_link_keeps_segments_and_mirrors_round_trip() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        let id = db
+            .insert_queue(&sample_item("https://example.com/old"))
+            .unwrap();
+        db.update_segments(
+            id,
+            &[SegmentRecord {
+                index: 0,
+                start: 0,
+                end: 99,
+                downloaded: 40,
+            }],
+        )
+        .unwrap();
+        db.set_queue_mirrors(id, r#"["https://mirror.example.com/file"]"#)
+            .unwrap();
+        let row = db.get_queue_row(id).unwrap().unwrap();
+        assert_eq!(row.mirrors, r#"["https://mirror.example.com/file"]"#);
+        db.replace_queue_link(
+            id,
+            "https://example.com/new",
+            "https://cdn.example.com/new",
+            "\"v1\"",
+            "Wed, 01 Jan 2026 00:00:00 GMT",
+            100,
+            8,
+        )
+        .unwrap();
+        let row = db.get_queue_row(id).unwrap().unwrap();
+        assert_eq!(row.url, "https://example.com/new");
+        assert_eq!(row.source_url, "https://cdn.example.com/new");
+        assert_eq!(row.etag, "\"v1\"");
+        assert_eq!(row.last_modified, "Wed, 01 Jan 2026 00:00:00 GMT");
+        assert_eq!(row.total_bytes, 100);
+        assert_eq!(row.status, "queued");
+        assert_eq!(row.error, "");
+        let segments = db.load_segments(id).unwrap();
+        assert_eq!(segments.len(), 1);
+        assert_eq!(segments[0].downloaded, 40);
     }
 }

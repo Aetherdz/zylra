@@ -1,8 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   api,
   isTauri,
-  listenDownloadProgress,
+  listenProgressBatch,
+  listenDownloadWarning,
   listenArchiveChanged,
   listenArchiveProgress,
   listenHistoryChanged,
@@ -14,38 +23,65 @@ import {
 import { BrandMark } from "./components/BrandMark";
 import { Modal } from "./components/Dialog";
 import { DownloadsView, type QueueFilter } from "./components/DownloadsView";
-import { ExtensionView } from "./components/ExtensionView";
-import { HistoryView } from "./components/HistoryView";
-import { MediaPlayerModal } from "./components/MediaPlayerModal";
-import { SettingsView } from "./components/SettingsView";
 import { SpeedSparkline } from "./components/SpeedSparkline";
 import { Toast, type ToastAction, type ToastState } from "./components/Toast";
 import { UpdateModal } from "./components/UpdateModal";
 import { errorMessage } from "./errors";
+import { bumpDevCounter, probeHiddenClass } from "./devProbe";
 import {
   LANGUAGES,
   LANGUAGE_NATIVE,
   LANGUAGE_SHORT,
+  dictionaries,
   directionFor,
+  loadDictionary,
   makeT,
   parseLanguage,
+  type TFunction,
 } from "./i18n";
 import { demoSnapshot } from "./demo";
 import { formatSpeed } from "./format";
+import {
+  applyProgressBatch,
+  applyTelemetry,
+  retainActive,
+  seedDemo,
+  useTotals,
+} from "./live";
 import type {
   Accent,
   ArchiveJob,
   AppUpdateInfo,
   Density,
   DownloadItem,
-  DownloadTelemetry,
+  HistoryCursor,
   HistoryItem,
   Language,
   MediaStreamInfo,
   Settings,
   Theme,
-  Telemetry,
 } from "./types";
+
+const HistoryView = lazy(() =>
+  import("./components/HistoryView").then((module) => ({
+    default: module.HistoryView,
+  })),
+);
+const SettingsView = lazy(() =>
+  import("./components/SettingsView").then((module) => ({
+    default: module.SettingsView,
+  })),
+);
+const ExtensionView = lazy(() =>
+  import("./components/ExtensionView").then((module) => ({
+    default: module.ExtensionView,
+  })),
+);
+const MediaPlayerModal = lazy(() =>
+  import("./components/MediaPlayerModal").then((module) => ({
+    default: module.MediaPlayerModal,
+  })),
+);
 
 type Tab = "downloads" | "history" | "extension" | "settings";
 
@@ -88,6 +124,7 @@ const DEFAULT_SETTINGS: Settings = {
   embedMetadata: false,
   embedThumbnail: false,
   pasteStartsDownload: false,
+  cookiesFromBrowser: "",
 };
 
 const storedLanguage: Language =
@@ -149,6 +186,64 @@ function totalSeries(sparklines: Record<number, number[]>): number[] {
       const value = index + offset >= 0 ? entry[index + offset] ?? 0 : 0;
       return sum + value;
     }, 0),
+  );
+}
+
+function sameItem(a: DownloadItem, b: DownloadItem): boolean {
+  if (a === b) return true;
+  const keys = Object.keys(b) as (keyof DownloadItem)[];
+  if (Object.keys(a).length !== keys.length) return false;
+  for (const key of keys) {
+    if (a[key] !== b[key]) return false;
+  }
+  return true;
+}
+
+/** Keeps the previous item objects (and the previous array) when a queue
+ * refresh returns identical fields, so memoised rows skip a render. */
+function mergeQueue(
+  current: DownloadItem[],
+  next: DownloadItem[],
+): DownloadItem[] {
+  if (current.length === next.length) {
+    let identical = true;
+    for (let index = 0; index < next.length; index += 1) {
+      if (!sameItem(current[index], next[index])) {
+        identical = false;
+        break;
+      }
+    }
+    if (identical) return current;
+  }
+  const byId = new Map(current.map((item) => [item.id, item]));
+  return next.map((item) => {
+    const old = byId.get(item.id);
+    return old && sameItem(old, item) ? old : item;
+  });
+}
+
+/** Subscribes to the live totals alone so progress batches never re-render
+ * the whole App tree. */
+function SidebarTelemetry({ t, seed }: { t: TFunction; seed: number[] | null }) {
+  const totals = useTotals();
+  return (
+    <div className="sidebar-telemetry">
+      <span className="facet-art" aria-hidden="true" />
+      <div className="spark-head">
+        <span className="eyebrow">{t("totalSpeed")}</span>
+        <span className="spark-value mono" dir="ltr">
+          {formatSpeed(totals.totalSpeedBps)}
+        </span>
+      </div>
+      <SpeedSparkline
+        value={totals.totalSpeedBps}
+        seed={seed}
+        label={t("speedSparkLabel")}
+      />
+      <span className="telemetry-active">
+        {t("activeDownloads")} · {totals.activeCount}
+      </span>
+    </div>
   );
 }
 
@@ -392,14 +487,20 @@ export { Icon };
 export default function App() {
   const [tab, setTab] = useState<Tab>("downloads");
   const [language, setLanguage] = useState<Language>(storedLanguage);
+  const [localeTick, setLocaleTick] = useState(0);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [queue, setQueue] = useState<DownloadItem[]>([]);
   const [history, setHistory] = useState<HistoryItem[]>([]);
-  const [telemetry, setTelemetry] = useState<Telemetry | null>(null);
-  const [progress, setProgress] = useState<Record<number, DownloadTelemetry>>(
-    {},
-  );
-  const [sparklines, setSparklines] = useState<Record<number, number[]>>({});
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [historyQuery, setHistoryQuery] = useState("");
+  const [historyHasMore, setHistoryHasMore] = useState(false);
+  const [historyLoadingMore, setHistoryLoadingMore] = useState(false);
+  const historyRequestRef = useRef(0);
+  const historyCursorRef = useRef<HistoryCursor | null>(null);
+  const historyQueryRef = useRef("");
+  const historyLoadingMoreRef = useRef(false);
+  const demoHistoryRef = useRef<HistoryItem[]>([]);
+  historyQueryRef.current = historyQuery;
   const [archiveJobs, setArchiveJobs] = useState<ArchiveJob[]>([]);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [pendingUpdate, setPendingUpdate] = useState<AppUpdateInfo | null>(null);
@@ -420,7 +521,22 @@ export default function App() {
   const [queueFilter, setQueueFilter] = useState<QueueFilter>("all");
   const [speedSeed, setSpeedSeed] = useState<number[] | null>(null);
 
-  const t = useMemo(() => makeT(language), [language]);
+  const t = useMemo(() => makeT(language), [language, localeTick]);
+  useEffect(() => {
+    if (dictionaries[language]) return;
+    let cancelled = false;
+    void loadDictionary(language)
+      .then(() => {
+        if (!cancelled) setLocaleTick((tick) => tick + 1);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [language]);
+  useEffect(() => {
+    bumpDevCounter("renders.app");
+  });
   const notify = useCallback(
     (kind: ToastState["kind"], text: string, action?: ToastAction) => {
       setToast({ id: Date.now(), kind, text, action });
@@ -431,20 +547,99 @@ export default function App() {
   const refreshQueue = useCallback(async () => {
     if (!isTauri) return;
     try {
-      setQueue(await api.listQueue());
+      const next = await api.listQueue();
+      retainActive(
+        new Set(
+          next
+            .filter((item) => item.status === "downloading")
+            .map((item) => item.id),
+        ),
+      );
+      setQueue((current) => mergeQueue(current, next));
     } catch (error) {
       console.error(error);
     }
   }, []);
 
-  const refreshHistory = useCallback(async () => {
+  const filterDemoHistory = useCallback((query: string) => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return demoHistoryRef.current;
+    return demoHistoryRef.current.filter((item) =>
+      [item.title, item.url, item.extractor, item.videoId, item.filePath]
+        .join(" ")
+        .toLowerCase()
+        .includes(needle),
+    );
+  }, []);
+
+  const loadHistoryFirstPage = useCallback(
+    async (query: string) => {
+      const request = ++historyRequestRef.current;
+      historyLoadingMoreRef.current = false;
+      setHistoryLoadingMore(false);
+      historyCursorRef.current = null;
+      if (!isTauri) {
+        setHistory(filterDemoHistory(query));
+        setHistoryHasMore(false);
+        setHistoryLoaded(true);
+        return;
+      }
+      try {
+        const page = await api.listHistoryPage(query, null, 100);
+        if (request !== historyRequestRef.current) return;
+        setHistory(page.items);
+        historyCursorRef.current = page.nextCursor;
+        setHistoryHasMore(page.nextCursor !== null);
+        setHistoryLoaded(true);
+      } catch (error) {
+        console.error(error);
+        if (request === historyRequestRef.current) setHistoryLoaded(true);
+      }
+    },
+    [filterDemoHistory],
+  );
+
+  const loadMoreHistory = useCallback(async () => {
     if (!isTauri) return;
+    if (historyLoadingMoreRef.current) return;
+    const cursor = historyCursorRef.current;
+    if (!cursor) return;
+    historyLoadingMoreRef.current = true;
+    setHistoryLoadingMore(true);
+    const request = historyRequestRef.current;
     try {
-      setHistory(await api.listHistory());
+      const page = await api.listHistoryPage(
+        historyQueryRef.current,
+        cursor,
+        100,
+      );
+      if (request !== historyRequestRef.current) return;
+      setHistory((current) => {
+        const seen = new Set(current.map((item) => item.id));
+        return [
+          ...current,
+          ...page.items.filter((item) => !seen.has(item.id)),
+        ];
+      });
+      historyCursorRef.current = page.nextCursor;
+      setHistoryHasMore(page.nextCursor !== null);
     } catch (error) {
       console.error(error);
+    } finally {
+      if (request === historyRequestRef.current) {
+        historyLoadingMoreRef.current = false;
+        setHistoryLoadingMore(false);
+      }
     }
   }, []);
+
+  const refreshHistory = useCallback(async () => {
+    await loadHistoryFirstPage(historyQueryRef.current);
+  }, [loadHistoryFirstPage]);
+
+  const refreshHistoryNow = useCallback(() => {
+    void refreshHistory();
+  }, [refreshHistory]);
 
   const refreshArchives = useCallback(async () => {
     if (!isTauri) return;
@@ -458,29 +653,25 @@ export default function App() {
   const refreshTelemetry = useCallback(async () => {
     if (!isTauri) return;
     try {
-      const next = await api.getTelemetry();
-      setTelemetry(next);
-      setSparklines((current) => {
-        const updated = { ...current };
-        for (const item of next.items) {
-          const series = updated[item.id] ?? [];
-          updated[item.id] = [...series.slice(-59), item.speedBps];
-        }
-        return updated;
-      });
+      applyTelemetry(await api.getTelemetry());
     } catch (error) {
       console.error(error);
     }
   }, []);
 
   const refreshAll = useCallback(async () => {
-    await Promise.all([
-      refreshQueue(),
-      refreshHistory(),
-      refreshTelemetry(),
-      refreshArchives(),
-    ]);
-  }, [refreshQueue, refreshHistory, refreshTelemetry, refreshArchives]);
+    await Promise.all([refreshQueue(), refreshTelemetry(), refreshArchives()]);
+  }, [refreshQueue, refreshTelemetry, refreshArchives]);
+
+  const refreshCurrent = useCallback(() => {
+    void refreshAll();
+    if (tab === "history") void refreshHistory();
+  }, [refreshAll, refreshHistory, tab]);
+
+  const tabRef = useRef(tab);
+  useEffect(() => {
+    tabRef.current = tab;
+  }, [tab]);
 
   useEffect(() => {
     let cancelled = false;
@@ -503,10 +694,8 @@ export default function App() {
           setAccent(snapshot.accent);
           setDensity(snapshot.settings.density);
           setQueue(snapshot.queue);
-          setHistory(snapshot.history);
-          setTelemetry(snapshot.telemetry);
-          setProgress(snapshot.progress);
-          setSparklines(snapshot.sparklines);
+          demoHistoryRef.current = snapshot.history;
+          seedDemo(snapshot.progress, snapshot.sparklines, snapshot.telemetry);
           setSpeedSeed(totalSeries(snapshot.sparklines));
           setArchiveJobs(snapshot.archiveJobs);
           setReady(true);
@@ -560,6 +749,7 @@ export default function App() {
     let unlistenArchive: (() => void) | undefined;
     let unlistenArchiveProgress: (() => void) | undefined;
     let unlistenPlaylistDuplicates: (() => void) | undefined;
+    let unlistenDownloadWarning: (() => void) | undefined;
     let unlistenRemuxProgress: (() => void) | undefined;
     let disposed = false;
     void listenQueueChanged(() => {
@@ -572,43 +762,16 @@ export default function App() {
       else unlistenQueue = fn;
     });
     void listenHistoryChanged(() => {
-      void refreshHistory();
+      if (tabRef.current === "history") void refreshHistory();
     }).then((fn) => {
       if (disposed) fn();
       else unlistenHistory = fn;
     });
-    void listenDownloadProgress((payload) => {
-      setProgress((current) => ({ ...current, [payload.id]: payload }));
-      setTelemetry((current) => {
-        if (!current) return current;
-        let found = false;
-        const items = current.items.map((item) => {
-          if (item.id !== payload.id) return item;
-          found = true;
-          return {
-            ...item,
-            speedBps: payload.speedBps,
-            downloadedBytes: payload.downloadedBytes,
-            totalBytes: payload.totalBytes,
-            connections: payload.connectionsActive,
-          };
-        });
-        if (!found) return current;
-        return {
-          ...current,
-          items,
-          totalSpeedBps: items.reduce((sum, item) => sum + item.speedBps, 0),
-          downloadedBytes: items.reduce((sum, item) => sum + item.downloadedBytes, 0),
-          totalBytes: items.reduce((sum, item) => sum + item.totalBytes, 0),
-        };
-      });
-      setSparklines((current) => {
-        const series = current[payload.id] ?? [];
-        return {
-          ...current,
-          [payload.id]: [...series.slice(-59), payload.speedBps],
-        };
-      });
+    void listenProgressBatch((batch) => {
+      // While hidden or minimised React stays quiet; Rust also suppresses the
+      // timer and sends a full snapshot once the window is visible again.
+      if (document.hidden) return;
+      applyProgressBatch(batch);
     }).then((fn) => {
       if (disposed) fn();
       else unlistenProgress = fn;
@@ -649,6 +812,14 @@ export default function App() {
       if (disposed) fn();
       else unlistenPlaylistDuplicates = fn;
     });
+    void listenDownloadWarning((payload) => {
+      if (payload.code === "resume.unverified") {
+        notify("info", makeT(language)("resumeUnverifiedNotice"));
+      }
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlistenDownloadWarning = fn;
+    });
     void listenPlayerRemuxProgress((payload) => {
       setPreparingMedia((current) =>
         current && current.kind === payload.kind && current.id === payload.id
@@ -668,25 +839,49 @@ export default function App() {
       unlistenArchive?.();
       unlistenArchiveProgress?.();
       unlistenPlaylistDuplicates?.();
+      unlistenDownloadWarning?.();
       unlistenRemuxProgress?.();
     };
   }, [refreshQueue, refreshHistory, refreshTelemetry, refreshArchives, language, notify]);
 
-  // Fallback poll keeps totals and speeds fresh even if an event is missed.
+  // No periodic polling: progress arrives in batched events and the queue is
+  // structural-only. Resync once when the window becomes visible or focused,
+  // and tell Rust when the page is hidden so it stops sending progress events.
   useEffect(() => {
-    if (!isTauri) return;
-    const hasActive = queue.some(
-      (item) =>
-        item.status === "downloading" || item.status === "queued" || item.status === "expanding",
-    );
-    const timer = window.setInterval(() => {
-      if (hasActive || tab === "downloads") {
-        void refreshQueue();
-        void refreshTelemetry();
-      }
-    }, hasActive ? 1200 : 4000);
-    return () => window.clearInterval(timer);
-  }, [queue, tab, refreshQueue, refreshTelemetry]);
+    const applyHiddenClass = () => {
+      document.documentElement.classList.toggle("app-hidden", document.hidden);
+      probeHiddenClass(document.hidden);
+    };
+    applyHiddenClass();
+    if (!isTauri) {
+      document.addEventListener("visibilitychange", applyHiddenClass);
+      return () =>
+        document.removeEventListener("visibilitychange", applyHiddenClass);
+    }
+    const syncHidden = () => {
+      void api.setWindowHidden(document.hidden).catch(() => undefined);
+    };
+    const resync = () => {
+      void refreshQueue();
+      void refreshTelemetry();
+      if (tabRef.current === "history") void refreshHistory();
+    };
+    const onVisibilityChange = () => {
+      applyHiddenClass();
+      syncHidden();
+      if (!document.hidden) resync();
+    };
+    const onFocus = () => {
+      if (!document.hidden) resync();
+    };
+    syncHidden();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [refreshQueue, refreshHistory, refreshTelemetry]);
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -709,9 +904,27 @@ export default function App() {
     window.localStorage.setItem("zylra-density", density);
   }, [density]);
 
+  // History is fetched only while its tab is open: entering the tab loads the
+  // first page for the current search (debounced), typing refetches, and
+  // leaving clears every page and the query.
   useEffect(() => {
-    if (tab === "history") void refreshHistory();
-  }, [tab, refreshHistory]);
+    if (tab !== "history") {
+      historyRequestRef.current += 1;
+      historyCursorRef.current = null;
+      historyLoadingMoreRef.current = false;
+      setHistory([]);
+      setHistoryLoaded(false);
+      setHistoryHasMore(false);
+      setHistoryLoadingMore(false);
+      setHistoryQuery("");
+      return;
+    }
+    setHistoryLoaded(false);
+    const timer = window.setTimeout(() => {
+      void loadHistoryFirstPage(historyQuery);
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [tab, historyQuery, loadHistoryFirstPage]);
 
   useEffect(() => {
     if (settings.language !== language) setLanguage(settings.language);
@@ -790,6 +1003,20 @@ export default function App() {
       }
     },
     [notify, t],
+  );
+
+  const playQueue = useCallback(
+    (id: number) => {
+      void openPlayer("queue", id);
+    },
+    [openPlayer],
+  );
+
+  const playHistory = useCallback(
+    (id: number) => {
+      void openPlayer("history", id);
+    },
+    [openPlayer],
   );
 
   const cancelPreparingMedia = useCallback(() => {
@@ -897,7 +1124,7 @@ export default function App() {
         }
         if (event.key === "r") {
           event.preventDefault();
-          void refreshAll();
+          refreshCurrent();
           return;
         }
       }
@@ -926,7 +1153,7 @@ export default function App() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [refreshAll, playerOverlayOpen]);
+  }, [refreshCurrent, playerOverlayOpen]);
 
   return (
     <div className="app-shell">
@@ -1018,23 +1245,7 @@ export default function App() {
         <div className="sidebar-spacer" />
 
         <div className="sidebar-panel">
-          <div className="sidebar-telemetry">
-            <span className="facet-art" aria-hidden="true" />
-            <div className="spark-head">
-              <span className="eyebrow">{t("totalSpeed")}</span>
-              <span className="spark-value mono" dir="ltr">
-                {formatSpeed(telemetry?.totalSpeedBps ?? 0)}
-              </span>
-            </div>
-            <SpeedSparkline
-              value={telemetry?.totalSpeedBps ?? 0}
-              seed={speedSeed}
-              label={t("speedSparkLabel")}
-            />
-            <span className="telemetry-active">
-              {t("activeDownloads")} · {telemetry?.activeCount ?? 0}
-            </span>
-          </div>
+          <SidebarTelemetry t={t} seed={speedSeed} />
 
           <button
             type="button"
@@ -1165,7 +1376,7 @@ export default function App() {
             <button
               type="button"
               className="icon-button"
-              onClick={() => void refreshAll()}
+              onClick={() => refreshCurrent()}
               title={t("refresh")}
               aria-label={t("refresh")}
             >
@@ -1181,49 +1392,56 @@ export default function App() {
 
         {!ready ? (
           <div className="loading">{t("loading")}</div>
-        ) : tab === "downloads" ? (
-          <DownloadsView
-            t={t}
-            settings={settings}
-            items={queue}
-            telemetry={telemetry}
-            progress={progress}
-            sparklines={sparklines}
-            archiveJobs={archiveJobs}
-            onChanged={() => void refreshAll()}
-            onPlay={(id) => void openPlayer("queue", id)}
-            onSaveSettings={(next) => saveSettings(next)}
-            queueFilter={queueFilter}
-            onQueueFilterChange={setQueueFilter}
-            notify={notify}
-          />
-        ) : tab === "history" ? (
-          <HistoryView
-            t={t}
-            language={language}
-            items={history}
-            onChanged={() => void refreshAll()}
-            onPlay={(id) => void openPlayer("history", id)}
-            notify={notify}
-          />
-        ) : tab === "extension" ? (
-          <ExtensionView t={t} notify={notify} />
         ) : (
-          <SettingsView
-            t={t}
-            settings={settings}
-            runtimeVersion={null}
-            onOpenExtension={() => setTab("extension")}
-            onSaved={(next) => {
-              setSettings(next);
-              setLanguage(next.language);
-              setAccent(next.accent);
-              setTheme(next.theme);
-              setDensity(next.density);
-              void refreshAll();
-            }}
-            notify={notify}
-          />
+          <Suspense fallback={<div className="loading">{t("loading")}</div>}>
+            {tab === "downloads" ? (
+              <DownloadsView
+                t={t}
+                settings={settings}
+                items={queue}
+                archiveJobs={archiveJobs}
+                onChanged={refreshAll}
+                onPlay={playQueue}
+                onSaveSettings={saveSettings}
+                queueFilter={queueFilter}
+                onQueueFilterChange={setQueueFilter}
+                notify={notify}
+              />
+            ) : tab === "history" ? (
+              <HistoryView
+                t={t}
+                language={language}
+                items={history}
+                loaded={historyLoaded}
+                query={historyQuery}
+                onQueryChange={setHistoryQuery}
+                hasMore={historyHasMore}
+                loadingMore={historyLoadingMore}
+                onLoadMore={loadMoreHistory}
+                onChanged={refreshHistoryNow}
+                onPlay={playHistory}
+                notify={notify}
+              />
+            ) : tab === "extension" ? (
+              <ExtensionView t={t} notify={notify} />
+            ) : (
+              <SettingsView
+                t={t}
+                settings={settings}
+                runtimeVersion={null}
+                onOpenExtension={() => setTab("extension")}
+                onSaved={(next) => {
+                  setSettings(next);
+                  setLanguage(next.language);
+                  setAccent(next.accent);
+                  setTheme(next.theme);
+                  setDensity(next.density);
+                  void refreshAll();
+                }}
+                notify={notify}
+              />
+            )}
+          </Suspense>
         )}
       </main>
 
@@ -1297,13 +1515,15 @@ export default function App() {
       )}
 
       {playingMedia && (
-        <MediaPlayerModal
-          key={playingMedia.url}
-          t={t}
-          media={playingMedia}
-          onClose={() => setPlayingMedia(null)}
-          notify={notify}
-        />
+        <Suspense fallback={null}>
+          <MediaPlayerModal
+            key={playingMedia.url}
+            t={t}
+            media={playingMedia}
+            onClose={() => setPlayingMedia(null)}
+            notify={notify}
+          />
+        </Suspense>
       )}
 
       {toast && (

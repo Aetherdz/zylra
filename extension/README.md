@@ -7,6 +7,7 @@
 - جسر IPC داخل Tauri: سوكِت يونكس (0600) على لينكس/ماك، أنبوب مسمّى على ويندوز، ومصادقة برمز 64 حرفًا تُقارن بزمن ثابت.
 - `zylra-host` برنامج وسيط صغير يمرّر المغلفات فقط، ويشغّل التطبيق إن كان مغلقًا، ولا يبني أوامر ولا يفتح shell.
 - زر «تثبيت الجسر» داخل الإعدادات ينسخ ملف الجسر ويسجّله في كل المتصفحات المكتشفة: بلا طرفية وبلا صلاحيات مدير.
+- التقاط تنزيلات المتصفح (تجربة): صلاحيات `downloads` و`cookies` والمواقع اختيارية ولا تُطلب إلا عند تفعيل «التقاط تنزيلات المتصفح». تمرّر الإضافة الكوكيز وReferer وUser-Agent إلى التطبيق، ولا تُلغي تنزيل المتصفح إلا بعد أن يؤكد التطبيق استلامه؛ إن كان التطبيق مغلقاً أو رفض الطلب يكمل المتصفح تنزيله. الكوكيز تبقى في ذاكرة التطبيق فقط ولا تُكتب في القاعدة أو السجلات.
 - الجسر يُبنى ويُحزم مع التطبيق نفسه (Tauri sidecar) عبر `scripts/build-sidecar.mjs`، فيصل مع كل مثبّت deb/AppImage/NSIS/DMG ولا يحتاج المستخدم تنزيله منفصلًا.
 - مسارَا توزيع جاهزان: فردي (ملفات zip + Load unpacked) ومُدار (CRX/XPI + قوالب سياسات في `policy/`).
 - التحقق: بناء الواجهة والإضافة والجسر، clippy بلا تحذيرات، اختبار بروتوكول ضد خادم حقيقي، واختبار تثبيت فعلي في Rust، وفحص بصري للبطاقة في متصفح حقيقي (فاتح/داكن، عربي RTL، عرضين).
@@ -45,7 +46,8 @@ setups.
 | `extension/lib/protocol.ts` | Wire types shared with the host |
 | `extension/lib/native.ts` | Port lifecycle, request/response correlation, timeouts, host-missing detection |
 | `extension/lib/i18n.ts` | English + Arabic dictionaries, RTL handling |
-| `extension/lib/settings.ts` | Presets valid for the engine, playlist default, language, notifications |
+| `extension/lib/settings.ts` | Presets valid for the engine, playlist default, language, notifications, browser-capture settings |
+| `extension/lib/capture.ts` | Pure capture decisions: URL/type/size/exclusion filters, cookie filtering and request shaping |
 | `extension/lib/messages.ts` | Typed popup ⇄ background contract |
 | `extension/entrypoints/background.ts` | Context menus, keyboard command, notifications, request router |
 | `extension/entrypoints/popup/*` | Probe, format/preset picker, playlist choice, live queue |
@@ -79,16 +81,74 @@ Both hops use the same envelope. Framing differs by hop:
 
 | Method | Payload | Result |
 | --- | --- | --- |
-| `hello` | `{ extVersion, browser, protocol }` (host adds `token`, `hostVersion`) | `{ appVersion, protocol: {min,max}, appRunning, hostVersion }` |
+| `hello` | `{ extVersion, browser, protocol, passive? }` (host adds `token`, `hostVersion`) | `{ appVersion, protocol: {min,max}, appRunning, hostVersion, appStarting? }` |
 | `probe` | `{ url }` | `{ url, engine, title, extractor, thumbnail, duration, formats[] }` |
 | `enqueue` | `{ url, preset, formatId?, audioFormatId?, playlist, title? }` | `{ jobId, duplicate }` |
+| `capture` (v2) | `{ url, referrer?, userAgent?, cookie?, filename?, minSizeBytes? }` | `{ captured, reason?, jobId?, duplicate?, fileName?, sizeBytes?, message? }` |
 | `cancel` | `{ jobId }` | `{}` |
 | `listJobs` | — | `{ jobs: Job[] }` |
 | `revealFile` | `{ jobId }` | `{}` |
 | `openApp` | — | `{}` |
 
+An optional `passive: true` on `hello` asks the host to connect only if the
+desktop app is already reachable; it never launches the app. Background
+auto-connect uses passive hellos on startup, install/startup events and a
+one-minute alarm, while popup/options requests use active hellos (no `passive`
+flag) that may launch the app and report `appStarting`.
+
 Events pushed by the app: `jobUpdate`, `jobDone`, `jobError`; lifecycle events
 from the host: `disconnected`.
+
+### Protocol version 2
+
+The wire envelope stays `v: 1`; the protocol version is negotiated in `hello`.
+The extension offers `protocol: 2`, the host/app accept `1..=2` and answer
+`protocol: { min: 1, max: 2 }`. An older host rejects the offer with
+`PROTOCOL_UNSUPPORTED`, and the extension retries once with `protocol: 1`
+without dropping the port; an older app advertises max `1` and the extension
+falls back silently. Methods and fields added in v2 are only used once the
+negotiated version is 2, so an old app and an old extension keep working
+unchanged. `zylra-host 1.0.4` and later understand both versions.
+
+### Browser capture (protocol v2)
+
+Browser capture is opt-in and off by default. Enabling it in the extension
+options asks for the optional `downloads` and `cookies` permissions plus the
+`http://*/*` and `https://*/*` host patterns (Firefox below 128 keeps host
+patterns in `optional_permissions`). Nothing is requested until the user flips
+the switch, so a user who leaves capture off keeps the original minimal
+permission set.
+
+When a browser download starts, the background worker:
+
+1. Applies the local filters: HTTP(S) URLs only (`blob:`/`data:` stay in the
+   browser), skip downloads created by the extension itself, skip excluded
+   sites/paths/file types (`*.iso` style patterns), skip `text/html` responses
+   and skip files below the configured minimum size; the paused switch turns
+   capture off without revoking anything.
+2. Collects cookies matching the download URL and shapes `referrer`,
+   `userAgent`, `cookie`, `filename` and `minSizeBytes` (all bounded and
+   stripped of control characters) and sends a `capture` request with a
+   passive hello so a closed app is never launched for a download.
+3. Only when the app answers `{ captured: true }` (new job or an existing
+   duplicate in the queue/history) does the extension cancel and erase the
+   browser download. If the app is closed, slower than the deadline, an older
+   protocol, or answers `{ captured: false }`, the browser download keeps
+   running untouched.
+4. A `text/html` / sign-in response (`reason: "html"` or `"auth"`) shows a
+   localized notification asking the user to sign in and try again. No login
+   page is ever saved as the download.
+
+The app keeps the captured `Referer`, `User-Agent` and `Cookie` in memory for
+the lifetime of the job only. The IDM engine sends them on the probe and every
+transfer request through a dedicated non-pooled HTTP client, which does not
+reuse the shared probe cache. `yt-dlp` receives `--referer`, `--user-agent`
+and a `--cookies` temp file written `0600` inside the app-data folder and
+deleted as soon as the child process exits. Redirects use reqwest's policy,
+which strips `Cookie` on cross-origin hops. A capture that needs a fresh
+session fails with the normal link-expired/auth error and the user captures
+the link again from the browser. For links pasted by hand, the desktop
+settings expose `--cookies-from-browser` (off by default) for yt-dlp instead.
 
 The probe path uses the app's existing `probe_url_with_formats`, which runs with
 `--no-playlist`, so it returns a single item. Playlist detection therefore
@@ -116,9 +176,18 @@ returned by the probe.
 - **No command injection.** The host forwards JSON only. Presets and format ids
   are validated inside the app; yt-dlp is invoked with `--` before the URL and
   without a shell.
-- **Least privilege.** `nativeMessaging`, `contextMenus`, `activeTab`,
-  `storage`, `notifications`, and one optional shortcut. No `<all_urls>`, no
-  `tabs`, no `webRequest`, no `cookies`.
+- **Least privilege.** Base permissions stay `nativeMessaging`, `contextMenus`,
+  `activeTab`, `storage`, `notifications`, `alarms` (one-minute passive
+  re-handshake), and one optional shortcut. `downloads`, `cookies` and host
+  access are *optional* permissions requested only when the user enables
+  browser capture; no `<all_urls>`, no `tabs`, no `webRequest`.
+- **Capture secrets stay in memory.** Cookies received from the browser live in
+  the desktop app's memory for the job only. They are never written to SQLite,
+  logs, queue events or the webview, are not sent across cross-origin
+  redirects, and the temporary `--cookies` file handed to yt-dlp is `0600` and
+  removed after the task. Captured requests still go through the same local
+  socket and token check as every other method; the extension only cancels a
+  browser download after the app confirms it accepted the job.
 - **Self-launch is a whitelist.** The host never accepts a path from the
   browser: it uses `<app-data>/extension_app_path` (written by the app on every
   start), `$ZYLRA_APP_PATH`, or fixed install locations, then PATH.
@@ -179,7 +248,9 @@ Firefox: `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on** �
 Firefox exits; a permanent install needs a signed XPI.
 
 Chromium keeps the ID `ddohmgenibpfpkokfihlndlbdmohchip` because the manifest
-carries the pinned public key. Firefox uses `zylra@zylra.app`.
+carries the pinned public key. The Edge Add-ons listing is a separate store
+item with id `copoalgejiimjkgkfbomhcmlpjkipobb`; native host manifests allow
+both Chromium origins. Firefox uses `zylra@zylra.app`.
 
 ### From a release archive
 
@@ -218,9 +289,17 @@ templates are ready; only the host name and version need editing.
    folder and points `HKCU\Software\<browser>\NativeMessagingHosts` at them.
 4. Returns the browser list and any per-browser warning, which the card shows.
 
-If no Chromium profile exists yet, Chrome and Chromium are pre-registered so a
-later install needs no extra step. If no browser at all is found, the command
-fails with a plain message instead of pretending to succeed.
+The Chromium manifest allows both the pinned CRX id and the Edge Add-ons id,
+so an Edge store install reaches the same host. If no Chromium profile exists
+yet, Chrome and Chromium are pre-registered so a later install needs no extra
+step. If no browser at all is found, the command fails with a plain message
+instead of pretending to succeed.
+
+The background worker runs a passive `hello` on startup, install/update,
+browser startup and a one-minute alarm. Passive hellos never launch the
+desktop app; they connect as soon as an already-running app answers, so the
+bridge recovers without clicking. Popup and options requests keep the active
+`hello` that may launch the app.
 
 ## Verification performed
 

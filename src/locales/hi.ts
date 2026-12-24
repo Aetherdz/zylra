@@ -76,6 +76,7 @@ export const hi: Record<TranslationKey, string> = {
   addSummaryDuplicates: "डुप्लिकेट: {count}",
   addSummaryInvalid: "अमान्य: {count}",
   playlistAllDuplicates: "प्लेलिस्ट के सभी {count} आइटम पहले से आपकी कतार या इतिहास में हैं।",
+  resumeUnverifiedNotice: "सर्वर ने फ़ाइल सत्यापनकर्ता नहीं भेजा, इसलिए जारी रखने से पहले रुके हुए हिस्से की पुष्टि नहीं हो सकी।",
   resultAdded: "जोड़ा गया",
   resultDuplicate: "डुप्लिकेट",
   resultInvalid: "अमान्य",
@@ -91,6 +92,15 @@ export const hi: Record<TranslationKey, string> = {
   resume: "जारी रखें",
   retry: "पुनः प्रयास करें",
   restartFromZero: "शून्य से पुनः शुरू करें",
+  editLinks: "लिंक और मिरर",
+  editLinksTitle: "डाउनलोड लिंक और मिरर",
+  primaryLinkLabel: "मुख्य लिंक",
+  mirrorLinksLabel: "मिरर लिंक",
+  mirrorLinksHint:
+    "प्रति पंक्ति एक URL, अधिकतम 8। मुख्य लिंक बदलने पर प्रगति तभी बनी रहती है जब नया लिंक वही फ़ाइल देता हो।",
+  mirrorsCount: "{count} मिरर",
+  linksSaved: "लिंक सहेजे गए।",
+  saving: "सहेजा जा रहा है…",
   remove: "हटाएँ",
   statusQueued: "कतार में",
   statusDownloading: "डाउनलोड हो रहा है",
@@ -358,6 +368,7 @@ export const hi: Record<TranslationKey, string> = {
   extensionHostMissing: "इंस्टॉल नहीं",
   extensionSocket: "निजी चैनल",
   extensionIdLabel: "एक्सटेंशन ID",
+  extensionEdgeIdLabel: "Edge ऐड-ऑन ID",
   extensionPrivacy:
     "एक्सटेंशन इंटरनेट से कुछ भी नहीं लाता। चैनल इसी कंप्यूटर तक सीमित है और हर उपयोगकर्ता के टोकन से सुरक्षित है।",
   extensionClients: "अभी {count} ब्राउज़र विंडो जुड़ी हैं।",
@@ -613,6 +624,19 @@ export const hi: Record<TranslationKey, string> = {
   embedThumbnailLabel: "कवर आर्ट एम्बेड करें",
   embedThumbnailHint:
     "पेज का थंबनेल कवर आर्ट के रूप में जोड़ता है। MP4, MKV, MP3 और M4A पर समर्थित; WebM पर छोड़ दिया जाता है।",
+  "settings.cookiesFromBrowser": "पेस्ट किए गए लिंक के लिए ब्राउज़र कुकीज़",
+  "settings.cookiesFromBrowserHint":
+    "yt-dlp को आपके द्वारा स्वयं पेस्ट किए गए लिंक के लिए चयनित ब्राउज़र की साइन-इन कुकीज़ उपयोग करने देता है। एक्सटेंशन से ब्राउज़र कैप्चर अपनी कुकीज़ स्वयं भेजता है। यदि ब्राउज़र अपना कुकी डेटाबेस लॉक करता है तो उसे बंद करें, और साझा कंप्यूटर पर यह विकल्प कभी सक्षम न करें।",
+  "settings.cookiesFromBrowser.off": "कोई नहीं",
+  "settings.cookiesFromBrowser.chrome": "Chrome",
+  "settings.cookiesFromBrowser.edge": "Microsoft Edge",
+  "settings.cookiesFromBrowser.chromium": "Chromium",
+  "settings.cookiesFromBrowser.firefox": "Firefox",
+  "settings.cookiesFromBrowser.brave": "Brave",
+  "settings.cookiesFromBrowser.opera": "Opera",
+  "settings.cookiesFromBrowser.vivaldi": "Vivaldi",
+  "settings.cookiesFromBrowser.whale": "Whale",
+  "settings.cookiesFromBrowser.safari": "Safari",
   "error.backend.unavailable":
     "Zylra बैकएंड उपलब्ध नहीं है। डेस्कटॉप ऐप खोलें और दोबारा कोशिश करें।",
   "error.tool.ytdlp_missing": "yt-dlp नहीं मिला। इसे सेटिंग्स → मीडिया टूल्स से इंस्टॉल करें।",
@@ -627,6 +651,14 @@ export const hi: Record<TranslationKey, string> = {
     "इस साइट ने कोई डाउनलोड करने योग्य वीडियो नहीं दिया। लिंक जाँचें या कोई दूसरा पेज आज़माएँ।",
   "error.network.failed": "कनेक्शन विफल रहा। नेटवर्क या प्रॉक्सी जाँचें, फिर दोबारा कोशिश करें।",
   "error.download.failed": "डाउनलोड विफल रहा। दोबारा कोशिश करें।",
+  "error.download.link_expired":
+    "लिंक की अवधि समाप्त हो गई या वह अब उपलब्ध नहीं है। लिंक अपडेट करें या मिरर जोड़ें, फिर दोबारा कोशिश करें।",
+  "error.download.html_page":
+    "पृष्ठ ने फ़ाइल के बजाय साइन-इन या HTML पृष्ठ लौटाया। ब्राउज़र में साइट पर साइन इन करें, फिर कैप्चर दोबारा आज़माएँ।",
+  "error.download.link_mismatch":
+    "नया लिंक अलग सामग्री देता है। मौजूदा प्रगति सुरक्षित रखी गई है।",
+  "error.download.link_not_replaceable":
+    "केवल कतार में, रुके हुए, रद्द या विफल डाउनलोड का लिंक बदला जा सकता है।",
   "error.url.too_many": "एक बैच में बहुत ज़्यादा लिंक हैं। एक बार में अधिकतम 200 जोड़ें।",
   "error.queue.duplicate": "यह लिंक पहले से कतार में है।",
   "error.download.not_pausable": "केवल कतार में या सक्रिय डाउनलोड ही रोके जा सकते हैं।",

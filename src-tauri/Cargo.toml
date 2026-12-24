@@ -43,6 +43,15 @@ lzma-rs = "0.3"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# Already in Cargo.lock as Tauri transitive dependencies; used directly for
+# renderer memory settings without adding a new crate.
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = { version = "3", features = ["v2_40"] }
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
+
 [profile.release]
 codegen-units = 1
 lto = true

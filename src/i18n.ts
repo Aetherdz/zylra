@@ -1,8 +1,4 @@
 import type { Language } from "./types";
-import { ru } from "./locales/ru.ts";
-import { zhCN } from "./locales/zh-CN.ts";
-import { fr } from "./locales/fr.ts";
-import { hi } from "./locales/hi.ts";
 
 export const en = {
   appName: "Zylra",
@@ -80,6 +76,7 @@ export const en = {
   addSummaryDuplicates: "Duplicates: {count}",
   addSummaryInvalid: "Invalid: {count}",
   playlistAllDuplicates: "All {count} playlist items are already in your queue or history.",
+  resumeUnverifiedNotice: "The server did not send a file validator, so the resumed file could not be verified before continuing.",
   resultAdded: "Added",
   resultDuplicate: "Duplicate",
   resultInvalid: "Invalid",
@@ -95,6 +92,15 @@ export const en = {
   resume: "Resume",
   retry: "Retry",
   restartFromZero: "Restart from zero",
+  editLinks: "Link & mirrors",
+  editLinksTitle: "Download link & mirrors",
+  primaryLinkLabel: "Primary link",
+  mirrorLinksLabel: "Mirror links",
+  mirrorLinksHint:
+    "One URL per line, up to 8. Changing the primary link keeps existing progress only when the new link serves the same file.",
+  mirrorsCount: "{count} mirrors",
+  linksSaved: "Links saved.",
+  saving: "Saving…",
   remove: "Remove",
   statusQueued: "Queued",
   statusDownloading: "Downloading",
@@ -362,6 +368,7 @@ export const en = {
   extensionHostMissing: 'Not installed',
   extensionSocket: 'Private channel',
   extensionIdLabel: 'Extension ID',
+  extensionEdgeIdLabel: 'Edge Add-ons ID',
   extensionPrivacy:
     'Nothing is fetched from the internet by the extension. The channel is local to this computer and protected by a per-user token.',
   extensionClients: '{count} browser windows are attached right now.',
@@ -617,6 +624,19 @@ export const en = {
   embedThumbnailLabel: "Embed cover art",
   embedThumbnailHint:
     "Adds the page thumbnail as cover art. Supported on MP4, MKV, MP3 and M4A; skipped on WebM.",
+  "settings.cookiesFromBrowser": "Browser cookies for pasted links",
+  "settings.cookiesFromBrowserHint":
+    "Lets yt-dlp use the selected browser's sign-in cookies for links you paste yourself. Browser capture from the extension passes its own cookies. Close the browser if it locks its cookie database, and never enable this on a shared computer.",
+  "settings.cookiesFromBrowser.off": "None",
+  "settings.cookiesFromBrowser.chrome": "Chrome",
+  "settings.cookiesFromBrowser.edge": "Microsoft Edge",
+  "settings.cookiesFromBrowser.chromium": "Chromium",
+  "settings.cookiesFromBrowser.firefox": "Firefox",
+  "settings.cookiesFromBrowser.brave": "Brave",
+  "settings.cookiesFromBrowser.opera": "Opera",
+  "settings.cookiesFromBrowser.vivaldi": "Vivaldi",
+  "settings.cookiesFromBrowser.whale": "Whale",
+  "settings.cookiesFromBrowser.safari": "Safari",
   "error.backend.unavailable":
     "The Zylra backend is not available. Open the desktop app and try again.",
   "error.tool.ytdlp_missing": "yt-dlp is missing. Install it from Settings → Media tools.",
@@ -631,6 +651,14 @@ export const en = {
     "This site did not provide a downloadable video. Check the link or try a different page.",
   "error.network.failed": "The connection failed. Check your network or proxy, then try again.",
   "error.download.failed": "The download failed. Try again.",
+  "error.download.link_expired":
+    "The link has expired or is no longer available. Update the link or add a mirror, then try again.",
+  "error.download.html_page":
+    "The page returned a sign-in or HTML page instead of a file. Sign in to the site in your browser, then try the capture again.",
+  "error.download.link_mismatch":
+    "The new link serves different content. Existing progress was kept.",
+  "error.download.link_not_replaceable":
+    "Only queued, paused, canceled or failed downloads can change their link.",
   "error.url.too_many": "Too many links in one batch. Add up to 200 at a time.",
   "error.queue.duplicate": "This link is already in the queue.",
   "error.download.not_pausable": "Only queued or active downloads can be paused.",
@@ -735,6 +763,7 @@ const ar: Record<TranslationKey, string> = {
   addSummaryDuplicates: "مكرر: {count}",
   addSummaryInvalid: "غير صالح: {count}",
   playlistAllDuplicates: "كل العناصر ({count}) في قائمة التشغيل موجودة مسبقًا في قائمة الانتظار أو السجل.",
+  resumeUnverifiedNotice: "لم يرسل الخادم معرّفًا لثبات الملف، لذلك تعذّر التحقق من الجزء المستأنف قبل المتابعة.",
   resultAdded: "أُضيف",
   resultDuplicate: "مكرر",
   resultInvalid: "غير صالح",
@@ -750,6 +779,15 @@ const ar: Record<TranslationKey, string> = {
   resume: "استئناف",
   retry: "إعادة المحاولة",
   restartFromZero: "إعادة البدء من الصفر",
+  editLinks: "الرابط والروابط البديلة",
+  editLinksTitle: "رابط التنزيل والروابط البديلة",
+  primaryLinkLabel: "الرابط الأساسي",
+  mirrorLinksLabel: "روابط بديلة",
+  mirrorLinksHint:
+    "رابط واحد في كل سطر، حتى 8 روابط. تغيير الرابط الأساسي يحافظ على التقدم فقط إذا كان الرابط الجديد يقدّم الملف نفسه.",
+  mirrorsCount: "{count} روابط بديلة",
+  linksSaved: "تم حفظ الروابط.",
+  saving: "جارٍ الحفظ…",
   remove: "إزالة",
   statusQueued: "في الانتظار",
   statusDownloading: "جارٍ التنزيل",
@@ -1016,6 +1054,7 @@ const ar: Record<TranslationKey, string> = {
   extensionHostMissing: 'غير مثبّت',
   extensionSocket: 'القناة الخاصة',
   extensionIdLabel: 'معرّف الإضافة',
+  extensionEdgeIdLabel: 'معرّف إضافة إيدج',
   extensionPrivacy:
     'الإضافة لا تجلب أي شيء من الإنترنت. القناة محلية على هذا الجهاز ومحمية برمز خاص بالمستخدم.',
   extensionClients: '{count} نوافذ متصفح متصلة الآن.',
@@ -1270,6 +1309,19 @@ const ar: Record<TranslationKey, string> = {
   embedThumbnailLabel: "تضمين صورة الغلاف",
   embedThumbnailHint:
     "يضيف صورة الصفحة المصغّرة كغلاف. مدعوم في MP4 و MKV و MP3 و M4A، ويُتجاهل في WebM.",
+  "settings.cookiesFromBrowser": "كوكيز المتصفح للروابط الملصقة",
+  "settings.cookiesFromBrowserHint":
+    "يسمح لـ\u2066yt-dlp\u2069 باستخدام كوكيز تسجيل الدخول من المتصفح المحدد للروابط التي تلصقها بنفسك. أما الالتقاط من الإضافة فيمرّر كوكيزه الخاصة. أغلق المتصفح إذا كان يقفل قاعدة بيانات الكوكيز، ولا تُفعّل هذا الخيار على جهاز مشترك.",
+  "settings.cookiesFromBrowser.off": "بلا",
+  "settings.cookiesFromBrowser.chrome": "Chrome",
+  "settings.cookiesFromBrowser.edge": "Microsoft Edge",
+  "settings.cookiesFromBrowser.chromium": "Chromium",
+  "settings.cookiesFromBrowser.firefox": "Firefox",
+  "settings.cookiesFromBrowser.brave": "Brave",
+  "settings.cookiesFromBrowser.opera": "Opera",
+  "settings.cookiesFromBrowser.vivaldi": "Vivaldi",
+  "settings.cookiesFromBrowser.whale": "Whale",
+  "settings.cookiesFromBrowser.safari": "Safari",
   "error.backend.unavailable":
     "خلفية زيلرا غير متاحة. افتح التطبيق المكتبي وحاول مرة أخرى.",
   "error.tool.ytdlp_missing":
@@ -1286,6 +1338,14 @@ const ar: Record<TranslationKey, string> = {
   "error.network.failed":
     "فشل الاتصال. تحقق من الشبكة أو الوسيط ثم حاول مرة أخرى.",
   "error.download.failed": "فشل التنزيل. حاول مرة أخرى.",
+  "error.download.link_expired":
+    "انتهت صلاحية الرابط أو لم يعد متاحاً. حدّث الرابط أو أضف رابطاً بديلاً ثم حاول مرة أخرى.",
+  "error.download.html_page":
+    "أعادت الصفحة صفحة تسجيل دخول أو صفحة HTML بدلاً من ملف. سجّل الدخول إلى الموقع في المتصفح ثم أعد محاولة الالتقاط.",
+  "error.download.link_mismatch":
+    "الرابط الجديد يقدّم محتوى مختلفاً. تم الاحتفاظ بالتقدم الحالي.",
+  "error.download.link_not_replaceable":
+    "يمكن تغيير الرابط فقط للتنزيلات المنتظرة أو المتوقفة مؤقتاً أو الملغاة أو الفاشلة.",
   "error.url.too_many": "روابط كثيرة في دفعة واحدة. أضف حتى 200 رابط في المرة.",
   "error.queue.duplicate": "هذا الرابط موجود مسبقًا في قائمة الانتظار.",
   "error.download.not_pausable":
@@ -1363,14 +1423,34 @@ export function parseLanguage(value: string | null | undefined): Language {
   return "en";
 }
 
-export const dictionaries: Record<Language, Record<TranslationKey, string>> = {
+export const dictionaries: Partial<Record<Language, Record<TranslationKey, string>>> = {
   en,
   ar,
-  ru,
-  "zh-CN": zhCN,
-  fr,
-  hi,
 };
+
+type LocaleLoader = () => Promise<Record<TranslationKey, string>>;
+
+const lazyDictionaries: Partial<Record<Language, LocaleLoader>> = {
+  ru: () => import("./locales/ru.ts").then((module) => module.ru),
+  "zh-CN": () => import("./locales/zh-CN.ts").then((module) => module.zhCN),
+  fr: () => import("./locales/fr.ts").then((module) => module.fr),
+  hi: () => import("./locales/hi.ts").then((module) => module.hi),
+};
+
+/** Loads a language dictionary on first use. English and Arabic ship in the
+    main bundle as the fallback pair and the initial RTL language; every other
+    dictionary is a separate chunk fetched only when that language is active. */
+export async function loadDictionary(
+  language: Language,
+): Promise<Record<TranslationKey, string>> {
+  const cached = dictionaries[language];
+  if (cached) return cached;
+  const loader = lazyDictionaries[language];
+  if (!loader) return en;
+  const dictionary = await loader();
+  dictionaries[language] = dictionary;
+  return dictionary;
+}
 
 export type TFunction = (
   key: TranslationKey,
@@ -1378,9 +1458,9 @@ export type TFunction = (
 ) => string;
 
 export function makeT(language: Language): TFunction {
-  const dict = dictionaries[language];
   return (key, vars) => {
     // Locale fallback: active language -> English -> the key itself (Imp 10).
+    const dict = dictionaries[language] ?? en;
     let text: string = (dict as Record<string, string>)[key]
       ?? (en as Record<string, string>)[key]
       ?? key;

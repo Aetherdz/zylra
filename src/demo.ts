@@ -5,7 +5,6 @@ import type {
   DownloadTelemetry,
   HistoryItem,
   Language,
-  SegmentTelemetry,
   Settings,
   Telemetry,
   Theme,
@@ -13,25 +12,6 @@ import type {
 
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
-
-function segments(id: number, ratio: number, active = 4): SegmentTelemetry[] {
-  const count = 8;
-  const span = Math.floor((7.9 * GB) / count);
-  return Array.from({ length: count }, (_, index) => {
-    const start = index * span;
-    const end = start + span - 1;
-    const skew = 0.82 + ((index * 37) % 31) / 100;
-    const downloaded = Math.min(span, Math.floor(span * Math.min(1, ratio * skew)));
-    return {
-      id,
-      index,
-      start,
-      end,
-      downloaded,
-      active: index < active,
-    } as SegmentTelemetry;
-  });
-}
 
 const now = () => Math.floor(Date.now() / 1000);
 
@@ -48,6 +28,7 @@ function queueItems(): DownloadItem[] {
     fragmentCount: null,
     error: "",
     errorCode: "",
+    mirrors: [] as string[],
     retryCount: 0,
     allowPlaylist: false,
     downloadSubtitles: false,
@@ -306,6 +287,7 @@ export function demoSnapshot(options?: {
       embedMetadata: false,
       embedThumbnail: false,
       pasteStartsDownload: false,
+      cookiesFromBrowser: "",
       siteProfiles: JSON.stringify([
         {
           id: "demo-youtube",
@@ -343,17 +325,23 @@ export function demoSnapshot(options?: {
         id: 1,
         downloadedBytes: Math.floor(7.9 * GB * 0.68),
         totalBytes: Math.floor(7.9 * GB),
+        percent: 68,
         speedBps: 40_265_318,
+        eta: "01:24",
         connectionsActive: 8,
-        segments: segments(1, 0.68),
+        fragmentIndex: null,
+        fragmentCount: null,
       },
       2: {
         id: 2,
         downloadedBytes: Math.floor(485 * MB * 0.41),
         totalBytes: 485 * MB,
+        percent: 41,
         speedBps: 4_613_734,
+        eta: "00:52",
         connectionsActive: 4,
-        segments: [],
+        fragmentIndex: null,
+        fragmentCount: null,
       },
     },
     sparklines: {
