@@ -21,6 +21,45 @@ export function bumpDevCounter(name: string, delta = 1): void {
 }
 
 /**
+ * Dev-only snapshot of a virtualized list, mirrored to localStorage so the
+ * acceptance harness can prove the lists stay windowed and that scrolling
+ * reaches the end without reading the WebView DOM.
+ */
+export function probeListSnapshot(
+  kind: "queue" | "history",
+  list: HTMLElement | null,
+  scroller: HTMLElement | null,
+): void {
+  if (!import.meta.env.DEV || typeof window === "undefined") return;
+  try {
+    const cards = list
+      ? list.querySelectorAll<HTMLElement>(
+          kind === "queue" ? ".download-card" : ".history-card",
+        )
+      : [];
+    let first = -1;
+    let last = -1;
+    for (const card of cards) {
+      const index = Number(card.dataset.index);
+      if (Number.isNaN(index)) continue;
+      if (first === -1 || index < first) first = index;
+      if (index > last) last = index;
+    }
+    window.localStorage.setItem(`zylra.dev.cards.${kind}`, String(cards.length));
+    window.localStorage.setItem(
+      `zylra.dev.scroll.${kind}`,
+      String(Math.round(scroller?.scrollTop ?? 0)),
+    );
+    window.localStorage.setItem(
+      `zylra.dev.range.${kind}`,
+      `${first}:${last}`,
+    );
+  } catch {
+    // Storage can be unavailable in private or restricted profiles.
+  }
+}
+
+/**
  * Dev-only snapshot of the hidden state: the root class and how many CSS
  * animations are running or paused after the class toggle. Transitions are
  * counted separately because `animation-play-state` does not apply to them.

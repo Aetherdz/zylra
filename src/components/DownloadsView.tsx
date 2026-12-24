@@ -2,12 +2,19 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type FocusEvent,
 } from "react";
+import {
+  defaultRangeExtractor,
+  useVirtualizer,
+  type Range,
+} from "@tanstack/react-virtual";
 import { api, isTauri, thumbnailSource } from "../api";
-import { bumpDevCounter } from "../devProbe";
+import { bumpDevCounter, probeListSnapshot } from "../devProbe";
 import { errorDetail, errorFromParts, errorMessage } from "../errors";
 import { sampleFilename, TEMPLATE_STYLES, templateForStyle } from "../filename";
 import { formatBytes, formatPercentOf, formatSpeed } from "../format";
@@ -294,6 +301,10 @@ function StatusPill({ t, status }: { t: TFunction; status: DownloadItem["status"
 
 interface DownloadRowProps {
   item: DownloadItem;
+  index: number;
+  total: number;
+  measureRef: (node: HTMLLIElement | null) => void;
+  translateY: number;
   t: TFunction;
   job: ArchiveJob | undefined;
   canPackNow: boolean;
@@ -418,6 +429,10 @@ const DownloadLive = memo(function DownloadLive({
 
 const DownloadRow = memo(function DownloadRow({
   item,
+  index,
+  total,
+  measureRef,
+  translateY,
   t,
   job,
   canPackNow,
@@ -459,7 +474,14 @@ const DownloadRow = memo(function DownloadRow({
       ? " preparing"
       : "";
   return (
-    <li className={`download-card card ${item.status}${preparingClass}`}>
+    <li
+      ref={measureRef}
+      data-index={index}
+      aria-posinset={index + 1}
+      aria-setsize={total}
+      className={`download-card card ${item.status}${preparingClass}`}
+      style={{ transform: `translateY(${translateY}px)` }}
+    >
       <div className="download-thumb">
         {item.thumbnailUrl ? (
           <img
@@ -843,10 +865,23 @@ export function DownloadsView({
   const fileInput = useRef<HTMLInputElement | null>(null);
   const urlsRef = useRef(urls);
   const itemsRef = useRef(items);
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  const [scrollMargin, setScrollMargin] = useState(0);
+  const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
 
   useEffect(() => {
     bumpDevCounter("renders.downloads");
   });
+  useEffect(() => {
+    probeListSnapshot("queue", listRef.current, scroller);
+  });
+  useEffect(() => {
+    if (!import.meta.env.DEV || !scroller) return;
+    const onScroll = () => probeListSnapshot("queue", listRef.current, scroller);
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    return () => scroller.removeEventListener("scroll", onScroll);
+  }, [scroller]);
   useEffect(() => {
     urlsRef.current = urls;
   }, [urls]);
@@ -1298,31 +1333,131 @@ export function DownloadsView({
     [notify, onChanged, t],
   );
 
-  const filtered = items.filter((item) => {
-    if (queueFilter === "queued") {
-      return item.status === "queued" || item.status === "expanding";
-    }
-    if (queueFilter === "active") {
-      return (
-        item.status === "downloading" ||
-        item.status === "queued" ||
-        item.status === "expanding" ||
-        item.status === "paused" ||
-        item.archiveState === "queued" ||
-        item.archiveState === "running" ||
-        item.archiveState === "verifying"
-      );
-    }
-    if (queueFilter === "done") return item.status === "completed";
-    return true;
-  });
+  const filtered = useMemo(
+    () =>
+      items.filter((item) => {
+        if (queueFilter === "queued") {
+          return item.status === "queued" || item.status === "expanding";
+        }
+        if (queueFilter === "active") {
+          return (
+            item.status === "downloading" ||
+            item.status === "queued" ||
+            item.status === "expanding" ||
+            item.status === "paused" ||
+            item.archiveState === "queued" ||
+            item.archiveState === "running" ||
+            item.archiveState === "verifying"
+          );
+        }
+        if (queueFilter === "done") return item.status === "completed";
+        return true;
+      }),
+    [items, queueFilter],
+  );
 
   // Pending rows never belong to the "done" tab, and they vanish the instant
   // the real item shows up.
-  const pendingRows =
-    queueFilter === "done"
-      ? []
-      : pending.filter((row) => !items.some((item) => item.id === row.id));
+  const pendingRows = useMemo(
+    () =>
+      queueFilter === "done"
+        ? []
+        : pending.filter((row) => !items.some((item) => item.id === row.id)),
+    [items, pending, queueFilter],
+  );
+
+  const totalRows = pendingRows.length + filtered.length;
+  const totalRowsRef = useRef(totalRows);
+  totalRowsRef.current = totalRows;
+  const focusedIndexRef = useRef<number | null>(null);
+  focusedIndexRef.current = focusedIndex;
+  // Keep the focused row mounted while it is off-screen so keyboard focus is
+  // never dropped by windowing.
+  const rangeExtractor = useCallback((range: Range) => {
+    const indices = defaultRangeExtractor(range);
+    const focused = focusedIndexRef.current;
+    if (
+      focused !== null &&
+      focused >= 0 &&
+      focused < totalRowsRef.current &&
+      !indices.includes(focused)
+    ) {
+      indices.push(focused);
+    }
+    return indices;
+  }, []);
+  const rowGap = settings.density === "compact" ? 5 : 8;
+  const virtualizer = useVirtualizer({
+    count: totalRows,
+    getScrollElement: () => scroller,
+    estimateSize: () => 132,
+    overscan: 6,
+    gap: rowGap,
+    scrollMargin,
+    rangeExtractor,
+    getItemKey: (index) => {
+      if (index < pendingRows.length) return `pending-${pendingRows[index].id}`;
+      const item = filtered[index - pendingRows.length];
+      return item ? item.id : index;
+    },
+  });
+
+  const measureScrollMargin = useCallback(() => {
+    const list = listRef.current;
+    if (!list || !scroller) return;
+    const next = Math.max(
+      0,
+      list.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top +
+        scroller.scrollTop,
+    );
+    setScrollMargin((current) =>
+      Math.abs(current - next) < 0.5 ? current : next,
+    );
+  }, [scroller]);
+
+  // Runs after every commit so a growing composer or a window resize keeps the
+  // list offset in sync with the scroll container.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const found = list.closest<HTMLElement>(".app-main");
+    if (found && found !== scroller) setScroller(found);
+    measureScrollMargin();
+  });
+
+  useEffect(() => {
+    if (!scroller) return;
+    const measure = () => measureScrollMargin();
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(measure);
+      observer.observe(scroller);
+    }
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [scroller, measureScrollMargin]);
+
+  useEffect(() => {
+    setFocusedIndex(null);
+  }, [queueFilter]);
+
+  const handleFocus = useCallback((event: FocusEvent<HTMLUListElement>) => {
+    const target = (event.target as HTMLElement).closest<HTMLElement>(
+      "li[data-index]",
+    );
+    if (!target) return;
+    const index = Number(target.dataset.index);
+    if (!Number.isNaN(index)) setFocusedIndex(index);
+  }, []);
+
+  const handleBlur = useCallback((event: FocusEvent<HTMLUListElement>) => {
+    const next = event.relatedTarget as Node | null;
+    if (!next || !event.currentTarget.contains(next)) setFocusedIndex(null);
+  }, []);
 
   const copy = useCallback(
     async (value: string) => {
@@ -2136,38 +2271,59 @@ export function DownloadsView({
             </p>
           </div>
         ) : (
-          <ul className="queue-list">
-            {pendingRows.map((row) => (
-              <li key={`pending-${row.id}`} className="download-card card queued preparing">
-                <div className="download-thumb">
-                  <span className="thumb-fallback cat-other">
-                    <Icon name="link" size={20} />
-                  </span>
-                </div>
-                <div className="download-body">
-                  <div className="download-top">
-                    <div className="download-titles">
-                      <strong className="mono" dir="ltr" title={row.url}>
-                        {row.url}
-                      </strong>
-                      <span className="muted small">{hostOf(row.url)}</span>
+          <ul
+            className="queue-list"
+            ref={listRef}
+            style={{ height: virtualizer.getTotalSize() }}
+            onFocusCapture={handleFocus}
+            onBlurCapture={handleBlur}
+          >
+            {virtualizer.getVirtualItems().map((virtualRow) => {
+              const index = virtualRow.index;
+              const translateY = virtualRow.start - scrollMargin;
+              if (index < pendingRows.length) {
+                const row = pendingRows[index];
+                return (
+                  <li
+                    key={`pending-${row.id}`}
+                    ref={virtualizer.measureElement}
+                    data-index={index}
+                    aria-posinset={index + 1}
+                    aria-setsize={totalRows}
+                    className="download-card card queued preparing"
+                    style={{ transform: `translateY(${translateY}px)` }}
+                  >
+                    <div className="download-thumb">
+                      <span className="thumb-fallback cat-other">
+                        <Icon name="link" size={20} />
+                      </span>
                     </div>
-                    <div className="download-meta">
-                      <span className="row-category">{t("categoryFile")}</span>
-                      <StatusPill t={t} status="queued" />
+                    <div className="download-body">
+                      <div className="download-top">
+                        <div className="download-titles">
+                          <strong className="mono" dir="ltr" title={row.url}>
+                            {row.url}
+                          </strong>
+                          <span className="muted small">{hostOf(row.url)}</span>
+                        </div>
+                        <div className="download-meta">
+                          <span className="row-category">{t("categoryFile")}</span>
+                          <StatusPill t={t} status="queued" />
+                        </div>
+                      </div>
+                      <div className="progress-row">
+                        <div className="preparing-bar" aria-hidden="true" />
+                        <span className="progress-value" aria-hidden="true" />
+                      </div>
+                      <div className="download-stats">
+                        <span>{t("statusPreparingLink")}</span>
+                      </div>
                     </div>
-                  </div>
-                  <div className="progress-row">
-                    <div className="preparing-bar" aria-hidden="true" />
-                    <span className="progress-value" aria-hidden="true" />
-                  </div>
-                  <div className="download-stats">
-                    <span>{t("statusPreparingLink")}</span>
-                  </div>
-                </div>
-              </li>
-            ))}
-            {filtered.map((item) => {
+                  </li>
+                );
+              }
+              const item = filtered[index - pendingRows.length];
+              if (!item) return null;
               const job = jobForItem(item, archiveJobs);
               const canPackNow =
                 item.archiveState === "" &&
@@ -2181,6 +2337,10 @@ export function DownloadsView({
                 <DownloadRow
                   key={item.id}
                   item={item}
+                  index={index}
+                  total={totalRows}
+                  measureRef={virtualizer.measureElement}
+                  translateY={translateY}
                   t={t}
                   job={job}
                   canPackNow={canPackNow}

@@ -2406,9 +2406,13 @@ html[dir="rtl"] .rail-cta::after {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  position: relative;
+}
+.queue-list > .download-card {
+  position: absolute;
+  top: 0;
+  inset-inline-start: 0;
+  width: 100%;
 }
 
 .download-card {
@@ -2861,12 +2865,15 @@ html.app-hidden *::after {
   list-style: none;
   margin: 0;
   padding: 0;
+  position: relative;
   overflow-anchor: none;
 }
-.history-spacer {
-  margin: 0;
-  padding: 0;
-  pointer-events: none;
+.history-list > .history-card {
+  position: absolute;
+  top: 0;
+  inset-inline-start: 0;
+  width: 100%;
+  margin-bottom: 0;
 }
 .history-card {
   display: grid;
@@ -4893,9 +4900,6 @@ select.text-input.extension-browser-select {
 :root[data-density="compact"] .composer-head {
   padding-bottom: 10px;
   gap: 10px;
-}
-:root[data-density="compact"] .queue-list {
-  gap: 5px;
 }
 :root[data-density="compact"] .download-card {
   padding: 11px 13px;

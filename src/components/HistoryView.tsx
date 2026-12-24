@@ -8,7 +8,13 @@ import {
   useState,
   type FocusEvent,
 } from "react";
+import {
+  defaultRangeExtractor,
+  useVirtualizer,
+  type Range,
+} from "@tanstack/react-virtual";
 import { api, isTauri, thumbnailSource } from "../api";
+import { probeListSnapshot } from "../devProbe";
 import { errorMessage } from "../errors";
 import { formatDate, truncateMiddle } from "../format";
 import type { TFunction } from "../i18n";
@@ -20,29 +26,6 @@ type Notify = (kind: "info" | "error" | "success", text: string) => void;
 const PLAYABLE_RE = /\.(mp4|m4v|webm|mov|mkv|avi|flv|ts|mp3|m4a|aac|ogg|opus|flac|wav)$/i;
 
 const OVERSCAN = 6;
-const INITIAL_ROWS = 16;
-const ESTIMATED_PITCH = 100;
-
-let cachedPitch = 0;
-
-interface HistoryLayout {
-  listTop: number;
-  viewportH: number;
-  scrollTop: number;
-  pitch: number;
-  cover: number;
-}
-
-function sameLayout(current: HistoryLayout | null, next: HistoryLayout): boolean {
-  if (!current) return false;
-  return (
-    Math.abs(current.listTop - next.listTop) < 0.5 &&
-    Math.abs(current.viewportH - next.viewportH) < 0.5 &&
-    Math.abs(current.scrollTop - next.scrollTop) < 0.5 &&
-    Math.abs(current.pitch - next.pitch) < 0.5 &&
-    Math.abs(current.cover - next.cover) < 0.5
-  );
-}
 
 function historyMark(item: HistoryItem): string {
   const name = item.filePath || item.title || item.url;
@@ -54,6 +37,8 @@ const HistoryRow = memo(function HistoryRow({
   item,
   index,
   total,
+  measureRef,
+  translateY,
   t,
   language,
   onPlay,
@@ -64,6 +49,8 @@ const HistoryRow = memo(function HistoryRow({
   item: HistoryItem;
   index: number;
   total: number;
+  measureRef: (node: HTMLLIElement | null) => void;
+  translateY: number;
   t: TFunction;
   language: Language;
   onPlay: (id: number) => void;
@@ -73,10 +60,12 @@ const HistoryRow = memo(function HistoryRow({
 }) {
   return (
     <li
+      ref={measureRef}
       className="history-card card"
       data-index={index}
       aria-posinset={index + 1}
       aria-setsize={total}
+      style={{ transform: `translateY(${translateY}px)` }}
     >
       <div className="history-thumb">
         {item.thumbnailUrl ? (
@@ -164,15 +153,24 @@ export function HistoryView({
   const [query, setQuery] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<HistoryItem | null>(null);
-  const [layout, setLayout] = useState<HistoryLayout | null>(null);
   const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
+  const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  const [scrollMargin, setScrollMargin] = useState(0);
   const listRef = useRef<HTMLUListElement | null>(null);
-  const scrollerRef = useRef<HTMLElement | null>(null);
-  const layoutRef = useRef<HistoryLayout | null>(null);
-  // Position inside the list (in rows) at the top of the visible area while a
-  // width-band change is waiting for its new pitch to be committed.
-  const anchorRef = useRef<{ position: number; pitch: number } | null>(null);
   const lastQueryRef = useRef(query);
+  const focusedIndexRef = useRef<number | null>(null);
+  focusedIndexRef.current = focusedIndex;
+
+  useEffect(() => {
+    probeListSnapshot("history", listRef.current, scroller);
+  });
+  useEffect(() => {
+    if (!import.meta.env.DEV || !scroller) return;
+    const onScroll = () =>
+      probeListSnapshot("history", listRef.current, scroller);
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    return () => scroller.removeEventListener("scroll", onScroll);
+  }, [scroller]);
 
   const trimmedQuery = query.trim().toLowerCase();
   const hasQuery = trimmedQuery.length > 0;
@@ -200,6 +198,35 @@ export function HistoryView({
     }
     return matches;
   }, [items, hasQuery, searchIndex, trimmedQuery]);
+
+  const total = filtered.length;
+  const totalRef = useRef(total);
+  totalRef.current = total;
+
+  const rangeExtractor = useCallback((range: Range) => {
+    const indices = defaultRangeExtractor(range);
+    const focused = focusedIndexRef.current;
+    if (
+      focused !== null &&
+      focused >= 0 &&
+      focused < totalRef.current &&
+      !indices.includes(focused)
+    ) {
+      indices.push(focused);
+    }
+    return indices;
+  }, []);
+
+  const virtualizer = useVirtualizer({
+    count: total,
+    getScrollElement: () => scroller,
+    estimateSize: () => 104,
+    overscan: OVERSCAN,
+    gap: 8,
+    scrollMargin,
+    rangeExtractor,
+    getItemKey: (index) => filtered[index]?.id ?? index,
+  });
 
   const copy = useCallback(
     async (value: string) => {
@@ -246,130 +273,57 @@ export function HistoryView({
     [run, t],
   );
 
-  // One measurement drives every row: CSS pins the card height per width band,
-  // so the pitch (card + row gap) is identical for all rows and total list
-  // height stays exact when only the visible window is rendered.
-  const syncLayout = useCallback(() => {
+  const measureScrollMargin = useCallback(() => {
+    const list = listRef.current;
+    if (!list || !scroller) return;
+    const next = Math.max(
+      0,
+      list.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top +
+        scroller.scrollTop,
+    );
+    setScrollMargin((current) =>
+      Math.abs(current - next) < 0.5 ? current : next,
+    );
+  }, [scroller]);
+
+  // Runs after every commit so the toolbar height, item changes and window
+  // resizes keep the list offset aligned with the scroll container.
+  useLayoutEffect(() => {
     const list = listRef.current;
     if (!list) return;
-    const scroller =
-      scrollerRef.current ?? list.closest<HTMLElement>(".app-main");
-    if (!scroller) return;
-    scrollerRef.current = scroller;
-
-    const card = list.querySelector<HTMLElement>(".history-card");
-    let measured = 0;
-    if (card) {
-      const gap = parseFloat(getComputedStyle(card).marginBottom) || 0;
-      measured = card.getBoundingClientRect().height + gap;
-    }
-    if (measured > 0) cachedPitch = measured;
-
-    const listRect = list.getBoundingClientRect();
-    const scrollerRect = scroller.getBoundingClientRect();
-    const topbar = scroller.querySelector<HTMLElement>(".topbar");
-    // The sticky topbar overlays the top of the scroll viewport, so the first
-    // visible row sits below it rather than at the raw scroll top.
-    const cover = topbar
-      ? Math.max(0, topbar.getBoundingClientRect().bottom - scrollerRect.top)
-      : 0;
-    const previous = layoutRef.current;
-    const pitch = measured || cachedPitch || ESTIMATED_PITCH;
-    const next: HistoryLayout = {
-      listTop: listRect.top - scrollerRect.top + scroller.scrollTop,
-      viewportH: scroller.clientHeight,
-      scrollTop: scroller.scrollTop,
-      pitch,
-      cover,
-    };
-    // Crossing a width band changes the card height. Remember where the list
-    // was at the top of the visible area; the layout effect restores it once
-    // the spacers have been re-rendered with the new pitch. Writing scrollTop
-    // here would be clamped by the browser to the old, shorter list height.
-    if (
-      previous &&
-      previous.pitch > 0 &&
-      Math.abs(previous.pitch - pitch) >= 0.5 &&
-      previous.scrollTop + previous.cover > previous.listTop + 0.5
-    ) {
-      anchorRef.current = {
-        position:
-          anchorRef.current?.position ??
-          (previous.scrollTop + previous.cover - previous.listTop) /
-            previous.pitch,
-        pitch,
-      };
-    }
-    layoutRef.current = next;
-    setLayout((current) => (sameLayout(current, next) ? current : next));
-  }, []);
-
-  // Re-measure after every commit (before paint) so clamping, item changes and
-  // remounts are reflected on the next frame without waiting for an event.
-  useLayoutEffect(() => {
-    syncLayout();
-    const anchor = anchorRef.current;
-    if (anchor === null || !layout || Math.abs(layout.pitch - anchor.pitch) >= 0.5) {
-      return;
-    }
-    const scroller =
-      scrollerRef.current ?? listRef.current?.closest<HTMLElement>(".app-main") ?? null;
-    const current = layoutRef.current;
-    if (!scroller || !current) return;
-    // The committed DOM now uses the new pitch, so the target row is within
-    // the list's scroll height and the browser cannot clamp it.
-    anchorRef.current = null;
-    scroller.scrollTop = Math.max(
-      0,
-      current.listTop + anchor.position * current.pitch - current.cover,
-    );
-    syncLayout();
+    const found = list.closest<HTMLElement>(".app-main");
+    if (found && found !== scroller) setScroller(found);
+    measureScrollMargin();
   });
 
-  const total = filtered.length;
-  const hasItems = total > 0;
-
   useEffect(() => {
-    if (!hasItems) return;
-    const list = listRef.current;
-    if (!list) return;
-    const scroller = list.closest<HTMLElement>(".app-main");
     if (!scroller) return;
-    scrollerRef.current = scroller;
-
-    let frame: number | null = null;
-    const schedule = () => {
-      if (frame !== null) return;
-      frame = window.requestAnimationFrame(() => {
-        frame = null;
-        syncLayout();
-      });
-    };
-
-    scroller.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("resize", schedule);
+    const measure = () => measureScrollMargin();
     let observer: ResizeObserver | null = null;
     if (typeof ResizeObserver !== "undefined") {
-      observer = new ResizeObserver(schedule);
+      observer = new ResizeObserver(measure);
       observer.observe(scroller);
-      observer.observe(list);
     }
+    window.addEventListener("resize", measure);
     return () => {
-      scroller.removeEventListener("scroll", schedule);
-      window.removeEventListener("resize", schedule);
       observer?.disconnect();
-      if (frame !== null) window.cancelAnimationFrame(frame);
+      window.removeEventListener("resize", measure);
     };
-  }, [hasItems, syncLayout]);
+  }, [scroller, measureScrollMargin]);
 
   useEffect(() => {
     if (lastQueryRef.current === query) return;
     lastQueryRef.current = query;
     setFocusedIndex(null);
-    const scroller =
-      scrollerRef.current ?? listRef.current?.closest<HTMLElement>(".app-main") ?? null;
-    if (scroller) scroller.scrollTop = 0;
-  }, [query]);
+    const target =
+      scroller ?? listRef.current?.closest<HTMLElement>(".app-main") ?? null;
+    if (target) target.scrollTop = 0;
+  }, [query, scroller]);
+
+  useEffect(() => {
+    if (focusedIndex !== null && focusedIndex >= total) setFocusedIndex(null);
+  }, [focusedIndex, total]);
 
   const handleFocus = useCallback((event: FocusEvent<HTMLUListElement>) => {
     const target = (event.target as HTMLElement).closest<HTMLElement>("li[data-index]");
@@ -382,40 +336,6 @@ export function HistoryView({
     const next = event.relatedTarget as Node | null;
     if (!next || !event.currentTarget.contains(next)) setFocusedIndex(null);
   }, []);
-
-  const pitch = layout?.pitch ?? (cachedPitch || ESTIMATED_PITCH);
-  let start = 0;
-  let end = Math.min(total, INITIAL_ROWS);
-  if (layout) {
-    const viewTop = Math.max(0, layout.scrollTop - layout.listTop);
-    const viewBottom = Math.max(
-      0,
-      layout.scrollTop + layout.viewportH - layout.listTop,
-    );
-    start = Math.max(0, Math.floor(viewTop / pitch) - OVERSCAN);
-    end = Math.min(total, Math.ceil(viewBottom / pitch) + OVERSCAN);
-  }
-  if (total > 0) {
-    start = Math.min(start, total - 1);
-    end = Math.max(end, Math.min(total, start + 1));
-    // Keep the focused row mounted while it is near the visible window.
-    // Pinning a far-away focused row would span every row in between and
-    // defeat the windowing, so scrolling away lets it unmount.
-    if (
-      focusedIndex !== null &&
-      focusedIndex < total &&
-      focusedIndex >= start - OVERSCAN &&
-      focusedIndex <= end + OVERSCAN
-    ) {
-      start = Math.min(start, focusedIndex);
-      end = Math.max(end, focusedIndex + 1);
-    }
-  }
-  const focusedMounted =
-    focusedIndex !== null && total > 0 && focusedIndex >= start && focusedIndex < end;
-  useEffect(() => {
-    if (focusedIndex !== null && !focusedMounted) setFocusedIndex(null);
-  }, [focusedIndex, focusedMounted]);
 
   return (
     <div className="view history-view">
@@ -438,7 +358,7 @@ export function HistoryView({
         </button>
       </div>
 
-      {filtered.length === 0 ? (
+      {total === 0 ? (
         !loaded ? (
           <div className="loading">{t("loading")}</div>
         ) : (
@@ -450,37 +370,30 @@ export function HistoryView({
         <ul
           className="history-list"
           ref={listRef}
+          style={{ height: virtualizer.getTotalSize() }}
           onFocusCapture={handleFocus}
           onBlurCapture={handleBlur}
         >
-          {start > 0 && (
-            <li
-              className="history-spacer"
-              aria-hidden="true"
-              style={{ height: start * pitch }}
-            />
-          )}
-          {filtered.slice(start, end).map((item, offset) => (
-            <HistoryRow
-              key={item.id}
-              item={item}
-              index={start + offset}
-              total={total}
-              t={t}
-              language={language}
-              onPlay={onPlay}
-              copy={copy}
-              run={run}
-              onDelete={setPendingDelete}
-            />
-          ))}
-          {end < total && (
-            <li
-              className="history-spacer"
-              aria-hidden="true"
-              style={{ height: (total - end) * pitch }}
-            />
-          )}
+          {virtualizer.getVirtualItems().map((virtualRow) => {
+            const item = filtered[virtualRow.index];
+            if (!item) return null;
+            return (
+              <HistoryRow
+                key={item.id}
+                item={item}
+                index={virtualRow.index}
+                total={total}
+                measureRef={virtualizer.measureElement}
+                translateY={virtualRow.start - scrollMargin}
+                t={t}
+                language={language}
+                onPlay={onPlay}
+                copy={copy}
+                run={run}
+                onDelete={setPendingDelete}
+              />
+            );
+          })}
         </ul>
       )}
 
