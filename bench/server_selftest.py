@@ -237,11 +237,10 @@ class ServerSelfTest(unittest.TestCase):
                 extra = socket.create_connection(("127.0.0.1", srv.port), timeout=2)
                 try:
                     extra.sendall(b"GET /big.bin HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
-                    try:
-                        reply = extra.recv(4096)
-                    except (ConnectionResetError, ConnectionAbortedError):
-                        reply = b""
-                    self.assertEqual(reply, b"")
+                    status, headers, body = recv_http_response(extra)
+                    self.assertEqual(status, 503)
+                    self.assertEqual(headers.get("retry-after"), "1")
+                    self.assertEqual(body, b"")
                 finally:
                     extra.close()
 

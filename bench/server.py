@@ -276,7 +276,14 @@ def make_handler(state: State):
                         state.active_conns += 1
                         self.conn_active = True
                 if reject:
-                    self._drop_connection()
+                    # 503 with Retry-After matches how capped real servers
+                    # answer excess connections (and lets the engine's host
+                    # limit learning kick in instead of a generic reset).
+                    self.send_response(503)
+                    self.send_header("Retry-After", str(args.retry_after))
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    self.close_connection = True
                     return
 
             with state.lock:
