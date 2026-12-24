@@ -11,6 +11,7 @@
 //! are retargeted when a single archive remains. Split archives deliberately
 //! keep originals because most desktop tools cannot open an incomplete part.
 
+use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -141,7 +142,7 @@ pub fn on_playlist_expanded(
     if rows.iter().any(|row| row.status == "expanding") || inserted == 0 {
         return Ok(());
     }
-    crate::emit::emit_main_empty(&app, "archive-changed");
+    crate::emit::emit_main_empty(app, "archive-changed");
     Ok(())
 }
 
@@ -198,7 +199,7 @@ fn try_enqueue(app: &AppHandle, state: &AppState, queue_id: i64) -> Result<(), S
             state.db.set_archive_state(member.id, "queued")?;
         }
     }
-    crate::emit::emit_main_empty(&app, "archive-changed");
+    crate::emit::emit_main_empty(app, "archive-changed");
     wake(state);
     Ok(())
 }
@@ -358,35 +359,81 @@ const SIDECAR_SUFFIXES: &[&str] = &[
     ".webp",
 ];
 
+/// Returns metadata only for a regular file, without ever following a
+/// symbolic link. Directories, FIFOs, sockets, devices and symlinks all yield
+/// `None`, so only real files can become archive sources or sidecars.
+fn regular_file_metadata(path: &Path) -> Option<fs::Metadata> {
+    let metadata = fs::symlink_metadata(path).ok()?;
+    metadata.file_type().is_file().then_some(metadata)
+}
+
+/// Opens a source for reading only after confirming it is still a regular
+/// file. On Unix, `O_NOFOLLOW` closes the swap-to-symlink race and
+/// `O_NONBLOCK` keeps a swapped-in FIFO from blocking the worker; the opened
+/// handle is checked again so nothing non-regular is ever streamed.
+fn open_regular_source(path: &Path) -> io::Result<File> {
+    if regular_file_metadata(path).is_none() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "source is not a regular file",
+        ));
+    }
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.file_type().is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "source is not a regular file",
+        ));
+    }
+    Ok(file)
+}
+
 fn collect_sources(rows: &[QueueRow]) -> Vec<SourceFile> {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     let mut sources = Vec::new();
     for row in rows {
         if row.status != "completed" {
             continue;
         }
         let path = PathBuf::from(row.file_path.trim());
-        if row.file_path.trim().is_empty() || !path.is_file() {
+        if row.file_path.trim().is_empty() {
             continue;
         }
+        let Some(metadata) = regular_file_metadata(&path) else {
+            continue;
+        };
         if seen.insert(path.clone()) {
-            let size = fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
             sources.push(SourceFile {
                 queue_id: row.id,
                 path: path.clone(),
-                size,
+                size: metadata.len(),
             });
         }
         let (Some(parent), Some(stem)) = (path.parent(), path.file_stem()) else {
             continue;
         };
-        let stem = stem.to_string_lossy().into_owned();
+        let prefix = format!("{}.", stem.to_string_lossy());
         let Ok(entries) = fs::read_dir(parent) else {
             continue;
         };
         for entry in entries.flatten() {
+            // Check the dirent type before touching metadata so symlinks are
+            // never followed and FIFOs/devices/directories are skipped.
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if !file_type.is_file() {
+                continue;
+            }
             let candidate = entry.path();
-            if !candidate.is_file() || seen.contains(&candidate) {
+            if seen.contains(&candidate) {
                 continue;
             }
             let name = candidate
@@ -395,21 +442,23 @@ fn collect_sources(rows: &[QueueRow]) -> Vec<SourceFile> {
             let Some(name) = name else {
                 continue;
             };
-            let Some(rest) = name.strip_prefix(&format!("{stem}.")) else {
+            let Some(rest) = name.strip_prefix(&prefix) else {
                 continue;
             };
             let suffix = format!(".{rest}").to_ascii_lowercase();
             if !SIDECAR_SUFFIXES.contains(&suffix.as_str()) {
                 continue;
             }
+            let Some(metadata) = regular_file_metadata(&candidate) else {
+                continue;
+            };
             if !seen.insert(candidate.clone()) {
                 continue;
             }
-            let size = entry.metadata().map(|meta| meta.len()).unwrap_or(0);
             sources.push(SourceFile {
                 queue_id: row.id,
                 path: candidate,
-                size,
+                size: metadata.len(),
             });
         }
     }
@@ -472,7 +521,7 @@ impl Sink {
             (done as f64 / self.total as f64 * 100.0).clamp(0.0, 100.0)
         };
         crate::emit::emit_main(
-            &app,
+            app,
             "archive-progress",
             ArchiveProgress {
                 job_id: self.job_id,
@@ -617,7 +666,7 @@ pub fn run_job(app: &AppHandle, state: &AppState, job_id: i64) -> Result<(), Str
             let archive_path = first_path.to_string();
             mark_scope(state, &job, "done", &archive_path);
             crate::emit::emit_main(
-                &app,
+                app,
                 "archive-progress",
                 ArchiveProgress {
                     job_id,
@@ -630,7 +679,7 @@ pub fn run_job(app: &AppHandle, state: &AppState, job_id: i64) -> Result<(), Str
                 },
             );
             crate::emit::emit_main(
-                &app,
+                app,
                 "archive-completed",
                 serde_json::json!({
                     "jobId": job_id,
@@ -639,7 +688,7 @@ pub fn run_job(app: &AppHandle, state: &AppState, job_id: i64) -> Result<(), Str
                     "failures": outcome.failures,
                 }),
             );
-            crate::emit::emit_main_empty(&app, "archive-changed");
+            crate::emit::emit_main_empty(app, "archive-changed");
             Ok(())
         }
         Err(Failure::Canceled) => {
@@ -647,9 +696,9 @@ pub fn run_job(app: &AppHandle, state: &AppState, job_id: i64) -> Result<(), Str
                 .db
                 .set_archive_job_state(job_id, "canceled", "", "canceled", &[])?;
             mark_scope(state, &job, "", "");
-            crate::emit::emit_main_empty(&app, "archive-changed");
+            crate::emit::emit_main_empty(app, "archive-changed");
             crate::emit::emit_main(
-                &app,
+                app,
                 "archive-progress",
                 ArchiveProgress {
                     job_id,
@@ -720,6 +769,7 @@ fn run_job_inner(
         .file_stem()
         .map(|stem| stem.to_string_lossy().into_owned())
         .filter(|stem| !stem.is_empty())
+        .map(|stem| safe_entry_name(&stem))
         .unwrap_or_else(|| format!("batch_{}", today()));
     let split_bytes = validate::parse_size_bytes(&options.split_size).unwrap_or(0);
     let total: u64 = sources
@@ -782,7 +832,7 @@ fn run_job_inner(
             .set_archive_job_state(job.id, "verifying", "", "", &[])?;
         mark_scope(state, job, "verifying", "");
         crate::emit::emit_main(
-            &app,
+            app,
             "archive-progress",
             ArchiveProgress {
                 job_id: job.id,
@@ -897,36 +947,35 @@ fn delete_originals(
 // ---------------------------------------------------------------------------
 
 struct EntryName {
-    used: Vec<String>,
+    used: HashSet<String>,
 }
 
 impl EntryName {
     fn new() -> Self {
-        Self { used: Vec::new() }
+        Self {
+            used: HashSet::new(),
+        }
     }
 
     fn next(&mut self, path: &Path) -> String {
         let base = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
+            .filter(|name| !name.is_empty())
             .unwrap_or_else(|| "file".to_string());
         let base = safe_entry_name(&base);
-        let mut candidate = base.clone();
-        let mut counter = 1;
+        let (stem, extension) = split_extension(&base);
+        let mut candidate = base;
+        let mut counter = 2_u64;
         while self.used.contains(&candidate) {
-            let (stem, extension) = split_extension(&base);
             candidate = if extension.is_empty() {
                 format!("{stem} ({counter})")
             } else {
                 format!("{stem} ({counter}).{extension}")
             };
             counter += 1;
-            if counter > 10_000 {
-                candidate = format!("{stem} ({})", counter);
-                break;
-            }
         }
-        self.used.push(candidate.clone());
+        self.used.insert(candidate.clone());
         candidate
     }
 }
@@ -938,7 +987,22 @@ fn split_extension(name: &str) -> (String, String) {
     }
 }
 
-/// Entry names inside an archive can never escape the extraction root.
+/// True for Windows device names (`CON`, `NUL`, `COM1`, ...), which some
+/// extractors translate to devices instead of ordinary files.
+fn is_reserved_windows_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name);
+    let upper = stem.trim_end_matches(['.', ' ']).to_ascii_uppercase();
+    if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
+        return true;
+    }
+    let bytes = upper.as_bytes();
+    bytes.len() == 4
+        && (upper.starts_with("COM") || upper.starts_with("LPT"))
+        && matches!(bytes[3], b'1'..=b'9')
+}
+
+/// Normalizes a single archive entry name so it cannot escape an extraction
+/// root or alias a device, regardless of which archive tool unpacks it.
 fn safe_entry_name(name: &str) -> String {
     let mut cleaned: String = name
         .chars()
@@ -948,14 +1012,58 @@ fn safe_entry_name(name: &str) -> String {
             ch => ch,
         })
         .collect();
+    // Drop every parent-directory marker, even without a path separator.
     while cleaned.contains("..") {
         cleaned = cleaned.replace("..", "_");
     }
-    cleaned = cleaned.trim_start_matches(['.', ' ']).to_string();
-    if cleaned.is_empty() {
+    // Windows strips trailing dots/spaces and refuses leading dots; trimming
+    // both ends also prevents "." and ".." from surviving as names.
+    let trimmed = cleaned.trim_matches(['.', ' ']);
+    let mut cleaned = if trimmed.is_empty() {
         "file".to_string()
     } else {
-        cleaned
+        trimmed.to_string()
+    };
+    if is_reserved_windows_name(&cleaned) {
+        cleaned.insert(0, '_');
+    }
+    cleaned
+}
+
+/// The exact invariant `safe_entry_name` produces; verification rejects any
+/// archive entry that does not satisfy it.
+fn is_safe_entry_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('.')
+        && !name.starts_with(' ')
+        && !name.ends_with('.')
+        && !name.ends_with(' ')
+        && !name.contains("..")
+        && !name
+            .chars()
+            .any(|ch| matches!(ch, '/' | '\\' | ':' | '\0') || ch.is_control())
+        && !is_reserved_windows_name(name)
+}
+
+/// Creates a fresh output file with `create_new`, so a symlink planted at
+/// `path` is never followed and existing data is never truncated in place.
+/// A leftover regular file or symlink from an interrupted run is removed once
+/// before retrying; directories and anything else are left untouched.
+fn create_new_output(path: &Path) -> io::Result<File> {
+    match OpenOptions::new().write(true).create_new(true).open(path) {
+        Ok(file) => Ok(file),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            match fs::symlink_metadata(path) {
+                Ok(metadata)
+                    if metadata.file_type().is_file() || metadata.file_type().is_symlink() =>
+                {
+                    fs::remove_file(path)?;
+                }
+                _ => return Err(error),
+            }
+            OpenOptions::new().write(true).create_new(true).open(path)
+        }
+        Err(error) => Err(error),
     }
 }
 
@@ -970,7 +1078,8 @@ fn write_zip(
     use zip::write::{FileOptions, SimpleFileOptions};
     use zip::{AesMode, CompressionMethod, ZipWriter};
 
-    let file = File::create(path).map_err(|error| format!("cannot create archive: {error}"))?;
+    let file =
+        create_new_output(path).map_err(|error| format!("cannot create archive: {error}"))?;
     let mut zip = ZipWriter::new(file);
     let mut names = EntryName::new();
 
@@ -996,7 +1105,7 @@ fn write_zip(
         };
         zip.start_file(name, options)
             .map_err(|error| format!("cannot add {} to archive: {error}", source.path.display()))?;
-        let handle = File::open(&source.path)
+        let handle = open_regular_source(&source.path)
             .map_err(|error| format!("cannot read {}: {error}", source.path.display()))?;
         let mut reader = CountingReader {
             inner: handle,
@@ -1022,7 +1131,8 @@ fn write_targz(
     sink: &Arc<Sink>,
     cancel: &Arc<AtomicBool>,
 ) -> Result<(), Failure> {
-    let file = File::create(path).map_err(|error| format!("cannot create archive: {error}"))?;
+    let file =
+        create_new_output(path).map_err(|error| format!("cannot create archive: {error}"))?;
     let encoder = flate2::GzBuilder::new()
         .mtime(0)
         .write(file, flate2::Compression::new(level.deflate()));
@@ -1033,7 +1143,7 @@ fn write_targz(
     for source in sources {
         canceled(cancel)?;
         let name = names.next(&source.path);
-        let handle = File::open(&source.path)
+        let handle = open_regular_source(&source.path)
             .map_err(|error| format!("cannot read {}: {error}", source.path.display()))?;
         let mut header = tar::Header::new_gnu();
         header.set_size(source.size);
@@ -1070,11 +1180,13 @@ fn write_sevenz(
     sink: &Arc<Sink>,
     cancel: &Arc<AtomicBool>,
 ) -> Result<(), Failure> {
+    use sevenz_rust::nt_time::FileTime;
     use sevenz_rust::{
         Password, SevenZArchiveEntry, SevenZMethod, SevenZMethodConfiguration, SevenZWriter,
     };
 
-    let file = File::create(path).map_err(|error| format!("cannot create archive: {error}"))?;
+    let file =
+        create_new_output(path).map_err(|error| format!("cannot create archive: {error}"))?;
     let mut writer =
         SevenZWriter::new(file).map_err(|error| format!("cannot start 7z archive: {error}"))?;
     // 7z only ships an LZMA2 encoder upstream and cannot write uncompressed
@@ -1094,9 +1206,33 @@ fn write_sevenz(
     for source in sources {
         canceled(cancel)?;
         let name = names.next(&source.path);
-        let entry = SevenZArchiveEntry::from_path(&source.path, name);
-        let handle = File::open(&source.path)
+        let handle = open_regular_source(&source.path)
             .map_err(|error| format!("cannot read {}: {error}", source.path.display()))?;
+        // Build the entry from the opened, validated handle instead of
+        // `from_path`, which would re-stat the path and follow symlinks.
+        let mut entry = SevenZArchiveEntry::new();
+        entry.name = name;
+        entry.has_stream = true;
+        if let Ok(metadata) = handle.metadata() {
+            if let Ok(modified) = metadata.modified() {
+                if let Ok(date) = FileTime::try_from(modified) {
+                    entry.last_modified_date = date;
+                    entry.has_last_modified_date = entry.last_modified_date.to_raw() > 0;
+                }
+            }
+            if let Ok(created) = metadata.created() {
+                if let Ok(date) = FileTime::try_from(created) {
+                    entry.creation_date = date;
+                    entry.has_creation_date = entry.creation_date.to_raw() > 0;
+                }
+            }
+            if let Ok(accessed) = metadata.accessed() {
+                if let Ok(date) = FileTime::try_from(accessed) {
+                    entry.access_date = date;
+                    entry.has_access_date = entry.access_date.to_raw() > 0;
+                }
+            }
+        }
         let mut reader = CountingReader {
             inner: handle,
             sink,
@@ -1142,9 +1278,16 @@ fn verify_archive(
                 .map_err(|error| format!("archive is unreadable: {error}"))?;
             let mut result = Ok(());
             let mut tick = 0_u32;
-            let _ = reader.for_each_entries(|_entry, stream| {
+            let outcome = reader.for_each_entries(|entry, stream| {
                 if cancel.load(Ordering::Relaxed) {
                     result = Err(Failure::Canceled);
+                    return Ok(false);
+                }
+                if entry.is_directory() || !is_safe_entry_name(entry.name()) {
+                    result = Err(Failure::Failed(format!(
+                        "archive failed verification: unsafe entry {:?}",
+                        entry.name()
+                    )));
                     return Ok(false);
                 }
                 tick += 1;
@@ -1163,6 +1306,13 @@ fn verify_archive(
                 }
                 Ok(true)
             });
+            if let Err(error) = outcome {
+                if result.is_ok() {
+                    result = Err(Failure::Failed(format!(
+                        "archive failed verification: {error}"
+                    )));
+                }
+            }
             result
         }
         "targz" => {
@@ -1179,6 +1329,24 @@ fn verify_archive(
                 }
                 let mut entry =
                     entry.map_err(|error| format!("archive failed verification: {error}"))?;
+                if !entry.header().entry_type().is_file() {
+                    return Err(Failure::Failed(
+                        "archive failed verification: entry is not a regular file".to_string(),
+                    ));
+                }
+                let name = entry
+                    .path()
+                    .map_err(|error| format!("archive failed verification: {error}"))?
+                    .to_str()
+                    .map(str::to_string)
+                    .ok_or_else(|| {
+                        "archive failed verification: entry name is not valid UTF-8".to_string()
+                    })?;
+                if !is_safe_entry_name(&name) {
+                    return Err(Failure::Failed(format!(
+                        "archive failed verification: unsafe entry {name:?}"
+                    )));
+                }
                 io::copy(&mut entry, &mut sink)
                     .map_err(|error| format!("archive failed verification: {error}"))?;
             }
@@ -1199,6 +1367,12 @@ fn verify_archive(
                     archive.by_index_decrypt(index, password.as_bytes())
                 }
                 .map_err(|error| format!("archive failed verification: {error}"))?;
+                if !entry.is_file() || !is_safe_entry_name(entry.name()) {
+                    return Err(Failure::Failed(format!(
+                        "archive failed verification: unsafe entry {:?}",
+                        entry.name()
+                    )));
+                }
                 io::copy(&mut entry, &mut sink)
                     .map_err(|error| format!("archive failed verification: {error}"))?;
             }
@@ -1220,10 +1394,7 @@ fn verify_split_parts(
 ) -> Result<(), Failure> {
     let joined = dir.join(format!(".{base}.{extension}.verify{TMP_SUFFIX}"));
     let result = (|| {
-        let mut output = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&joined)
+        let mut output = create_new_output(&joined)
             .map_err(|error| format!("cannot verify split archive: {error}"))?;
         for part in parts {
             if cancel.load(Ordering::Relaxed) {
@@ -1268,10 +1439,9 @@ fn split_archive(
     let mut parts = Vec::new();
     let mut index = 1_u32;
     loop {
-        let part_path = dir.join(format!("{base}.{extension}.{index:03}"));
-        let part_path = unique_part_path(&part_path);
-        let mut output = match File::create(&part_path) {
-            Ok(output) => output,
+        let preferred = dir.join(format!("{base}.{extension}.{index:03}"));
+        let (part_path, mut output) = match create_new_part(&preferred) {
+            Ok(created) => created,
             Err(error) => {
                 for part in &parts {
                     let _ = fs::remove_file(part);
@@ -1343,8 +1513,17 @@ fn split_archive(
     Ok(parts)
 }
 
+/// True when anything (including a dangling symlink) already occupies `path`.
+/// `Path::exists` follows links and would report a dangling symlink as free.
+fn path_occupied(path: &Path) -> bool {
+    !matches!(
+        fs::symlink_metadata(path),
+        Err(error) if error.kind() == io::ErrorKind::NotFound
+    )
+}
+
 fn unique_part_path(path: &Path) -> PathBuf {
-    if !path.exists() {
+    if !path_occupied(path) {
         return path.to_path_buf();
     }
     let name = path
@@ -1354,7 +1533,7 @@ fn unique_part_path(path: &Path) -> PathBuf {
     let dir = path.parent().unwrap_or(Path::new("."));
     for counter in 1..10_000 {
         let candidate = dir.join(format!("{name}-{counter}"));
-        if !candidate.exists() {
+        if !path_occupied(&candidate) {
             return candidate;
         }
     }
@@ -1363,14 +1542,36 @@ fn unique_part_path(path: &Path) -> PathBuf {
     dir.join(format!("{name}-{}", crate::util::new_batch_id()))
 }
 
+/// Creates a split part atomically at the first free suffix. `create_new`
+/// refuses to open an existing file or follow a symlink, and the loop picks a
+/// new name if another writer wins the race.
+fn create_new_part(preferred: &Path) -> io::Result<(PathBuf, File)> {
+    for _ in 0..1_024 {
+        let candidate = unique_part_path(preferred);
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => return Ok((candidate, file)),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "could not reserve a unique archive part name",
+    ))
+}
+
 fn unique_archive_path(dir: &Path, base: &str, extension: &str) -> PathBuf {
     let candidate = dir.join(format!("{base}.{extension}"));
-    if !candidate.exists() {
+    if !path_occupied(&candidate) {
         return candidate;
     }
     for counter in 1..10_000 {
         let candidate = dir.join(format!("{base} ({counter}).{extension}"));
-        if !candidate.exists() {
+        if !path_occupied(&candidate) {
             return candidate;
         }
     }
@@ -1511,8 +1712,236 @@ mod tests {
         let first = names.next(Path::new("/tmp/../../etc/passwd"));
         assert!(!first.contains('/'));
         assert!(!first.contains(".."));
+        assert!(is_safe_entry_name(&first));
         let second = names.next(Path::new("/other/passwd"));
         assert_ne!(first, second);
+        assert!(is_safe_entry_name(&second));
+    }
+
+    #[test]
+    fn entry_names_deduplicate_same_basenames_deterministically() {
+        let mut names = EntryName::new();
+        assert_eq!(names.next(Path::new("/one/clip.mp4")), "clip.mp4");
+        assert_eq!(names.next(Path::new("/two/clip.mp4")), "clip (2).mp4");
+        assert_eq!(names.next(Path::new("/three/clip.mp4")), "clip (3).mp4");
+        assert_eq!(names.next(Path::new("/four/clip")), "clip");
+        assert_eq!(names.next(Path::new("/five/clip")), "clip (2)");
+
+        let mut natural = EntryName::new();
+        assert_eq!(natural.next(Path::new("/x/a.txt")), "a.txt");
+        assert_eq!(natural.next(Path::new("/y/a (2).txt")), "a (2).txt");
+        assert_eq!(natural.next(Path::new("/z/a.txt")), "a (3).txt");
+    }
+
+    #[test]
+    fn safe_entry_names_strip_traversal_and_separators() {
+        let cases = [
+            "../evil",
+            "/abs",
+            "a/b",
+            "a\\b",
+            "C:\\x",
+            "a\0b",
+            "..",
+            ".",
+            "...",
+            "a..b",
+            "CON",
+            "com1.txt",
+            " trailing. ",
+        ];
+        for raw in cases {
+            let cleaned = safe_entry_name(raw);
+            assert!(!cleaned.is_empty());
+            assert!(!cleaned.contains('/'), "{raw:?} -> {cleaned:?}");
+            assert!(!cleaned.contains('\\'), "{raw:?} -> {cleaned:?}");
+            assert!(!cleaned.contains(':'), "{raw:?} -> {cleaned:?}");
+            assert!(!cleaned.contains(".."), "{raw:?} -> {cleaned:?}");
+            assert!(!cleaned.contains('\0'), "{raw:?} -> {cleaned:?}");
+            assert!(
+                cleaned.chars().all(|ch| !ch.is_control()),
+                "{raw:?} -> {cleaned:?}"
+            );
+            assert!(is_safe_entry_name(&cleaned), "{raw:?} -> {cleaned:?}");
+        }
+        assert_eq!(safe_entry_name("../evil"), "__evil");
+        assert_eq!(safe_entry_name("/abs"), "_abs");
+        assert_eq!(safe_entry_name("a/b"), "a_b");
+        assert_eq!(safe_entry_name("a\\b"), "a_b");
+        assert_eq!(safe_entry_name("C:\\x"), "C__x");
+        assert_eq!(safe_entry_name("a\0b"), "a_b");
+        assert_eq!(safe_entry_name("..."), "_");
+        assert_eq!(safe_entry_name("CON"), "_CON");
+        assert_eq!(safe_entry_name("com1.txt"), "_com1.txt");
+    }
+
+    #[test]
+    fn unsafe_entry_names_are_rejected_by_verification() {
+        for bad in [
+            "",
+            ".",
+            "..",
+            "../evil",
+            "/abs",
+            "a/b",
+            "a\\b",
+            "C:\\x",
+            "a\0b",
+            ".hidden",
+            "trailing.",
+            "trailing ",
+            "CON",
+            "com1.txt",
+            "a..b",
+        ] {
+            assert!(!is_safe_entry_name(bad), "{bad:?} should be rejected");
+        }
+        for good in [
+            "file",
+            "clip.mp4",
+            "clip (2).mp4",
+            "batch_2026-12-24.zip",
+            "_CON",
+        ] {
+            assert!(is_safe_entry_name(good), "{good:?} should be accepted");
+        }
+    }
+
+    #[test]
+    fn regular_files_are_accepted_and_other_types_rejected() {
+        let dir = TempDir::new("regular");
+        let file = dir.0.join("clip.mp4");
+        fs::write(&file, b"video").unwrap();
+        assert_eq!(regular_file_metadata(&file).unwrap().len(), 5);
+        assert!(regular_file_metadata(&dir.0).is_none());
+        assert!(regular_file_metadata(&dir.0.join("missing.mp4")).is_none());
+    }
+
+    #[test]
+    fn collect_sources_ignores_directories_and_sidecar_directories() {
+        let dir = TempDir::new("collect-dirs");
+        let fake = dir.0.join("folder.mp4");
+        fs::create_dir(&fake).unwrap();
+        assert!(collect_sources(&[completed_row(1, &fake)]).is_empty());
+
+        let primary = dir.0.join("episode.mp4");
+        fs::write(&primary, b"video").unwrap();
+        fs::create_dir(dir.0.join("episode.vtt")).unwrap();
+        fs::create_dir(dir.0.join("episode.info.json")).unwrap();
+        let sources = collect_sources(&[completed_row(2, &primary)]);
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0].path, primary);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_sources_and_sidecars_are_rejected() {
+        use std::os::unix::fs::symlink;
+        let dir = TempDir::new("symlink-collect");
+        let real_video = dir.0.join("real.mp4");
+        fs::write(&real_video, b"video").unwrap();
+        let video_link = dir.0.join("video.mp4");
+        symlink(&real_video, &video_link).unwrap();
+        assert!(collect_sources(&[completed_row(1, &video_link)]).is_empty());
+
+        let primary = dir.0.join("episode.mp4");
+        fs::write(&primary, b"episode").unwrap();
+        let outside_sub = dir.0.join("outside.vtt");
+        fs::write(&outside_sub, b"captions").unwrap();
+        let sidecar_link = dir.0.join("episode.vtt");
+        symlink(&outside_sub, &sidecar_link).unwrap();
+        let real_thumb = dir.0.join("episode.jpg");
+        fs::write(&real_thumb, b"thumb").unwrap();
+
+        let sources = collect_sources(&[completed_row(2, &primary)]);
+        let paths: Vec<PathBuf> = sources.into_iter().map(|source| source.path).collect();
+        assert_eq!(paths.len(), 2);
+        assert!(paths.contains(&primary));
+        assert!(paths.contains(&real_thumb));
+        assert!(!paths.contains(&sidecar_link));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn output_creation_replaces_symlinks_without_touching_targets() {
+        use std::os::unix::fs::symlink;
+        let dir = TempDir::new("output-symlink");
+        let victim = dir.0.join("victim.txt");
+        fs::write(&victim, b"keep").unwrap();
+        let target = dir.0.join("archive.zip");
+        symlink(&victim, &target).unwrap();
+        let file = create_new_output(&target).unwrap();
+        drop(file);
+        assert_eq!(fs::read(&victim).unwrap(), b"keep");
+        assert!(fs::symlink_metadata(&target).unwrap().file_type().is_file());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unique_archive_path_skips_symlinks_and_existing_files() {
+        use std::os::unix::fs::symlink;
+        let dir = TempDir::new("unique-path");
+        let taken = dir.0.join("bundle.zip");
+        symlink(dir.0.join("missing-target"), &taken).unwrap();
+        fs::write(dir.0.join("bundle (1).zip"), b"x").unwrap();
+        let chosen = unique_archive_path(&dir.0, "bundle", "zip");
+        assert_eq!(chosen, dir.0.join("bundle (2).zip"));
+    }
+
+    #[test]
+    fn zip_deduplicates_colliding_basenames_and_verifies() {
+        let dir = TempDir::new("zip-collision");
+        let one = dir.0.join("one");
+        let two = dir.0.join("two");
+        fs::create_dir_all(&one).unwrap();
+        fs::create_dir_all(&two).unwrap();
+        let first = one.join("clip.mp4");
+        let second = two.join("clip.mp4");
+        fs::write(&first, b"first").unwrap();
+        fs::write(&second, b"second").unwrap();
+        let sources = vec![
+            SourceFile {
+                queue_id: 1,
+                path: first,
+                size: 5,
+            },
+            SourceFile {
+                queue_id: 2,
+                path: second,
+                size: 6,
+            },
+        ];
+        let target = dir.0.join("bundle.zip");
+        let cancel = Arc::new(AtomicBool::new(false));
+        write_zip(
+            &target,
+            &sources,
+            Level::Fast,
+            "",
+            &Sink::with_app(None, 40, 1),
+            &cancel,
+        )
+        .unwrap();
+        verify_archive(&target, "zip", "", &cancel).unwrap();
+        let entries = read_back_zip(&target);
+        let names: Vec<&str> = entries.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, vec!["clip.mp4", "clip (2).mp4"]);
+        assert_eq!(entries[0].1, b"first");
+        assert_eq!(entries[1].1, b"second");
+    }
+
+    #[test]
+    fn verify_rejects_archives_with_unsafe_entry_names() {
+        let dir = TempDir::new("verify-unsafe");
+        let target = dir.0.join("evil.zip");
+        let mut writer = zip::ZipWriter::new(File::create(&target).unwrap());
+        writer
+            .start_file("../evil", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(b"escape").unwrap();
+        writer.finish().unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        assert!(verify_archive(&target, "zip", "", &cancel).is_err());
     }
 
     #[test]
@@ -1574,6 +2003,68 @@ mod tests {
     impl Drop for TempDir {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn completed_row(id: i64, path: &Path) -> QueueRow {
+        QueueRow {
+            id,
+            url: String::new(),
+            title: String::new(),
+            extractor: String::new(),
+            video_id: String::new(),
+            status: "completed".to_string(),
+            progress: 100.0,
+            speed: String::new(),
+            eta: String::new(),
+            fragment_index: None,
+            fragment_count: None,
+            file_path: path.to_string_lossy().into_owned(),
+            error: String::new(),
+            preset: String::new(),
+            template: String::new(),
+            download_dir: String::new(),
+            concurrent_fragments: 0,
+            sponsorblock_enabled: false,
+            sponsorblock_mode: String::new(),
+            sponsorblock_categories: String::new(),
+            trim_start: String::new(),
+            trim_end: String::new(),
+            proxy: String::new(),
+            rate_limit: String::new(),
+            retry_count: 0,
+            created_at: 0,
+            updated_at: 0,
+            engine: String::new(),
+            thumbnail_url: String::new(),
+            total_bytes: 0,
+            downloaded_bytes: 0,
+            connections: 0,
+            speed_bps: 0,
+            expected_sha256: String::new(),
+            verified_sha256: String::new(),
+            allow_playlist: false,
+            download_subtitles: false,
+            subtitle_langs: String::new(),
+            category: String::new(),
+            etag: String::new(),
+            last_modified: String::new(),
+            source_url: String::new(),
+            video_format_id: String::new(),
+            audio_format_id: String::new(),
+            batch_id: String::new(),
+            group_id: String::new(),
+            playlist_title: String::new(),
+            archive_json: String::new(),
+            archive_state: String::new(),
+            archive_path: String::new(),
+            not_before: 0,
+            download_mode: String::new(),
+            video_codec: String::new(),
+            video_container: String::new(),
+            embed_metadata: false,
+            embed_thumbnail: false,
+            mirrors: String::new(),
         }
     }
 
