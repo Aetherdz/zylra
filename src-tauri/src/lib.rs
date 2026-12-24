@@ -170,14 +170,14 @@ fn refresh_toolchain(app: &tauri::AppHandle, state: &AppState, install_missing: 
     if install_missing && settings.auto_install_tools {
         let report = update::ensure_missing_tools(&dir);
         if report.any_updated {
-            crate::emit::emit_main(&app, "tools-updated", &report);
+            crate::emit::emit_main(app, "tools-updated", &report);
         }
     }
 
     if settings.auto_update_tools {
         let report = update::update_managed_only(&dir);
         if report.any_updated {
-            crate::emit::emit_main(&app, "tools-updated", &report);
+            crate::emit::emit_main(app, "tools-updated", &report);
         }
     }
 }
@@ -356,10 +356,8 @@ pub fn run() {
                     memory::trim_allocator();
                 }
             }
-            WindowEvent::Resized(_) | WindowEvent::Focused(_) => {
-                if window.label() == "main" {
-                    renderer_memory::sync_window_state(window);
-                }
+            WindowEvent::Resized(_) | WindowEvent::Focused(_) if window.label() == "main" => {
+                renderer_memory::sync_window_state(window);
             }
             _ => {}
         })

@@ -66,8 +66,8 @@ mod tests {
         let runtime = runtime_builder().build().expect("runtime builds");
         let metrics = runtime.metrics();
         assert_eq!(metrics.num_workers(), RUNTIME_WORKER_THREADS);
-        assert!(RUNTIME_WORKER_THREADS <= 2);
-        assert!(RUNTIME_MAX_BLOCKING_THREADS <= 32);
+        const _: () = assert!(RUNTIME_WORKER_THREADS <= 2);
+        const _: () = assert!(RUNTIME_MAX_BLOCKING_THREADS <= 32);
         assert!(RUNTIME_BLOCKING_KEEP_ALIVE <= Duration::from_secs(60));
         runtime.block_on(async {
             let joined = tokio::spawn(async { 7_u32 }).await.unwrap();
