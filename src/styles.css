@@ -2650,6 +2650,14 @@ html[dir="rtl"] .preparing-bar::after {
   }
 }
 
+/* Minimised or hidden window: the root class pauses every CSS animation, so
+   the WebView stops compositing frames while nothing is visible. */
+html.app-hidden *,
+html.app-hidden *::before,
+html.app-hidden *::after {
+  animation-play-state: paused !important;
+}
+
 .download-stats {
   display: flex;
   align-items: center;

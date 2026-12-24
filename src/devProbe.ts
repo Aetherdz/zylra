@@ -19,3 +19,49 @@ export function bumpDevCounter(name: string, delta = 1): void {
     // Storage can be unavailable in private or restricted profiles.
   }
 }
+
+/**
+ * Dev-only snapshot of the hidden state: the root class and how many CSS
+ * animations are running or paused after the class toggle. Transitions are
+ * counted separately because `animation-play-state` does not apply to them.
+ * Lets the harness prove the background pause without reading the WebView DOM.
+ */
+export function probeHiddenClass(hidden: boolean): void {
+  if (!import.meta.env.DEV || typeof window === "undefined") return;
+  try {
+    const animations = document.getAnimations();
+    const keyframes = animations.filter(
+      (entry): entry is CSSAnimation =>
+        typeof CSSAnimation !== "undefined" && entry instanceof CSSAnimation,
+    );
+    const transitions = animations.filter(
+      (entry): entry is CSSTransition =>
+        typeof CSSTransition !== "undefined" && entry instanceof CSSTransition,
+    );
+    window.localStorage.setItem("zylra.dev.appHidden", hidden ? "1" : "0");
+    window.localStorage.setItem(
+      "zylra.dev.animTotal",
+      String(keyframes.length),
+    );
+    window.localStorage.setItem(
+      "zylra.dev.animRunning",
+      String(keyframes.filter((entry) => entry.playState === "running").length),
+    );
+    window.localStorage.setItem(
+      "zylra.dev.animPaused",
+      String(keyframes.filter((entry) => entry.playState === "paused").length),
+    );
+    window.localStorage.setItem(
+      "zylra.dev.transTotal",
+      String(transitions.length),
+    );
+    window.localStorage.setItem(
+      "zylra.dev.transRunning",
+      String(
+        transitions.filter((entry) => entry.playState === "running").length,
+      ),
+    );
+  } catch {
+    // Storage can be unavailable in private or restricted profiles.
+  }
+}

@@ -23,7 +23,7 @@ import { SpeedSparkline } from "./components/SpeedSparkline";
 import { Toast, type ToastAction, type ToastState } from "./components/Toast";
 import { UpdateModal } from "./components/UpdateModal";
 import { errorMessage } from "./errors";
-import { bumpDevCounter } from "./devProbe";
+import { bumpDevCounter, probeHiddenClass } from "./devProbe";
 import {
   LANGUAGES,
   LANGUAGE_NATIVE,
@@ -652,6 +652,9 @@ export default function App() {
       else unlistenHistory = fn;
     });
     void listenProgressBatch((batch) => {
+      // While hidden or minimised React stays quiet; Rust also suppresses the
+      // timer and sends a full snapshot once the window is visible again.
+      if (document.hidden) return;
       applyProgressBatch(batch);
     }).then((fn) => {
       if (disposed) fn();
@@ -729,7 +732,16 @@ export default function App() {
   // structural-only. Resync once when the window becomes visible or focused,
   // and tell Rust when the page is hidden so it stops sending progress events.
   useEffect(() => {
-    if (!isTauri) return;
+    const applyHiddenClass = () => {
+      document.documentElement.classList.toggle("app-hidden", document.hidden);
+      probeHiddenClass(document.hidden);
+    };
+    applyHiddenClass();
+    if (!isTauri) {
+      document.addEventListener("visibilitychange", applyHiddenClass);
+      return () =>
+        document.removeEventListener("visibilitychange", applyHiddenClass);
+    }
     const syncHidden = () => {
       void api.setWindowHidden(document.hidden).catch(() => undefined);
     };
@@ -739,6 +751,7 @@ export default function App() {
       if (tabRef.current === "history") void refreshHistory();
     };
     const onVisibilityChange = () => {
+      applyHiddenClass();
       syncHidden();
       if (!document.hidden) resync();
     };
