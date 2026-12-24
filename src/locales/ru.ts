@@ -624,6 +624,19 @@ export const ru: Record<TranslationKey, string> = {
   embedThumbnailLabel: "Встраивать обложку",
   embedThumbnailHint:
     "Добавляет миниатюру страницы как обложку. Поддерживается в MP4, MKV, MP3 и M4A; в WebM пропускается.",
+  "settings.cookiesFromBrowser": "Куки браузера для вставленных ссылок",
+  "settings.cookiesFromBrowserHint":
+    "Позволяет yt-dlp использовать cookies входа из выбранного браузера для ссылок, вставленных вручную. Захват из расширения передаёт собственные cookies. Закройте браузер, если он блокирует доступ к базе cookies, и не включайте это на общем компьютере.",
+  "settings.cookiesFromBrowser.off": "Нет",
+  "settings.cookiesFromBrowser.chrome": "Chrome",
+  "settings.cookiesFromBrowser.edge": "Microsoft Edge",
+  "settings.cookiesFromBrowser.chromium": "Chromium",
+  "settings.cookiesFromBrowser.firefox": "Firefox",
+  "settings.cookiesFromBrowser.brave": "Brave",
+  "settings.cookiesFromBrowser.opera": "Opera",
+  "settings.cookiesFromBrowser.vivaldi": "Vivaldi",
+  "settings.cookiesFromBrowser.whale": "Whale",
+  "settings.cookiesFromBrowser.safari": "Safari",
   "error.backend.unavailable":
     "Бэкенд Zylra недоступен. Откройте настольное приложение и повторите попытку.",
   "error.tool.ytdlp_missing": "yt-dlp не установлен. Установите его в «Настройки → Медиаинструменты».",
@@ -640,6 +653,8 @@ export const ru: Record<TranslationKey, string> = {
   "error.download.failed": "Загрузка не удалась. Повторите попытку.",
   "error.download.link_expired":
     "Срок действия ссылки истёк или она больше недоступна. Обновите ссылку или добавьте зеркало и повторите попытку.",
+  "error.download.html_page":
+    "Страница вернула страницу входа или HTML вместо файла. Войдите на сайт в браузере и повторите захват.",
   "error.download.link_mismatch":
     "Новая ссылка ведёт на другое содержимое. Текущий прогресс сохранён.",
   "error.download.link_not_replaceable":

@@ -122,6 +122,7 @@ const DEFAULT_SETTINGS: Settings = {
   embedMetadata: false,
   embedThumbnail: false,
   pasteStartsDownload: false,
+  cookiesFromBrowser: "",
 };
 
 const storedLanguage: Language =

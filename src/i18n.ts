@@ -628,6 +628,19 @@ export const en = {
   embedThumbnailLabel: "Embed cover art",
   embedThumbnailHint:
     "Adds the page thumbnail as cover art. Supported on MP4, MKV, MP3 and M4A; skipped on WebM.",
+  "settings.cookiesFromBrowser": "Browser cookies for pasted links",
+  "settings.cookiesFromBrowserHint":
+    "Lets yt-dlp use the selected browser's sign-in cookies for links you paste yourself. Browser capture from the extension passes its own cookies. Close the browser if it locks its cookie database, and never enable this on a shared computer.",
+  "settings.cookiesFromBrowser.off": "None",
+  "settings.cookiesFromBrowser.chrome": "Chrome",
+  "settings.cookiesFromBrowser.edge": "Microsoft Edge",
+  "settings.cookiesFromBrowser.chromium": "Chromium",
+  "settings.cookiesFromBrowser.firefox": "Firefox",
+  "settings.cookiesFromBrowser.brave": "Brave",
+  "settings.cookiesFromBrowser.opera": "Opera",
+  "settings.cookiesFromBrowser.vivaldi": "Vivaldi",
+  "settings.cookiesFromBrowser.whale": "Whale",
+  "settings.cookiesFromBrowser.safari": "Safari",
   "error.backend.unavailable":
     "The Zylra backend is not available. Open the desktop app and try again.",
   "error.tool.ytdlp_missing": "yt-dlp is missing. Install it from Settings → Media tools.",
@@ -644,6 +657,8 @@ export const en = {
   "error.download.failed": "The download failed. Try again.",
   "error.download.link_expired":
     "The link has expired or is no longer available. Update the link or add a mirror, then try again.",
+  "error.download.html_page":
+    "The page returned a sign-in or HTML page instead of a file. Sign in to the site in your browser, then try the capture again.",
   "error.download.link_mismatch":
     "The new link serves different content. Existing progress was kept.",
   "error.download.link_not_replaceable":
@@ -1298,6 +1313,19 @@ const ar: Record<TranslationKey, string> = {
   embedThumbnailLabel: "تضمين صورة الغلاف",
   embedThumbnailHint:
     "يضيف صورة الصفحة المصغّرة كغلاف. مدعوم في MP4 و MKV و MP3 و M4A، ويُتجاهل في WebM.",
+  "settings.cookiesFromBrowser": "كوكيز المتصفح للروابط الملصقة",
+  "settings.cookiesFromBrowserHint":
+    "يسمح لـ\u2066yt-dlp\u2069 باستخدام كوكيز تسجيل الدخول من المتصفح المحدد للروابط التي تلصقها بنفسك. أما الالتقاط من الإضافة فيمرّر كوكيزه الخاصة. أغلق المتصفح إذا كان يقفل قاعدة بيانات الكوكيز، ولا تُفعّل هذا الخيار على جهاز مشترك.",
+  "settings.cookiesFromBrowser.off": "بلا",
+  "settings.cookiesFromBrowser.chrome": "Chrome",
+  "settings.cookiesFromBrowser.edge": "Microsoft Edge",
+  "settings.cookiesFromBrowser.chromium": "Chromium",
+  "settings.cookiesFromBrowser.firefox": "Firefox",
+  "settings.cookiesFromBrowser.brave": "Brave",
+  "settings.cookiesFromBrowser.opera": "Opera",
+  "settings.cookiesFromBrowser.vivaldi": "Vivaldi",
+  "settings.cookiesFromBrowser.whale": "Whale",
+  "settings.cookiesFromBrowser.safari": "Safari",
   "error.backend.unavailable":
     "خلفية زيلرا غير متاحة. افتح التطبيق المكتبي وحاول مرة أخرى.",
   "error.tool.ytdlp_missing":
@@ -1316,6 +1344,8 @@ const ar: Record<TranslationKey, string> = {
   "error.download.failed": "فشل التنزيل. حاول مرة أخرى.",
   "error.download.link_expired":
     "انتهت صلاحية الرابط أو لم يعد متاحاً. حدّث الرابط أو أضف رابطاً بديلاً ثم حاول مرة أخرى.",
+  "error.download.html_page":
+    "أعادت الصفحة صفحة تسجيل دخول أو صفحة HTML بدلاً من ملف. سجّل الدخول إلى الموقع في المتصفح ثم أعد محاولة الالتقاط.",
   "error.download.link_mismatch":
     "الرابط الجديد يقدّم محتوى مختلفاً. تم الاحتفاظ بالتقدم الحالي.",
   "error.download.link_not_replaceable":

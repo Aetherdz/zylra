@@ -77,6 +77,19 @@ const VIDEO_CONTAINERS: { value: Settings["videoContainer"]; key: string }[] = [
   { value: "webm", key: "videoContainerWebm" },
 ];
 
+const COOKIE_BROWSERS: { value: string; key: string }[] = [
+  { value: "", key: "settings.cookiesFromBrowser.off" },
+  { value: "chrome", key: "settings.cookiesFromBrowser.chrome" },
+  { value: "edge", key: "settings.cookiesFromBrowser.edge" },
+  { value: "chromium", key: "settings.cookiesFromBrowser.chromium" },
+  { value: "firefox", key: "settings.cookiesFromBrowser.firefox" },
+  { value: "brave", key: "settings.cookiesFromBrowser.brave" },
+  { value: "opera", key: "settings.cookiesFromBrowser.opera" },
+  { value: "vivaldi", key: "settings.cookiesFromBrowser.vivaldi" },
+  { value: "whale", key: "settings.cookiesFromBrowser.whale" },
+  { value: "safari", key: "settings.cookiesFromBrowser.safari" },
+];
+
 const PALETTES: { value: Accent; key: string; hint: string }[] = [
   { value: "amber", key: "paletteAmber", hint: "paletteAmberHint" },
   { value: "hum", key: "paletteHum", hint: "paletteHumHint" },
@@ -954,6 +967,21 @@ export function SettingsView({
             <span className="field-label">{t("turtleSpeedLabel")}</span>
             <input className="text-input mono" value={draft.turtleRateLimit} onChange={(event) => patch({ turtleRateLimit: event.target.value })} placeholder="256K" dir="ltr" />
             <span className="field-hint">{t("turtleHint")}</span>
+          </label>
+          <label className="field">
+            <span className="field-label">{t("settings.cookiesFromBrowser")}</span>
+            <select
+              className="text-input"
+              value={draft.cookiesFromBrowser}
+              onChange={(event) => patch({ cookiesFromBrowser: event.target.value })}
+            >
+              {COOKIE_BROWSERS.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {t(item.key as Parameters<TFunction>[0])}
+                </option>
+              ))}
+            </select>
+            <span className="field-hint">{t("settings.cookiesFromBrowserHint")}</span>
           </label>
         </section>
         <section className="card settings-card">

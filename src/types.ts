@@ -145,6 +145,7 @@ export interface Settings {
   embedMetadata: boolean;
   embedThumbnail: boolean;
   pasteStartsDownload: boolean;
+  cookiesFromBrowser: string;
 }
 
 export interface DownloadOptions {
