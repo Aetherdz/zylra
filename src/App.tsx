@@ -48,6 +48,7 @@ import {
   seedDemo,
   useTotals,
 } from "./live";
+import { readStoredTab, persistTab, type Tab } from "./tabs";
 import type {
   Accent,
   ArchiveJob,
@@ -82,8 +83,6 @@ const MediaPlayerModal = lazy(() =>
     default: module.MediaPlayerModal,
   })),
 );
-
-type Tab = "downloads" | "history" | "extension" | "settings";
 
 const DEFAULT_SETTINGS: Settings = {
   downloadDir: "",
@@ -170,6 +169,9 @@ const storedDensity = (): Density => {
   const value = window.localStorage.getItem("zylra-density");
   return value === "compact" ? "compact" : "comfortable";
 };
+
+const storedTab = (): Tab =>
+  typeof window === "undefined" ? "downloads" : readStoredTab(window.localStorage);
 
 // Seed the sidebar sparkline with the combined throughput of every queue row,
 // aligned to the most recent samples.
@@ -485,7 +487,7 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
 export { Icon };
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>("downloads");
+  const [tab, setTab] = useState<Tab>(storedTab);
   const [language, setLanguage] = useState<Language>(storedLanguage);
   const [localeTick, setLocaleTick] = useState(0);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
@@ -903,6 +905,10 @@ export default function App() {
     document.documentElement.dataset.density = density;
     window.localStorage.setItem("zylra-density", density);
   }, [density]);
+
+  useEffect(() => {
+    persistTab(window.localStorage, tab);
+  }, [tab]);
 
   // History is fetched only while its tab is open: entering the tab loads the
   // first page for the current search (debounced), typing refetches, and
