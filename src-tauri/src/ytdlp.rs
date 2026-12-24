@@ -3,6 +3,7 @@ use std::env;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -608,9 +609,15 @@ pub fn extract_video_thumbnail(
 }
 
 /// Removes every audio stream from a finished media file with ffmpeg stream
-/// copy, replacing the file in place. Used by the Mute download mode for
-/// combined-only sources that yt-dlp could not fetch as video-only.
-pub fn strip_audio(app_data_dir: &Path, file_path: &Path) -> Result<(), String> {
+/// copy, replacing the file in place. Registers the ffmpeg child under
+/// `queue_id` in the app's child table for the duration of the run so
+/// pause/remove can kill its process tree instead of leaving it running.
+pub fn strip_audio_tracked(
+    app_data_dir: &Path,
+    file_path: &Path,
+    children: Option<&Arc<Mutex<std::collections::HashMap<i64, crate::ChildHandle>>>>,
+    queue_id: i64,
+) -> Result<(), String> {
     if !file_path.is_file() {
         return Err(crate::errors::raise(
             "download.postprocess_failed",
@@ -659,15 +666,55 @@ pub fn strip_audio(app_data_dir: &Path, file_path: &Path) -> Result<(), String> 
         "-an".to_string(),
         temp_path.to_string_lossy().into_owned(),
     ];
-    let output = hidden_command(&ffmpeg)
+    let mut command = hidden_command(&ffmpeg);
+    command
         .args(&args)
-        .output()
-        .map_err(|error| {
-            crate::errors::raise("tool.spawn_failed", format!("cannot start ffmpeg: {error}"))
-        })?;
-    if !output.status.success() {
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command.spawn().map_err(|error| {
+        crate::errors::raise("tool.spawn_failed", format!("cannot start ffmpeg: {error}"))
+    })?;
+    // Drain stderr through the capped reader so a noisy ffmpeg cannot block on
+    // a full pipe or grow the buffer past MAX_DRAIN_BYTES.
+    let stderr_reader = drain_pipe(child.stderr.take());
+    let handle = Arc::new(Mutex::new(child));
+    if let Some(children) = children {
+        if let Ok(mut children) = children.lock() {
+            children.insert(queue_id, handle.clone());
+        }
+    }
+    let status = loop {
+        let polled = match handle.lock() {
+            Ok(mut child) => child.try_wait(),
+            Err(_) => break None,
+        };
+        match polled {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => thread::sleep(Duration::from_millis(50)),
+            Err(_) => break None,
+        }
+    };
+    if let Some(children) = children {
+        if let Ok(mut children) = children.lock() {
+            children.remove(&queue_id);
+        }
+    }
+    let stderr_bytes = stderr_reader.join().unwrap_or_default();
+    let Some(status) = status else {
         let _ = std::fs::remove_file(&temp_path);
-        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(crate::errors::raise(
+            "download.postprocess_failed",
+            "could not wait for ffmpeg to remove audio",
+        ));
+    };
+    if !status.success() {
+        let _ = std::fs::remove_file(&temp_path);
+        let stderr = String::from_utf8_lossy(&stderr_bytes);
         let tail: String = stderr
             .chars()
             .rev()
@@ -2823,10 +2870,73 @@ mod tests {
         assert_eq!(flag_value(&args, "-f"), Some("137/b"));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn strip_audio_registers_and_cancels_child() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("zylra-strip-track-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let bin = base.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let pid_file = base.join("ffmpeg.pid");
+        let ffmpeg = bin.join("ffmpeg");
+        std::fs::write(
+            &ffmpeg,
+            format!("#!/bin/sh\necho $$ > '{}'\nsleep 30\n", pid_file.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&ffmpeg, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let media = base.join("video.mp4");
+        std::fs::write(&media, b"fake media").unwrap();
+        let children: Arc<Mutex<std::collections::HashMap<i64, crate::ChildHandle>>> =
+            Arc::new(Mutex::new(std::collections::HashMap::new()));
+        let app_data = base.clone();
+        let handle_children = children.clone();
+        let worker = thread::spawn(move || {
+            strip_audio_tracked(&app_data, &media, Some(&handle_children), 77)
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Ok(text) = std::fs::read_to_string(&pid_file) {
+                if text.trim().parse::<i32>().is_ok() {
+                    break;
+                }
+            }
+            assert!(Instant::now() < deadline, "ffmpeg stub did not start");
+            thread::sleep(Duration::from_millis(20));
+        }
+        let registered = loop {
+            if let Ok(map) = children.lock() {
+                if let Some(handle) = map.get(&77).cloned() {
+                    break handle;
+                }
+            }
+            assert!(Instant::now() < deadline, "ffmpeg child was not registered");
+            thread::sleep(Duration::from_millis(20));
+        };
+        {
+            let mut child = registered.lock().unwrap();
+            let pid = child.id() as i32;
+            unsafe {
+                libc::kill(-pid, libc::SIGTERM);
+            }
+            let _ = child.wait();
+        }
+        let result = worker.join().unwrap();
+        assert!(result.is_err());
+        assert!(!children.lock().unwrap().contains_key(&77));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn strip_audio_classifies_missing_file() {
-        let error =
-            strip_audio(Path::new("/tmp"), Path::new("/tmp/zylra-missing-file.mp4")).unwrap_err();
+        let error = strip_audio_tracked(
+            Path::new("/tmp"),
+            Path::new("/tmp/zylra-missing-file.mp4"),
+            None,
+            0,
+        )
+        .unwrap_err();
         let (code, detail) = crate::errors::parse(&error).expect("tagged error");
         assert_eq!(code, "download.postprocess_failed");
         assert!(detail.contains("missing"));

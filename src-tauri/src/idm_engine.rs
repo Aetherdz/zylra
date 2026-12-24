@@ -109,10 +109,41 @@ pub fn build_client() -> Result<Client, String> {
     build_client_with_proxy(None)
 }
 
+/// Keeps at most as many idle sockets per host as the download actually opens.
+fn idle_pool_budget(connections: u32) -> usize {
+    (connections as usize).clamp(1, 16)
+}
+
+fn client_cache_key(
+    proxy: Option<&str>,
+    connect: Duration,
+    read: Duration,
+    idle_per_host: usize,
+) -> String {
+    format!(
+        "{}|{}|{}|{}",
+        proxy.map(str::trim).unwrap_or(""),
+        connect.as_millis(),
+        read.as_millis(),
+        idle_per_host
+    )
+}
+
 /// Builds a client, routing every request through `proxy` when it is not empty.
 /// Supported schemes are `http`, `https`, `socks5` and `socks5h`.
 pub fn build_client_with_proxy(proxy: Option<&str>) -> Result<Client, String> {
     build_client_with_timeouts(proxy, Duration::from_secs(10), Duration::from_secs(30))
+}
+
+/// Client for a segmented download with `connections` workers: the idle pool is
+/// sized to the worker count instead of a fixed 32 sockets per host.
+pub fn build_download_client(proxy: Option<&str>, connections: u32) -> Result<Client, String> {
+    build_pooled_client(
+        proxy,
+        Duration::from_secs(10),
+        Duration::from_secs(30),
+        idle_pool_budget(connections),
+    )
 }
 
 /// Builds a client with an explicit connect/read timeout pair. Callers that
@@ -123,12 +154,16 @@ pub fn build_client_with_timeouts(
     connect: Duration,
     read: Duration,
 ) -> Result<Client, String> {
-    let key = format!(
-        "{}|{}|{}",
-        proxy.map(str::trim).unwrap_or(""),
-        connect.as_millis(),
-        read.as_millis()
-    );
+    build_pooled_client(proxy, connect, read, 1)
+}
+
+fn build_pooled_client(
+    proxy: Option<&str>,
+    connect: Duration,
+    read: Duration,
+    idle_per_host: usize,
+) -> Result<Client, String> {
+    let key = client_cache_key(proxy, connect, read, idle_per_host);
     static POOL: OnceLock<StdMutex<HashMap<String, Client>>> = OnceLock::new();
     let pool = POOL.get_or_init(|| StdMutex::new(HashMap::new()));
     if let Ok(guard) = pool.lock() {
@@ -145,7 +180,7 @@ pub fn build_client_with_timeouts(
         .user_agent(concat!("Zylra/", env!("CARGO_PKG_VERSION")))
         // Segment workers hammer the same host, so keep their sockets warm and
         // stop Nagle from holding small range reads back.
-        .pool_max_idle_per_host(32)
+        .pool_max_idle_per_host(idle_per_host)
         .pool_idle_timeout(Duration::from_secs(90))
         .tcp_nodelay(true)
         .redirect(reqwest::redirect::Policy::limited(10));
@@ -159,7 +194,7 @@ pub fn build_client_with_timeouts(
         .map_err(|error| format!("cannot build HTTP client: {error}"))?;
     if let Ok(mut guard) = pool.lock() {
         // Proxy settings change rarely; keep the cache bounded.
-        if guard.len() >= 8 {
+        if guard.len() >= 16 {
             guard.clear();
         }
         guard.insert(key, client.clone());
@@ -174,6 +209,7 @@ pub fn build_client_with_timeouts(
 pub fn build_context_client(
     proxy: Option<&str>,
     context: &crate::models::RequestContext,
+    connections: u32,
 ) -> Result<Client, String> {
     let fields = [
         ("referrer", context.referrer.as_str()),
@@ -206,7 +242,7 @@ pub fn build_context_client(
         .connect_timeout(Duration::from_secs(10))
         .read_timeout(Duration::from_secs(30))
         .user_agent(concat!("Zylra/", env!("CARGO_PKG_VERSION")))
-        .pool_max_idle_per_host(32)
+        .pool_max_idle_per_host(idle_pool_budget(connections))
         .pool_idle_timeout(Duration::from_secs(90))
         .tcp_nodelay(true)
         .redirect(reqwest::redirect::Policy::limited(10))
@@ -2704,8 +2740,8 @@ where
         Some(req.proxy.as_str())
     };
     let client = match req.context.as_ref() {
-        Some(context) => build_context_client(proxy, context)?,
-        None => build_client_with_proxy(proxy)?,
+        Some(context) => build_context_client(proxy, context, req.connections)?,
+        None => build_download_client(proxy, req.connections)?,
     };
     let total = req.probe.content_length.unwrap_or(0);
 
@@ -3417,30 +3453,51 @@ mod tests {
     }
 
     #[test]
+    fn idle_pool_budget_matches_connections() {
+        assert_eq!(idle_pool_budget(0), 1);
+        assert_eq!(idle_pool_budget(1), 1);
+        assert_eq!(idle_pool_budget(4), 4);
+        assert_eq!(idle_pool_budget(16), 16);
+        assert_eq!(idle_pool_budget(64), 16);
+    }
+
+    #[test]
+    fn client_cache_key_includes_connections() {
+        let fast = Duration::from_secs(10);
+        let read = Duration::from_secs(30);
+        assert_ne!(
+            client_cache_key(None, fast, read, idle_pool_budget(1)),
+            client_cache_key(None, fast, read, idle_pool_budget(4))
+        );
+        assert!(build_download_client(None, 4).is_ok());
+        assert!(build_download_client(None, 4).is_ok());
+    }
+
+    #[test]
     fn control_chars_in_context_are_rejected() {
         let base = context_for_test();
         let bad_referrer = crate::models::RequestContext {
             referrer: "https://site.example/\r\nX-Evil: 1".to_string(),
             ..base.clone()
         };
-        assert!(build_context_client(None, &bad_referrer).is_err());
+        assert!(build_context_client(None, &bad_referrer, 4).is_err());
         let bad_agent = crate::models::RequestContext {
             user_agent: "agent\0evil".to_string(),
             ..base.clone()
         };
-        assert!(build_context_client(None, &bad_agent).is_err());
+        assert!(build_context_client(None, &bad_agent, 4).is_err());
         let bad_cookie = crate::models::RequestContext {
             cookie: "a=1\r\nb=2".to_string(),
             ..base.clone()
         };
-        assert!(build_context_client(None, &bad_cookie).is_err());
-        assert!(build_context_client(None, &base).is_ok());
+        assert!(build_context_client(None, &bad_cookie, 4).is_err());
+        assert!(build_context_client(None, &base, 4).is_ok());
     }
 
     #[tokio::test]
     async fn context_client_sends_referrer_user_agent_and_cookie() {
         let (url, handle) = serve_once_echo_headers("127.0.0.1");
-        let client = build_context_client(None, &context_for_test()).unwrap();
+        let client = build_context_client(None, &context_for_test(), 4).unwrap();
         let body = client.get(&url).send().await.unwrap().text().await.unwrap();
         let echoed = handle.join().unwrap();
         assert_eq!(body, echoed);
@@ -3482,7 +3539,7 @@ mod tests {
             let _ = stream.write_all(response.as_bytes());
             request_headers(&String::from_utf8_lossy(&request))
         });
-        let client = build_context_client(None, &context_for_test()).unwrap();
+        let client = build_context_client(None, &context_for_test(), 4).unwrap();
         let body = client
             .get(format!("http://127.0.0.1:{first_port}/start"))
             .header(reqwest::header::AUTHORIZATION, "Bearer secret-token")
@@ -3540,7 +3597,7 @@ mod tests {
             let _ = stream.write_all(response.as_bytes());
             headers
         });
-        let client = build_context_client(None, &context_for_test()).unwrap();
+        let client = build_context_client(None, &context_for_test(), 4).unwrap();
         let body = client
             .get(format!("http://127.0.0.1:{port}/start"))
             .header(reqwest::header::AUTHORIZATION, "Bearer same-host")

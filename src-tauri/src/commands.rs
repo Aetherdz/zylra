@@ -895,7 +895,7 @@ pub(crate) async fn capture_download(
     } else {
         Some(settings.proxy.as_str())
     };
-    let client = match idm_engine::build_context_client(proxy, &context) {
+    let client = match idm_engine::build_context_client(proxy, &context, settings.idm_connections) {
         Ok(client) => client,
         Err(message) => return CaptureOutcome::rejected("unavailable", message),
     };
@@ -1435,6 +1435,63 @@ pub async fn handle_deep_link(
     result
 }
 
+/// Sends SIGTERM to the child's process group, waits briefly for the leader to
+/// exit, then SIGKILLs the whole group so grandchildren (yt-dlp's ffmpeg) die
+/// too even when the leader already exited.
+#[cfg(unix)]
+fn terminate_process_tree(child: &mut std::process::Child) {
+    let pid = child.id() as i32;
+    if pid > 0 {
+        // The child was spawned as its own process group leader.
+        unsafe {
+            libc::kill(-pid, libc::SIGTERM);
+        }
+    }
+    // Give yt-dlp/ffmpeg a moment to flush partial files before the hard kill,
+    // instead of SIGKILL-ing immediately.
+    let deadline = Instant::now() + Duration::from_millis(800);
+    let mut exited = false;
+    while Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(_)) => {
+                exited = true;
+                break;
+            }
+            Ok(None) => thread::sleep(Duration::from_millis(50)),
+            Err(_) => break,
+        }
+    }
+    if pid > 0 {
+        unsafe {
+            libc::kill(-pid, libc::SIGKILL);
+        }
+    }
+    if !exited {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+}
+
+/// Windows has no process groups for console-less children; taskkill /T walks
+/// the process tree, with child.kill() as fallback.
+#[cfg(windows)]
+fn terminate_process_tree(child: &mut std::process::Child) {
+    use std::os::windows::process::CommandExt;
+    let pid = child.id();
+    let killed = std::process::Command::new("taskkill")
+        .args(["/PID", &pid.to_string(), "/T", "/F"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .creation_flags(0x0800_0000)
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+    if !killed {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+}
+
 fn kill_child(state: &AppState, id: i64) {
     let handle = state
         .children
@@ -1443,28 +1500,7 @@ fn kill_child(state: &AppState, id: i64) {
         .and_then(|children| children.get(&id).cloned());
     if let Some(handle) = handle {
         if let Ok(mut child) = handle.lock() {
-            #[cfg(unix)]
-            {
-                let pid = child.id() as i32;
-                if pid > 0 {
-                    // The child was spawned as its own process group leader.
-                    unsafe {
-                        libc::kill(-pid, libc::SIGTERM);
-                    }
-                }
-                // Give yt-dlp/ffmpeg a moment to flush partial files before the
-                // hard kill, instead of SIGKILL-ing immediately.
-                let deadline = Instant::now() + Duration::from_millis(800);
-                while Instant::now() < deadline {
-                    match child.try_wait() {
-                        Ok(Some(_)) => return,
-                        Ok(None) => thread::sleep(Duration::from_millis(50)),
-                        Err(_) => break,
-                    }
-                }
-            }
-            let _ = child.kill();
-            let _ = child.wait();
+            terminate_process_tree(&mut child);
         }
     }
 }
@@ -2194,6 +2230,39 @@ fn notify_complete(app: &AppHandle, state: &AppState, title: &str) {
         .show();
 }
 
+/// Maximum number of yt-dlp jobs that may run at once. A yt-dlp process can
+/// spawn its own ffmpeg children and uses more memory than an IDM transfer, so
+/// it gets its own cap inside the total concurrency limit.
+const YTDLP_MAX_CONCURRENT: usize = 2;
+
+/// Picks queued rows that fit both the total and the yt-dlp concurrency
+/// budgets. IDM rows are still admitted while yt-dlp slots are full.
+fn select_startable(
+    queued: &[(i64, String)],
+    running_total: usize,
+    running_ytdlp: usize,
+    max_total: usize,
+    max_ytdlp: usize,
+) -> Vec<i64> {
+    let mut picked = Vec::new();
+    let mut total = running_total;
+    let mut ytdlp = running_ytdlp;
+    for (id, engine) in queued {
+        if total >= max_total {
+            break;
+        }
+        if engine == "ytdlp" {
+            if ytdlp >= max_ytdlp {
+                continue;
+            }
+            ytdlp += 1;
+        }
+        total += 1;
+        picked.push(*id);
+    }
+    picked
+}
+
 pub fn start_scheduler(app: AppHandle, state: AppState) {
     tauri::async_runtime::spawn(async move {
         loop {
@@ -2217,16 +2286,44 @@ pub fn start_scheduler(app: AppHandle, state: AppState) {
             if running_snapshot.len() >= max {
                 continue;
             }
-            let slots = max - running_snapshot.len();
+            let running_ytdlp = running_snapshot
+                .iter()
+                .filter(|id| {
+                    state
+                        .db
+                        .get_queue_row(**id)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|row| router::resolve_engine(&row.engine, &row.url) == "ytdlp")
+                })
+                .count();
             let queued = match state.db.list_queued_ids() {
                 Ok(queued) => queued,
                 Err(_) => continue,
             };
-            let mut started = 0;
+            let candidates: Vec<(i64, String)> = queued
+                .iter()
+                .map(|id| {
+                    let engine = state
+                        .db
+                        .get_queue_row(*id)
+                        .ok()
+                        .flatten()
+                        .map(|row| router::resolve_engine(&row.engine, &row.url))
+                        .unwrap_or_else(|| "idm".to_string());
+                    (*id, engine)
+                })
+                .collect();
+            let planned: HashSet<i64> = select_startable(
+                &candidates,
+                running_snapshot.len(),
+                running_ytdlp,
+                max,
+                YTDLP_MAX_CONCURRENT,
+            )
+            .into_iter()
+            .collect();
             for id in queued {
-                if started >= slots {
-                    break;
-                }
                 if running_snapshot.contains(&id) {
                     continue;
                 }
@@ -2243,13 +2340,15 @@ pub fn start_scheduler(app: AppHandle, state: AppState) {
                     }
                     continue;
                 }
+                if !planned.contains(&id) {
+                    continue;
+                }
                 if state.db.mark_downloading(id).is_err() {
                     continue;
                 }
                 if let Ok(mut running) = state.running.lock() {
                     running.insert(id);
                 }
-                started += 1;
                 let app = app.clone();
                 let state = state.clone();
                 emit_queue(&app);
@@ -2590,13 +2689,14 @@ async fn run_idm(
         Some(settings.proxy.as_str())
     };
     let client = match ctx.as_ref() {
-        Some(context) => idm_engine::build_context_client(proxy, context).map_err(|error| {
-            crate::errors::raise(
-                "download.failed",
-                format!("cannot use captured context: {error}"),
-            )
-        })?,
-        None => idm_engine::build_client_with_proxy(proxy)?,
+        Some(context) => idm_engine::build_context_client(proxy, context, row.connections)
+            .map_err(|error| {
+                crate::errors::raise(
+                    "download.failed",
+                    format!("cannot use captured context: {error}"),
+                )
+            })?,
+        None => idm_engine::build_download_client(proxy, row.connections)?,
     };
     // Register the cancel flag before the network probe. A pause or removal
     // that lands while the probe is still in flight must be remembered so the
@@ -3028,13 +3128,29 @@ fn salvage_completed_file(row: &crate::models::QueueRow, produced_final: bool) -
     Some(path)
 }
 
+/// True when the queue row was paused, canceled or removed while a blocking
+/// post-processing step was running; such a step must not mark it completed or
+/// failed afterwards.
+fn queue_stopped_or_missing(state: &AppState, id: i64) -> bool {
+    match state.db.get_queue_row(id) {
+        Ok(Some(row)) => row.status == "paused" || row.status == "canceled",
+        Ok(None) => true,
+        Err(_) => false,
+    }
+}
+
 fn finalize_muted_download(
     state: &AppState,
     row: &crate::models::QueueRow,
     file_path: &str,
 ) -> Result<(), String> {
     if row.download_mode.trim().eq_ignore_ascii_case("mute") {
-        ytdlp::strip_audio(&state.app_data_dir, Path::new(file_path))?;
+        ytdlp::strip_audio_tracked(
+            &state.app_data_dir,
+            Path::new(file_path),
+            Some(&state.children),
+            row.id,
+        )?;
     }
     Ok(())
 }
@@ -3305,8 +3421,14 @@ fn run_ytdlp_with_cache(
     if exit_status.success() {
         let file_path = current.file_path.clone();
         if let Err(error) = finalize_muted_download(state, &current, &file_path) {
+            if queue_stopped_or_missing(state, id) {
+                return Ok(());
+            }
             state.db.mark_error(id, &error)?;
             emit_queue(app);
+            return Ok(());
+        }
+        if queue_stopped_or_missing(state, id) {
             return Ok(());
         }
         state.db.mark_completed(id, &file_path)?;
@@ -3323,8 +3445,14 @@ fn run_ytdlp_with_cache(
         // The media finished; only a post-processing step failed.
         let path_text = path.to_string_lossy().into_owned();
         if let Err(error) = finalize_muted_download(state, &current, &path_text) {
+            if queue_stopped_or_missing(state, id) {
+                return Ok(());
+            }
             state.db.mark_error(id, &error)?;
             emit_queue(app);
+            return Ok(());
+        }
+        if queue_stopped_or_missing(state, id) {
             return Ok(());
         }
         state.db.mark_completed(id, &path_text)?;
@@ -3957,5 +4085,90 @@ mod capture_tests {
         clear_request_context(&state, 42);
         assert!(lookup_request_context(&state, 42, url).is_none());
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod scheduler_tests {
+    use super::*;
+
+    #[test]
+    fn ytdlp_default_cap_is_two() {
+        assert_eq!(YTDLP_MAX_CONCURRENT, 2);
+    }
+
+    #[test]
+    fn ytdlp_cap_allows_idm_when_ytdlp_slots_full() {
+        let queued = vec![
+            (1, "ytdlp".to_string()),
+            (2, "ytdlp".to_string()),
+            (3, "ytdlp".to_string()),
+            (4, "idm".to_string()),
+        ];
+        assert_eq!(select_startable(&queued, 0, 0, 5, 2), vec![1, 2, 4]);
+        assert_eq!(select_startable(&queued, 2, 2, 5, 2), vec![4]);
+        let idm_first = vec![(10, "idm".to_string()), (11, "ytdlp".to_string())];
+        assert_eq!(select_startable(&idm_first, 3, 2, 5, 2), vec![10]);
+        assert_eq!(select_startable(&queued, 0, 0, 2, 2), vec![1, 2]);
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod process_tree_tests {
+    use super::*;
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    fn alive(pid: i32) -> bool {
+        if unsafe { libc::kill(pid, 0) } != 0 {
+            return false;
+        }
+        match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+            Ok(stat) => {
+                let state = stat
+                    .rsplit_once(')')
+                    .and_then(|(_, rest)| rest.trim_start().chars().next());
+                state != Some('Z')
+            }
+            Err(_) => false,
+        }
+    }
+
+    #[test]
+    fn kill_child_terminates_grandchildren() {
+        let dir = std::env::temp_dir().join(format!("zylra-kill-tree-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let pid_file = dir.join("grandchild.pid");
+        let mut command = Command::new("sh");
+        command
+            .arg("-c")
+            .arg(format!(
+                "sleep 30 & echo $! > '{}'; wait",
+                pid_file.display()
+            ))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        command.process_group(0);
+        let mut child = command.spawn().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let grandchild = loop {
+            if let Ok(text) = std::fs::read_to_string(&pid_file) {
+                if let Ok(pid) = text.trim().parse::<i32>() {
+                    break pid;
+                }
+            }
+            assert!(Instant::now() < deadline, "grandchild pid not written");
+            thread::sleep(Duration::from_millis(20));
+        };
+        assert!(alive(grandchild));
+        terminate_process_tree(&mut child);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while alive(grandchild) {
+            assert!(Instant::now() < deadline, "grandchild survived");
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!alive(child.id() as i32));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
