@@ -215,6 +215,10 @@ def read_probe(home: Path) -> dict:
     conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
         rows = conn.execute("SELECT key, value FROM ItemTable").fetchall()
+    except sqlite3.OperationalError:
+        # The WebView creates the localStorage schema shortly after startup;
+        # before that the file can exist with no ItemTable yet.
+        return {}
     finally:
         conn.close()
     values = {}

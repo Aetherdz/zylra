@@ -1,5 +1,6 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { probeEnabled } from "./devProbe";
 import type {
   AddSummary,
   AppUpdateInfo,
@@ -85,7 +86,7 @@ async function call<T>(
   if (!isTauri) {
     throw new Error("backend-unavailable");
   }
-  if (import.meta.env.DEV) {
+  if (probeEnabled) {
     const scope = window as DevProbeWindow;
     const calls = (scope.__zylraIpcCalls ?? 0) + 1;
     scope.__zylraIpcCalls = calls;
@@ -99,7 +100,7 @@ async function call<T>(
 }
 
 function recordProgressBatch(event: { payload: DownloadTelemetry[] }): void {
-  if (!import.meta.env.DEV) return;
+  if (!probeEnabled) return;
   const scope = window as DevProbeWindow;
   const now = Date.now();
   const batches = (scope.__zylraProgressBatches ?? 0) + 1;

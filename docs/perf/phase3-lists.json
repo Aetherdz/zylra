@@ -1,0 +1,345 @@
+{
+  "date": "2026-12-24",
+  "binary": "/tmp/opencode/target-ci/debug/zylra",
+  "idle_seconds": 60.0,
+  "max_cards_limit": 40,
+  "page_size_limit": 100,
+  "scenarios": {
+    "10": {
+      "items_per_list": 10,
+      "seeded": {
+        "queue_rows": 10,
+        "history_rows": 10
+      },
+      "queue_initial_total": 10,
+      "history_first_page_total": 10,
+      "history_loaded_after_scroll": 10,
+      "history_reentry_total": 10,
+      "queue_top": {
+        "cards": 8,
+        "total": 10,
+        "scroll_top": 0,
+        "first_index": 0,
+        "last_index": 7,
+        "images": 8,
+        "images_loaded": 6,
+        "img_displayed_width": 74,
+        "img_natural_width": 320
+      },
+      "queue_top_images": {
+        "cards": 8,
+        "total": 10,
+        "scroll_top": 0,
+        "first_index": 0,
+        "last_index": 7,
+        "images": 8,
+        "images_loaded": 6,
+        "img_displayed_width": 74,
+        "img_natural_width": 320
+      },
+      "queue_bottom": {
+        "cards": 8,
+        "total": 10,
+        "scroll_top": 0,
+        "first_index": 0,
+        "last_index": 7,
+        "images": 8,
+        "images_loaded": 6,
+        "img_displayed_width": 74,
+        "img_natural_width": 320
+      },
+      "queue_bottom_images": {
+        "cards": 8,
+        "total": 10,
+        "scroll_top": 0,
+        "first_index": 0,
+        "last_index": 7,
+        "images": 8,
+        "images_loaded": 6,
+        "img_displayed_width": 74,
+        "img_natural_width": 320
+      },
+      "queue_end_probe": {
+        "cards": 8,
+        "total": 10,
+        "scroll_top": 0,
+        "first_index": 0,
+        "last_index": 7,
+        "images": 8,
+        "images_loaded": 6,
+        "img_displayed_width": 74,
+        "img_natural_width": 320
+      },
+      "queue_pss_after_idle": {
+        "webview_pss_bytes": 153617408,
+        "webview_pss_mb": 146.5,
+        "tree_pss_bytes": 260930560,
+        "tree_pss_mb": 248.84,
+        "process_count": 3,
+        "roles_mb": {
+          "app": 102.34,
+          "webview": 146.5
+        },
+        "raw_report": "/tmp/zylra-phase3/n10-queue-pss.json"
+      },
+      "history_initial": {
+        "cards": 10,
+        "total": 10,
+        "scroll_top": 0,
+        "first_index": 0,
+        "last_index": 9,
+        "images": 10,
+        "images_loaded": 10,
+        "img_displayed_width": 94,
+        "img_natural_width": 320
+      },
+      "history_initial_images": {
+        "cards": 10,
+        "total": 10,
+        "scroll_top": 0,
+        "first_index": 0,
+        "last_index": 9,
+        "images": 10,
+        "images_loaded": 10,
+        "img_displayed_width": 94,
+        "img_natural_width": 320
+      },
+      "history_bottom": {
+        "cards": 10,
+        "total": 10,
+        "scroll_top": 0,
+        "first_index": 0,
+        "last_index": 9,
+        "images": 10,
+        "images_loaded": 10,
+        "img_displayed_width": 94,
+        "img_natural_width": 320
+      },
+      "history_bottom_images": {
+        "cards": 10,
+        "total": 10,
+        "scroll_top": 0,
+        "first_index": 0,
+        "last_index": 9,
+        "images": 10,
+        "images_loaded": 10,
+        "img_displayed_width": 94,
+        "img_natural_width": 320
+      },
+      "history_end_probe": {
+        "cards": 10,
+        "total": 10,
+        "scroll_top": 0,
+        "first_index": 0,
+        "last_index": 9,
+        "images": 10,
+        "images_loaded": 10,
+        "img_displayed_width": 94,
+        "img_natural_width": 320
+      },
+      "history_pss_after_idle": {
+        "webview_pss_bytes": 163238912,
+        "webview_pss_mb": 155.68,
+        "tree_pss_bytes": 272120832,
+        "tree_pss_mb": 259.51,
+        "process_count": 3,
+        "roles_mb": {
+          "app": 103.84,
+          "webview": 155.68
+        },
+        "raw_report": "/tmp/zylra-phase3/n10-history-pss.json"
+      }
+    },
+    "1000": {
+      "items_per_list": 1000,
+      "seeded": {
+        "queue_rows": 1000,
+        "history_rows": 1000
+      },
+      "queue_initial_total": 1000,
+      "history_first_page_total": 100,
+      "history_loaded_after_scroll": 1000,
+      "history_reentry_total": 100,
+      "queue_top": {
+        "cards": 8,
+        "total": 1000,
+        "scroll_top": 0,
+        "first_index": 0,
+        "last_index": 7,
+        "images": 8,
+        "images_loaded": 6,
+        "img_displayed_width": 74,
+        "img_natural_width": 320
+      },
+      "queue_top_images": {
+        "cards": 8,
+        "total": 1000,
+        "scroll_top": 0,
+        "first_index": 0,
+        "last_index": 7,
+        "images": 8,
+        "images_loaded": 6,
+        "img_displayed_width": 74,
+        "img_natural_width": 320
+      },
+      "queue_bottom": {
+        "cards": 18,
+        "total": 1000,
+        "scroll_top": 157135,
+        "first_index": 981,
+        "last_index": 998,
+        "images": 18,
+        "images_loaded": 0,
+        "img_displayed_width": 74,
+        "img_natural_width": 0
+      },
+      "queue_bottom_images": {
+        "cards": 18,
+        "total": 1000,
+        "scroll_top": 157411,
+        "first_index": 982,
+        "last_index": 999,
+        "images": 18,
+        "images_loaded": 14,
+        "img_displayed_width": 74,
+        "img_natural_width": 320
+      },
+      "queue_end_probe": {
+        "cards": 18,
+        "total": 1000,
+        "scroll_top": 157325,
+        "first_index": 981,
+        "last_index": 998,
+        "images": 18,
+        "images_loaded": 15,
+        "img_displayed_width": 74,
+        "img_natural_width": 320
+      },
+      "queue_pss_after_idle": {
+        "webview_pss_bytes": 266176512,
+        "webview_pss_mb": 253.85,
+        "tree_pss_bytes": 375914496,
+        "tree_pss_mb": 358.5,
+        "process_count": 3,
+        "roles_mb": {
+          "app": 104.65,
+          "webview": 253.85
+        },
+        "raw_report": "/tmp/zylra-phase3/n1000-queue-pss.json"
+      },
+      "history_initial": {
+        "cards": 11,
+        "total": 100,
+        "scroll_top": 0,
+        "first_index": 0,
+        "last_index": 10,
+        "images": 11,
+        "images_loaded": 11,
+        "img_displayed_width": 94,
+        "img_natural_width": 320
+      },
+      "history_initial_images": {
+        "cards": 11,
+        "total": 100,
+        "scroll_top": 0,
+        "first_index": 0,
+        "last_index": 10,
+        "images": 11,
+        "images_loaded": 11,
+        "img_displayed_width": 94,
+        "img_natural_width": 320
+      },
+      "history_bottom": {
+        "cards": 15,
+        "total": 1000,
+        "scroll_top": 131411,
+        "first_index": 985,
+        "last_index": 999,
+        "images": 15,
+        "images_loaded": 15,
+        "img_displayed_width": 94,
+        "img_natural_width": 320
+      },
+      "history_bottom_images": {
+        "cards": 15,
+        "total": 1000,
+        "scroll_top": 131411,
+        "first_index": 985,
+        "last_index": 999,
+        "images": 15,
+        "images_loaded": 15,
+        "img_displayed_width": 94,
+        "img_natural_width": 320
+      },
+      "history_end_probe": {
+        "cards": 15,
+        "total": 1000,
+        "scroll_top": 131411,
+        "first_index": 985,
+        "last_index": 999,
+        "images": 15,
+        "images_loaded": 15,
+        "img_displayed_width": 94,
+        "img_natural_width": 320
+      },
+      "history_pss_after_idle": {
+        "webview_pss_bytes": 280915968,
+        "webview_pss_mb": 267.9,
+        "tree_pss_bytes": 390771712,
+        "tree_pss_mb": 372.67,
+        "process_count": 3,
+        "roles_mb": {
+          "app": 104.77,
+          "webview": 267.9
+        },
+        "raw_report": "/tmp/zylra-phase3/n1000-history-pss.json"
+      }
+    }
+  },
+  "acceptance": {
+    "max_cards_observed": 18,
+    "cards_within_limit": true,
+    "image_widths_ok": true,
+    "image_widths_by_scenario": {
+      "10": {
+        "max_displayed_width": 94,
+        "max_natural_width": 320,
+        "min_images_loaded": 6,
+        "all_have_loaded_images": true
+      },
+      "1000": {
+        "max_displayed_width": 94,
+        "max_natural_width": 320,
+        "min_images_loaded": 6,
+        "all_have_loaded_images": true
+      }
+    },
+    "history_pagination_ok": true,
+    "history_reentry_ok": true,
+    "queue_complete_ok": true,
+    "memory_diff": {
+      "queue": {
+        "webview_diff_bytes": 112559104,
+        "webview_diff_mb": 107.34,
+        "webview_abs_diff_mb": 107.34,
+        "tree_diff_bytes": 114983936,
+        "tree_diff_mb": 109.66,
+        "limit_bytes": 15728640,
+        "limit_mb": 15,
+        "within_limit": false
+      },
+      "history": {
+        "webview_diff_bytes": 117677056,
+        "webview_diff_mb": 112.23,
+        "webview_abs_diff_mb": 112.23,
+        "tree_diff_bytes": 118650880,
+        "tree_diff_mb": 113.15,
+        "limit_bytes": 15728640,
+        "limit_mb": 15,
+        "within_limit": false
+      }
+    },
+    "memory_within_15mb": false,
+    "passed": false
+  }
+}

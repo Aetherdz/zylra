@@ -14,7 +14,7 @@ import {
   type Range,
 } from "@tanstack/react-virtual";
 import { api, isTauri } from "../api";
-import { bumpDevCounter, probeListSnapshot } from "../devProbe";
+import { bumpDevCounter, probeEnabled, probeListSnapshot } from "../devProbe";
 import { errorDetail, errorFromParts, errorMessage } from "../errors";
 import { sampleFilename, TEMPLATE_STYLES, templateForStyle } from "../filename";
 import { formatBytes, formatPercentOf, formatSpeed } from "../format";
@@ -874,7 +874,7 @@ export function DownloadsView({
     probeListSnapshot("queue", listRef.current, scroller);
   });
   useEffect(() => {
-    if (!import.meta.env.DEV || !scroller) return;
+    if (!probeEnabled || !scroller) return;
     const onScroll = () => probeListSnapshot("queue", listRef.current, scroller);
     scroller.addEventListener("scroll", onScroll, { passive: true });
     return () => scroller.removeEventListener("scroll", onScroll);
@@ -2271,6 +2271,7 @@ export function DownloadsView({
           <ul
             className="queue-list"
             ref={listRef}
+            data-total={totalRows}
             style={{ height: virtualizer.getTotalSize() }}
             onFocusCapture={handleFocus}
             onBlurCapture={handleBlur}

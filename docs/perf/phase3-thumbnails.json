@@ -1,0 +1,52 @@
+{
+  "date": "2026-12-24",
+  "binary": "/tmp/opencode/target-ci/debug/zylra",
+  "conversion": {
+    "source_url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+    "source_width": 480,
+    "source_height": 360,
+    "source_bytes": 21011,
+    "queue_id": 1,
+    "queue_thumbnail_url": "/tmp/zylra-phase3-thumbs/conversion/.local/share/app.zylra.desktop/thumbnails/q1.jpg",
+    "history_thumbnail_url": "/tmp/zylra-phase3-thumbs/conversion/.local/share/app.zylra.desktop/thumbnails/q1.jpg",
+    "same_local_path_for_queue_and_history": true,
+    "local_file": "/tmp/zylra-phase3-thumbs/conversion/.local/share/app.zylra.desktop/thumbnails/q1.jpg",
+    "local_file_exists": true,
+    "resized_width": 320,
+    "resized_height": 240,
+    "resized_bytes": 7684,
+    "expected_height": 240,
+    "resized_within_320": true,
+    "aspect_ratio_preserved": true,
+    "history_updated": true,
+    "passed": true
+  },
+  "rejections": {
+    "rows": {
+      "http": {
+        "expected": "http://i.ytimg.com/vi/local/hqdefault.jpg",
+        "queue_thumbnail_url": "http://i.ytimg.com/vi/local/hqdefault.jpg",
+        "history_thumbnail_url": "http://i.ytimg.com/vi/local/hqdefault.jpg",
+        "thumbnail_file_created": false
+      },
+      "loopback": {
+        "expected": "https://127.0.0.1/thumb.jpg",
+        "queue_thumbnail_url": "https://127.0.0.1/thumb.jpg",
+        "history_thumbnail_url": "https://127.0.0.1/thumb.jpg",
+        "thumbnail_file_created": false
+      },
+      "private": {
+        "expected": "https://192.168.1.10/thumb.jpg",
+        "queue_thumbnail_url": "https://192.168.1.10/thumb.jpg",
+        "history_thumbnail_url": "https://192.168.1.10/thumb.jpg",
+        "thumbnail_file_created": false
+      }
+    },
+    "queue_cards": 3,
+    "rendered_images": 0,
+    "remote_never_rendered": true,
+    "unconverted_and_no_files": true,
+    "passed": true
+  },
+  "passed": true
+}

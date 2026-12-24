@@ -13,7 +13,7 @@ import {
   type Range,
 } from "@tanstack/react-virtual";
 import { api, isTauri } from "../api";
-import { probeListSnapshot } from "../devProbe";
+import { probeEnabled, probeListSnapshot } from "../devProbe";
 import { errorMessage } from "../errors";
 import { formatDate, truncateMiddle } from "../format";
 import type { TFunction } from "../i18n";
@@ -170,7 +170,7 @@ export function HistoryView({
     probeListSnapshot("history", listRef.current, scroller);
   });
   useEffect(() => {
-    if (!import.meta.env.DEV || !scroller) return;
+    if (!probeEnabled || !scroller) return;
     const onScroll = () =>
       probeListSnapshot("history", listRef.current, scroller);
     scroller.addEventListener("scroll", onScroll, { passive: true });
@@ -364,6 +364,7 @@ export function HistoryView({
           <ul
             className="history-list"
             ref={listRef}
+            data-total={total}
             style={{ height: virtualizer.getTotalSize() }}
             onFocusCapture={handleFocus}
             onBlurCapture={handleBlur}
