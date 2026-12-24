@@ -2261,7 +2261,9 @@ fn run_ytdlp_with_cache(
             {
                 let progress = aggregator.push(progress);
                 let _ = db.update_progress(id, &progress);
-                if last_emit.elapsed() >= Duration::from_millis(350) {
+                // Each event makes the UI refetch the whole queue and
+                // telemetry; once per second is plenty for a progress bar.
+                if last_emit.elapsed() >= Duration::from_millis(1000) {
                     let _ = app_for_stdout.emit("queue-changed", ());
                     last_emit = Instant::now();
                 }

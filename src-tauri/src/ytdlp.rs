@@ -703,11 +703,30 @@ pub fn resolve_deno(app_data_dir: &Path) -> Option<PathBuf> {
     resolve_tool(app_data_dir, "deno")
 }
 
+/// Probe and version commands print a line or two, but a misbehaving child
+/// could emit megabytes before exiting. Keep a bounded prefix in memory while
+/// still draining the pipe so the child can never block on a full OS buffer.
+const MAX_DRAIN_BYTES: usize = 1024 * 1024;
+
 fn drain_pipe<R: Read + Send + 'static>(pipe: Option<R>) -> thread::JoinHandle<Vec<u8>> {
     thread::spawn(move || {
         let mut buffer = Vec::new();
         if let Some(mut pipe) = pipe {
-            let _ = pipe.read_to_end(&mut buffer);
+            let mut chunk = [0u8; 8192];
+            loop {
+                match pipe.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(read) => {
+                        let room = MAX_DRAIN_BYTES.saturating_sub(buffer.len());
+                        if room > 0 {
+                            let keep = read.min(room);
+                            buffer.extend_from_slice(&chunk[..keep]);
+                        }
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
+            }
         }
         buffer
     })
