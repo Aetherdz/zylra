@@ -1,7 +1,7 @@
 # تقرير تقدم العمل في Zylra
 
-آخر تحديث: 2026-12-25 11:45 UTC
-الفرع: `main` — إيداعات المرحلة 5: `2855948` (الخلفية و`zylra-cli`)، `96e90d9` (واجهة المرحلة 5)، `740ecd1` (تنظيف العنبر)، `94cce6d` (التوثيق والموقع)، ثم إيداع القياسات وهذا التقرير.
+آخر تحديث: 2026-12-25 13:10 UTC
+الفرع: `main` — إيداعات المرحلة 6: `239c539` (تقسيم `DownloadsView`)، `2bb9413` (fuzzing الأسماء و`Content-Disposition`)، `ef713f0` (تقسيم `ext_policy.rs`)، `0313bb2` (تقسيم `db.rs`)، `6b0c71e` (تقسيم `ytdlp.rs`)، `ebe1d37` (تقسيم `commands.rs`)، ثم تحديث هذا التقرير وبناء العرض. وقبلها إيداعات المرحلة 5 (`2855948`، `96e90d9`، `740ecd1`، `94cce6d`، ثم إيداع القياسات).
 
 هذا تقرير حالة مباشر لخارطة الطريق في `work/roadmap-zylra.txt`. النسب تقديرية مبنية على بنود كل مرحلة، وليست وعوداً.
 
@@ -16,10 +16,10 @@
 | 3 | تقليل استهلاك الرام والذاكرة | 85% | شبه مكتملة | قياسات 3.5 على نسخة release وتقريرها + مسح `concurrent_fragments` 4/8/16 + توثيق/اختبار خيار DMA-BUF |
 | 4 | سلوك التطبيق والأمان (9 بنود) | 89% | شبه مكتملة | البنود 4.1–4.8 مكتملة ومدفوعة؛ بقي 4.9 (تجربة `panic = unwind` وقياسها) |
 | 5 | الميزات: 3 الدفعات/الحافظة، 4 MD5/SHA-1/SHA-256، 6 CLI (بعد الاستبعاد الدائم للميزات 1 و2 و5 والتورنت) | 100% | مكتملة في هذه الدفعة | — |
-| 6 | الاختبارات وجودة الكود | 60% | جزئية | فحص fuzzing لأسماء الملفات و`Content-Disposition`، تقسيم الملفات الضخمة دون تغيير السلوك |
+| 6 | الاختبارات وجودة الكود | 100% | مكتملة في هذه الدفعة | — |
 | 7 | الإصدار | 0% | لم تبدأ | رفع الإصدار، سجل التغييرات، README بأرقام مقاسة، إعدادات التوقيع عبر أسرار CI |
 
-**النسبة الإجمالية التقديرية: 82%** (المتوسط الحسابي للمراحل التسع أعلاه: 734 ÷ 9 = 81.6%). بعد دفع هذه الدفعة يصبح المدفوع على `main` هو هذه النسبة أيضاً.
+**النسبة الإجمالية التقديرية: 86%** (المتوسط الحسابي للمراحل التسع أعلاه: 774 ÷ 9 = 86.0%). بعد دفع هذه الدفعة يصبح المدفوع على `main` هو هذه النسبة أيضاً.
 
 ## 2. ما أُنجز ومؤكد
 
@@ -47,39 +47,48 @@
   - إصلاح تأخر بدء IDM: إزالة مهلة إجهاض 6 ثوانٍ لاستجابة الترويسة، ومشاركة عميل HTTP مجمّع بين الفحص والتنزيل، وبث أول تحديث تقدم فوراً؛ مع الحفاظ على الاستئناف وIf-Range و416 والتحقق الخلفي والنشر.
   - تنظيف التصميم: لوحة عنبر فقط في الوضعين الأسود والأبيض، إزالة منتقي اللوحات والتدرجات والحدود المتوهجة والخطوط الملونة، مع إبقاء هوية موقع الويب متعددة الألوان.
   - README المحدث (جدول مقارنة ورسم ذاكرة مقاس) ومزامنة النسخ الروسية والصينية، وموقع الويب بقسم CLI بست لغات.
-- المرحلة 6 جزئياً:
-  - Vitest للمتجر والقوائم والأحداث (`9e9b08c`).
-  - تثبيت GitHub Actions على SHA + التحقق على macOS (`4528208`).
-  - توسعة `bench/server.py` بأوضاع 429/503، حدود الاتصالات، غياب/تغيّر ETag، `Content-Range` خاطئ، والتوقف الكامل.
-  - سكربت قياس الذاكرة الحقيقي `bench/stage3_memory.py` (`4c6c90e`)، وسكربت قياس المرحلة 5 `bench/stage5_memory.py`.
-  - اختبارات وحدة جديدة للميزات 3 و4 و6 (Rust والواجهة).
+- المرحلة 6 (مكتملة في هذه الدفعة): فحص fuzzing حتمي لأسماء الملفات و`Content-Disposition`، ثم تقسيم الملفات الضخمة دون تغيير السلوك، في ستة إيداعات:
+  - fuzzing (`2bb9413`): مولّد splitmix64 في `src-tauri/src/fuzz_tests.rs` (خمسة اختبارات، 4000 تكرار افتراضياً، و`ZYLRA_FUZZ_ITERS` لرفع العدد) ومولّد mulberry32 في `src/filename.test.ts` (خمسة اختبارات، 6000 حالة). تشمل المدخلات NBSP والمسافة الأيديوجرافية وZWSP ونصوصاً Unicode حتى نحو 240 حرفاً. تشغيل `ZYLRA_FUZZ_ITERS=100000` على اختبارات Rust الخمسة: نجحت كلها في 18.11 ثانية.
+  - إصلاحات حقيقية كشفها الـ fuzzing: `is_reserved_windows_name` كان قد يتسبب في panic عند اسم من أربعة بايتات غير ASCII (`&upper[..3]` ليس حد حرف) وأُصلح بفحص بايتات البادئة، مع اختبارَي انحدار لـ `"😀"` و`"abé"`. كما كانت النقاط والفراغات المختلطة في نهاية الاسم تترك نقطة زائدة (`"report. ."` → `"report."`) في `sanitize_template` و`sanitize_archive_name` وفي معاينة TypeScript؛ أُصلحت بقصّ النقاط والفراغات معاً من الطرفين وبعد القطع، مع اختبارات انحدار في Rust وTypeScript. وأُضيفت بادئة `_` للأسماء المحجوزة في Windows (`CON` و`PRN` و`AUX` و`NUL` و`COM1-9` و`LPT1-9`) قبل القطع في Rust وTypeScript، مع إزالة محارف التحكم C0 وC1 في TypeScript.
+  - محلل `Content-Disposition`: فصل معاملات واعٍ بالاقتباس (`split_disposition_params`)، وإزالة الاقتباس وفكّ الترميز (`unquote_disposition_value`)، وتفضيل `filename*` وفق RFC 5987/6266، وأسماء معاملات غير حساسة لحالة الأحرف، وقبول القيم العارية بتسامح، مع اختبارات وحدة موسّعة.
+  - تقسيم الملفات الضخمة دون تغيير السلوك، مع إعادة تصدير العناصر من الملف الأب أو استخدامها منه ونقل الاختبارات إلى وحدات مستقلة:
+    - `DownloadsView.tsx` من 2696 إلى 1936 سطراً: `downloads/helpers.ts` (274) و`downloads/DownloadRow.tsx` (562) (`239c539`).
+    - `ext_policy.rs` من 3038 إلى 2304: `ext_policy/policy.rs` (318) و`ext_policy/tests.rs` (422) (`ef713f0`).
+    - `db.rs` إلى 1459: `db/{map,migrations,settings,thumbnails,tests}.rs` (161/421/148/168/962) (`0313bb2`).
+    - `ytdlp.rs` من 3272 إلى 30: `ytdlp/{args,cookies,parse,probe,process,progress,tools,tests}.rs` (`6b0c71e`).
+    - `commands.rs` من 4458 إلى 460: `commands/{add,control,download,normalize}.rs` ووحدات اختبارات `commands/*_tests.rs` (`ebe1d37`).
+  - كل تقسيم تحقق بـ `cargo fmt --check` و`cargo clippy --all-targets -- -D warnings` وكامل `cargo test`، ثم الواجهة (`npm test` و`npm run typecheck` و`npm run build`). بقي تصميم التطبيق عنبرياً فقط وموقع الويب متعدد الألوان، ولم تتغير استبعادات المرحلة 5 الدائمة.
+  - أعمال المرحلة 6 السابقة باقية: Vitest للمتجر والقوائم والأحداث (`9e9b08c`)، تثبيت GitHub Actions على SHA والتحقق على macOS (`4528208`)، توسعة `bench/server.py` بأوضاع 429/503 وحدود الاتصالات وغياب/تغيّر ETag و`Content-Range` الخاطئ والتوقف الكامل، سكربت `bench/stage3_memory.py` (`4c6c90e`)، وسكربت `bench/stage5_memory.py`، واختبارات وحدة الميزات 3 و4 و6.
 - `docs/design-proposals.md`: أربعة مقترحات تصميم مؤجلة لآخر المراحل.
 
 ## 3. التحقق الأخير
 
 - `cargo fmt --check` لـ `src-tauri` و`native-host`: ناجح.
 - `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`: ناجح.
-- `cargo test --manifest-path src-tauri/Cargo.toml`: ناجح — 343 اختبار lib ناجح، 1 متجاهل، 0 فاشل؛ 4 اختبارات للثنائي الرئيسي؛ 24 اختباراً لثنائي `zylra-cli`؛ 0 doc-tests.
+- `cargo test --manifest-path src-tauri/Cargo.toml`: ناجح — 352 اختبار lib (351 ناجح، 1 متجاهل، 0 فاشل)؛ 4 اختبارات للثنائي الرئيسي؛ 24 اختباراً لثنائي `zylra-cli`؛ 0 doc-tests.
 - `cargo test --manifest-path native-host/Cargo.toml`: ناجح 13/13.
-- الواجهة: `npm run typecheck` و`npm test` (83 اختباراً في 8 ملفات) و`npm run test:contrast` و`npm run build` و`npm run build:site` و`node scripts/test-i18n-fallback.mjs` ناجحة؛ اختبار الإضافة 53/53.
-- بناء الإصدار: بُنيت نسخة `fc10275` (قبل) ونسخة الشجرة الحالية (بعد) بأمر `cargo build --release --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml --bin zylra`، و`node scripts/build-cli.mjs` لـ `zylra-cli` و`node scripts/build-sidecar.mjs` لـ `zylra-host 1.0.4`.
+- fuzzing: `ZYLRA_FUZZ_ITERS=100000 cargo test --manifest-path src-tauri/Cargo.toml --lib fuzz_tests`: 5/5 ناجحة في 18.11 ثانية؛ والاختبارات الخمسة نفسها تعمل بالعداد الافتراضي داخل `cargo test`.
+- الواجهة: `npm run typecheck` و`npm test` (89 اختباراً في 9 ملفات) و`npm run test:contrast` و`npm run build` و`npm run build:site` و`node scripts/test-i18n-fallback.mjs` و`node scripts/check-extension-release.mjs` ناجحة؛ اختبار الإضافة 53/53.
+- تحقق كل تقسيم من المرحلة 6 (قبل الإيداع): `cargo fmt --check` ثم `cargo clippy --all-targets -- -D warnings` ثم كامل `cargo test`، وبعد اكتمال التقسيمات أُعيد تشغيل فحوص الواجهة والإضافة أعلاه.
+- بناء الإصدار: بُنيت للمرحلة 5 نسخة `fc10275` (قبل) ونسخة الشجرة حينها (بعد) بأمر `cargo build --release --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml --bin zylra`، و`node scripts/build-cli.mjs` لـ `zylra-cli` و`node scripts/build-sidecar.mjs` لـ `zylra-host 1.0.4`. لم يُعَد بناء نسخة release لتقسيمات المرحلة 6 لأنها حفظت السلوك، والتحقق كان بالاختبارات الكاملة.
 - القياسات: `bench/stage5_memory.py` للميزات 3 و4 و6 قبل وبعد؛ الملفات الستة في `docs/perf/stage5/` كلها `passed: true` و`problems: []`؛ النتائج مكتوبة في `3-batch.md` و`4-checksum.md` و`6-cli.md`.
 - `bash -n` لسكربتي `docs/cli/install.sh` و`website/public/cli/install.sh`، و`node --check scripts/build-cli.mjs scripts/build-site.mjs`، و`python3 -m py_compile bench/stage5_memory.py`: ناجحة.
 
 ## 4. التحقق البيئي الحالي
 
-- بيئة Rust 1.101.0 (rustfmt + clippy) في `/var/tmp/zylra-env`، وNode v26.15.0 وPython 3.12.3، Ubuntu 24.04.5 LTS على Linux 6.18.66+ x86_64، 2 vCPU، 7.8 GiB RAM بلا swap.
+- بيئة Rust 1.101.0 (rustfmt + clippy) في `/var/tmp/zylra-env` وأُعيد ضبطها بسكربت `work/restore-zylra-env.sh` بعد إعادة تشغيل البيئة، وNode v26.15.0 وPython 3.12.3، Ubuntu 24.04.5 LTS على Linux 6.18.66+ x86_64، 2 vCPU، 7.8 GiB RAM بلا swap.
 - روابط node_modules وtargets عبر `/var/tmp/zylra-env`؛ شجرة الأساس `fc10275` مع `dist` مبنية في `/var/tmp/zylra-env/before-src` واستُخدمت لنسخة before.
-- نسخ release النهائية بعد القياس في `src-tauri/target/release/zylra` (SHA-256 `3643f3a8b325`)، و`src-tauri/target/release/zylra-cli` و`src-tauri/binaries/zylra-cli-x86_64-unknown-linux-gnu` (SHA-256 `20078727b2be`)، و`src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu` (SHA-256 `1d427dde73fd`، 458,408 بايت).
-- نسخ القياس والسجلات خارج الشجرة في `/home/zaikabdou1/work/zylra-stage5/` (`artifacts/{before,after}` و`logs/`).
+- نسخ release النهائية للمرحلة 5 باقية في `src-tauri/target/release/zylra` (SHA-256 `3643f3a8b325`)، و`src-tauri/target/release/zylra-cli` و`src-tauri/binaries/zylra-cli-x86_64-unknown-linux-gnu` (SHA-256 `20078727b2be`)، و`src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu` (SHA-256 `1d427dde73fd`، 458,408 بايت).
+- نسخ القياس والسجلات خارج الشجرة في `/home/zaikabdou1/work/zylra-stage5/` (`artifacts/{before,after}` و`logs/`)، وسكربتات تقسيم وإصلاح المرحلة 6 في `/home/zaikabdou1/work/zylra-stage6-scripts/`.
 - `extension/keys/zylra.pem` غير موجود، فلا اختبار توقيع حقيقي للإضافة ولا متاجر Chrome/Firefox.
 
 ## 5. الخطوات التالية بالترتيب
 
-1. المرحلة 6: فحص fuzzing لأسماء الملفات و`Content-Disposition`، ثم تقسيم الملفات الضخمة (`commands.rs`, `ytdlp.rs`, `db.rs`, `ext_policy.rs`, `DownloadsView.tsx`) في commits منفصلة دون تغيير السلوك مع الحفاظ على هوية العنبر.
-2. المرحلة 3: قياسات 3.5 على نسخة release وتقريرها، ومسح `concurrent_fragments` عند 4/8/16، وتوثيق/اختبار خيار DMA-BUF.
-3. البند 4.9: تجربة `panic = unwind` مع عزل المهام وقياسها مقابل `abort`.
-4. المرحلة 7: رفع الإصدار وسجل التغييرات وإعدادات التوقيع عبر أسرار CI.
+1. المرحلة 3: قياسات 3.5 على نسخة release وتقريرها، ومسح `concurrent_fragments` عند 4/8/16، وتوثيق/اختبار خيار DMA-BUF.
+2. البند 4.9: تجربة `panic = unwind` مع عزل المهام وقياسها مقابل `abort`.
+3. المرحلة 7: رفع الإصدار وسجل التغييرات وREADME بأرقام مقاسة وإعدادات التوقيع عبر أسرار CI.
+
+المرحلة 6 مكتملة، والقادم يركّز على إكمال بندي المرحلة 3 و4.9 ثم إغلاق المرحلة 7.
 
 ## 6. مخاطر وقيود
 
