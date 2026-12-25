@@ -1,19 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 160" width="720" height="160" role="img" aria-label="Zylra — download studio">
   <defs>
     <linearGradient id="tile" x1="8" y1="32" x2="104" y2="128" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#123A4A" />
-      <stop offset="0.55" stop-color="#0B1F2A" />
-      <stop offset="1" stop-color="#081822" />
+      <stop offset="0" stop-color="#12333F" />
+      <stop offset="0.55" stop-color="#0A2029" />
+      <stop offset="1" stop-color="#05131B" />
     </linearGradient>
-    <linearGradient id="upper" x1="368" y1="116" x2="150" y2="352" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#63C6D6" />
-      <stop offset="0.55" stop-color="#3FA7B8" />
-      <stop offset="1" stop-color="#1B6B80" />
-    </linearGradient>
-    <linearGradient id="lower" x1="150" y1="394" x2="360" y2="170" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#93DDE8" />
-      <stop offset="0.55" stop-color="#3FA7B8" />
-      <stop offset="1" stop-color="#1B6B80" />
+    <linearGradient id="upper" x1="6" y1="8" x2="46" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7ADCEA" />
+      <stop offset="0.5" stop-color="#3FB0C4" />
+      <stop offset="1" stop-color="#1C7B92" />
     </linearGradient>
     <linearGradient id="arrow" x1="358" y1="250" x2="358" y2="394" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#F8A28D" />
@@ -23,10 +18,10 @@
   </defs>
   <rect x="8" y="24" width="96" height="96" rx="22.6" fill="url(#tile)" />
   <rect x="9" y="25" width="94" height="94" rx="21.6" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1.4" />
-  <g transform="translate(8,24) scale(0.187500)">
-    <path d="M108 116H376L144 360L250 188Z" fill="url(#upper)" />
-    <path d="M372 156L246 330L340 394H144Z" fill="url(#lower)" />
-    <path d="M372 250V332H408L358 394L308 334H344V286Z" fill="url(#arrow)" />
+  <g transform="translate(17.94,39.51) scale(1.0149)">
+    <path d="M4 6H48V16L16 48H48V58H4V47L35 16H4Z" fill="url(#upper)" />
+    <path d="M57 20H64V45H57Z" fill="url(#arrow)" />
+    <path d="M50 43H71L60.5 58Z" fill="url(#arrow)" />
   </g>
   <g fill="#EFF9FA" transform="translate(128,70.752)"><path transform="translate(0.00,0) scale(0.05600)" d="M11 0V-125L350 -610H31V-745H546V-620L208 -135H556V0Z"/>
 <path transform="translate(29.79,0) scale(0.05600)" d="M259 0V-325L11 -745H188L368 -429H305L484 -745H661L414 -326V0Z"/>

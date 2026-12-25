@@ -1,22 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="88 100 344 310" width="344" height="310" role="img" aria-label="Zylra mark">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 75 64" width="375" height="320" role="img" aria-label="Zylra mark">
+  <!-- Z on a 64-unit grid: 10-unit bars and a 45-degree diagonal of matching weight.
+       The coral download arrow docks beside the lower bar on the same baseline. -->
   <defs>
-    <linearGradient id="zm-upper" x1="368" y1="116" x2="150" y2="352" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#63C6D6" />
-      <stop offset="0.55" stop-color="#3FA7B8" />
-      <stop offset="1" stop-color="#1B6B80" />
+    <linearGradient id="zm-z" x1="6" y1="8" x2="46" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7ADCEA" />
+      <stop offset="0.5" stop-color="#3FB0C4" />
+      <stop offset="1" stop-color="#1C7B92" />
     </linearGradient>
-    <linearGradient id="zm-lower" x1="150" y1="394" x2="360" y2="170" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#93DDE8" />
-      <stop offset="0.55" stop-color="#3FA7B8" />
-      <stop offset="1" stop-color="#1B6B80" />
-    </linearGradient>
-    <linearGradient id="zm-arrow" x1="358" y1="250" x2="358" y2="394" gradientUnits="userSpaceOnUse">
+    <linearGradient id="zm-arrow" x1="60.5" y1="20" x2="60.5" y2="58" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#F8A28D" />
       <stop offset="0.55" stop-color="#F28B72" />
-      <stop offset="1" stop-color="#D9684F" />
+      <stop offset="1" stop-color="#DC6D54" />
     </linearGradient>
   </defs>
-  <path d="M108 116H376L144 360L250 188Z" fill="url(#zm-upper)" />
-  <path d="M372 156L246 330L340 394H144Z" fill="url(#zm-lower)" />
-  <path d="M372 250V332H408L358 394L308 334H344V286Z" fill="url(#zm-arrow)" />
+  <path d="M4 6H48V16L16 48H48V58H4V47L35 16H4Z" fill="url(#zm-z)" />
+  <path d="M57 20H64V45H57Z" fill="url(#zm-arrow)" />
+  <path d="M50 43H71L60.5 58Z" fill="url(#zm-arrow)" />
 </svg>
