@@ -1,27 +1,65 @@
-# Managed deployment (no store)
+# Browser extension policy and managed deployment (no store)
 
-The product has two install paths that share the same artifacts:
+The product has three install paths that share the same artifacts:
 
 | Audience | How the extension arrives | How the host is registered |
 | --- | --- | --- |
-| An individual user | Zylra's **Add to browser** writes the policy for the chosen browser (elevated once on Linux and Windows, a configuration profile on macOS). On unmanaged Windows the app also stages the published zip for `Load unpacked`; the zip works by hand everywhere | Press **Install bridge** on Zylra → **Extension** |
+| An individual user (default) | Zylra → **Extension** → **Add to browser** writes **no** policy. The app stages the bundled Chromium build under `<app-data>/extension-unpacked` and opens the chosen browser's extensions page for a one-time **Load unpacked**. No admin rights are requested. | Same in-app action registers the bridge for that browser, or press **Install bridge** for every browser |
+| An individual user opting into a policy | Tick **Force-install policy (advanced)** first. The app writes the policy for the chosen browser (Linux: `zylra-extension.json` in browser policy dirs, may ask `pkexec`; Windows: `HKLM\Software\Policies\<browser>\ExtensionSettings\<id>` through one UAC prompt; macOS: a staged `.mobileconfig` profile requiring manual approval). | Press **Install bridge** on Zylra → **Extension** |
 | A managed fleet | Browser policy pushes a signed CRX/XPI | Same in-app button, or a system-wide manifest placed by your software deployment tool |
 
-Nothing on either path requires publishing to a store. Open Zylra →
-**Extension** → **Add to browser** to let the desktop app write the policy
-itself. On Windows that needs one UAC approval because `Software\Policies` is
-owned by Administrators under `HKCU` as well as `HKLM`; Chrome, Edge and Brave
-still ignore a self-hosted force-install policy on unmanaged PCs, so the app
-unpacks its bundled build into the app data folder and opens the browser's
-extensions page for a one-time **Load unpacked**. The commands below are for
-headless hosts and managed fleets.
+Nothing on any path requires publishing to a store. The default individual
+path is manual loading; the force-install policy is an explicit advanced
+opt-in, and **Remove policy** removes the policy files/keys Zylra wrote
+(idempotent; only Zylra policy targets, never other browser policies).
+
+The policy itself names only the pinned extension id and the update manifest:
+
+```json
+{
+  "ExtensionSettings": {
+    "ddohmgenibpfpkokfihlndlbdmohchip": {
+      "installation_mode": "force_installed",
+      "update_url": "https://zylra.aether-dz.cv/extension/updates.xml",
+      "toolbar_pin": "force_pinned"
+    }
+  }
+}
+```
+
+Chrome, Edge and Brave still ignore a self-hosted force-install policy on
+unmanaged PCs (not joined to Active Directory/Azure AD, not MDM-managed, not
+enrolled in Chrome Enterprise Core). Even after opting in, the app stages the
+bundled build under `<app-data>/extension-unpacked` and opens the extensions
+page so the user can load it manually when the policy is not picked up.
+
+## Removing a force-install policy
+
+Press **Remove policy** on Zylra → **Extension** before uninstalling the app:
+
+- Linux: removes `zylra-extension.json` from the policy directories of detected
+  Chromium browsers (elevated through `pkexec` if root-owned).
+- Windows: deletes the Zylra
+  `HKLM\Software\Policies\<browser>\ExtensionSettings\ddohmgenibpfpkokfihlndlbdmohchip`
+  keys for Chrome, Edge, Brave, Vivaldi and Chromium through one elevated
+  command (UAC) when present.
+- macOS: removes the staged `<app-data>/zylra-extension.mobileconfig`. If the
+  configuration profile was installed, remove it manually in **System Settings
+  → Privacy & Security → Profiles**.
+
+The website policy scripts also support removal: `install-linux.sh --remove`,
+`install-windows.ps1 -Remove`, `install-macos.sh --remove`, and
+`windows-register.ps1 -Uninstall` for the managed deployment. See
+[`docs/extension/uninstall.md`](../docs/extension/uninstall.md) for the full
+sequence, including native host cleanup.
 
 ## What a managed deployment needs
 
 1. **A signed CRX packed with the pinned key** — `./scripts/package-extension.sh --crx`
    produces `dist/extension/<version>/zylra-extension-<version>.crx`. Packing
    must use `extension/keys/zylra.pem`, otherwise the extension id changes and
-   the native host manifest stops matching.
+   the native host manifest stops matching. The private key is gitignored and
+   not present in this checkout; store/managed signing is an owner action.
 2. **An HTTPS location** for the CRX, the XPI and `updates.xml`. Zylra hosts
    them at `https://zylra.aether-dz.cv/extension/`, from
    `website/public/extension/` in this repository.
@@ -30,10 +68,11 @@ headless hosts and managed fleets.
    `website/public/extension/install-linux.sh`, `install-windows.ps1` and
    `install-macos.sh`.
 
-### One command for an individual user
+### Scripts for an individual or headless user
 
-The website offers a copy button for these, which is the shortest path that
-still works without a store:
+These published scripts write the same force-install policy. They are for
+managed/headless machines or users who want the force-install path without the
+in-app checkbox; they are not the default **Add to browser** behavior.
 
 ```bash
 # Linux — writes /etc/opt/{chrome,edge} and /etc/{chromium,brave} policies
@@ -44,28 +83,41 @@ curl -fsSL https://zylra.aether-dz.cv/extension/install-linux.sh | bash -s -- --
 ```powershell
 # Windows — elevated PowerShell (Run as administrator): writes HKLM policy
 irm https://zylra.aether-dz.cv/extension/install-windows.ps1 | iex
+# Remove the Zylra policy keys:
+# powershell -ExecutionPolicy Bypass -File install-windows.ps1 -Remove
 ```
 
 ```bash
 # macOS — writes and opens a configuration profile
 curl -fsSL https://zylra.aether-dz.cv/extension/install-macos.sh | bash
+# Remove the profile (identifier app.zylra.extension):
+# bash install-macos.sh --remove
 ```
 
 Firefox is the exception: a release build installs only a Mozilla-signed XPI,
-so the policy path needs an AMO listing or a Developer Edition/ESR image.
+so the policy path needs an AMO listing or a Developer Edition/ESR image. For
+individual users without an AMO listing, the temporary add-on path
+(`about:debugging`) remains.
 
-### Chromium (Chrome, Edge, Brave, Chromium)
+### Chromium (Chrome, Edge, Brave, Vivaldi, Chromium)
 
 * Linux: copy `chromium-policy.json` to
   `/etc/opt/chrome/policies/managed/zylra.json` (Edge:
   `/etc/opt/edge/policies/managed/zylra.json`, Chromium:
-  `/etc/chromium/policies/managed/zylra.json`).
+  `/etc/chromium/policies/managed/zylra.json`, Brave:
+  `/etc/brave/policies/managed/zylra.json`, Vivaldi:
+  `/etc/opt/vivaldi/policies/managed/zylra.json`). The published
+  `install-linux.sh` covers Chrome, Edge, Chromium and Brave; the in-app policy
+  write uses `zylra-extension.json` in the detected browser's directories.
 * Windows: run `windows-register.ps1 -UpdateUrl https://…/updates.xml
   -HostBinary C:\Program Files\Zylra\zylra-host.exe` from an elevated shell.
   `install-windows.ps1` does the policy-only equivalent under
-  `HKLM\SOFTWARE\Policies\...\ExtensionSettings`.
+  `HKLM\SOFTWARE\Policies\...\ExtensionSettings` for Chrome, Edge, Brave,
+  Vivaldi and Chromium. `windows-register.ps1 -Uninstall` removes the
+  `ExtensionSettings` value it manages and its native-host keys.
 * macOS: deliver the same JSON as the `ExtensionSettings` key of a
-  configuration profile for `com.google.Chrome` (and `com.microsoft.Edge`).
+  configuration profile for `com.google.Chrome` (and `com.microsoft.Edge`,
+  `com.brave.Browser`, `com.vivaldi.Vivaldi`).
 
 Self-hosted CRX is accepted only because the policy force-installs it; an
 off-store CRX installed by hand is rejected by Chrome and Edge. On Windows,
@@ -86,7 +138,8 @@ yet, so `firefox-policies.json` uses `installation_mode: "allowed"` and no
 add-on path on `about:debugging` for individual users (see
 `docs/extension/windows-install.md`). A forced policy install would need an AMO
 listing or Mozilla-signed XPI — or a Firefox Developer Edition/ESR image with
-`xpiforceresigned` disabled.
+`xpiforceresigned` disabled. Store submission steps are in
+[`docs/extension/store-submission.md`](../docs/extension/store-submission.md).
 
 ## System-wide native host (optional)
 

@@ -52,6 +52,8 @@ export function ExtensionView({
   const [setup, setSetup] = useState<BrowserSetupReport | null>(null);
   const [adding, setAdding] = useState(false);
   const [browserChoice, setBrowserChoice] = useState("");
+  const [forcePolicy, setForcePolicy] = useState(false);
+  const [removingPolicy, setRemovingPolicy] = useState(false);
 
   // Background polls pass force=false and spawn no process (D12); only the
   // manual "Check again" button rescans the process list and shows Loading.
@@ -97,7 +99,7 @@ export function ExtensionView({
   const addToBrowser = useCallback(async () => {
     setAdding(true);
     try {
-      const result = await api.installBrowserExtension(browserChoice || undefined);
+      const result = await api.installBrowserExtension(browserChoice || undefined, forcePolicy);
       setSetup(result);
       const written = result.policy.browsers.filter(
         (entry) => entry.status === "installed",
@@ -121,6 +123,8 @@ export function ExtensionView({
             version: verified.version,
           }),
         );
+      } else if (result.policy.unpackedPath && !forcePolicy) {
+        notify("info", t("extensionUnpackedTitle"));
       } else if (written.length > 0) {
         notify("info", t("extensionBrowserNotYet"));
       } else if (result.policy.unpackedPath) {
@@ -134,7 +138,25 @@ export function ExtensionView({
     } finally {
       setAdding(false);
     }
-  }, [browserChoice, notify, refresh, t]);
+  }, [browserChoice, forcePolicy, notify, refresh, t]);
+
+  const removePolicy = useCallback(async () => {
+    setRemovingPolicy(true);
+    try {
+      const result = await api.uninstallBrowserExtension();
+      if (result.removed) {
+        notify("success", result.detail || t("extensionPolicyRemoved"));
+      } else {
+        const detail = [result.detail, ...result.warnings].filter(Boolean).join(" ");
+        notify("error", detail || t("actionFailed"));
+      }
+      await refresh();
+    } catch (error) {
+      notify("error", errorMessage(t, error));
+    } finally {
+      setRemovingPolicy(false);
+    }
+  }, [notify, refresh, t]);
 
   const connected = status?.connected ?? false;
   const installed = status?.hostInstalled ?? false;
@@ -259,7 +281,7 @@ export function ExtensionView({
               type="button"
               className="btn primary small"
               onClick={() => void addToBrowser()}
-              disabled={adding || installing}
+              disabled={adding || installing || removingPolicy}
             >
               {adding
                 ? t("extensionAdding")
@@ -274,6 +296,28 @@ export function ExtensionView({
               disabled={checking}
             >
               {checking ? t("loading") : t("refresh")}
+            </button>
+          </div>
+          <label className="extension-force-policy small">
+            <input
+              type="checkbox"
+              checked={forcePolicy}
+              onChange={(event) => setForcePolicy(event.target.checked)}
+              disabled={adding || installing || removingPolicy}
+            />
+            <span>
+              <span className="extension-force-policy-label">{t("extensionForcePolicyLabel")}</span>
+              <span className="field-hint">{t("extensionForcePolicyHint")}</span>
+            </span>
+          </label>
+          <div className="extension-hero-buttons">
+            <button
+              type="button"
+              className="btn subtle small"
+              onClick={() => void removePolicy()}
+              disabled={adding || installing || removingPolicy}
+            >
+              {removingPolicy ? t("extensionRemovingPolicy") : t("extensionRemovePolicy")}
             </button>
           </div>
         </div>

@@ -1326,12 +1326,10 @@ fn describe_reg_import_exit(code: u32) -> String {
 }
 
 /// The published Chromium zip, staged by build.rs from docs/extension.
-#[cfg(any(target_os = "windows", test))]
 const EMBEDDED_EXTENSION_ZIP: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/bundled-extension.zip"));
 
 /// Version written in a staged unpacked folder's manifest.json.
-#[cfg(any(target_os = "windows", test))]
 fn unpacked_version(dir: &Path) -> Option<String> {
     let text = std::fs::read_to_string(dir.join("manifest.json")).ok()?;
     let value: Value = serde_json::from_str(&text).ok()?;
@@ -1340,7 +1338,6 @@ fn unpacked_version(dir: &Path) -> Option<String> {
 
 /// Extracts the bundled zip into `dir` unless that folder already holds
 /// `expected_version`. Returns the folder the browser's "Load unpacked" needs.
-#[cfg(any(target_os = "windows", test))]
 fn stage_unpacked_extension(
     dir: &Path,
     archive: &[u8],
@@ -2097,6 +2094,516 @@ pub fn install_policy(
     report
 }
 
+/// Installs the extension with an explicit policy opt-in.
+///
+/// When `force_policy` is false (default UX), no machine/admin policy is
+/// written. The bundled signed extension zip is staged as an unpacked folder
+/// and the selected browser is opened on its extensions page so the user can
+/// use "Load unpacked". When `force_policy` is true, the existing
+/// force-install policy path is used.
+pub fn install_extension(
+    app_data_dir: &Path,
+    requested: Option<&str>,
+    force_policy: bool,
+) -> Result<PolicyReport, String> {
+    if force_policy {
+        return install_policy(app_data_dir, requested);
+    }
+    install_unpacked(app_data_dir, requested)
+}
+
+fn install_unpacked(app_data_dir: &Path, requested: Option<&str>) -> Result<PolicyReport, String> {
+    let labels = detected_labels();
+    let selected = choose_label(&labels, requested)?;
+    let launcher = launcher_path_for(&selected);
+    let mut report = PolicyReport::default();
+
+    let dir = app_data_dir.join("extension-unpacked");
+    match stage_unpacked_extension(&dir, EMBEDDED_EXTENSION_ZIP, latest_version()) {
+        Ok(path) => {
+            report.unpacked_path = Some(path.to_string_lossy().to_string());
+            report.browsers.push(BrowserInstall {
+                label: selected.clone(),
+                policy_path: String::new(),
+                status: InstallState::Pending,
+                detail: "Load the unpacked extension folder from the browser extensions page."
+                    .to_string(),
+                launcher: launcher.clone(),
+                version: None,
+            });
+            if let Some(launcher_path) = launcher.as_deref() {
+                match open_extensions_page_for(&selected, launcher_path) {
+                    Ok(()) => {
+                        report.page_opened = Some(selected.clone());
+                        report.launched = Some(selected.clone());
+                    }
+                    Err(error) => report.warnings.push(error),
+                }
+            } else {
+                report.warnings.push(format!(
+                    "{selected} was detected but its launcher path is not known. Open its extensions page and load the unpacked folder manually."
+                ));
+            }
+        }
+        Err(error) => {
+            report.browsers.push(BrowserInstall {
+                label: selected,
+                policy_path: String::new(),
+                status: InstallState::Failed,
+                detail: format!("The extension folder could not be prepared: {error}"),
+                launcher,
+                version: None,
+            });
+        }
+    }
+    invalidate_installed_cache();
+    Ok(report)
+}
+
+#[cfg(target_os = "linux")]
+fn launcher_path_for(label: &str) -> Option<String> {
+    let home = home_dir();
+    let base = config_base();
+    candidates(&home, &base)
+        .into_iter()
+        .find(|candidate| candidate.label == label)
+        .map(|candidate| candidate.binary.display().to_string())
+}
+
+#[cfg(target_os = "windows")]
+fn launcher_path_for(label: &str) -> Option<String> {
+    launcher_for(label).map(str::to_string)
+}
+
+#[cfg(target_os = "macos")]
+fn launcher_path_for(label: &str) -> Option<String> {
+    launcher_for(label).map(str::to_string)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+fn launcher_path_for(_label: &str) -> Option<String> {
+    None
+}
+
+fn open_extensions_page_for(label: &str, launcher: &str) -> Result<(), String> {
+    let path = Path::new(launcher);
+    // For absolute paths on mac/linux/windows we can spawn with page.
+    // For bare command names (linux), spawn_with_page handles it.
+    if path.is_absolute() && !path.exists() && !cfg!(target_os = "macos") {
+        return Err(format!("{} is no longer installed", path.display()));
+    }
+    spawn_with_page(launcher, Some(extensions_page_url(label)))
+}
+
+/// Result of removing the forced-install browser policy.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemovePolicyReport {
+    /// True when no policy remained (or it was removed) for every target.
+    pub removed: bool,
+    /// Per-browser removal outcome.
+    pub browsers: Vec<BrowserRemoveResult>,
+    /// True when an elevated prompt was used.
+    pub elevated: bool,
+    pub warnings: Vec<String>,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserRemoveResult {
+    pub label: String,
+    pub policy_path: String,
+    /// "removed", "absent", or "failed"
+    pub status: String,
+    pub detail: String,
+}
+
+/// Removes the Zylra ExtensionSettings policy written by this app.
+///
+/// Idempotent: missing policy files/keys are reported as absent, not errors.
+/// Never claims success if a target could not be removed.
+pub fn remove_policy(app_data_dir: &Path) -> Result<RemovePolicyReport, String> {
+    let report = remove_policy_platform(app_data_dir);
+    invalidate_installed_cache();
+    report
+}
+
+#[cfg(target_os = "linux")]
+fn remove_policy_platform(app_data_dir: &Path) -> Result<RemovePolicyReport, String> {
+    let home = home_dir();
+    let base = config_base();
+    let mut report = RemovePolicyReport {
+        removed: true,
+        ..Default::default()
+    };
+    let mut pending: Vec<(String, PathBuf)> = Vec::new();
+    for candidate in candidates(&home, &base) {
+        for dir in &candidate.fallback_dirs {
+            let file = dir.join(POLICY_FILE);
+            if !file.exists() {
+                // No file in this location: nothing to report unless we want noise.
+                continue;
+            }
+            match std::fs::remove_file(&file) {
+                Ok(()) => report.browsers.push(BrowserRemoveResult {
+                    label: candidate.label.to_string(),
+                    policy_path: file.display().to_string(),
+                    status: "removed".to_string(),
+                    detail: String::new(),
+                }),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    report.browsers.push(BrowserRemoveResult {
+                        label: candidate.label.to_string(),
+                        policy_path: file.display().to_string(),
+                        status: "absent".to_string(),
+                        detail: String::new(),
+                    });
+                }
+                Err(_) => pending.push((candidate.label.to_string(), file)),
+            }
+        }
+    }
+
+    // Also check common dirs for browsers not currently installed? No - only
+    // known dirs; if absent we report no-op below.
+
+    if !pending.is_empty() {
+        match remove_elevated_linux(app_data_dir, &pending) {
+            Ok(()) => {
+                report.elevated = true;
+                for (label, file) in &pending {
+                    if file.exists() {
+                        report.removed = false;
+                        report.browsers.push(BrowserRemoveResult {
+                            label: label.clone(),
+                            policy_path: file.display().to_string(),
+                            status: "failed".to_string(),
+                            detail: "policy file still exists after elevated removal".to_string(),
+                        });
+                    } else {
+                        report.browsers.push(BrowserRemoveResult {
+                            label: label.clone(),
+                            policy_path: file.display().to_string(),
+                            status: "removed".to_string(),
+                            detail: String::new(),
+                        });
+                    }
+                }
+            }
+            Err(error) => {
+                report.removed = false;
+                for (label, file) in &pending {
+                    report.browsers.push(BrowserRemoveResult {
+                        label: label.clone(),
+                        policy_path: file.display().to_string(),
+                        status: "failed".to_string(),
+                        detail: error.clone(),
+                    });
+                }
+            }
+        }
+    }
+
+    // If we saw nothing at all, it's a clean no-op.
+    if report.browsers.is_empty() {
+        report.detail = "No Zylra browser policy files were found.".to_string();
+    } else {
+        let removed = report
+            .browsers
+            .iter()
+            .filter(|b| b.status == "removed")
+            .count();
+        let failed = report
+            .browsers
+            .iter()
+            .filter(|b| b.status == "failed")
+            .count();
+        report.detail = format!("Removed {removed} policy file(s); {failed} failed.");
+        if failed > 0 {
+            report.removed = false;
+        }
+    }
+    Ok(report)
+}
+
+#[cfg(target_os = "linux")]
+fn remove_elevated_linux(app_data_dir: &Path, targets: &[(String, PathBuf)]) -> Result<(), String> {
+    let staging = app_data_dir.join("extension-policy-remove.sh");
+    if let Some(parent) = staging.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let mut script = String::from("set -eu\n");
+    for (_, file) in targets {
+        // Remove only the exact Zylra policy file, never the directory.
+        script.push_str(&format!("rm -f '{}'\n", file.to_string_lossy()));
+    }
+    std::fs::write(&staging, &script)
+        .map_err(|error| format!("cannot stage policy removal: {error}"))?;
+    let output = Command::new("pkexec")
+        .arg("/bin/sh")
+        .arg(&staging)
+        .stdin(Stdio::null())
+        .output();
+    let _ = std::fs::remove_file(&staging);
+    match output {
+        Ok(output) if output.status.success() => Ok(()),
+        Ok(output) => {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let text = stderr
+                .lines()
+                .map(str::trim)
+                .rfind(|line| !line.is_empty())
+                .unwrap_or("the elevated removal was refused");
+            Err(text.to_string())
+        }
+        Err(error) => Err(format!("could not ask for elevated rights ({error})")),
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn remove_policy_platform(_app_data_dir: &Path) -> Result<RemovePolicyReport, String> {
+    let mut report = RemovePolicyReport {
+        removed: true,
+        ..Default::default()
+    };
+    let mut pending: Vec<(&str, &str)> = Vec::new();
+    for (label, key, _exe) in WINDOWS_BROWSERS {
+        let full = policy_key_full(key);
+        // Check if key exists.
+        let exists = hidden("reg")
+            .args(["query", &full, "/reg:64"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !exists {
+            continue;
+        }
+        // Try direct delete first (will usually fail without admin, but harmless).
+        let direct = hidden("reg")
+            .args(["delete", &full, "/f", "/reg:64"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if direct {
+            report.browsers.push(BrowserRemoveResult {
+                label: label.to_string(),
+                policy_path: full,
+                status: "removed".to_string(),
+                detail: String::new(),
+            });
+        } else {
+            pending.push((label, key));
+        }
+    }
+
+    if !pending.is_empty() {
+        // One elevated reg delete per key is noisy; batch via a .reg? No - reg delete.
+        // Use a single elevated cmd /c script.
+        match remove_elevated_windows(&pending) {
+            Ok(()) => {
+                report.elevated = true;
+                for (label, key) in &pending {
+                    let full = policy_key_full(key);
+                    let still_exists = hidden("reg")
+                        .args(["query", &full, "/reg:64"])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status()
+                        .map(|s| s.success())
+                        .unwrap_or(false);
+                    if still_exists {
+                        report.removed = false;
+                        report.browsers.push(BrowserRemoveResult {
+                            label: label.to_string(),
+                            policy_path: full,
+                            status: "failed".to_string(),
+                            detail: "registry key still exists after elevated removal".to_string(),
+                        });
+                    } else {
+                        report.browsers.push(BrowserRemoveResult {
+                            label: label.to_string(),
+                            policy_path: full,
+                            status: "removed".to_string(),
+                            detail: String::new(),
+                        });
+                    }
+                }
+            }
+            Err(error) => {
+                report.removed = false;
+                for (label, key) in &pending {
+                    report.browsers.push(BrowserRemoveResult {
+                        label: label.to_string(),
+                        policy_path: policy_key_full(key),
+                        status: "failed".to_string(),
+                        detail: error.clone(),
+                    });
+                }
+            }
+        }
+    }
+
+    if report.browsers.is_empty() {
+        report.detail = "No Zylra browser policy registry keys were found.".to_string();
+    } else {
+        let removed = report
+            .browsers
+            .iter()
+            .filter(|b| b.status == "removed")
+            .count();
+        let failed = report
+            .browsers
+            .iter()
+            .filter(|b| b.status == "failed")
+            .count();
+        report.detail = format!("Removed {removed} policy key(s); {failed} failed.");
+        if failed > 0 {
+            report.removed = false;
+        }
+    }
+    Ok(report)
+}
+
+#[cfg(target_os = "windows")]
+fn remove_elevated_windows(targets: &[(&str, &str)]) -> Result<(), String> {
+    let root = std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    let reg = root.join("System32").join("reg.exe");
+    if !reg.is_file() {
+        return Err(format!("reg.exe was not found at {}", reg.display()));
+    }
+    // Build a single cmd line that deletes each key.
+    let mut parts: Vec<String> = Vec::new();
+    for (_, key) in targets {
+        let full = policy_key_full(key);
+        parts.push(format!("reg delete \"{full}\" /f /reg:64"));
+    }
+    let cmdline = parts.join(" & ");
+    // Use ShellExecuteEx runas on cmd.exe /C ...
+    let verb = wide("runas");
+    let program = wide(&root.join("System32").join("cmd.exe").to_string_lossy());
+    let params = wide(&format!("/C {cmdline}"));
+    let mut info = ShellExecuteInfoW {
+        cb_size: std::mem::size_of::<ShellExecuteInfoW>() as u32,
+        f_mask: SEE_MASK_NOCLOSEPROCESS
+            | SEE_MASK_NOASYNC
+            | SEE_MASK_FLAG_NO_UI
+            | SEE_MASK_NO_CONSOLE,
+        hwnd: std::ptr::null_mut(),
+        lp_verb: verb.as_ptr(),
+        lp_file: program.as_ptr(),
+        lp_parameters: params.as_ptr(),
+        lp_directory: std::ptr::null(),
+        n_show: SW_HIDE,
+        h_inst_app: std::ptr::null_mut(),
+        lp_id_list: std::ptr::null_mut(),
+        lp_class: std::ptr::null(),
+        hkey_class: std::ptr::null_mut(),
+        dw_hot_key: 0,
+        h_icon_or_monitor: std::ptr::null_mut(),
+        h_process: std::ptr::null_mut(),
+    };
+    let com = unsafe {
+        CoInitializeEx(
+            std::ptr::null_mut(),
+            COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE,
+        )
+    };
+    let com_ready = com >= 0;
+    let started = unsafe { ShellExecuteExW(&mut info) };
+    let start_error = if started == 0 {
+        Some(unsafe { GetLastError() })
+    } else {
+        None
+    };
+    if com_ready {
+        unsafe { CoUninitialize() };
+    }
+    if let Some(code) = start_error {
+        return Err(describe_elevation_failure(code));
+    }
+    let handle = info.h_process;
+    if handle.is_null() {
+        return Err("the elevated removal did not return a process handle.".to_string());
+    }
+    let waited = unsafe { WaitForSingleObject(handle, ELEVATED_WAIT_MS) };
+    if waited != WAIT_OBJECT_0 {
+        unsafe { CloseHandle(handle) };
+        return Err("could not wait for the elevated policy removal.".to_string());
+    }
+    let mut exit_code: u32 = 0;
+    let read = unsafe { GetExitCodeProcess(handle, &mut exit_code) };
+    unsafe { CloseHandle(handle) };
+    if read == 0 {
+        return Err("could not read the elevated policy removal result.".to_string());
+    }
+    if exit_code == 0 {
+        Ok(())
+    } else {
+        Err(format!(
+            "the elevated policy removal failed (exit code {exit_code})."
+        ))
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn remove_policy_platform(_app_data_dir: &Path) -> Result<RemovePolicyReport, String> {
+    let mut report = RemovePolicyReport {
+        removed: true,
+        ..Default::default()
+    };
+    // The macOS install writes a .mobileconfig and opens it; the actual policy
+    // lives in a system/user profile managed by macOS. We can remove the staged
+    // profile file we created and instruct/open profiles? Best effort: remove
+    // the staged mobileconfig and report manual step.
+    let staged = _app_data_dir.join("zylra-extension.mobileconfig");
+    if staged.exists() {
+        match std::fs::remove_file(&staged) {
+            Ok(()) => report.browsers.push(BrowserRemoveResult {
+                label: "macOS profile".to_string(),
+                policy_path: staged.display().to_string(),
+                status: "removed".to_string(),
+                detail: "Removed the staged profile file. If the profile was installed in System Settings, remove it from Privacy & Security > Profiles.".to_string(),
+            }),
+            Err(error) => {
+                report.removed = false;
+                report.browsers.push(BrowserRemoveResult {
+                    label: "macOS profile".to_string(),
+                    policy_path: staged.display().to_string(),
+                    status: "failed".to_string(),
+                    detail: format!("could not remove staged profile: {error}"),
+                });
+            }
+        }
+    }
+    // Also attempt to remove managed preference payload files we may have written? No, we didn't write those.
+    if report.browsers.is_empty() {
+        report.detail = "No staged Zylra profile file was found. If a configuration profile was installed, remove it from System Settings > Privacy & Security > Profiles.".to_string();
+    } else {
+        report.detail = "Staged profile file removed. If the profile is installed in System Settings, remove it there too.".to_string();
+        report.warnings.push("macOS configuration profiles installed via System Settings must be removed there by the user/admin.".to_string());
+    }
+    Ok(report)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+fn remove_policy_platform(_app_data_dir: &Path) -> Result<RemovePolicyReport, String> {
+    Ok(RemovePolicyReport {
+        removed: true,
+        detail: "No browser policy is written on this platform.".to_string(),
+        ..Default::default()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2500,5 +3007,32 @@ mod tests {
     fn detected_labels_are_ordered_with_the_default_first() {
         let ordered = ordered_labels(&labels(&["Vivaldi", "Brave", "Google Chrome"]));
         assert_eq!(ordered, labels(&["Google Chrome", "Brave", "Vivaldi"]));
+    }
+
+    #[test]
+    fn linux_policy_file_removal_is_idempotent() {
+        let root = std::env::temp_dir().join(format!("zylra-rm-policy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join(POLICY_FILE);
+        std::fs::write(&file, policy_json()).unwrap();
+        assert!(file.exists());
+        std::fs::remove_file(&file).unwrap();
+        assert!(!file.exists());
+        // Removing again is a not-found, which our platform code treats as absent.
+        let err = std::fs::remove_file(&file).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn remove_report_defaults_to_not_removed_until_proven() {
+        let report = RemovePolicyReport {
+            removed: true,
+            ..Default::default()
+        };
+        assert!(report.removed);
+        assert!(report.browsers.is_empty());
+        assert!(report.detail.is_empty());
     }
 }

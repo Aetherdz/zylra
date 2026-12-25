@@ -380,6 +380,21 @@ export interface BrowserSetupReport {
   policy: PolicyReport;
 }
 
+export interface BrowserRemoveResult {
+  label: string;
+  policyPath: string;
+  status: "removed" | "absent" | "failed" | string;
+  detail: string;
+}
+
+export interface RemovePolicyReport {
+  removed: boolean;
+  browsers: BrowserRemoveResult[];
+  elevated: boolean;
+  warnings: string[];
+  detail: string;
+}
+
 export interface RuntimeInfo {
   appDataDir: string;
   managedYtDlpPath: string;

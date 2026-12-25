@@ -429,6 +429,12 @@ export const en = {
     'Firefox installs only Mozilla-signed add-ons, so its path stays the add-ons listing.',
   extensionBrowserOpera:
     'Opera ignores extension policies. Load the zip from opera://extensions in developer mode.',
+  extensionForcePolicyLabel: 'Force-install policy (advanced)',
+  extensionForcePolicyHint:
+    'Writes an operating-system browser policy to auto-install and pin Zylra. Requires administrator approval. Leave off to load the extension manually instead.',
+  extensionRemovePolicy: 'Remove policy',
+  extensionRemovingPolicy: 'Removing policy…',
+  extensionPolicyRemoved: 'Browser policy removed.',
   extensionVersion: 'Bridge version',
   extensionSubtitle: "Send the page you are watching straight into the download queue.",
   extensionHeroConnected:
@@ -442,6 +448,11 @@ export const en = {
   extensionManualHint:
     "Pick a zylra-host build you already have on disk, and Zylra registers that copy for every browser it finds.",
   extensionDiagnostics: "Diagnostics",
+  diagnosticsHint:
+    "Copy the app version, platform, bridge state and the recent redacted log lines for a bug report.",
+  diagnosticsCopyButton: "Copy diagnostics",
+  diagnosticsCopying: "Copying…",
+  diagnosticsCopied: "Diagnostics copied.",
   extensionFirefoxIdLabel: "Firefox ID",
   extensionManage: "Manage",
   checkAppUpdate: 'Check for updates',
@@ -1115,6 +1126,12 @@ const ar: Record<TranslationKey, string> = {
     'فايرفوكس يقبل فقط إضافات موقّعة من موزيلا، فمساره يبقى صفحة الإضافات.',
   extensionBrowserOpera:
     'أوبرا لا تطبّق سياسات الإضافات. حمّل الملف من opera://extensions بوضع المطوّر.',
+  extensionForcePolicyLabel: 'فرض سياسة التثبيت (متقدم)',
+  extensionForcePolicyHint:
+    'يكتب سياسة متصفح على مستوى النظام لتثبيت Zylra وتثبيتها تلقائيًا. يتطلب موافقة المسؤول. اتركه معطّلًا لتحميل الإضافة يدويًا بدلًا من ذلك.',
+  extensionRemovePolicy: 'إزالة السياسة',
+  extensionRemovingPolicy: 'جارٍ إزالة السياسة…',
+  extensionPolicyRemoved: 'تمت إزالة سياسة المتصفح.',
   extensionVersion: "إصدار الجسر",
   extensionSubtitle: "أرسل الصفحة التي تشاهدها مباشرة إلى قائمة التنزيل.",
   extensionHeroConnected: "الجسر يستمع الآن. كل ما ترسله من المتصفح يصل إلى قائمة الانتظار.",
@@ -1126,6 +1143,10 @@ const ar: Record<TranslationKey, string> = {
   extensionManualHint:
     "اختر نسخة zylra-host موجودة على جهازك، ويسجّلها زيلرا في كل متصفح يجده.",
   extensionDiagnostics: "التشخيص",
+  diagnosticsHint: "انسخ الإصدار والمنصة وحالة الجسر وأحدث سطور السجل المنقّحة لإرسالها مع بلاغ المشكلة.",
+  diagnosticsCopyButton: "نسخ معلومات التشخيص",
+  diagnosticsCopying: "جارٍ النسخ…",
+  diagnosticsCopied: "تم نسخ معلومات التشخيص.",
   extensionFirefoxIdLabel: "معرّف فايرفوكس",
   extensionManage: "إدارة",
   checkAppUpdate: 'التحقق من التحديثات',

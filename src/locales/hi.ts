@@ -429,6 +429,12 @@ export const hi: Record<TranslationKey, string> = {
     "Firefox केवल Mozilla-हस्ताक्षरित ऐड-ऑन इंस्टॉल करता है, इसलिए इसका रास्ता ऐड-ऑन सूची ही रहता है।",
   extensionBrowserOpera:
     "Opera एक्सटेंशन पॉलिसी नहीं मानता। डेवलपर मोड में opera://extensions से zip लोड करें।",
+  extensionForcePolicyLabel: "बलपूर्वक इंस्टॉल नीति (उन्नत)",
+  extensionForcePolicyHint:
+    "Zylra को अपने-आप इंस्टॉल और पिन करने के लिए ऑपरेटिंग-सिस्टम ब्राउज़र नीति लिखता है। इसके लिए प्रशासक अनुमोदन चाहिए। मैन्युअल रूप से एक्सटेंशन लोड करने के लिए इसे बंद रखें।",
+  extensionRemovePolicy: "नीति हटाएँ",
+  extensionRemovingPolicy: "नीति हटाई जा रही है…",
+  extensionPolicyRemoved: "ब्राउज़र नीति हटा दी गई।",
   extensionVersion: "ब्रिज संस्करण",
   extensionSubtitle: "जो पेज आप देख रहे हैं, उसे सीधे डाउनलोड कतार में भेजें।",
   extensionHeroConnected:
@@ -442,6 +448,11 @@ export const hi: Record<TranslationKey, string> = {
   extensionManualHint:
     "डिस्क पर पहले से मौजूद zylra-host बिल्ड चुनें, और Zylra उस कॉपी को मिले हुए हर ब्राउज़र के लिए रजिस्टर कर देगा।",
   extensionDiagnostics: "डायग्नोस्टिक्स",
+  diagnosticsHint:
+    "बग रिपोर्ट के लिए संस्करण, प्लेटफ़ॉर्म, ब्रिज स्थिति और हाल की साफ़ की गई लॉग पंक्तियाँ कॉपी करें।",
+  diagnosticsCopyButton: "डायग्नोस्टिक्स कॉपी करें",
+  diagnosticsCopying: "कॉपी हो रहा है…",
+  diagnosticsCopied: "डायग्नोस्टिक्स कॉपी हो गए।",
   extensionFirefoxIdLabel: "Firefox ID",
   extensionManage: "प्रबंधित करें",
   checkAppUpdate: "अपडेट जाँचें",

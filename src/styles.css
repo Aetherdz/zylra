@@ -4786,6 +4786,26 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   gap: 8px;
   flex-wrap: wrap;
 }
+.extension-force-policy {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 100%;
+  cursor: pointer;
+}
+.extension-force-policy input {
+  margin: 3px 0 0;
+  flex: none;
+}
+.extension-force-policy > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.extension-force-policy-label {
+  font-weight: 600;
+}
 /* Same 30px height, 8px radius and 12px type as the .btn.small actions beside
    it. The base `select.text-input` rule outranks a single class, so the
    selector keeps both classes to win on padding and width. */

@@ -425,6 +425,12 @@ export const fr: Record<TranslationKey, string> = {
     "Firefox n’installe que des modules signés par Mozilla, son chemin reste donc la page des modules.",
   extensionBrowserOpera:
     "Opera ignore les stratégies d’extension. Chargez le zip depuis opera://extensions en mode développeur.",
+  extensionForcePolicyLabel: "Politique d’installation forcée (avancé)",
+  extensionForcePolicyHint:
+    "Écrit une stratégie de navigateur au niveau du système pour installer et épingler Zylra automatiquement. Nécessite une approbation administrateur. Laissez désactivé pour charger l’extension manuellement.",
+  extensionRemovePolicy: "Supprimer la stratégie",
+  extensionRemovingPolicy: "Suppression de la stratégie…",
+  extensionPolicyRemoved: "Stratégie du navigateur supprimée.",
   extensionVersion: "Version du pont",
   extensionSubtitle: "Envoyez la page que vous regardez directement dans la file d’attente.",
   extensionHeroConnected:
@@ -438,6 +444,11 @@ export const fr: Record<TranslationKey, string> = {
   extensionManualHint:
     "Choisissez une version de zylra-host déjà présente sur le disque, et Zylra enregistre cette copie pour chaque navigateur détecté.",
   extensionDiagnostics: "Diagnostic",
+  diagnosticsHint:
+    "Copiez la version, la plateforme, l’état du pont et les dernières lignes expurgées du journal pour signaler un bogue.",
+  diagnosticsCopyButton: "Copier les diagnostics",
+  diagnosticsCopying: "Copie…",
+  diagnosticsCopied: "Diagnostics copiés.",
   extensionFirefoxIdLabel: "ID Firefox",
   extensionManage: "Gérer",
   checkAppUpdate: "Rechercher des mises à jour",

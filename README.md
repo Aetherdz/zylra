@@ -65,13 +65,18 @@ Every release also publishes signed updater metadata (`latest.json`) and `SHA256
 
 ## Browser extension
 
-Open Zylra → **Extension** → **Add to browser**. The app configures exactly one Chromium
-browser (Chrome by default, Brave when Chrome is absent), installs the native bridge and opens
-only that browser. On managed Chromium installs this writes the enterprise policy; when the
-browser ignores it, Zylra stages the extension folder for a one-time **Load unpacked**.
+Open Zylra → **Extension** → **Add to browser**. By default no browser policy is written:
+the app registers the local bridge for the chosen Chromium browser (Chrome by default,
+Brave when Chrome is absent), stages the bundled extension under the app data folder
+(`extension-unpacked`) and opens that browser's extensions page for a one-time **Load
+unpacked** in Developer mode. Tick **Force-install policy (advanced)** first if you want
+the app to write a system policy (asks for administrator approval once); **Remove policy**
+removes it again. The default path needs no administrator rights.
 
-Manual install, Firefox and managed-fleet scripts: [`extension/README.md`](extension/README.md)
-and [`policy/README.md`](policy/README.md).
+Manual install, Firefox, managed-fleet scripts, store submission and uninstall:
+[`extension/README.md`](extension/README.md), [`policy/README.md`](policy/README.md),
+[`docs/extension/store-submission.md`](docs/extension/store-submission.md) and
+[`docs/extension/uninstall.md`](docs/extension/uninstall.md).
 
 Browser capture is opt-in: enabling it asks for the optional downloads, cookies and host
 permissions, passes the browser's Referer, User-Agent and cookies to the engine (in memory only)
@@ -211,8 +216,11 @@ you choose from what a page offers.
 <details><summary><b>How do I install the extension without a store?</b></summary>
 
 Open Zylra → **Extension** → **Add to browser**, or unzip the release build and load the folder
-from your browser's extensions page. Chromium browsers take the Chromium build; Firefox takes
-its own and keeps it until the browser closes. Opera always loads the ZIP manually.
+from your browser's extensions page. Chromium browsers take the Chromium build; Firefox release
+builds only install signed add-ons, so use AMO or keep it as a temporary add-on until Firefox
+closes. Opera always loads the ZIP manually. Uninstalling the app leaves the extension and any
+opt-in force policy in place; press **Remove policy** first (see
+[`docs/extension/uninstall.md`](docs/extension/uninstall.md)).
 </details>
 
 <details><summary><b>Which systems are supported?</b></summary>

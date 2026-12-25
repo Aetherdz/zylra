@@ -7,9 +7,10 @@
 - جسر IPC داخل Tauri: سوكِت يونكس (0600) على لينكس/ماك، أنبوب مسمّى على ويندوز، ومصادقة برمز 64 حرفًا تُقارن بزمن ثابت.
 - `zylra-host` برنامج وسيط صغير يمرّر المغلفات فقط، ويشغّل التطبيق إن كان مغلقًا، ولا يبني أوامر ولا يفتح shell.
 - زر «تثبيت الجسر» داخل الإعدادات ينسخ ملف الجسر ويسجّله في كل المتصفحات المكتشفة: بلا طرفية وبلا صلاحيات مدير.
+- زر «أضفها إلى المتصفح» لا يكتب سياسة نظام افتراضياً: يجهّز نسخة الإضافة المرفقة في `<app-data>/extension-unpacked` ويفتح صفحة الإضافات لتحميلها يدوياً عبر «Load unpacked». تفعيل «فرض سياسة التثبيت (متقدم)» اختياري ويكتب سياسة المتصفح للنظام، وزر «إزالة السياسة» يحذف سياسة زيلرا وحدها.
 - التقاط تنزيلات المتصفح (تجربة): صلاحيات `downloads` و`cookies` والمواقع اختيارية ولا تُطلب إلا عند تفعيل «التقاط تنزيلات المتصفح». تمرّر الإضافة الكوكيز وReferer وUser-Agent إلى التطبيق، ولا تُلغي تنزيل المتصفح إلا بعد أن يؤكد التطبيق استلامه؛ إن كان التطبيق مغلقاً أو رفض الطلب يكمل المتصفح تنزيله. الكوكيز تبقى في ذاكرة التطبيق فقط ولا تُكتب في القاعدة أو السجلات.
 - الجسر يُبنى ويُحزم مع التطبيق نفسه (Tauri sidecar) عبر `scripts/build-sidecar.mjs`، فيصل مع كل مثبّت deb/AppImage/NSIS/DMG ولا يحتاج المستخدم تنزيله منفصلًا.
-- مسارَا توزيع جاهزان: فردي (ملفات zip + Load unpacked) ومُدار (CRX/XPI + قوالب سياسات في `policy/`).
+- مسارَا توزيع جاهزان: فردي (ملفات zip وتحميل يدوي افتراضياً، وسياسة تثبيت اختيارية متقدمة) ومُدار (CRX/XPI + قوالب سياسات في `policy/`).
 - التحقق: بناء الواجهة والإضافة والجسر، clippy بلا تحذيرات، اختبار بروتوكول ضد خادم حقيقي، واختبار تثبيت فعلي في Rust، وفحص بصري للبطاقة في متصفح حقيقي (فاتح/داكن، عربي RTL، عرضين).
 - لم يُختبر هنا: نافذة Tauri الرسومية نفسها (لا شاشة) وتنزيل حقيقي من متصفح.
 
@@ -203,33 +204,55 @@ Open Zylra → **Extension**. Two buttons cover the setup:
 
 - **Install bridge** copies `zylra-host` into `<app-data>/bin`, registers the
   native-messaging manifest for every browser it finds, and never elevates.
-- **Add to browser** writes `ExtensionSettings` for the one selected
-  Chromium browser, pointing at
-  `https://zylra.aether-dz.cv/extension/updates.xml` with `toolbar_pin:
-  force_pinned`, then opens that browser. Linux asks for your password once
-  through `pkexec`; Windows asks for Administrator approval once through UAC
-  and writes `HKLM\Software\Policies\...`; macOS opens a configuration profile
-  for approval. Zylra starts hidden with the session by default, so the
-  extension works without keeping the window open.
+- **Add to browser** writes **no** policy by default. It registers the bridge
+  for the selected browser, stages the bundled Chromium extension under
+  `<app-data>/extension-unpacked` and opens the browser's extensions page.
+  Enable **Developer mode**, choose **Load unpacked** and select that folder
+  (the page shows the path with **Copy path** and **Show in folder**). No
+  administrator approval is needed. Zylra starts hidden with the session by
+  default, so the extension works without keeping the window open.
 
-Chrome, Edge and Brave ignore a self-hosted force-install policy on unmanaged
-Windows PCs. When the extension does not appear after the wait, Zylra extracts
-its bundled Chromium build to the app data folder, opens the browser's
-extensions page and shows the folder path. Turn on Developer mode and choose
-**Load unpacked** once — no administrator rights are needed for that step.
+#### Advanced opt-in: force-install policy
+
+Tick **Force-install policy (advanced)** on the Extension page before pressing
+**Add to browser** to have Zylra write the system policy for the selected
+Chromium browser:
+
+- Linux writes `zylra-extension.json` into that browser's policy directories
+  and may ask once through `pkexec`.
+- Windows writes `HKLM\Software\Policies\<browser>\ExtensionSettings\ddohmgenibpfpkokfihlndlbdmohchip`
+  through one UAC `reg import`.
+- macOS stages and opens a `.mobileconfig` configuration profile that must be
+  approved in System Settings.
+
+The policy points at `https://zylra.aether-dz.cv/extension/updates.xml` with
+`toolbar_pin: force_pinned`. Chrome, Edge and Brave ignore a self-hosted
+force-install policy on unmanaged Windows PCs; in that case Zylra stages the
+unpacked folder and opens the extensions page for **Load unpacked** anyway.
+
+Press **Remove policy** to delete the policy files/keys Zylra wrote. It is
+idempotent and never touches other browser policies: Linux removes
+`zylra-extension.json` from detected browser policy directories, Windows
+removes the Zylra `ExtensionSettings\<id>` keys under `HKLM\Software\Policies`,
+and macOS removes the staged `.mobileconfig` (an installed profile must be
+removed manually in System Settings → Privacy & Security → Profiles). See
+[`docs/extension/uninstall.md`](../docs/extension/uninstall.md) and
+[`docs/extension/store-submission.md`](../docs/extension/store-submission.md).
+
+#### Published policy scripts
 
 The same policy is scriptable when the app cannot be opened (headless servers,
-managed fleets), because Chrome and Edge refuse an off-store `.crx` otherwise.
-Run the Windows script from an elevated PowerShell:
+managed fleets). Run the Windows script from an elevated PowerShell:
 
 ```bash
 curl -fsSL https://zylra.aether-dz.cv/extension/install-linux.sh | bash   # or install-windows.ps1 / install-macos.sh
 ```
 
 The scripts live in `website/public/extension/`; `--remove` (Windows:
-`-Remove`) undoes the policy.
+`-Remove`) undoes the policy. Managed deployment is described in
+[`policy/README.md`](../policy/README.md).
 
-Manual path, when you would rather not run a script:
+Manual path, when you would rather stage it yourself:
 
 ```bash
 cd extension && npm install && npm run build   # or use the release zip
@@ -345,11 +368,14 @@ install path and the card layout are green.
 Both paths are supported from the same artifacts, because they cost almost
 nothing apart and cover different users:
 
-1. **Individual (default)** — release zips plus the in-app button. One click to
-   load unpacked, one click to register the host. No infrastructure.
+1. **Individual (default)** — release zips plus the in-app button. The default
+   button stages the unpacked build and opens **Load unpacked**; opting into
+   **Force-install policy (advanced)** writes the policy, and **Remove policy**
+   undoes it. No infrastructure.
 2. **Managed** — the CRX/XPI, `updates.xml` and policy templates in `policy/`.
    Silent install on machines you control, with a documented signed-XPI caveat
-   for Firefox release builds.
+   for Firefox release builds. Store packages and submission steps are in
+   [`docs/extension/store-submission.md`](../docs/extension/store-submission.md).
 
 Self-hosted CRX installs without a policy remain blocked by Chrome and Edge;
 that is a browser decision, not a gap in this design.

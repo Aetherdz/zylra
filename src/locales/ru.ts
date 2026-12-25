@@ -429,6 +429,12 @@ export const ru: Record<TranslationKey, string> = {
     "Firefox устанавливает только дополнения с подписью Mozilla, поэтому его путь остаётся страницей дополнений.",
   extensionBrowserOpera:
     "Opera игнорирует политики расширений. Загрузите zip со страницы opera://extensions в режиме разработчика.",
+  extensionForcePolicyLabel: "Принудительная политика установки (дополнительно)",
+  extensionForcePolicyHint:
+    "Записывает системную политику браузера для автоматической установки и закрепления Zylra. Требуется подтверждение администратора. Оставьте выключенным, чтобы загрузить расширение вручную.",
+  extensionRemovePolicy: "Удалить политику",
+  extensionRemovingPolicy: "Удаление политики…",
+  extensionPolicyRemoved: "Политика браузера удалена.",
   extensionVersion: "Версия моста",
   extensionSubtitle: "Отправляйте открытую страницу прямо в очередь загрузок.",
   extensionHeroConnected:
@@ -442,6 +448,11 @@ export const ru: Record<TranslationKey, string> = {
   extensionManualHint:
     "Выберите сборку zylra-host, которая уже есть на диске, — Zylra зарегистрирует эту копию для всех найденных браузеров.",
   extensionDiagnostics: "Диагностика",
+  diagnosticsHint:
+    "Скопируйте версию, платформу, состояние моста и последние отредактированные строки журнала для отчёта об ошибке.",
+  diagnosticsCopyButton: "Копировать диагностику",
+  diagnosticsCopying: "Копирование…",
+  diagnosticsCopied: "Диагностика скопирована.",
   extensionFirefoxIdLabel: "ID Firefox",
   extensionManage: "Управление",
   checkAppUpdate: "Проверить обновления",

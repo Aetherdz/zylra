@@ -3620,20 +3620,19 @@ pub struct BrowserSetupReport {
     pub policy: crate::ext_policy::PolicyReport,
 }
 
-/// Installs the bridge and the extension, then opens exactly one browser.
+/// Installs the bridge and prepares the browser extension for one browser.
 ///
-/// Chrome and Edge refuse an off-store CRX unless a policy force-installs it,
-/// so this writes that policy (with `toolbar_pin: force_pinned`) for the one
-/// selected browser: Chrome by default, Brave when Chrome is missing, or the
-/// user's explicit choice. No other browser is configured or started. Linux
-/// escalates once through pkexec; Windows asks for UAC approval once, writes
-/// the machine policy under HKLM, verifies it, and stages the unpacked build
-/// when the browser ignores a self-hosted policy; macOS opens a single
-/// configuration profile for approval.
+/// By default (`force_policy` false/omitted) no machine/admin policy is
+/// written: the bundled signed extension is staged as an unpacked folder and
+/// the chosen browser opens its extensions page so the user can pick "Load
+/// unpacked". An explicit `force_policy: true` keeps the managed force-install
+/// path (HKLM on Windows, /etc on Linux, a configuration profile on macOS) for
+/// administrators who want the extension auto-installed and pinned.
 #[tauri::command]
 pub async fn install_browser_extension(
     state: State<'_, AppState>,
     browser: Option<String>,
+    force_policy: Option<bool>,
 ) -> Result<BrowserSetupReport, String> {
     let app_data_dir = state.app_data_dir.clone();
     let browser = browser
@@ -3641,6 +3640,7 @@ pub async fn install_browser_extension(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_string);
+    let force_policy = force_policy.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || {
         // Resolve the one browser before touching the machine so the host
         // manifest and the extension policy always target the same product.
@@ -3653,7 +3653,9 @@ pub async fn install_browser_extension(
             Err(error) => (None, Some(error.clone())),
         };
         let policy = match selected.as_deref() {
-            Ok(label) => crate::ext_policy::install_policy(&app_data_dir, Some(label)),
+            Ok(label) => {
+                crate::ext_policy::install_extension(&app_data_dir, Some(label), force_policy)
+            }
             Err(error) => Err(error.clone()),
         }
         .unwrap_or_else(|error| crate::ext_policy::PolicyReport {
@@ -3668,6 +3670,21 @@ pub async fn install_browser_extension(
     })
     .await
     .map_err(|error| format!("install task failed: {error}"))
+}
+
+/// Removes any Zylra force-install browser policy written by this app.
+///
+/// Idempotent and independent of the selected browser: it only touches policy
+/// files/registry keys named after Zylra. Used by the "Remove policy" button
+/// and by the uninstall instructions.
+#[tauri::command]
+pub async fn uninstall_browser_extension(
+    state: State<'_, AppState>,
+) -> Result<crate::ext_policy::RemovePolicyReport, String> {
+    let app_data_dir = state.app_data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::ext_policy::remove_policy(&app_data_dir))
+        .await
+        .map_err(|error| format!("policy removal task failed: {error}"))?
 }
 
 /// Opens a browser that the setup just configured.

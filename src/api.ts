@@ -145,10 +145,13 @@ export const api = {
     call<ExtensionStatus>("extension_status", { force }),
   installExtensionHost: (path?: string) =>
     call<InstallReport>("install_extension_host", { path: path ?? null }),
-  installBrowserExtension: (browser?: string) =>
+  installBrowserExtension: (browser?: string, forcePolicy = false) =>
     call<BrowserSetupReport>("install_browser_extension", {
       browser: browser ?? null,
+      forcePolicy,
     }),
+  uninstallBrowserExtension: () =>
+    call<import("./types").RemovePolicyReport>("uninstall_browser_extension"),
   launchBrowser: (launcher: string) =>
     call<void>("launch_browser", { launcher }),
   openExtensionPage: (launcher: string) =>
