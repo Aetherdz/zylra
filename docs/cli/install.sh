@@ -115,15 +115,15 @@ if [ -t 1 ] && [ "${TERM:-dumb}" != "dumb" ]; then
   INTERACTIVE=1
 fi
 
-AMBER=""
+ACCENT=""
 DIM=""
 BOLD=""
 RESET=""
 if [ "$INTERACTIVE" -eq 1 ] && [ -z "${NO_COLOR:-}" ]; then
   if [ "${COLORTERM:-}" = "truecolor" ] || [ "${COLORTERM:-}" = "24bit" ]; then
-    AMBER=$'\033[38;2;255;166;61m'
+    ACCENT=$'\033[38;2;61;220;151m'
   else
-    AMBER=$'\033[38;5;208m'
+    ACCENT=$'\033[38;5;79m'
   fi
   DIM=$'\033[2m'
   BOLD=$'\033[1m'
@@ -141,7 +141,7 @@ print_banner() {
     █    █ █  █     ████  █████
    █      █   █     █  █  █   █
   █████   █   █████ █   █ █   █'
-  printf '\n%s%s\n%s\n' "$BOLD$AMBER" "$art" "$RESET"
+  printf '\n%s%s\n%s\n' "$BOLD$ACCENT" "$art" "$RESET"
   printf '  %szylra-cli installer%s  ·  %sEvery site. One downloader.%s\n\n' \
     "$BOLD" "$RESET" "$DIM" "$RESET"
 }
@@ -181,7 +181,7 @@ draw_download_bar() {
     pct=$((filled * 100 / BAR_CELLS))
     for ((i = 0; i < BAR_CELLS; i++)); do
       if [ "$i" -lt "$filled" ]; then
-        cells="${cells}${AMBER}■"
+        cells="${cells}${ACCENT}■"
       else
         cells="${cells}${DIM}□"
       fi
@@ -190,13 +190,13 @@ draw_download_bar() {
   else
     if [ "$final" -eq 1 ]; then
       for ((i = 0; i < BAR_CELLS; i++)); do
-        cells="${cells}${AMBER}■"
+        cells="${cells}${ACCENT}■"
       done
     else
       start=$((tick % (BAR_CELLS + 4)))
       for ((i = 0; i < BAR_CELLS; i++)); do
         if ((i >= start - 3 && i <= start)); then
-          cells="${cells}${AMBER}■"
+          cells="${cells}${ACCENT}■"
         else
           cells="${cells}${DIM}□"
         fi

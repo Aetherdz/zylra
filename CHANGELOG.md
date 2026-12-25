@@ -5,6 +5,31 @@ All notable changes to Zylra are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/). The desktop app, browser extension
 and native messaging host are versioned separately.
 
+## [Unreleased]
+
+### Added
+
+- **One-line desktop installers**: `https://zylra.aether-dz.cv/install.sh`
+  (Linux x86_64 AppImage, macOS Apple silicon DMG) and
+  `https://zylra.aether-dz.cv/install.ps1` (Windows x64 PowerShell) download
+  the latest release for the current user, install it, add a launcher, and
+  show the Zylra wordmark and a sixteen-cell transfer bar while it downloads.
+  Options and behaviour are in `docs/install.md`; the website download section,
+  READMEs and `llms.txt`/`llms-full.txt` document the commands.
+
+### Changed
+
+- **Desktop app accent**: mint replaces amber as the single shipped palette
+  (`data-accent="mint"`, light mint-500 and dark mint-300). Database migration
+  v17 maps every stored accent to `mint`; the settings validator still accepts
+  legacy palette names and stores `mint`. The brand mark returns to its
+  pre-amber version.
+- **CLI installer colour**: the wordmark and transfer bar now use mint.
+- **Website**: restores the "Signal on a neutral ground" design from the 0.7.0
+  release commit (four switchable palettes with Hum mint as the default, hero
+  dot field, ticker and numbered section pills), keeping the accessible mobile
+  menu, the corrected help copy and the 0.7.0 facts in `llms.txt`.
+
 ## [0.7.0] - 2026-12-25
 
 ### Added

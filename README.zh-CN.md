@@ -94,8 +94,18 @@ Prism Download Manager 1.4.3 的数值取自该机器上未改动的 Phase 0 基
 
 ## 安装
 
-从 **[GitHub Releases](https://github.com/Aetherdz/zylra/releases/latest)**
-下载适用于你平台的安装包：
+用一行命令安装桌面应用（Linux x86_64 AppImage、macOS Apple silicon DMG、Windows x64）：
+
+```bash
+# Linux / macOS
+curl -fsSL https://zylra.aether-dz.cv/install.sh | bash
+# Windows (PowerShell 5+)
+irm https://zylra.aether-dz.cv/install.ps1 | iex
+```
+
+脚本会选取最新版本，为当前用户安装并创建启动器；选项见
+[`docs/install.md`](docs/install.md)。更喜欢安装包？请从
+**[GitHub Releases](https://github.com/Aetherdz/zylra/releases/latest)** 下载：
 
 | 平台 | 安装包 | 安装方式 |
 | --- | --- | --- |

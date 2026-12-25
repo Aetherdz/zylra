@@ -96,7 +96,18 @@ three active downloads, and no emitted batches while idle with zero client IPC p
 
 ## Install
 
-Download the package for your platform from
+Install the desktop app with one command (Linux x86_64 AppImage, macOS Apple
+silicon DMG, Windows x64):
+
+```bash
+# Linux / macOS
+curl -fsSL https://zylra.aether-dz.cv/install.sh | bash
+# Windows (PowerShell 5+)
+irm https://zylra.aether-dz.cv/install.ps1 | iex
+```
+
+The script picks the latest release, installs it for the current user and adds a launcher;
+options are in [`docs/install.md`](docs/install.md). Prefer a package? Download it from
 **[GitHub Releases](https://github.com/Aetherdz/zylra/releases/latest)**:
 
 | Platform | Package | Install |

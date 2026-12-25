@@ -42,8 +42,8 @@ export default function HelpPage({ lang }: { lang: Lang }) {
         </nav>
 
         <header className="help-hero" data-reveal>
-          <span className="kicker">
-            <Glyph name="puzzle" size={14} />
+          <span className="pill">
+            <Glyph name="puzzle" />
             {h.eyebrow}
           </span>
           <h1>{h.title}</h1>

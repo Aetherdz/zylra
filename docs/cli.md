@@ -13,7 +13,8 @@ depend on the Tauri runtime and starts in a few milliseconds.
 `zylra-cli` is installed separately from the desktop app, with its own
 installer and directory (`~/.zylra/bin`; on Windows
 `%USERPROFILE%\.zylra\bin`). The desktop app's installer does not bundle the
-CLI.
+CLI. To install the desktop app itself with a one-line script, see
+[`install.md`](install.md).
 
 Linux and macOS (requires bash and curl):
 

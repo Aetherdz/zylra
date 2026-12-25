@@ -1,6 +1,7 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import DotField from "./DotField";
 import { BrandMark } from "./BrandMark";
-import { CountUp } from "./Motion";
+import { CountUp, SpotlightCard, TiltedPreview } from "./Motion";
 import HelpPage from "./HelpPage";
 import { applyDocumentSeo } from "./seo";
 import { ArrowGlyph, DownloadGlyph, Glyph, ShellCommand, type GlyphName } from "./ui";
@@ -26,6 +27,15 @@ import {
 } from "./i18n";
 type Theme = "light" | "dark";
 type ThemePref = Theme | "system";
+type Palette = "hum" | "folio" | "tenth" | "argot";
+
+const PALETTES: { id: Palette; name: string }[] = [
+  { id: "hum", name: "Hum" },
+  { id: "folio", name: "Folio" },
+  { id: "tenth", name: "Tenth" },
+  { id: "argot", name: "Argot" },
+];
+
 interface ReleaseAsset {
   name: string;
   browser_download_url: string;
@@ -41,6 +51,11 @@ const INSTALL_COMMANDS = {
   linux: "curl -fsSL https://zylra.aether-dz.cv/extension/install-linux.sh | bash",
   windows: "irm https://zylra.aether-dz.cv/extension/install-windows.ps1 | iex",
   macos: "curl -fsSL https://zylra.aether-dz.cv/extension/install-macos.sh | bash",
+} as const;
+
+const APP_INSTALL_COMMANDS = {
+  unix: "curl -fsSL https://zylra.aether-dz.cv/install.sh | bash",
+  windows: "irm https://zylra.aether-dz.cv/install.ps1 | iex",
 } as const;
 
 const CLI_INSTALL_COMMANDS = {
@@ -98,22 +113,25 @@ const NAV: Array<{ id: SectionId; key: keyof Copy }> = [
   { id: "faq", key: "navQuestions" },
 ];
 
-/* Real captures of the desktop app and the extension popup, always shown in
-   their dark theme inside the app band. */
+/* Real captures of the desktop app and the extension popup. Each screen has a
+   light and a dark capture taken from the live demo and the built extension. */
 const SURFACE_PREVIEWS = [
   {
+    light: "screenshots/preview-queue-light.webp",
     dark: "screenshots/preview-queue-dark.webp",
     width: 1600,
     height: 1000,
     popup: false,
   },
   {
+    light: "screenshots/preview-popup-light.webp",
     dark: "screenshots/preview-popup-dark.webp",
     width: 768,
     height: 1160,
     popup: true,
   },
   {
+    light: "screenshots/preview-history-light.webp",
     dark: "screenshots/preview-history-dark.webp",
     width: 1600,
     height: 1000,
@@ -410,6 +428,23 @@ function initialThemePref(): ThemePref {
   return storedTheme() ?? "light";
 }
 
+function storedPalette(): Palette {
+  if (typeof window === "undefined") return "hum";
+  const query = new URLSearchParams(window.location.search).get("palette");
+  if (query === "hum" || query === "folio" || query === "tenth" || query === "argot") {
+    return query;
+  }
+  try {
+    const saved = window.localStorage.getItem("zylra-palette");
+    if (saved === "hum" || saved === "folio" || saved === "tenth" || saved === "argot") {
+      return saved;
+    }
+  } catch {
+    // Storage can be unavailable; the default palette still applies.
+  }
+  return "hum";
+}
+
 function resolveTheme(pref: ThemePref): Theme {
   if (pref !== "system") return pref;
   if (typeof window === "undefined") return "light";
@@ -473,6 +508,25 @@ function ChevronGlyph() {
   );
 }
 
+function MenuGlyph({ open }: { open: boolean }) {
+  return (
+    <svg viewBox="0 0 18 18" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+      {open ? (
+        <>
+          <path d="M4 4l10 10" />
+          <path d="M14 4L4 14" />
+        </>
+      ) : (
+        <>
+          <path d="M3 5h12" />
+          <path d="M3 9h12" />
+          <path d="M3 13h12" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 function ThemeGlyph({ pref }: { pref: ThemePref }) {
   if (pref === "light") {
     return (
@@ -497,57 +551,21 @@ function ThemeGlyph({ pref }: { pref: ThemePref }) {
   );
 }
 
-function MenuGlyph({ open }: { open: boolean }) {
-  return (
-    <svg viewBox="0 0 18 18" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-      {open ? (
-        <>
-          <path d="M4 4l10 10" />
-          <path d="M14 4L4 14" />
-        </>
-      ) : (
-        <>
-          <path d="M3 5h12" />
-          <path d="M3 9h12" />
-          <path d="M3 13h12" />
-        </>
-      )}
-    </svg>
-  );
-}
-
-/* The sixteen-cell bar is Zylra's own mark: one cell per parallel connection,
-   filled from the start as the file lands. It appears in the hero preview,
-   the footer and nowhere it would be read as decoration. */
-function PartsMeter({
-  filled,
-  total = 16,
-  tone = "default",
+function SurfacePreview({
+  index,
+  theme,
+  alt,
 }: {
-  filled: number;
-  total?: number;
-  tone?: "default" | "muted";
+  index: number;
+  theme: Theme;
+  alt: string;
 }) {
-  return (
-    <span
-      className={`parts-meter parts-meter--${tone}`}
-      aria-hidden="true"
-      dir="ltr"
-    >
-      {Array.from({ length: total }, (_, index) => (
-        <i key={index} className={index < filled ? "is-on" : undefined} />
-      ))}
-    </span>
-  );
-}
-
-function SurfacePreview({ index, alt }: { index: number; alt: string }) {
   const shot = SURFACE_PREVIEWS[index];
   return (
     <figure className={`preview-stage${shot.popup ? " preview-stage--popup" : ""}`}>
       <img
         className="preview-shot"
-        src={`${BASE}${shot.dark}`}
+        src={`${BASE}${theme === "dark" ? shot.dark : shot.light}`}
         width={shot.width}
         height={shot.height}
         alt={alt}
@@ -570,7 +588,9 @@ export default function App({
   );
   const [themePref, setThemePref] = useState<ThemePref>(initialThemePref);
   const [theme, setTheme] = useState<Theme>(() => resolveTheme(initialThemePref()));
+  const [palette, setPalette] = useState<Palette>(storedPalette);
   const [copied, setCopied] = useState(false);
+  const [appCopied, setAppCopied] = useState(false);
   const [cliCopied, setCliCopied] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
   const langMenuRef = useRef<HTMLDivElement>(null);
@@ -581,6 +601,9 @@ export default function App({
     const detected = detectPlatform();
     return detected === "windows" || detected === "macos" ? detected : "linux";
   });
+  const [appOs, setAppOs] = useState<"unix" | "windows">(() =>
+    detectPlatform() === "windows" ? "windows" : "unix",
+  );
   const [cliOs, setCliOs] = useState<"unix" | "windows">(() =>
     detectPlatform() === "windows" ? "windows" : "unix",
   );
@@ -633,7 +656,7 @@ export default function App({
 
   useEffect(() => {
     if (!menuOpen) return;
-    const media = window.matchMedia?.("(max-width: 980px)");
+    const media = window.matchMedia?.("(max-width: 1024px)");
     const onPointerDown = (event: PointerEvent) => {
       if (!headerRef.current?.contains(event.target as Node)) {
         setMenuOpen(false);
@@ -656,6 +679,16 @@ export default function App({
       media?.removeEventListener("change", onMedia);
     };
   }, [menuOpen]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.accent = palette;
+    try {
+      window.localStorage.setItem("zylra-palette", palette);
+    } catch {
+      // Storage can be unavailable; the palette still applies for this visit.
+    }
+  }, [palette]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -682,6 +715,12 @@ export default function App({
     const id = window.setTimeout(() => setCopied(false), 2000);
     return () => window.clearTimeout(id);
   }, [copied]);
+
+  useEffect(() => {
+    if (!appCopied) return;
+    const id = window.setTimeout(() => setAppCopied(false), 2000);
+    return () => window.clearTimeout(id);
+  }, [appCopied]);
 
   useEffect(() => {
     if (!cliCopied) return;
@@ -756,28 +795,10 @@ export default function App({
         <div className="rail-fill" style={{ transform: `scaleX(${progress})` }} />
       </div>
 
-      <div className="topline">
-        <div className="wrap topline-inner">
-          <span className="topline-item">
-            <i className="marker" aria-hidden="true" />
-            {t.heroLicenseNote}
-          </span>
-          <span className="topline-item">{t.footerOpenSource}</span>
-        </div>
-      </div>
-
-      <header
-        ref={headerRef}
-        className={`site-header${scrolled ? " is-scrolled" : ""}`}
-      >
+      <header ref={headerRef} className={`site-header${scrolled ? " is-scrolled" : ""}`}>
         <div className="wrap header-inner">
-          <a
-            className="brand"
-            href={homeHref}
-            aria-label="Zylra"
-            onClick={() => setMenuOpen(false)}
-          >
-            <BrandMark size={32} className="brand-mark" title={null} />
+          <a className="brand" href={homeHref} aria-label="Zylra" onClick={() => setMenuOpen(false)}>
+            <BrandMark size={34} className="brand-mark" title={null} />
             <span className="brand-name">Zylra</span>
           </a>
 
@@ -819,6 +840,23 @@ export default function App({
                 </span>
               ) : null}
             </a>
+
+            <div className="palette-toggle" role="group" aria-label={t.paletteLabel}>
+              {PALETTES.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={palette === item.id ? "active" : ""}
+                  data-palette={item.id}
+                  onClick={() => setPalette(item.id)}
+                  aria-label={`${t.paletteLabel}: ${item.name}`}
+                  aria-pressed={palette === item.id}
+                  title={item.name}
+                >
+                  <span />
+                </button>
+              ))}
+            </div>
 
             <button
               type="button"
@@ -935,426 +973,493 @@ export default function App({
         ) : (
           <>
         <section className="hero" id="top">
-          <span className="hero-lanes" aria-hidden="true" />
-          <div className="wrap">
-            <div className="hero-grid">
-              <div className="hero-copy">
-                <a className="announce" href="#download">
-                  <span className="announce-badge">{t.heroBadge}</span>
-                  <span className="announce-text">{t.heroEyebrow}</span>
-                  <span className="announce-arrow" aria-hidden="true">
+          <div className="hero-bg" aria-hidden="true">
+            <span className="hero-blob hero-blob--a" />
+            <span className="hero-blob hero-blob--b" />
+            <span className="hero-blob hero-blob--c" />
+            <DotField />
+          </div>
+
+          <div className="wrap hero-inner">
+            <div className="hero-copy">
+              <a className="eyebrow announce" href="#download">
+                <span className="ping" aria-hidden="true" />
+                <span className="announce-badge">{t.heroBadge}</span>
+                <span className="announce-text">{t.heroEyebrow}</span>
+                <span className="announce-arrow" aria-hidden="true">
+                  <ArrowGlyph />
+                </span>
+              </a>
+
+              <h1>
+                <span>{t.heroTitle1}</span>
+                <span className="hero-accent-line">{t.heroTitle2}</span>
+              </h1>
+
+              <p className="hero-lead">{t.heroLead}</p>
+
+              <div className="hero-actions">
+                <a
+                  className="btn-primary"
+                  href={asset?.url ?? RELEASES}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <span className="btn-icon">
+                    <DownloadGlyph />
+                  </span>
+                  <span className="btn-label">
+                    {t.downloadFor} {platformLabel}
+                  </span>
+                  <span className="btn-arrow">
                     <ArrowGlyph />
                   </span>
                 </a>
-
-                <h1>
-                  <span>{t.heroTitle1}</span>
-                  <span className="hero-accent-line">{t.heroTitle2}</span>
-                </h1>
-
-                <p className="hero-lead">{t.heroLead}</p>
-
-                <div className="hero-actions">
-                  <a
-                    className="btn-primary"
-                    href={asset?.url ?? RELEASES}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <span className="btn-icon">
-                      <DownloadGlyph />
-                    </span>
-                    <span className="btn-label">
-                      {t.downloadFor} {platformLabel}
-                    </span>
-                  </a>
-                  <a className="btn-outline" href="#extension">
-                    <span>{t.addToBrowser}</span>
+                <a className="btn-secondary" href="#extension">
+                  <span className="btn-disc">
                     <ArrowGlyph />
-                  </a>
-                </div>
-
-                <div className="hero-trust">
-                  <a
-                    href={REPO_URL}
-                    target="_blank"
-                    rel="noreferrer"
-                    aria-label={
-                      stars !== null
-                        ? `${t.repoAria} — ${t.repoStarsLabel}: ${stars}`
-                        : t.repoAria
-                    }
-                  >
-                    <GitHubGlyph size={14} />
-                    {t.heroSource}
-                    {stars !== null ? (
-                      <span className="trust-stars" dir="ltr">
-                        <StarGlyph size={11} />
-                        {formatStars(stars)}
-                      </span>
-                    ) : null}
-                    <span className="ext-arrow" aria-hidden="true">
-                      <ArrowGlyph />
-                    </span>
-                  </a>
-                  <span className="trust-sep" aria-hidden="true" />
-                  <span className="trust-note">{t.heroLicenseNote}</span>
-                </div>
-
-                <p className="hero-note">{t.heroPlatformNote}</p>
+                  </span>
+                  <span>{t.addToBrowser}</span>
+                </a>
               </div>
 
-              <aside className="plate hero-plate" aria-label={t.heroPlateTitle}>
-                <div className="plate-head">
-                  <span className="plate-label">
-                    <i className="plate-dot" aria-hidden="true" />
-                    {t.heroReleaseLabel}
+              <div className="hero-trust">
+                <a
+                  href={REPO_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={
+                    stars !== null
+                      ? `${t.repoAria} — ${t.repoStarsLabel}: ${stars}`
+                      : t.repoAria
+                  }
+                >
+                  <GitHubGlyph size={14} />
+                  {t.heroSource}
+                  {stars !== null ? (
+                    <span className="trust-stars" dir="ltr">
+                      <StarGlyph size={11} />
+                      {formatStars(stars)}
+                    </span>
+                  ) : null}
+                  <span className="ext-arrow" aria-hidden="true">
+                    <ArrowGlyph />
                   </span>
-                  <span className="plate-state">{t.heroReleaseState}</span>
+                </a>
+                <span className="trust-sep" aria-hidden="true" />
+                <span className="trust-note">{t.heroLicenseNote}</span>
+              </div>
+
+              <p className="hero-note">{t.heroPlatformNote}</p>
+
+              <dl className="hero-stats">
+                <div>
+                  <dt className="mono" dir="ltr">
+                    <CountUp to={16} />
+                  </dt>
+                  <dd>{t.heroStat1}</dd>
                 </div>
-                <p className="plate-title">{t.heroPlateTitle}</p>
-                <div className="plate-queue" dir="ltr">
-                  <div className="pq">
-                    <div className="pq-top">
-                      <span className="pq-name">Zylra_0.7.0_amd64.AppImage</span>
-                      <span className="pq-pct">68%</span>
-                    </div>
-                    <PartsMeter filled={11} />
-                    <div className="pq-meta">
-                      <span>16×</span>
-                      <span>12.4 MB/s</span>
-                      <span>4.7 / 6.9 GB</span>
-                    </div>
-                  </div>
-                  <div className="pq">
-                    <div className="pq-top">
-                      <span className="pq-name">Ubuntu-24.04.2-desktop.iso</span>
-                      <span className="pq-pct">34%</span>
-                    </div>
-                    <PartsMeter filled={5} />
-                    <div className="pq-meta">
-                      <span>8×</span>
-                      <span>2.1 MB/s</span>
-                      <span>1.4 / 4.1 GB</span>
-                    </div>
-                  </div>
-                  <div className="pq pq--done">
-                    <div className="pq-top">
-                      <span className="pq-name">zylra-extension-1.0.5-chrome.zip</span>
-                      <span className="pq-pct">
-                        <CheckGlyph />
-                        100%
-                      </span>
-                    </div>
-                    <PartsMeter filled={16} />
-                    <div className="pq-meta">
-                      <span>16×</span>
-                      <span>8.4 MB/s</span>
-                      <span>2.4 MB</span>
-                    </div>
-                  </div>
+                <div>
+                  <dt className="mono" dir="ltr">
+                    <CountUp to={0} />
+                  </dt>
+                  <dd>{t.heroStat2}</dd>
                 </div>
-                <div className="plate-foot">
-                  <span>zylra-cli 0.7.0</span>
-                  <span className="plate-live">
-                    <i aria-hidden="true" />
-                    16×
-                  </span>
+                <div>
+                  <dt className="mono" dir="ltr">
+                    <CountUp to={1} />
+                  </dt>
+                  <dd>{t.heroStat3}</dd>
                 </div>
-              </aside>
+              </dl>
             </div>
 
-            <dl className="hero-stats">
-              <div>
-                <dt dir="ltr">
-                  <CountUp to={16} />
-                  <span className="stat-unit">×</span>
-                </dt>
-                <dd>{t.heroStat1}</dd>
-              </div>
-              <div>
-                <dt dir="ltr">
-                  <CountUp to={0} />
-                </dt>
-                <dd>{t.heroStat2}</dd>
-              </div>
-              <div>
-                <dt dir="ltr">
-                  <CountUp to={1} />
-                </dt>
-                <dd>{t.heroStat3}</dd>
-              </div>
-            </dl>
+            <div className="hero-plate">
+              <SpotlightCard className="plate">
+                <span className="plate-sheen shimmer" aria-hidden="true" />
+                <div className="plate-head">
+                  <p className="plate-label">{t.heroReleaseLabel}</p>
+                  <span className="plate-state">
+                    <i aria-hidden="true" />
+                    {t.heroReleaseState}
+                  </span>
+                </div>
+                <p className="plate-title">{t.heroPlateTitle}</p>
+
+                <div className="plate-queue" aria-hidden="true">
+                  <div className="pq">
+                    <div className="pq-top">
+                      <span className="pq-name" dir="ltr">
+                        archive.tar.zst
+                      </span>
+                      <span className="pq-pct" dir="ltr">
+                        72%
+                      </span>
+                    </div>
+                    <div className="pq-track">
+                      <i style={{ width: "72%", "--i": 0 } as CSSProperties} />
+                    </div>
+                    <div className="pq-meta">
+                      <span dir="ltr">8.4 MB/s</span>
+                      <span dir="ltr">2.1 GB</span>
+                    </div>
+                  </div>
+                  <div className="pq">
+                    <div className="pq-top">
+                      <span className="pq-name" dir="ltr">
+                        training-set.zip
+                      </span>
+                      <span className="pq-pct" dir="ltr">
+                        46%
+                      </span>
+                    </div>
+                    <div className="pq-track">
+                      <i style={{ width: "46%", "--i": 1 } as CSSProperties} />
+                    </div>
+                    <div className="pq-meta">
+                      <span dir="ltr">5.1 MB/s</span>
+                      <span dir="ltr">890 MB</span>
+                    </div>
+                  </div>
+                </div>
+
+                <dl className="plate-list">
+                  <div className="plate-row">
+                    <dt>{t.platformLinux}</dt>
+                    <dd className="mono" dir="ltr">
+                      .deb · AppImage
+                    </dd>
+                  </div>
+                  <div className="plate-row">
+                    <dt>{t.platformWindows}</dt>
+                    <dd className="mono" dir="ltr">
+                      .exe
+                    </dd>
+                  </div>
+                  <div className="plate-row">
+                    <dt>{t.platformMac}</dt>
+                    <dd className="mono" dir="ltr">
+                      .dmg
+                    </dd>
+                  </div>
+                </dl>
+                <div className="plate-foot">
+                  <a href={REPO_URL} target="_blank" rel="noreferrer">
+                    <GitHubGlyph size={14} />
+                    {t.heroSource}
+                  </a>
+                  <span>{t.heroLicenseNote}</span>
+                </div>
+              </SpotlightCard>
+            </div>
           </div>
         </section>
 
-        <div className="facts-band">
+        <div className="ticker-band">
           <div className="wrap">
-            <ul className="facts-group" role="list" aria-label={t.tickerLabel}>
-              {TICKER[lang].map((item) => (
-                <li key={item}>
-                  <span className="fact-mark" aria-hidden="true" />
-                  {item}
-                </li>
-              ))}
-            </ul>
+            <div className="ticker-shell">
+              <div className="ticker-track">
+                {[0, 1].map((group) => (
+                  <ul
+                    className="ticker-group"
+                    key={group}
+                    role="list"
+                    aria-hidden={group === 1 ? "true" : undefined}
+                    aria-label={group === 0 ? t.tickerLabel : undefined}
+                  >
+                    {TICKER[lang].map((item, index) => (
+                      <li key={item}>
+                        <span
+                          className={`ticker-star ticker-star--${(index % 3) + 1}`}
+                          aria-hidden="true"
+                        >
+                          ✦
+                        </span>
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
 
         <section className="section" id="how" aria-labelledby="how-title">
           <div className="wrap">
             <header className="section-head" data-reveal>
-              <div>
-                <span className="kicker">{t.folioHow}</span>
-                <h2 id="how-title">{t.benefitsTitle}</h2>
-              </div>
+              <span className="pill">
+                <Glyph name="bolt" />
+                {t.folioHow}
+              </span>
+              <h2 id="how-title">{t.benefitsTitle}</h2>
               <p className="section-subline">{t.benefitsLead}</p>
             </header>
 
             <div className="spec-grid">
               {benefits.map(([title, body], index) => (
-                <article
+                <SpotlightCard
                   className="spec-card"
                   key={title}
                   data-reveal
                   style={{ "--d": `${index * 80}ms` } as CSSProperties}
                 >
+                  <span className="spec-num mono" dir="ltr">
+                    {String(index + 1).padStart(2, "0")}
+                  </span>
                   <span className="icon-chip">
                     <Glyph name={benefitIcons[index]} size={20} />
                   </span>
                   <h3>{title}</h3>
                   <p>{body}</p>
-                </article>
+                </SpotlightCard>
               ))}
             </div>
           </div>
         </section>
 
-        <section className="section dark-band" id="app" aria-labelledby="app-title">
+        <section className="section" id="app" aria-labelledby="app-title">
           <div className="wrap">
-            <header className="section-head" data-reveal>
-              <div>
-                <span className="kicker">{t.folioApp}</span>
-                <h2 id="app-title">{t.surfacesTitle}</h2>
-              </div>
-              <p className="section-subline">{t.surfacesLead}</p>
-            </header>
-
-            <div className="feature-rows">
-              {surfaces.map(([title, body], index) => (
-                <article
-                  className={`feature-row${index % 2 === 1 ? " is-reverse" : ""}`}
-                  key={title}
-                  data-reveal
-                  style={{ "--d": `${index * 70}ms` } as CSSProperties}
-                >
-                  <div className="feature-copy">
-                    <span className="icon-chip">
-                      <Glyph name={surfaceIcons[index]} size={20} />
-                    </span>
-                    <h3>{title}</h3>
-                    <p>{body}</p>
-                  </div>
-                  <div className="preview-wrap">
-                    <div className="preview">
-                      <SurfacePreview index={index} alt={title} />
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
-
-            <div className="panel-foot">
-              <a
-                className="btn-amber"
-                href={demoHref}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <span className="btn-label">{t.surfaceLiveLink}</span>
-                <span className="btn-arrow">
-                  <ArrowGlyph />
+            <div className="panel" data-reveal>
+              <header className="panel-head">
+                <span className="pill">
+                  <Glyph name="window" />
+                  {t.folioApp}
                 </span>
-              </a>
+                <h2 id="app-title">{t.surfacesTitle}</h2>
+                <p className="panel-lead">{t.surfacesLead}</p>
+              </header>
+
+              <div className="feature-rows">
+                {surfaces.map(([title, body], index) => (
+                  <article
+                    className={`feature-row${index % 2 === 1 ? " is-reverse" : ""}`}
+                    key={title}
+                    data-reveal
+                    style={{ "--d": `${index * 70}ms` } as CSSProperties}
+                  >
+                    <div className="feature-copy">
+                      <span className="icon-chip">
+                        <Glyph name={surfaceIcons[index]} size={20} />
+                      </span>
+                      <h3>{title}</h3>
+                      <p>{body}</p>
+                    </div>
+                    <div className="preview-wrap">
+                      <TiltedPreview
+                        className="preview"
+                        baseRotateY={index % 2 === 1 ? 5 : -5}
+                        baseRotateX={2}
+                      >
+                        <SurfacePreview index={index} theme={theme} alt={title} />
+                      </TiltedPreview>
+                    </div>
+                  </article>
+                ))}
+              </div>
+
+              <div className="panel-foot">
+                <a
+                  className="btn-primary btn-compact"
+                  href={demoHref}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <span className="btn-label">{t.surfaceLiveLink}</span>
+                  <span className="btn-arrow">
+                    <ArrowGlyph />
+                  </span>
+                </a>
+              </div>
             </div>
           </div>
         </section>
 
         <section className="section" id="extension" aria-labelledby="extension-title">
           <div className="wrap">
-            <header className="section-head" data-reveal>
-              <div>
-                <span className="kicker">{t.folioExtension}</span>
-                <h2 id="extension-title">{t.extTitle}</h2>
-              </div>
-              <p className="section-subline">{t.extLead}</p>
-            </header>
-
-            <div className="ext-grid">
-              <ol className="steps">
-                {steps.map(([title, body], index) => (
-                  <li key={title}>
-                    <span className="step-num" dir="ltr">
-                      {String(index + 1).padStart(2, "0")}
-                    </span>
-                    <div>
-                      <h3>{title}</h3>
-                      <p>{body}</p>
-                      {index === 2 ? (
-                        <ul className="path-line" dir="ltr">
-                          {CHROMIUM_PATHS.map((path) => (
-                            <li key={path}>
-                              <code>{path}</code>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : null}
-                      {index === 3 ? (
-                        <ul className="path-line" dir="ltr">
-                          <li>
-                            <code>{FIREFOX_PATH}</code>
-                          </li>
-                        </ul>
-                      ) : null}
-                    </div>
-                  </li>
-                ))}
-              </ol>
-
-              <div className="matrix-wrap">
-                <table className="matrix">
-                  <thead>
-                    <tr>
-                      <th scope="col">{t.matrixBrowser}</th>
-                      <th scope="col">{t.matrixBuild}</th>
-                      <th scope="col">{t.matrixDownload}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <th scope="row">{t.matrixChromium}</th>
-                      <td data-label={t.matrixBuild}>
-                        {t.matrixChromiumBrowsers}
-                      </td>
-                      <td data-label={t.matrixDownload}>
-                        <a
-                          className="btn-small"
-                          href={chromeZip}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          {t.extChromeZip}
-                          <DownloadGlyph size={12} />
-                        </a>
-                      </td>
-                    </tr>
-                    <tr>
-                      <th scope="row">{t.matrixFirefox}</th>
-                      <td data-label={t.matrixBuild}>
-                        {t.matrixFirefoxBuild}
-                      </td>
-                      <td data-label={t.matrixDownload}>
-                        <a
-                          className="btn-small"
-                          href={firefoxZip}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          {t.extFirefoxZip}
-                          <DownloadGlyph size={12} />
-                        </a>
-                      </td>
-                    </tr>
-                    <tr>
-                      <th scope="row">{t.matrixSafari}</th>
-                      <td data-label={t.matrixBuild}>{t.matrixSafariNote}</td>
-                      <td className="matrix-none" data-label={t.matrixDownload}>
-                        {t.matrixNone}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-                <p className="matrix-note">{t.extMatrixNote}</p>
-              </div>
-            </div>
-
-            <p className="ext-help">
-              <a className="text-link" href={helpHref}>
-                {t.extWindowsHelp}
-                <ArrowGlyph />
-              </a>
-            </p>
-
-            <div className="managed" data-reveal>
-              <div className="managed-copy">
-                <span className="icon-chip">
-                  <Glyph name="terminal" size={20} />
+            <div className="panel" data-reveal>
+              <header className="panel-head">
+                <span className="pill">
+                  <Glyph name="puzzle" />
+                  {t.folioExtension}
                 </span>
-                <h3>{t.extManagedTitle}</h3>
-                <p>{t.extManagedLead}</p>
-                <p className="managed-note">{t.extManagedNote}</p>
+                <h2 id="extension-title">{t.extTitle}</h2>
+                <p className="panel-lead">{t.extLead}</p>
+              </header>
+
+              <div className="ext-body">
+                <ol className="steps">
+                  {steps.map(([title, body], index) => (
+                    <li key={title}>
+                      <span className="step-num mono" dir="ltr">
+                        {String(index + 1).padStart(2, "0")}
+                      </span>
+                      <div>
+                        <h3>{title}</h3>
+                        <p>{body}</p>
+                        {index === 2 ? (
+                          <ul className="path-line" dir="ltr">
+                            {CHROMIUM_PATHS.map((path) => (
+                              <li key={path}>
+                                <code>{path}</code>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                        {index === 3 ? (
+                          <ul className="path-line" dir="ltr">
+                            <li>
+                              <code>{FIREFOX_PATH}</code>
+                            </li>
+                          </ul>
+                        ) : null}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+
+                <div className="matrix-wrap">
+                  <table className="matrix">
+                    <thead>
+                      <tr>
+                        <th scope="col">{t.matrixBrowser}</th>
+                        <th scope="col">{t.matrixBuild}</th>
+                        <th scope="col">{t.matrixDownload}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <th scope="row">{t.matrixChromium}</th>
+                        <td data-label={t.matrixBuild}>
+                          {t.matrixChromiumBrowsers}
+                        </td>
+                        <td data-label={t.matrixDownload}>
+                          <a
+                            className="btn-small"
+                            href={chromeZip}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            {t.extChromeZip}
+                            <DownloadGlyph size={12} />
+                          </a>
+                        </td>
+                      </tr>
+                      <tr>
+                        <th scope="row">{t.matrixFirefox}</th>
+                        <td data-label={t.matrixBuild}>
+                          {t.matrixFirefoxBuild}
+                        </td>
+                        <td data-label={t.matrixDownload}>
+                          <a
+                            className="btn-small"
+                            href={firefoxZip}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            {t.extFirefoxZip}
+                            <DownloadGlyph size={12} />
+                          </a>
+                        </td>
+                      </tr>
+                      <tr>
+                        <th scope="row">{t.matrixSafari}</th>
+                        <td data-label={t.matrixBuild}>{t.matrixSafariNote}</td>
+                        <td className="matrix-none" data-label={t.matrixDownload}>
+                          {t.matrixNone}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  <p className="matrix-note">{t.extMatrixNote}</p>
+                </div>
+
+                <p className="ext-help">
+                  <a className="text-link" href={helpHref}>
+                    {t.extWindowsHelp}
+                    <ArrowGlyph />
+                  </a>
+                </p>
               </div>
 
-              <div className="command">
-                <div className="command-head">
-                  <span className="command-label">{t.commandLabel}</span>
-                  <div className="os-tabs" role="group" aria-label={t.commandLabel}>
-                    {(["linux", "windows", "macos"] as const).map((value) => (
-                      <button
-                        key={value}
-                        type="button"
-                        aria-pressed={installOs === value}
-                        className={installOs === value ? "active" : ""}
-                        onClick={() => {
-                          setInstallOs(value);
-                          setCopied(false);
-                        }}
-                      >
-                        {value === "linux"
-                          ? t.platformLinux
-                          : value === "windows"
-                            ? t.platformWindows
-                            : t.platformMac}
-                      </button>
-                    ))}
+              <SpotlightCard className="managed" data-reveal>
+                <div className="managed-copy">
+                  <span className="icon-chip">
+                    <Glyph name="terminal" size={20} />
+                  </span>
+                  <h3>{t.extManagedTitle}</h3>
+                  <p>{t.extManagedLead}</p>
+                  <p className="managed-note">{t.extManagedNote}</p>
+                </div>
+
+                <div className="command">
+                  <div className="command-head">
+                    <span className="command-label">{t.commandLabel}</span>
+                    <div className="os-tabs" role="group" aria-label={t.commandLabel}>
+                      {(["linux", "windows", "macos"] as const).map((value) => (
+                        <button
+                          key={value}
+                          type="button"
+                          aria-pressed={installOs === value}
+                          className={installOs === value ? "active" : ""}
+                          onClick={() => {
+                            setInstallOs(value);
+                            setCopied(false);
+                          }}
+                        >
+                          {value === "linux"
+                            ? t.platformLinux
+                            : value === "windows"
+                              ? t.platformWindows
+                              : t.platformMac}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="command-row">
+                    <span className="prompt" aria-hidden="true">
+                      $
+                    </span>
+                    <ShellCommand command={INSTALL_COMMANDS[installOs]} />
+                    <button
+                      type="button"
+                      className={`copy-btn${copied ? " is-copied" : ""}`}
+                      onClick={() => {
+                        void navigator.clipboard
+                          ?.writeText(INSTALL_COMMANDS[installOs])
+                          .then(() => setCopied(true))
+                          .catch(() => setCopied(false));
+                      }}
+                    >
+                      {copied ? <CheckGlyph /> : <CopyGlyph />}
+                      <span>{copied ? t.extCopied : t.extCopy}</span>
+                    </button>
+                    <span className="sr-only" aria-live="polite">
+                      {copied ? t.extCopied : ""}
+                    </span>
                   </div>
                 </div>
-                <div className="command-row">
-                  <span className="prompt" aria-hidden="true">
-                    $
-                  </span>
-                  <ShellCommand command={INSTALL_COMMANDS[installOs]} />
-                  <button
-                    type="button"
-                    className={`copy-btn${copied ? " is-copied" : ""}`}
-                    onClick={() => {
-                      void navigator.clipboard
-                        ?.writeText(INSTALL_COMMANDS[installOs])
-                        .then(() => setCopied(true))
-                        .catch(() => setCopied(false));
-                    }}
-                  >
-                    {copied ? <CheckGlyph /> : <CopyGlyph />}
-                    <span>{copied ? t.extCopied : t.extCopy}</span>
-                  </button>
-                  <span className="sr-only" aria-live="polite">
-                    {copied ? t.extCopied : ""}
-                  </span>
-                </div>
-              </div>
+              </SpotlightCard>
             </div>
           </div>
         </section>
 
         <section className="section" id="download" aria-labelledby="download-title">
           <div className="wrap">
-            <div className="download-card" data-reveal>
-              <div className="download-main">
-                <span className="kicker">{t.folioDownload}</span>
+            <div className="panel" data-reveal>
+              <header className="panel-head">
+                <span className="pill">
+                  <Glyph name="download" />
+                  {t.folioDownload}
+                </span>
                 <h2 id="download-title">
-                  {t.dlTitleA} <span className="accent">{t.dlTitleB}</span>
+                  {t.dlTitleA}{" "}
+                  <span className="accent-red">{t.dlTitleB}</span>
                 </h2>
-                <p className="download-lead">{t.dlLead}</p>
+                <p className="panel-lead">{t.dlLead}</p>
+              </header>
+
+              <div className="download-body">
                 <div className="download-actions">
                   <a
                     className="btn-primary"
@@ -1382,74 +1487,73 @@ export default function App({
                     <ArrowGlyph />
                   </a>
                 </div>
-                <p className="fine-print">{t.dlNote}</p>
-              </div>
 
-              <ul className="platform-list">
-                {platforms.length > 0 ? (
-                  platforms.map((item) => (
-                    <li key={item.name}>
-                      <a href={item.url} target="_blank" rel="noreferrer">
-                        <span className="platform-label">
-                          {item.kind === "windows"
-                            ? t.platformWindows
-                            : item.kind === "macos"
-                              ? t.platformMac
-                              : item.kind === "appimage"
-                                ? t.platformAppImage
-                                : t.platformDeb}
+                <p className="fine-print">{t.dlNote}</p>
+
+                <ul className="platform-list">
+                  {platforms.length > 0 ? (
+                    platforms.map((item) => (
+                      <li key={item.name}>
+                        <a href={item.url} target="_blank" rel="noreferrer">
+                          <span className="platform-label">
+                            {item.kind === "windows"
+                              ? t.platformWindows
+                              : item.kind === "macos"
+                                ? t.platformMac
+                                : item.kind === "appimage"
+                                  ? t.platformAppImage
+                                  : t.platformDeb}
+                          </span>
+                          <span className="platform-name mono" dir="ltr">
+                            {ASSET_FORMAT[item.kind]}
+                          </span>
+                        </a>
+                      </li>
+                    ))
+                  ) : (
+                    <li>
+                      <a href={RELEASES} target="_blank" rel="noreferrer">
+                        <span className="platform-label">{t.dlAll}</span>
+                        <span className="platform-name mono" dir="ltr">
+                          github.com/{REPO}/releases
                         </span>
-                        <span className="platform-name" dir="ltr">
-                          {ASSET_FORMAT[item.kind]}
-                        </span>
-                        <ArrowGlyph />
                       </a>
                     </li>
-                  ))
-                ) : (
-                  <li>
-                    <a href={RELEASES} target="_blank" rel="noreferrer">
-                      <span className="platform-label">{t.dlAll}</span>
-                      <span className="platform-name" dir="ltr">
-                        github.com/{REPO}/releases
-                      </span>
-                      <ArrowGlyph />
-                    </a>
-                  </li>
-                )}
-              </ul>
-            </div>
-          </div>
-        </section>
-
-        <section className="section" id="cli" aria-labelledby="cli-title">
-          <div className="wrap">
-            <header className="section-head" data-reveal>
-              <div>
-                <span className="kicker">{t.folioCli}</span>
-                <h2 id="cli-title">{t.cliTitle}</h2>
+                  )}
+                </ul>
               </div>
-              <p className="section-subline">{t.cliLead}</p>
-            </header>
 
-            <div className="cli-grid">
-              <div className="cli-install">
+              <SpotlightCard className="managed" data-reveal>
+                <div className="managed-copy">
+                  <span className="icon-chip">
+                    <Glyph name="terminal" size={20} />
+                  </span>
+                  <h3>{t.dlScriptTitle}</h3>
+                  <p>{t.dlScriptNote}</p>
+                </div>
+
                 <div className="command">
                   <div className="command-head">
-                    <span className="command-label">{t.cliInstallLabel}</span>
-                    <div className="os-tabs" role="group" aria-label={t.cliInstallLabel}>
+                    <span className="command-label">{t.dlScriptLabel}</span>
+                    <div
+                      className="os-tabs"
+                      role="group"
+                      aria-label={t.dlScriptLabel}
+                    >
                       {(["unix", "windows"] as const).map((value) => (
                         <button
                           key={value}
                           type="button"
-                          aria-pressed={cliOs === value}
-                          className={cliOs === value ? "active" : ""}
+                          aria-pressed={appOs === value}
+                          className={appOs === value ? "active" : ""}
                           onClick={() => {
-                            setCliOs(value);
-                            setCliCopied(false);
+                            setAppOs(value);
+                            setAppCopied(false);
                           }}
                         >
-                          {value === "unix" ? t.cliPlatformUnix : t.platformWindows}
+                          {value === "unix"
+                            ? t.cliPlatformUnix
+                            : t.platformWindows}
                         </button>
                       ))}
                     </div>
@@ -1458,58 +1562,121 @@ export default function App({
                     <span className="prompt" aria-hidden="true">
                       $
                     </span>
-                    <ShellCommand command={CLI_INSTALL_COMMANDS[cliOs]} />
+                    <ShellCommand command={APP_INSTALL_COMMANDS[appOs]} />
                     <button
                       type="button"
-                      className={`copy-btn${cliCopied ? " is-copied" : ""}`}
+                      className={`copy-btn${appCopied ? " is-copied" : ""}`}
                       onClick={() => {
                         void navigator.clipboard
-                          ?.writeText(CLI_INSTALL_COMMANDS[cliOs])
-                          .then(() => setCliCopied(true))
-                          .catch(() => setCliCopied(false));
+                          ?.writeText(APP_INSTALL_COMMANDS[appOs])
+                          .then(() => setAppCopied(true))
+                          .catch(() => setAppCopied(false));
                       }}
                     >
-                      {cliCopied ? <CheckGlyph /> : <CopyGlyph />}
-                      <span>{cliCopied ? t.cliCopied : t.cliCopy}</span>
+                      {appCopied ? <CheckGlyph /> : <CopyGlyph />}
+                      <span>{appCopied ? t.cliCopied : t.cliCopy}</span>
                     </button>
                     <span className="sr-only" aria-live="polite">
-                      {cliCopied ? t.cliCopied : ""}
+                      {appCopied ? t.cliCopied : ""}
                     </span>
                   </div>
                 </div>
+              </SpotlightCard>
+            </div>
+          </div>
+        </section>
 
-                <p className="cli-note">{t.cliNote}</p>
-                <p className="cli-docs">
-                  <a
-                    className="text-link"
-                    href={CLI_DOCS}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {t.cliDocsLink}
-                    <ArrowGlyph />
-                  </a>
-                </p>
-              </div>
+        <section className="section" id="cli" aria-labelledby="cli-title">
+          <div className="wrap">
+            <div className="panel" data-reveal>
+              <header className="panel-head">
+                <span className="pill">
+                  <Glyph name="terminal" />
+                  {t.folioCli}
+                </span>
+                <h2 id="cli-title">{t.cliTitle}</h2>
+                <p className="panel-lead">{t.cliLead}</p>
+              </header>
 
-              <div className="cli-examples">
-                <div className="command cli-plate">
-                  <div className="command-head">
-                    <span className="command-label">{t.cliExamplesTitle}</span>
+              <div className="cli-body">
+                <div className="cli-install">
+                  <div className="command">
+                    <div className="command-head">
+                      <span className="command-label">{t.cliInstallLabel}</span>
+                      <div className="os-tabs" role="group" aria-label={t.cliInstallLabel}>
+                        {(["unix", "windows"] as const).map((value) => (
+                          <button
+                            key={value}
+                            type="button"
+                            aria-pressed={cliOs === value}
+                            className={cliOs === value ? "active" : ""}
+                            onClick={() => {
+                              setCliOs(value);
+                              setCliCopied(false);
+                            }}
+                          >
+                            {value === "unix" ? t.cliPlatformUnix : t.platformWindows}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="command-row">
+                      <span className="prompt" aria-hidden="true">
+                        $
+                      </span>
+                      <ShellCommand command={CLI_INSTALL_COMMANDS[cliOs]} />
+                      <button
+                        type="button"
+                        className={`copy-btn${cliCopied ? " is-copied" : ""}`}
+                        onClick={() => {
+                          void navigator.clipboard
+                            ?.writeText(CLI_INSTALL_COMMANDS[cliOs])
+                            .then(() => setCliCopied(true))
+                            .catch(() => setCliCopied(false));
+                        }}
+                      >
+                        {cliCopied ? <CheckGlyph /> : <CopyGlyph />}
+                        <span>{cliCopied ? t.cliCopied : t.cliCopy}</span>
+                      </button>
+                      <span className="sr-only" aria-live="polite">
+                        {cliCopied ? t.cliCopied : ""}
+                      </span>
+                    </div>
                   </div>
-                  <ul className="cli-lines">
-                    {CLI_EXAMPLES.map((item) => (
-                      <li key={item.command}>
-                        <code dir="ltr">
-                          <span className="cli-prompt" aria-hidden="true">
-                            $
-                          </span>{" "}
-                          {item.command}
-                        </code>
-                        <span className="cli-hint">{t[item.hint]}</span>
-                      </li>
-                    ))}
-                  </ul>
+
+                  <p className="cli-note">{t.cliNote}</p>
+                  <p className="cli-docs">
+                    <a
+                      className="text-link"
+                      href={CLI_DOCS}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {t.cliDocsLink}
+                      <ArrowGlyph />
+                    </a>
+                  </p>
+                </div>
+
+                <div className="cli-examples">
+                  <div className="command cli-plate">
+                    <div className="command-head">
+                      <span className="command-label">{t.cliExamplesTitle}</span>
+                    </div>
+                    <ul className="cli-lines">
+                      {CLI_EXAMPLES.map((item) => (
+                        <li key={item.command}>
+                          <code dir="ltr">
+                            <span className="cli-prompt" aria-hidden="true">
+                              $
+                            </span>{" "}
+                            {item.command}
+                          </code>
+                          <span className="cli-hint">{t[item.hint]}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1518,70 +1685,81 @@ export default function App({
 
         <section className="section" id="compare" aria-labelledby="compare-title">
           <div className="wrap">
-            <header className="section-head" data-reveal>
-              <div>
-                <span className="kicker">{t.folioCompare}</span>
+            <div className="panel" data-reveal>
+              <header className="panel-head">
+                <span className="pill">
+                  <Glyph name="check" />
+                  {t.folioCompare}
+                </span>
                 <h2 id="compare-title">{t.compareTitle}</h2>
-              </div>
-              <p className="section-subline">{t.compareLead}</p>
-            </header>
+                <p className="panel-lead">{t.compareLead}</p>
+              </header>
 
-            <div className="compare-wrap">
-              <table className="compare">
-                <thead>
-                  <tr>
-                    <th scope="col">{t.compareFeature}</th>
-                    <th scope="col">{t.compareBrowser}</th>
-                    <th scope="col" className="is-zylra">
-                      {t.compareZylra}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {COMPARE[lang].map(([feature, browser, zylra]) => (
-                    <tr key={feature}>
-                      <th scope="row">{feature}</th>
-                      <td data-label={t.compareBrowser}>
-                        <span>{browser}</span>
-                      </td>
-                      <td className="is-zylra" data-label={t.compareZylra}>
-                        <span className="cmp-val">
-                          <span className="cmp-mark" aria-hidden="true">
-                            ✓
-                          </span>
-                          {zylra}
-                        </span>
-                      </td>
+              <div className="compare-wrap">
+                <table className="compare">
+                  <thead>
+                    <tr>
+                      <th scope="col">{t.compareFeature}</th>
+                      <th scope="col">{t.compareBrowser}</th>
+                      <th scope="col" className="is-zylra">
+                        {t.compareZylra}
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {COMPARE[lang].map(([feature, browser, zylra]) => (
+                      <tr key={feature}>
+                        <th scope="row">{feature}</th>
+                        <td data-label={t.compareBrowser}>
+                          <span>{browser}</span>
+                        </td>
+                        <td className="is-zylra" data-label={t.compareZylra}>
+                          <span className="cmp-val">
+                            <span className="cmp-mark" aria-hidden="true">
+                              ✓
+                            </span>
+                            {zylra}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         </section>
 
         <section className="section" id="faq" aria-labelledby="faq-title">
-          <div className="wrap faq-layout">
-            <header className="faq-intro" data-reveal>
-              <span className="kicker">{t.folioFaq}</span>
-              <h2 id="faq-title">{t.faqTitle}</h2>
-              <p className="section-subline">{t.faqLead}</p>
-            </header>
+          <div className="wrap">
+            <div className="panel" data-reveal>
+              <header className="panel-head">
+                <span className="pill">
+                  <Glyph name="heart" />
+                  {t.folioFaq}
+                </span>
+                <h2 id="faq-title">{t.faqTitle}</h2>
+                <p className="panel-lead">{t.faqLead}</p>
+              </header>
 
-            <div className="faq-list">
-              {faqs.map(([question, answer]) => (
-                <details key={question}>
-                  <summary>
-                    <span className="faq-q">{question}</span>
-                    <span className="faq-plus" aria-hidden="true">
-                      +
-                    </span>
-                  </summary>
-                  <div className="faq-a">
-                    <p>{answer}</p>
-                  </div>
-                </details>
-              ))}
+              <div className="faq-list">
+                {faqs.map(([question, answer], index) => (
+                  <details key={question}>
+                    <summary>
+                      <span className="faq-num mono" dir="ltr">
+                        {String(index + 1).padStart(2, "0")}
+                      </span>
+                      <span className="faq-q">{question}</span>
+                      <span className="faq-plus" aria-hidden="true">
+                        +
+                      </span>
+                    </summary>
+                    <div className="faq-a">
+                      <p>{answer}</p>
+                    </div>
+                  </details>
+                ))}
+              </div>
             </div>
           </div>
         </section>
@@ -1590,90 +1768,88 @@ export default function App({
       </main>
 
       <footer className="site-footer">
-        <div className="wrap">
-          <div className="footer-grid">
-            <div className="footer-brand">
-              <BrandMark size={36} className="brand-mark" title={null} />
-              <div>
-                <strong>Zylra</strong>
-                <p>{t.footerTagline}</p>
-                <a
-                  className="text-link footer-source"
-                  href={REPO_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label={
-                    stars !== null
-                      ? `${t.repoAria} — ${t.repoStarsLabel}: ${stars}`
-                      : t.repoAria
-                  }
-                >
-                  <GitHubGlyph size={14} />
-                  {t.heroSource}
-                  {stars !== null ? (
-                    <span className="trust-stars" dir="ltr">
-                      <StarGlyph size={11} />
-                      {formatStars(stars)}
-                    </span>
-                  ) : null}
-                </a>
-              </div>
-            </div>
-
-            <div className="footer-col footer-product">
-              <span className="footer-title">{t.footerProduct}</span>
-              <a href={anchor("#how")}>{t.navHow}</a>
-              <a href={anchor("#app")}>{t.navApp}</a>
-              <a href={anchor("#extension")}>{t.navExtension}</a>
-              <a href={anchor("#download")}>{t.navDownload}</a>
-            </div>
-
-            <div className="footer-col footer-resources">
-              <span className="footer-title">{t.footerResources}</span>
-              <a href={`${REPO_URL}#readme`} target="_blank" rel="noreferrer">
-                {t.footerDocs}
-              </a>
-              <a href={RELEASES} target="_blank" rel="noreferrer">
-                {t.footerReleases}
-              </a>
+        <div className="wrap footer-grid">
+          <div className="footer-brand">
+            <BrandMark size={36} className="brand-mark" title={null} />
+            <div>
+              <strong>Zylra</strong>
+              <p>{t.footerTagline}</p>
               <a
-                href={`${REPO_URL}/blob/main/LICENSE`}
+                className="text-link footer-source"
+                href={REPO_URL}
                 target="_blank"
                 rel="noreferrer"
+                aria-label={
+                  stars !== null
+                    ? `${t.repoAria} — ${t.repoStarsLabel}: ${stars}`
+                    : t.repoAria
+                }
               >
-                {t.footerLicenseLink}
-              </a>
-              <a href={`${REPO_URL}/issues`} target="_blank" rel="noreferrer">
-                {t.footerIssues}
-              </a>
-              <a href={helpHref}>{t.footerHelp}</a>
-              <a href={anchor("#cli")}>{t.navCli}</a>
-            </div>
-
-            <div className="footer-col footer-install">
-              <span className="footer-title">{t.footerInstall}</span>
-              <a href={RELEASES} target="_blank" rel="noreferrer">
-                {t.platformLinux}
-              </a>
-              <a href={RELEASES} target="_blank" rel="noreferrer">
-                {t.platformWindows}
-              </a>
-              <a href={RELEASES} target="_blank" rel="noreferrer">
-                {t.platformMac}
+                <GitHubGlyph size={14} />
+                {t.heroSource}
+                {stars !== null ? (
+                  <span className="trust-stars" dir="ltr">
+                    <StarGlyph size={11} />
+                    {formatStars(stars)}
+                  </span>
+                ) : null}
               </a>
             </div>
           </div>
 
-          <div className="footer-meter" aria-hidden="true">
-            <PartsMeter filled={11} />
+          <div className="footer-col footer-product">
+            <span className="footer-title">{t.footerProduct}</span>
+            <a href={anchor("#how")}>{t.navHow}</a>
+            <a href={anchor("#app")}>{t.navApp}</a>
+            <a href={anchor("#extension")}>{t.navExtension}</a>
+            <a href={anchor("#download")}>{t.navDownload}</a>
           </div>
 
-          <div className="footer-bottom">
-            <span>
-              © {new Date().getFullYear()} Zylra · {t.footerRights}
-            </span>
-            <span className="footer-meta">{t.footerOpenSource}</span>
+          <div className="footer-col footer-resources">
+            <span className="footer-title">{t.footerResources}</span>
+            <a href={`${REPO_URL}#readme`} target="_blank" rel="noreferrer">
+              {t.footerDocs}
+            </a>
+            <a href={RELEASES} target="_blank" rel="noreferrer">
+              {t.footerReleases}
+            </a>
+            <a
+              href={`${REPO_URL}/blob/main/LICENSE`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t.footerLicenseLink}
+            </a>
+            <a href={`${REPO_URL}/issues`} target="_blank" rel="noreferrer">
+              {t.footerIssues}
+            </a>
+            <a href={helpHref}>{t.footerHelp}</a>
+            <a href={anchor("#cli")}>{t.navCli}</a>
           </div>
+
+          <div className="footer-col footer-install">
+            <span className="footer-title">{t.footerInstall}</span>
+            <a href={RELEASES} target="_blank" rel="noreferrer">
+              {t.platformLinux}
+            </a>
+            <a href={RELEASES} target="_blank" rel="noreferrer">
+              {t.platformWindows}
+            </a>
+            <a href={RELEASES} target="_blank" rel="noreferrer">
+              {t.platformMac}
+            </a>
+          </div>
+        </div>
+
+        <div className="wrap footer-bottom">
+          <span>
+            © {new Date().getFullYear()} Zylra · {t.footerRights}
+          </span>
+          <span className="footer-meta">{t.footerOpenSource}</span>
+        </div>
+
+        <div className="footer-wordmark" aria-hidden="true">
+          Zylra
         </div>
       </footer>
     </div>

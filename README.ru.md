@@ -101,8 +101,19 @@ Zylra не заменяет любой загрузчик. Это настоль
 
 ## Установка
 
-Скачайте пакет для своей платформы из
-**[GitHub Releases](https://github.com/Aetherdz/zylra/releases/latest)**:
+Установите настольное приложение одной командой (Linux x86_64 AppImage,
+macOS Apple silicon DMG, Windows x64):
+
+```bash
+# Linux / macOS
+curl -fsSL https://zylra.aether-dz.cv/install.sh | bash
+# Windows (PowerShell 5+)
+irm https://zylra.aether-dz.cv/install.ps1 | iex
+```
+
+Скрипт выбирает последний релиз, устанавливает его для текущего пользователя и добавляет
+ярлык; параметры описаны в [`docs/install.md`](docs/install.md). Нужен готовый пакет?
+Скачайте его из **[GitHub Releases](https://github.com/Aetherdz/zylra/releases/latest)**:
 
 | Платформа | Пакет | Установка |
 | --- | --- | --- |

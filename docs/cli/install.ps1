@@ -80,7 +80,7 @@ function Write-Banner {
     "  █████   █   █████ █   █ █   █"
   )
   Write-Host ""
-  Write-ColorText ($art -join "`n") -Color DarkYellow
+  Write-ColorText ($art -join "`n") -Color Green
   Write-Host ""
   Write-Host "  " -NoNewline
   Write-ColorText "zylra-cli installer" -Color White -NoNewline
@@ -122,14 +122,14 @@ function Show-DownloadBar {
     $pct = [int][Math]::Floor(($filled * 100) / $cells)
     $info = ("{0,3}%  {1} / {2}" -f $pct, (Format-Bytes $Received), (Format-Bytes $Total)).PadRight(34)
     Write-ColorText "[" -Color DarkGray -NoNewline
-    if ($filled -gt 0) { Write-ColorText ("■" * $filled) -Color DarkYellow -NoNewline }
+    if ($filled -gt 0) { Write-ColorText ("■" * $filled) -Color Green -NoNewline }
     if ($filled -lt $cells) { Write-ColorText ("□" * ($cells - $filled)) -Color DarkGray -NoNewline }
     Write-ColorText "]" -Color DarkGray -NoNewline
     Write-ColorText ("  " + $info) -Color Gray -NoNewline
   } elseif ($Final) {
     $info = (Format-Bytes $Received).PadRight(34)
     Write-ColorText "[" -Color DarkGray -NoNewline
-    Write-ColorText ("■" * $cells) -Color DarkYellow -NoNewline
+    Write-ColorText ("■" * $cells) -Color Green -NoNewline
     Write-ColorText "]" -Color DarkGray -NoNewline
     Write-ColorText ("  " + $info) -Color Gray -NoNewline
   } else {
@@ -138,7 +138,7 @@ function Show-DownloadBar {
     Write-ColorText "[" -Color DarkGray -NoNewline
     for ($i = 0; $i -lt $cells; $i++) {
       if ($i -ge ($start - 3) -and $i -le $start) {
-        Write-ColorText "■" -Color DarkYellow -NoNewline
+        Write-ColorText "■" -Color Green -NoNewline
       } else {
         Write-ColorText "□" -Color DarkGray -NoNewline
       }

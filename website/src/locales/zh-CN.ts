@@ -14,6 +14,7 @@ export const zhCN: Copy = {
   menuClose: "关闭菜单",
 
   themeLabel: "主题",
+  paletteLabel: "配色",
   light: "浅色",
   dark: "深色",
   system: "跟随系统",
@@ -26,12 +27,6 @@ export const zhCN: Copy = {
   heroTitle2: "一个下载器。",
   heroLead:
     "Zylra 是你电脑上的下载管理器。它把来自任何网站的下载汇集到一个列表，用多个连接同时抓取大文件，并从中断处接着下载。无需账号，不依赖云端。",
-  cardAppTitle: "桌面应用",
-  cardAppBody: "所有链接共用一条队列。每个文件最多十六条连接，真正续传，另有历史记录和内置播放器。",
-  cardExtTitle: "浏览器扩展",
-  cardExtBody: "在页面上点击 Zylra，选好想要的内容，把链接交给桌面应用。扩展自己从不下载。",
-  cardCliTitle: "命令行",
-  cardCliBody: "在终端里使用同一队列。安装 zylra-cli，即可在任何 shell 或 SSH 会话中脚本化下载。",
   downloadFor: "下载适用于",
   addToBrowser: "添加到浏览器",
   heroPlatformNote: "从 GitHub Releases 获取安装包即可开始。",
@@ -46,7 +41,7 @@ export const zhCN: Copy = {
   repoAria: "在 GitHub 上打开 Zylra",
   repoStarsLabel: "GitHub 星标",
 
-  folioHow: "工作原理",
+  folioHow: "01 · 工作原理",
   benefitsTitle: "它能做什么，实话实说。",
   benefitsLead: "第一次下载大文件时，你会注意到这四点。",
   benefit1Title: "大文件不再龟速。",
@@ -62,7 +57,7 @@ export const zhCN: Copy = {
   benefit4Body:
     "列表、历史和设置都放在你电脑上的一个文件夹里。无需账号，没有同步，也不做追踪。",
 
-  folioApp: "应用界面",
+  folioApp: "02 · 应用界面",
   surfacesTitle: "三个界面，无需学习。",
   surfacesLead: "第一次下载就是教程。",
   surface1Title: "图 1 — 下载队列",
@@ -76,7 +71,7 @@ export const zhCN: Copy = {
     "每个完成的下载都会留在本地列表中。可按标题、链接或文件夹搜索，然后打开文件、在文件夹中显示、复制链接，或用内置播放器播放视频。随时可以清空历史；任何数据都不会离开这台电脑。",
   surfaceLiveLink: "在浏览器中打开真实界面",
 
-  folioExtension: "浏览器扩展",
+  folioExtension: "03 · 浏览器扩展",
   extTitle: "一个按钮，而不是第二个下载器。",
   extLead:
     "扩展负责找到链接，并交给你电脑上的 Zylra。它本身从不下载任何东西。",
@@ -116,13 +111,17 @@ export const zhCN: Copy = {
   extCopy: "复制",
   extCopied: "已复制",
 
-  folioDownload: "下载",
+  folioDownload: "04 · 下载",
   dlTitleA: "下载",
   dlTitleB: "Zylra",
   dlLead:
     "三个系统的安装包来自同一份源码。如果页面判断错了，请在下方另选安装包。",
   dlAll: "所有版本",
   dlNote: "所有安装包都由同一份公开源码构建，任何版本都可免费使用。",
+  dlScriptLabel: "脚本安装",
+  dlScriptTitle: "一行命令安装。",
+  dlScriptNote:
+    "脚本会下载适合你系统的最新版本，安装到用户目录并创建启动器。更喜欢安装包？请使用上面的按钮。",
   platformLinux: "Linux",
   platformWindows: "Windows",
   platformMac: "macOS",
@@ -130,7 +129,7 @@ export const zhCN: Copy = {
   platformDeb: "Linux deb",
   platformUnknown: "你的系统",
 
-  folioCli: "命令行",
+  folioCli: "05 · 命令行",
   cliTitle: "同一个队列，也能在终端里操作。",
   cliLead:
     "zylra-cli 是 Zylra 桌面应用的小型命令行客户端。它通过与浏览器扩展相同的本地桥接与运行中的应用通信——无需账号，也不是另一个下载器。",
@@ -148,13 +147,13 @@ export const zhCN: Copy = {
   cliEx5Hint: "按 id 查看单个下载",
   cliDocsLink: "CLI 文档",
 
-  folioCompare: "对比",
+  folioCompare: "06 · 对比",
   compareTitle: "浏览器自带的，还是为任务打造的。",
   compareLead: "浏览器保存的是一个链接。Zylra 围绕点击之后的文件而设计。",
   compareFeature: "功能",
   compareBrowser: "浏览器下载器",
   compareZylra: "Zylra",
-  folioFaq: "常见问题",
+  folioFaq: "07 · 常见问题",
   faqTitle: "常见问题，直截了当。",
   faqLead: "如果没有找到你的问题，可以到 GitHub 提交 issue。",
   faq1Q: "Zylra 收费吗？",

@@ -6,6 +6,7 @@ Key facts:
 - Platforms: Windows (installer), macOS (DMG), Linux (AppImage and .deb).
 - Engines: a native Rust multi-connection engine for direct files; yt-dlp with ffmpeg and Deno for media pages.
 - Browser extension: Chrome, Edge, Brave, Opera and Vivaldi (Chromium build) plus Firefox. Safari is not supported.
+- Desktop app installer: Linux x86_64 AppImage, macOS Apple silicon DMG and Windows x64 one-line script: `curl -fsSL https://zylra.aether-dz.cv/install.sh | bash` (Linux/macOS) or `irm https://zylra.aether-dz.cv/install.ps1 | iex` (Windows PowerShell). Docs: https://github.com/Aetherdz/zylra/blob/main/docs/install.md
 - Command-line client: `zylra-cli` is installed separately from the desktop app (Linux/macOS: `curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash`; Windows PowerShell: `irm https://zylra.aether-dz.cv/cli/install.ps1 | iex`) into `~/.zylra/bin`. It controls the running desktop app over the local bridge and needs the app running or `--launch`.
 - Desktop app and extension languages: English, Arabic (right-to-left), Russian, Simplified Chinese, French and Hindi. This website is available in the same six languages.
 - Latest desktop version: 0.7.0 (browser extension 1.0.5, native messaging host 1.0.4).
@@ -32,5 +33,6 @@ Key facts:
 - [llms-full.txt](https://zylra.aether-dz.cv/llms-full.txt): full product facts, comparison and FAQ in plain text.
 - [Sitemap](https://zylra.aether-dz.cv/sitemap.xml)
 - [Documentation (README)](https://github.com/Aetherdz/zylra#readme)
+- [Desktop installer documentation](https://github.com/Aetherdz/zylra/blob/main/docs/install.md)
 - [CLI documentation](https://github.com/Aetherdz/zylra/blob/main/docs/cli.md)
 - [Releases](https://github.com/Aetherdz/zylra/releases)

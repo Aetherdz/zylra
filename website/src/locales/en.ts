@@ -13,6 +13,7 @@ export const en = {
   menuClose: "Close menu",
 
   themeLabel: "Theme",
+  paletteLabel: "Palette",
   light: "Light",
   dark: "Dark",
   system: "System",
@@ -25,12 +26,6 @@ export const en = {
   heroTitle2: "One downloader.",
   heroLead:
     "Zylra is a download manager for your computer. It brings downloads from any site into one list, grabs big files in several pieces at once, and picks up where it stopped. No account, no cloud.",
-  cardAppTitle: "Desktop app",
-  cardAppBody: "One queue for every link. Up to sixteen connections per file, real resume, history and a built-in player.",
-  cardExtTitle: "Browser extension",
-  cardExtBody: "Press Zylra on a page, pick what you want, and hand the link to the app. It never downloads on its own.",
-  cardCliTitle: "Command line",
-  cardCliBody: "The same queue from a terminal. Install zylra-cli and script downloads from any shell or SSH session.",
   downloadFor: "Download for",
   addToBrowser: "Add to browser",
   heroPlatformNote: "Grab the installer from GitHub Releases and you are ready to go.",
@@ -45,7 +40,7 @@ export const en = {
   repoAria: "Open Zylra on GitHub",
   repoStarsLabel: "GitHub stars",
 
-  folioHow: "How it works",
+  folioHow: "01 · How it works",
   benefitsTitle: "What it does, without the pitch.",
   benefitsLead: "Four things you will notice on the first large file.",
   benefit1Title: "Big files stop crawling.",
@@ -61,7 +56,7 @@ export const en = {
   benefit4Body:
     "The list, history and settings live in one folder on your computer. No account, no sync, no tracking.",
 
-  folioApp: "The app",
+  folioApp: "02 · The app",
   surfacesTitle: "Three screens. Nothing to learn.",
   surfacesLead: "The first download is the tutorial.",
   surface1Title: "Fig. 1 — The queue",
@@ -75,7 +70,7 @@ export const en = {
     "Every finished download stays in one local list. Search it by title, link or folder, then open the file, reveal it, copy its link or play a video in the built-in player. Clear history whenever you like; nothing leaves this computer.",
   surfaceLiveLink: "Open the real interface in your browser",
 
-  folioExtension: "Extension",
+  folioExtension: "03 · Extension",
   extTitle: "A button, not a second downloader.",
   extLead:
     "The extension finds the link and hands it to Zylra on your computer. It never downloads anything itself.",
@@ -115,7 +110,7 @@ export const en = {
   extCopy: "Copy",
   extCopied: "Copied",
 
-  folioDownload: "Download",
+  folioDownload: "04 · Download",
   dlTitleA: "Download",
   dlTitleB: "Zylra",
   dlLead:
@@ -123,6 +118,10 @@ export const en = {
   dlAll: "All releases",
   dlNote:
     "Every installer is built from the same public source, and every release is free to use.",
+  dlScriptLabel: "Install with a script",
+  dlScriptTitle: "Install with one command.",
+  dlScriptNote:
+    "The script pulls the latest release for your system, installs it in your user folder and creates a launcher. Prefer a package? Use the buttons above.",
   platformLinux: "Linux",
   platformWindows: "Windows",
   platformMac: "macOS",
@@ -130,7 +129,7 @@ export const en = {
   platformDeb: "Linux deb",
   platformUnknown: "your system",
 
-  folioCli: "Command line",
+  folioCli: "05 · Command line",
   cliTitle: "The same queue, from your terminal.",
   cliLead:
     "zylra-cli is a small command-line client for the Zylra desktop app. It talks to the running app over the same local bridge as the browser extension — no account, no second downloader.",
@@ -148,14 +147,14 @@ export const en = {
   cliEx5Hint: "Inspect one download by id",
   cliDocsLink: "CLI documentation",
 
-  folioCompare: "Compared",
+  folioCompare: "06 · Compared",
   compareTitle: "Built in, or built for the job.",
   compareLead:
     "A browser saves a link. Zylra is built around the file after the click.",
   compareFeature: "What you get",
   compareBrowser: "Browser downloader",
   compareZylra: "Zylra",
-  folioFaq: "Questions",
+  folioFaq: "07 · Questions",
   faqTitle: "Questions, answered plainly.",
   faqLead: "If yours is missing, the issues are open on GitHub.",
   faq1Q: "What does Zylra cost?",
