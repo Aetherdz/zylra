@@ -71,6 +71,25 @@ function Write-ColorText {
   }
 }
 
+$script:Escape = [char]27
+$script:RgbColors = @{
+  Accent = "$($script:Escape)[38;2;242;139;114m"
+  Bar = "$($script:Escape)[38;2;99;198;214m"
+}
+
+function Write-RgbText {
+  param(
+    [string]$Text,
+    [ValidateSet("Accent", "Bar")][string]$Color = "Accent",
+    [switch]$NoNewline
+  )
+  if ($script:UseColor) {
+    Write-Host ($script:RgbColors[$Color] + $Text + "$($script:Escape)[0m") -NoNewline:$NoNewline
+  } else {
+    Write-Host $Text -NoNewline:$NoNewline
+  }
+}
+
 function Write-Banner {
   $art = @(
     "  █████ █   █ █     ████   ███ ",
@@ -80,7 +99,7 @@ function Write-Banner {
     "  █████   █   █████ █   █ █   █"
   )
   Write-Host ""
-  Write-ColorText ($art -join "`n") -Color Green
+  Write-RgbText ($art -join "`n") -Color Accent
   Write-Host ""
   Write-Host "  " -NoNewline
   Write-ColorText "zylra-cli installer" -Color White -NoNewline
@@ -122,14 +141,14 @@ function Show-DownloadBar {
     $pct = [int][Math]::Floor(($filled * 100) / $cells)
     $info = ("{0,3}%  {1} / {2}" -f $pct, (Format-Bytes $Received), (Format-Bytes $Total)).PadRight(34)
     Write-ColorText "[" -Color DarkGray -NoNewline
-    if ($filled -gt 0) { Write-ColorText ("■" * $filled) -Color Green -NoNewline }
+    if ($filled -gt 0) { Write-RgbText ("■" * $filled) -Color Bar -NoNewline }
     if ($filled -lt $cells) { Write-ColorText ("□" * ($cells - $filled)) -Color DarkGray -NoNewline }
     Write-ColorText "]" -Color DarkGray -NoNewline
     Write-ColorText ("  " + $info) -Color Gray -NoNewline
   } elseif ($Final) {
     $info = (Format-Bytes $Received).PadRight(34)
     Write-ColorText "[" -Color DarkGray -NoNewline
-    Write-ColorText ("■" * $cells) -Color Green -NoNewline
+    Write-RgbText ("■" * $cells) -Color Bar -NoNewline
     Write-ColorText "]" -Color DarkGray -NoNewline
     Write-ColorText ("  " + $info) -Color Gray -NoNewline
   } else {
@@ -138,7 +157,7 @@ function Show-DownloadBar {
     Write-ColorText "[" -Color DarkGray -NoNewline
     for ($i = 0; $i -lt $cells; $i++) {
       if ($i -ge ($start - 3) -and $i -le $start) {
-        Write-ColorText "■" -Color Green -NoNewline
+        Write-RgbText "■" -Color Bar -NoNewline
       } else {
         Write-ColorText "□" -Color DarkGray -NoNewline
       }

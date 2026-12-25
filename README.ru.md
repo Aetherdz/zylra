@@ -3,7 +3,7 @@
 </div>
 
 <div align="center">
-  <a href="https://github.com/Aetherdz/zylra/releases/latest"><img src="https://img.shields.io/github/v/release/Aetherdz/zylra?style=flat-square&label=release&color=3B82F6" alt="Последний релиз" /></a>
+  <a href="https://github.com/Aetherdz/zylra/releases/latest"><img src="https://img.shields.io/github/v/release/Aetherdz/zylra?style=flat-square&label=release&color=F28B72" alt="Последний релиз" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-10B981?style=flat-square" alt="Лицензия MIT" /></a>
   <img src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-0EA5E9?style=flat-square" alt="Linux, Windows и macOS" />
   <img src="https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white" alt="Tauri 2" />
@@ -52,7 +52,7 @@ webview — без среды Electron, без аккаунта, без теле
 | **Пакеты, буфер обмена, контрольные суммы** | Шаблоны URL `[start-end]` разворачиваются до 200 ссылок. Необязательное наблюдение за буфером обмена (по умолчанию выключено) замечает новую ссылку и предлагает явную кнопку **Add** — никогда не скачивает молча. Необязательная проверка MD5, SHA-1 или SHA-256 помечает завершённые элементы как проверенные. |
 | **Очередь, история, плеер, архивы** | Постоянная очередь с повторами, учитывающими хост, история с поиском, плеер с loopback-потоком и кешем перепаковки для MKV/AVI/FLV/WMV/TS, а также потоковые архивы ZIP/7z/tar.gz с необязательными паролями и разбиением. Планирование и лимиты скорости встроены. |
 | **Браузер и терминал** | MV3-расширение для Chrome, Edge, Brave, Chromium и Vivaldi (Firefox — как временное дополнение) отправляет ссылки в приложение; отдельный `zylra-cli` управляет очередью из терминала. |
-| **Локально и ваше** | Очередь, история и настройки хранятся в одном локальном файле SQLite. Шесть языков интерфейса, включая арабский (RTL), светлая и тёмная темы, горячие клавиши и deep links. |
+| **Локально и ваше** | Очередь, история и настройки хранятся в одном локальном файле SQLite. Шесть языков интерфейса, включая арабский (RTL), тёмная тема navy studio по умолчанию с коралловым акцентом действия и голубым прогрессом, светлая тема, горячие клавиши и deep links. |
 
 <a id="compare"></a>
 ## Сравнение Zylra

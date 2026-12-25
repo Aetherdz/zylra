@@ -20,9 +20,10 @@ Windows x64 (PowerShell 5 or newer):
 irm https://zylra.aether-dz.cv/install.ps1 | iex
 ```
 
-On an interactive terminal the installers show the Zylra wordmark and a
-sixteen-cell transfer bar while the package downloads. Colour is skipped when
-`NO_COLOR` is set or the output is redirected.
+On an interactive terminal the installers show the Zylra wordmark in coral
+(`#F28B72`) and a sixteen-cell transfer bar in cyan (`#63C6D6`) while the
+package downloads. Colour is skipped when `NO_COLOR` is set or the output is
+redirected.
 
 ## What the script installs
 

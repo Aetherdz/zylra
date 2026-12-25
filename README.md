@@ -3,7 +3,7 @@
 </div>
 
 <div align="center">
-  <a href="https://github.com/Aetherdz/zylra/releases/latest"><img src="https://img.shields.io/github/v/release/Aetherdz/zylra?style=flat-square&label=release&color=3B82F6" alt="Latest release" /></a>
+  <a href="https://github.com/Aetherdz/zylra/releases/latest"><img src="https://img.shields.io/github/v/release/Aetherdz/zylra?style=flat-square&label=release&color=F28B72" alt="Latest release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-10B981?style=flat-square" alt="MIT license" /></a>
   <img src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-0EA5E9?style=flat-square" alt="Linux, Windows and macOS" />
   <img src="https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white" alt="Tauri 2" />
@@ -51,7 +51,7 @@ telemetry, MIT licensed. A separate `zylra-cli` drives the same queue from a ter
 | **Batch, clipboard, checksums** | `[start-end]` URL patterns expand up to 200 links. Optional clipboard watch (off by default) notices a new link and offers an explicit **Add** — never a silent download. Optional MD5, SHA-1 or SHA-256 verification marks completed items as verified. |
 | **Queue, history, player, archives** | Persistent queue with per-host-aware retries, searchable history, a loopback-streamed player with remux cache for MKV/AVI/FLV/WMV/TS, and streaming ZIP/7z/tar.gz archives with optional passwords and splitting. Scheduling and rate limits are built in. |
 | **Browser and terminal** | MV3 extension for Chrome, Edge, Brave, Chromium and Vivaldi (Firefox as a temporary add-on) sends links to the app; a separate `zylra-cli` controls the queue from a terminal. |
-| **Local-first and yours** | Queue, history and settings live in one local SQLite file. Six UI languages including Arabic (RTL), light and dark themes, keyboard shortcuts and deep links. |
+| **Local-first and yours** | Queue, history and settings live in one local SQLite file. Six UI languages including Arabic (RTL), a navy studio dark default with a coral action signal and cyan progress, a light theme, keyboard shortcuts and deep links. |
 
 <a id="compare"></a>
 ## Zylra compared

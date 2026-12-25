@@ -2,14 +2,14 @@
   <title>Zylra</title>
   <defs>
     <linearGradient id="zl-tile" x1="60" y1="24" x2="452" y2="496" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#141817" />
-      <stop offset="0.55" stop-color="#090b0b" />
-      <stop offset="1" stop-color="#040505" />
+      <stop offset="0" stop-color="#123A4A" />
+      <stop offset="0.55" stop-color="#0B1F2A" />
+      <stop offset="1" stop-color="#081822" />
     </linearGradient>
     <radialGradient id="zl-glow" cx="0.78" cy="0.08" r="0.82">
-      <stop offset="0" stop-color="#7c5cff" stop-opacity="0.26" />
-      <stop offset="0.55" stop-color="#7c5cff" stop-opacity="0.05" />
-      <stop offset="1" stop-color="#7c5cff" stop-opacity="0" />
+      <stop offset="0" stop-color="#3FA7B8" stop-opacity="0.30" />
+      <stop offset="0.55" stop-color="#3FA7B8" stop-opacity="0.06" />
+      <stop offset="1" stop-color="#3FA7B8" stop-opacity="0" />
     </radialGradient>
     <linearGradient id="zl-edge" x1="256" y1="16" x2="256" y2="496" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22" />
@@ -17,18 +17,19 @@
       <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.015" />
     </linearGradient>
     <linearGradient id="zl-upper" x1="368" y1="116" x2="150" y2="352" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#4be8b8" />
-      <stop offset="0.55" stop-color="#12a67b" />
-      <stop offset="1" stop-color="#077a5a" />
+      <stop offset="0" stop-color="#63C6D6" />
+      <stop offset="0.55" stop-color="#3FA7B8" />
+      <stop offset="1" stop-color="#1B6B80" />
     </linearGradient>
     <linearGradient id="zl-lower" x1="150" y1="394" x2="360" y2="170" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#a4f4d7" />
-      <stop offset="0.55" stop-color="#4ce0ac" />
-      <stop offset="1" stop-color="#17bd8f" />
+      <stop offset="0" stop-color="#93DDE8" />
+      <stop offset="0.55" stop-color="#3FA7B8" />
+      <stop offset="1" stop-color="#1B6B80" />
     </linearGradient>
     <linearGradient id="zl-arrow" x1="358" y1="250" x2="358" y2="394" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#ff7f7f" />
-      <stop offset="1" stop-color="#dc2f2f" />
+      <stop offset="0" stop-color="#F8A28D" />
+      <stop offset="0.55" stop-color="#F28B72" />
+      <stop offset="1" stop-color="#D9684F" />
     </linearGradient>
   </defs>
   <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#zl-tile)" />

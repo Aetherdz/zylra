@@ -5,6 +5,35 @@ All notable changes to Zylra are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/). The desktop app, browser extension
 and native messaging host are versioned separately.
 
+## [Unreleased] — Navy studio rebrand
+
+### Changed
+
+- **Desktop app identity**: the shipped palette is now the navy studio —
+  deep navy ground (`#0B1F2A`), teal cards (`#123A4A`), ink (`#EFF9FA`), the
+  coral action signal (`#F28B72`) for primary actions and the cyan signal
+  (`#63C6D6` / `#3FA7B8`) for progress and telemetry, with diagonal
+  background waves. Default theme is dark navy; the light theme is kept
+  (light ground `#EFF9FA`, accent `#BF4B33`).
+- **Single `coral` accent**: `data-accent="coral"` replaces the mint/amber
+  palettes and the palette picker. Database migration v17 maps every legacy
+  stored accent name (mint, amber, hum, brass, cobalt, folio, emerald, tenth,
+  vermilion, argot, sky) to `coral` and resets the stored theme to `dark`
+  once; the settings validator still accepts legacy names and stores `coral`.
+- **Website**: rebuilt as a fixed dark navy studio with diagonal waves in the
+  hero, footer and help pages, cyan hero dot field and primary signal, and
+  coral download CTAs. The light/dark and four-palette toggles and the
+  `zylra-theme`/`zylra-palette` storage and query hooks are gone; the site is
+  dark-only with no palette picker.
+- **Browser extension**: popup and options recoloured to the navy studio
+  palette with coral actions, cyan progress and matching light-mode values.
+- **Installers**: desktop and CLI scripts (bash and PowerShell) print the
+  wordmark in coral (`#F28B72`, 256-colour 209) and the transfer bar in cyan
+  (`#63C6D6`, 256-colour 80) instead of mint green; flags, detection and
+  install behaviour are unchanged.
+- **Brand assets**: brand marks, app icons, Open Graph images, screenshots
+  and README images were regenerated on the navy studio palette.
+
 ## [Unreleased]
 
 ### Added

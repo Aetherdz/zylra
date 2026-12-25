@@ -1,14 +1,17 @@
 :root {
   color-scheme: light dark;
-  --bg: #0b0f17;
-  --surface: #131a26;
-  --surface-2: #1a2231;
-  --line: #243043;
-  --text: #e8eef8;
-  --muted: #9aa8bd;
-  --accent: #3b82f6;
-  --accent-2: #60a5fa;
-  --danger: #f87171;
+  --bg: #0b1f2a;
+  --surface: #123a4a;
+  --surface-2: #164454;
+  --line: #1e4b5c;
+  --text: #eff9fa;
+  --muted: #9dc4ce;
+  --accent: #f28b72;
+  --accent-2: #f8a690;
+  --on-accent: #0b1f2a;
+  --cyan: #63c6d6;
+  --cyan-2: #3fa7b8;
+  --danger: #ff9591;
   --ok: #34d399;
   --warn: #fbbf24;
   --radius: 12px;
@@ -18,14 +21,17 @@
 
 @media (prefers-color-scheme: light) {
   :root {
-    --bg: #f6f8fc;
+    --bg: #eff9fa;
     --surface: #ffffff;
-    --surface-2: #f1f5fb;
-    --line: #dde5f0;
-    --text: #0f172a;
-    --muted: #5b6b82;
-    --accent: #2563eb;
-    --accent-2: #3b82f6;
+    --surface-2: #f5fbfc;
+    --line: #cfe3e8;
+    --text: #0b1f2a;
+    --muted: #3f6270;
+    --accent: #bf4b33;
+    --accent-2: #9c3a27;
+    --on-accent: #ffffff;
+    --cyan: #1f6e7d;
+    --cyan-2: #2a8898;
     --danger: #dc2626;
     --ok: #059669;
     --warn: #b45309;
@@ -435,7 +441,7 @@ button:focus-visible {
   border-radius: 9px;
   padding: 9px 14px;
   background: linear-gradient(180deg, var(--accent-2), var(--accent));
-  color: #fff;
+  color: var(--on-accent);
   font: 600 13px var(--font);
   cursor: pointer;
   box-shadow: 0 1px 2px rgb(0 0 0 / 20%), inset 0 1px 0 rgb(255 255 255 / 14%);
@@ -551,12 +557,12 @@ button:focus-visible {
   height: 100%;
   width: 0;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  background: linear-gradient(90deg, var(--cyan-2), var(--cyan));
   transition: width 0.35s ease;
 }
 
 html[dir="rtl"] .bar-fill {
-  background: linear-gradient(270deg, var(--accent), var(--accent-2));
+  background: linear-gradient(270deg, var(--cyan-2), var(--cyan));
 }
 
 .job-foot {
