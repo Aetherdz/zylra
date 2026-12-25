@@ -551,6 +551,7 @@ mod tests {
             video_container: String::new(),
             embed_metadata: false,
             embed_thumbnail: false,
+            expected_sha256: String::new(),
         }
     }
 

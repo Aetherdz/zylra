@@ -22,9 +22,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, Mutex, Notify, OwnedSemaphorePermit, Semaphore};
 
+use crate::checksum::{self, ExpectedChecksum};
 use crate::errors;
 use crate::models::{SegmentRecord, SegmentTelemetry};
-use crate::util::sha256_file;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -71,7 +71,8 @@ pub enum IdmOutcome {
     Completed {
         path: PathBuf,
         bytes: u64,
-        sha256: Option<String>,
+        /// Verified digest when the request carried an expected checksum.
+        checksum: Option<String>,
         resumed: bool,
     },
     Paused {
@@ -88,7 +89,7 @@ pub struct IdmRequest {
     pub connections: u32,
     pub rate: RateHandle,
     pub proxy: String,
-    pub expected_sha256: Option<String>,
+    pub expected_checksum: Option<ExpectedChecksum>,
     pub resume: Vec<SegmentRecord>,
     pub cancel: Arc<AtomicBool>,
     pub warn: Option<WarnHandle>,
@@ -518,16 +519,16 @@ pub async fn open_probe(
         return Err("download URL must use HTTP or HTTPS".to_string());
     }
 
-    // No whole-request timeout here: the 206 body is the download itself and
-    // may legitimately stream for minutes. Only the response headers are
-    // bounded; the client's connect/read timeouts guard a stalled socket.
-    let response = tokio::time::timeout(
-        PROBE_TIMEOUT,
-        client.get(url).header(RANGE, "bytes=0-").send(),
-    )
-    .await
-    .map_err(|_| "URL probe timed out".to_string())?
-    .map_err(|error| format!("URL probe failed: {error}"))?;
+    // No wall-clock cap here: this response IS the download, not a metadata
+    // probe. A host that takes a few seconds to answer would otherwise abort
+    // and force the transfer to start over from byte zero. The client's
+    // connect/read timeouts guard a stalled socket instead.
+    let response = client
+        .get(url)
+        .header(RANGE, "bytes=0-")
+        .send()
+        .await
+        .map_err(|error| format!("URL probe failed: {error}"))?;
 
     let status = response.status();
     if !status.is_success() {
@@ -2141,21 +2142,23 @@ async fn publish_no_clobber(part: &Path, dest: &Path) -> Result<PathBuf, String>
 async fn finalize(
     dest: &Path,
     part: &Path,
-    expected_sha256: Option<&str>,
+    expected: Option<&ExpectedChecksum>,
 ) -> Result<(PathBuf, u64, Option<String>), String> {
     let size = part_size(part).await;
-    let digest = if let Some(expected) = expected_sha256 {
+    let digest = if let Some(expected) = expected {
         let path = part.to_path_buf();
-        let expected = expected.to_ascii_lowercase();
-        let actual = tokio::task::spawn_blocking(move || sha256_file(&path))
+        let expected = expected.clone();
+        let actual = tokio::task::spawn_blocking(move || checksum::verify_file(&path, &expected))
             .await
-            .map_err(|error| format!("checksum task failed: {error}"))??;
-        if actual != expected {
-            let _ = tokio::fs::remove_file(part).await;
-            return Err(format!(
-                "SHA-256 mismatch: expected {expected}, got {actual}"
-            ));
-        }
+            .map_err(|error| format!("checksum task failed: {error}"))?;
+        let actual = match actual {
+            Ok(digest) => digest,
+            Err(error) => {
+                // Never publish bytes that failed verification.
+                let _ = tokio::fs::remove_file(part).await;
+                return Err(errors::tag(error));
+            }
+        };
         Some(actual)
     } else {
         None
@@ -2534,13 +2537,13 @@ async fn single_stream_attempt(
         });
     }
 
-    let (path, bytes, sha) = finalize(&dest, &part, req.expected_sha256.as_deref())
+    let (path, bytes, digest) = finalize(&dest, &part, req.expected_checksum.as_ref())
         .await
         .map_err(ChunkError::Fatal)?;
     Ok(IdmOutcome::Completed {
         path,
         bytes,
-        sha256: sha,
+        checksum: digest,
         resumed,
     })
 }
@@ -2667,6 +2670,16 @@ fn spawn_reporter(
     progress: Arc<dyn Fn(IdmProgress) + Send + Sync>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
+        // Publish the totals as soon as the transfer headers are known so the
+        // UI can leave the indeterminate "preparing" state immediately
+        // instead of waiting for the first periodic tick.
+        progress(IdmProgress {
+            downloaded_bytes: shared.downloaded.load(Ordering::Relaxed),
+            total_bytes: shared.total.load(Ordering::Relaxed),
+            speed_bps: 0,
+            connections_active: shared.active.load(Ordering::Relaxed) as u32,
+            segments: shared.telemetry(),
+        });
         let mut last_bytes = shared.downloaded.load(Ordering::Relaxed);
         let mut last_at = Instant::now();
         loop {
@@ -2716,8 +2729,23 @@ where
 /// the first segment or single-stream body instead of issuing a second request
 /// for byte zero.
 pub async fn download_started<F>(
+    req: IdmRequest,
+    opening: Option<OpeningResponse>,
+    progress: F,
+) -> Result<IdmOutcome, String>
+where
+    F: Fn(IdmProgress) + Send + Sync + 'static,
+{
+    download_started_with_client(req, opening, None, progress).await
+}
+
+/// Like [`download_started`], but reuses an already-built client (including a
+/// captured-context client) when one is supplied. The opener, segment workers
+/// and mirror retries then share the pooled sockets the probe already warmed.
+pub(crate) async fn download_started_with_client<F>(
     mut req: IdmRequest,
     mut opening: Option<OpeningResponse>,
+    client: Option<Client>,
     progress: F,
 ) -> Result<IdmOutcome, String>
 where
@@ -2734,14 +2762,19 @@ where
     if html_guard && is_html_content_type(&req.probe.content_type) {
         return Err(html_page_error());
     }
-    let proxy = if req.proxy.trim().is_empty() {
-        None
-    } else {
-        Some(req.proxy.as_str())
-    };
-    let client = match req.context.as_ref() {
-        Some(context) => build_context_client(proxy, context, req.connections)?,
-        None => build_download_client(proxy, req.connections)?,
+    let client = match client {
+        Some(client) => client,
+        None => {
+            let proxy = if req.proxy.trim().is_empty() {
+                None
+            } else {
+                Some(req.proxy.as_str())
+            };
+            match req.context.as_ref() {
+                Some(context) => build_context_client(proxy, context, req.connections)?,
+                None => build_download_client(proxy, req.connections)?,
+            }
+        }
     };
     let total = req.probe.content_length.unwrap_or(0);
 
@@ -3305,12 +3338,12 @@ where
                 .map_err(|error| format!("cannot flush scratch file: {error}"))?;
         }
 
-        let (path, bytes, sha) =
-            finalize(&req.dest, &store, req.expected_sha256.as_deref()).await?;
+        let (path, bytes, digest) =
+            finalize(&req.dest, &store, req.expected_checksum.as_ref()).await?;
         return Ok(IdmOutcome::Completed {
             path,
             bytes,
-            sha256: sha,
+            checksum: digest,
             resumed: initial_downloaded > 0,
         });
     }
@@ -3637,7 +3670,7 @@ mod tests {
                 connections: 4,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: Some(context_for_test()),
@@ -3759,7 +3792,10 @@ mod tests {
                 connections: 4,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: Some(digest.clone()),
+                expected_checksum: Some(ExpectedChecksum {
+                    algorithm: checksum::ChecksumAlgorithm::Sha256,
+                    digest: digest.clone(),
+                }),
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -3770,9 +3806,11 @@ mod tests {
         .await
         .unwrap();
         match outcome {
-            IdmOutcome::Completed { bytes, sha256, .. } => {
+            IdmOutcome::Completed {
+                bytes, checksum, ..
+            } => {
                 assert_eq!(bytes, body.len() as u64);
-                assert_eq!(sha256.as_deref(), Some(digest.as_str()));
+                assert_eq!(checksum.as_deref(), Some(digest.as_str()));
             }
             other => panic!("unexpected outcome: {other:?}"),
         }
@@ -3780,6 +3818,81 @@ mod tests {
         // Positioned writes leave no scratch or per-segment files behind.
         assert!(!segment_store_path(&dest).exists());
         assert!(!segmented_part_path(&dest, 0).exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn checksum_verification_supports_md5_and_removes_mismatched_files() {
+        let body: Vec<u8> = (0..(1024 * 1024))
+            .map(|index| (index % 233) as u8)
+            .collect();
+        let (url, _accepts) = serve_ranges(body.clone(), 60);
+        let dir = std::env::temp_dir().join(format!("zylra-idm-md5-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let client = build_client().unwrap();
+        let probe = probe_direct_url(&client, &url).await.unwrap();
+
+        let good_dest = dir.join("good.bin");
+        let good_digest = checksum::hash_bytes(checksum::ChecksumAlgorithm::Md5, &body);
+        let outcome = download(
+            IdmRequest {
+                dest: good_dest.clone(),
+                probe: probe.clone(),
+                connections: 4,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_checksum: Some(ExpectedChecksum {
+                    algorithm: checksum::ChecksumAlgorithm::Md5,
+                    digest: good_digest.clone(),
+                }),
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed {
+                checksum, bytes, ..
+            } => {
+                assert_eq!(bytes, body.len() as u64);
+                assert_eq!(checksum.as_deref(), Some(good_digest.as_str()));
+            }
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&good_dest).unwrap(), body);
+
+        let bad_dest = dir.join("bad.bin");
+        let error = download(
+            IdmRequest {
+                dest: bad_dest.clone(),
+                probe,
+                connections: 4,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_checksum: Some(ExpectedChecksum {
+                    algorithm: checksum::ChecksumAlgorithm::Md5,
+                    digest: "00000000000000000000000000000000".to_string(),
+                }),
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            error.starts_with("checksum.mismatch:"),
+            "unexpected error: {error}"
+        );
+        assert!(!bad_dest.exists());
+        assert!(!segment_store_path(&bad_dest).exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -3825,7 +3938,7 @@ mod tests {
                 connections: 4,
                 rate: rate_handle(Some(1024 * 1024)),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel,
                 context: None,
@@ -3867,7 +3980,7 @@ mod tests {
                 connections: 4,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(true)),
                 context: None,
@@ -3979,7 +4092,7 @@ mod tests {
                 connections: 4,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -4068,6 +4181,88 @@ mod tests {
         assert!(!probe.accepts_ranges);
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn slow_header_opening_response_completes_without_second_request() {
+        let body: Arc<Vec<u8>> =
+            Arc::new((0..(64 * 1024)).map(|index| (index % 251) as u8).collect());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let hits = Arc::new(AtomicU32::new(0));
+        let hits_handle = hits.clone();
+        let payload = body.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let payload = payload.clone();
+                let hits_handle = hits_handle.clone();
+                std::thread::spawn(move || {
+                    let _ = read_request(&mut stream);
+                    hits_handle.fetch_add(1, Ordering::SeqCst);
+                    // Respond later than the old six-second probe cap but well
+                    // inside the client's read timeout.
+                    std::thread::sleep(Duration::from_millis(6200));
+                    let header = format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes 0-{}/{}\r\nAccept-Ranges: bytes\r\nETag: \"slow-v1\"\r\nConnection: close\r\n\r\n",
+                        payload.len(),
+                        payload.len() - 1,
+                        payload.len()
+                    );
+                    if stream.write_all(header.as_bytes()).is_err() {
+                        return;
+                    }
+                    let _ = stream.write_all(&payload);
+                });
+            }
+        });
+
+        let url = format!("http://{address}/slow.bin?case=slow-open");
+        let client = build_client().unwrap();
+        let started = Instant::now();
+        let (probe, opening) = open_or_start(&client, &url).await;
+        assert!(
+            opening.is_some(),
+            "a host with slow headers must keep its opening response"
+        );
+        assert!(probe.accepts_ranges);
+        assert_eq!(probe.content_length, Some(body.len() as u64));
+        assert!(started.elapsed() >= Duration::from_millis(6000));
+
+        let dir = std::env::temp_dir().join(format!("zylra-idm-slow-open-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("slow.bin");
+        let outcome = download_started_with_client(
+            IdmRequest {
+                dest: dest.clone(),
+                probe,
+                connections: 4,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_checksum: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
+                warn: None,
+            },
+            opening,
+            Some(client.clone()),
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, .. } => assert_eq!(bytes, body.len() as u64),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), *body);
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            1,
+            "a slow header response must not force a restart from byte zero"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[tokio::test]
     async fn single_stream_fallback_completes_without_ranges() {
         let body: Vec<u8> = (0..(512 * 1024)).map(|index| (index % 239) as u8).collect();
@@ -4111,7 +4306,7 @@ mod tests {
                 connections: 4,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -4167,7 +4362,7 @@ mod tests {
                 connections: 1,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -4231,7 +4426,7 @@ mod tests {
                 connections: 4,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -4421,7 +4616,7 @@ mod tests {
                 connections: 1,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: vec![SegmentRecord {
                     index: 0,
                     start: 0,
@@ -4472,7 +4667,7 @@ mod tests {
                 connections: 1,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: vec![SegmentRecord {
                     index: 0,
                     start: 0,
@@ -4518,7 +4713,7 @@ mod tests {
                 connections: 4,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -4558,7 +4753,7 @@ mod tests {
                 connections: 4,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -4641,7 +4836,7 @@ mod tests {
                 connections: 4,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -4775,7 +4970,10 @@ mod tests {
                 connections: 4,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: Some(digest.clone()),
+                expected_checksum: Some(ExpectedChecksum {
+                    algorithm: checksum::ChecksumAlgorithm::Sha256,
+                    digest: digest.clone(),
+                }),
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -4794,12 +4992,12 @@ mod tests {
             IdmOutcome::Completed {
                 path,
                 bytes,
-                sha256,
+                checksum,
                 ..
             } => {
                 assert_eq!(path, dest);
                 assert_eq!(bytes, body.len() as u64);
-                assert_eq!(sha256.as_deref(), Some(digest.as_str()));
+                assert_eq!(checksum.as_deref(), Some(digest.as_str()));
             }
             other => panic!("unexpected outcome: {other:?}"),
         }
@@ -4844,7 +5042,10 @@ mod tests {
                 connections: 4,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: Some(digest.clone()),
+                expected_checksum: Some(ExpectedChecksum {
+                    algorithm: checksum::ChecksumAlgorithm::Sha256,
+                    digest: digest.clone(),
+                }),
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -4858,12 +5059,12 @@ mod tests {
             IdmOutcome::Completed {
                 path,
                 bytes,
-                sha256,
+                checksum,
                 ..
             } => {
                 assert_eq!(path, dest);
                 assert_eq!(bytes, body.len() as u64);
-                assert_eq!(sha256.as_deref(), Some(digest.as_str()));
+                assert_eq!(checksum.as_deref(), Some(digest.as_str()));
             }
             other => panic!("unexpected outcome: {other:?}"),
         }
@@ -4923,7 +5124,10 @@ mod tests {
                 connections: 12,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: Some(digest.clone()),
+                expected_checksum: Some(ExpectedChecksum {
+                    algorithm: checksum::ChecksumAlgorithm::Sha256,
+                    digest: digest.clone(),
+                }),
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -4937,12 +5141,12 @@ mod tests {
             IdmOutcome::Completed {
                 path,
                 bytes,
-                sha256,
+                checksum,
                 ..
             } => {
                 assert_eq!(path, dest);
                 assert_eq!(bytes, body.len() as u64);
-                assert_eq!(sha256.as_deref(), Some(digest.as_str()));
+                assert_eq!(checksum.as_deref(), Some(digest.as_str()));
             }
             other => panic!("unexpected outcome: {other:?}"),
         }
@@ -4988,7 +5192,7 @@ mod tests {
                 connections: 1,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -5038,7 +5242,7 @@ mod tests {
                 connections: 2,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -5171,7 +5375,7 @@ mod tests {
                 connections: 4,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -5253,7 +5457,7 @@ mod tests {
                 connections: 1,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: vec![SegmentRecord {
                     index: 0,
                     start: 0,
@@ -5342,7 +5546,7 @@ mod tests {
                 connections: 1,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: vec![SegmentRecord {
                     index: 0,
                     start: 0,
@@ -5392,7 +5596,7 @@ mod tests {
                 connections: 1,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: vec![SegmentRecord {
                     index: 0,
                     start: 0,
@@ -5476,7 +5680,7 @@ mod tests {
                 connections: 1,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: vec![SegmentRecord {
                     index: 0,
                     start: 0,
@@ -5564,7 +5768,7 @@ mod tests {
                 connections: 4,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -5773,7 +5977,7 @@ mod tests {
                 connections: 1,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: vec![SegmentRecord {
                     index: 0,
                     start: 0,
@@ -5815,7 +6019,7 @@ mod tests {
                 connections: 1,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -5894,7 +6098,7 @@ mod tests {
                 connections: 4,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -6024,7 +6228,7 @@ mod tests {
                 connections: 8,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -6096,7 +6300,7 @@ mod tests {
                 connections: 2,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -6157,7 +6361,7 @@ mod tests {
                 connections: 2,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -6237,7 +6441,7 @@ mod tests {
                 connections: 8,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -6314,7 +6518,7 @@ mod tests {
                 connections: 8,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -6417,7 +6621,7 @@ mod tests {
                 connections: 4,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,
@@ -6496,7 +6700,7 @@ mod tests {
                 connections: 4,
                 rate: rate_handle(None),
                 proxy: String::new(),
-                expected_sha256: None,
+                expected_checksum: None,
                 resume: Vec::new(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 context: None,

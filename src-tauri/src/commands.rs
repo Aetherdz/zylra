@@ -240,6 +240,7 @@ fn normalize_settings_inner(settings: Settings) -> Result<Settings, String> {
         cookies_from_browser: validate::validate_cookies_from_browser(
             &settings.cookies_from_browser,
         )?,
+        clipboard_watch: settings.clipboard_watch,
     })
 }
 
@@ -307,6 +308,8 @@ fn normalize_options_inner(options: DownloadOptions) -> Result<NormalizedOptions
         let now = db::now_secs();
         options.scheduled_at.clamp(now, now + 60 * 60 * 24 * 365)
     };
+    let expected_checksum =
+        crate::checksum::parse_expected(&options.expected_checksum, &options.checksum_algorithm)?;
     Ok(NormalizedOptions {
         download_dir,
         preset,
@@ -333,6 +336,7 @@ fn normalize_options_inner(options: DownloadOptions) -> Result<NormalizedOptions
         video_container,
         embed_metadata: options.embed_metadata,
         embed_thumbnail: options.embed_thumbnail,
+        expected_checksum,
     })
 }
 
@@ -407,6 +411,11 @@ fn build_queue_item(
         video_container: normalized.video_container.clone(),
         embed_metadata: normalized.embed_metadata,
         embed_thumbnail: normalized.embed_thumbnail,
+        expected_sha256: normalized
+            .expected_checksum
+            .as_ref()
+            .map(|checksum| checksum.digest.clone())
+            .unwrap_or_default(),
     }
 }
 
@@ -766,6 +775,8 @@ pub(crate) fn download_options_from_settings(settings: &Settings) -> DownloadOpt
         template_style: settings.template_style.clone(),
         embed_metadata: settings.embed_metadata,
         embed_thumbnail: settings.embed_thumbnail,
+        expected_checksum: String::new(),
+        checksum_algorithm: "auto".to_string(),
     }
 }
 
@@ -1015,7 +1026,6 @@ fn add_urls_inner(
     let normalized = normalize_options(options)?;
     let settings = state.db.get_settings().ok();
 
-    let mut list = urls;
     let mut summary = AddSummary {
         added: 0,
         duplicates: 0,
@@ -1023,31 +1033,19 @@ fn add_urls_inner(
         results: Vec::new(),
     };
 
-    if list.len() > MAX_URLS_PER_BATCH {
-        for extra in list.split_off(MAX_URLS_PER_BATCH) {
-            summary.invalid += 1;
-            summary.results.push(AddResult {
-                url: extra,
-                status: "invalid".to_string(),
-                message: "too many URLs in one batch".to_string(),
-                id: None,
-                code: "url.too_many".to_string(),
-            });
-        }
-    }
-
     let batch_id = new_batch_id();
     let mut sequence: u32 = 0;
+    let mut expanded_count: usize = 0;
 
-    for raw in list {
+    for raw in urls {
         let candidate = raw.trim();
         if candidate.is_empty() {
             continue;
         }
-        let url = match validate::validate_url(candidate) {
-            Ok(url) => url,
-            Err(reason) => {
-                let (code, detail) = crate::errors::classify(&reason);
+        let expanded = match crate::batch::expand_url_pattern(candidate) {
+            Ok(urls) => urls,
+            Err(error) => {
+                let (code, detail) = crate::errors::classify(&error);
                 summary.invalid += 1;
                 summary.results.push(AddResult {
                     url: candidate.to_string(),
@@ -1059,48 +1057,140 @@ fn add_urls_inner(
                 continue;
             }
         };
-        let url_text = url.to_string();
-        if let Some(existing_title) = state.db.find_duplicate_url(&url_text)? {
-            summary.duplicates += 1;
-            let message = if existing_title.trim().is_empty() {
-                "duplicate download".to_string()
-            } else {
-                format!("duplicate of: {existing_title}")
+        for candidate_url in expanded {
+            if expanded_count >= MAX_URLS_PER_BATCH {
+                summary.invalid += 1;
+                summary.results.push(AddResult {
+                    url: candidate_url,
+                    status: "invalid".to_string(),
+                    message: "too many URLs in one batch".to_string(),
+                    id: None,
+                    code: "url.too_many".to_string(),
+                });
+                continue;
+            }
+            expanded_count += 1;
+            let url = match validate::validate_url(&candidate_url) {
+                Ok(url) => url,
+                Err(reason) => {
+                    let (code, detail) = crate::errors::classify(&reason);
+                    summary.invalid += 1;
+                    summary.results.push(AddResult {
+                        url: candidate_url,
+                        status: "invalid".to_string(),
+                        message: detail,
+                        id: None,
+                        code,
+                    });
+                    continue;
+                }
             };
-            summary.results.push(AddResult {
-                url: url_text,
-                status: "duplicate".to_string(),
-                message,
-                id: None,
-                code: "queue.duplicate".to_string(),
-            });
-            continue;
-        }
+            let url_text = url.to_string();
+            if let Some(existing_title) = state.db.find_duplicate_url(&url_text)? {
+                summary.duplicates += 1;
+                let message = if existing_title.trim().is_empty() {
+                    "duplicate download".to_string()
+                } else {
+                    format!("duplicate of: {existing_title}")
+                };
+                summary.results.push(AddResult {
+                    url: url_text,
+                    status: "duplicate".to_string(),
+                    message,
+                    id: None,
+                    code: "queue.duplicate".to_string(),
+                });
+                continue;
+            }
 
-        let options = match settings.as_ref() {
-            Some(settings) => apply_site_profile(settings, &normalized, &url_text),
-            None => normalized.clone(),
-        };
-        let archive_json = archive_json_for(&options);
-        let engine = if options.download_mode != "auto" {
-            // Audio extraction and muting are yt-dlp post-processing features,
-            // so they always run through yt-dlp, even for direct media files
-            // or when the caller asked for the raw IDM path.
-            "ytdlp".to_string()
-        } else {
-            router::resolve_engine(&options.engine, &url_text)
-        };
-        sequence += 1;
-        let group_id = if normalized.archive.enabled && normalized.archive.mode == "link" {
-            format!("{}.{}", batch_id, sequence)
-        } else {
-            batch_id.clone()
-        };
+            let options = match settings.as_ref() {
+                Some(settings) => apply_site_profile(settings, &normalized, &url_text),
+                None => normalized.clone(),
+            };
+            let archive_json = archive_json_for(&options);
+            let engine = if options.download_mode != "auto" {
+                // Audio extraction and muting are yt-dlp post-processing features,
+                // so they always run through yt-dlp, even for direct media files
+                // or when the caller asked for the raw IDM path.
+                "ytdlp".to_string()
+            } else {
+                router::resolve_engine(&options.engine, &url_text)
+            };
+            sequence += 1;
+            let group_id = if normalized.archive.enabled && normalized.archive.mode == "link" {
+                format!("{}.{}", batch_id, sequence)
+            } else {
+                batch_id.clone()
+            };
 
-        // Playlist enumeration is a network round-trip (or several). Insert a
-        // placeholder immediately and expand it in the background so adding a
-        // batch never delays the first download.
-        if engine == "ytdlp" && normalized.allow_playlist {
+            // Playlist enumeration is a network round-trip (or several). Insert a
+            // placeholder immediately and expand it in the background so adding a
+            // batch never delays the first download.
+            if engine == "ytdlp" && normalized.allow_playlist {
+                let category = if options_target_audio(&options) {
+                    "Audio".to_string()
+                } else {
+                    router::category_for(&url_text, "")
+                };
+                let item = build_queue_item(
+                    &options,
+                    url_text.clone(),
+                    String::new(),
+                    String::new(),
+                    db::PLAYLIST_PENDING_ID.to_string(),
+                    &engine,
+                    category,
+                    &batch_id,
+                    &group_id,
+                    String::new(),
+                    &archive_json,
+                );
+                match state.db.insert_queue(&item) {
+                    Ok(id) => {
+                        if let Err(error) = state.db.mark_expanding(id) {
+                            let _ = state.db.delete_queue(id);
+                            return Err(error);
+                        }
+                        summary.added += 1;
+                        summary.results.push(AddResult {
+                            url: url_text.clone(),
+                            status: "added".to_string(),
+                            message: "reading playlist".to_string(),
+                            id: Some(id),
+                            code: String::new(),
+                        });
+                        spawn_playlist_expansion(app.clone(), state.clone(), id, url_text);
+                    }
+                    Err(error) if error.contains("UNIQUE constraint failed") => {
+                        summary.duplicates += 1;
+                        summary.results.push(AddResult {
+                            url: url_text,
+                            status: "duplicate".to_string(),
+                            message: "already in the queue".to_string(),
+                            id: None,
+                            code: "queue.duplicate".to_string(),
+                        });
+                    }
+                    Err(error) => {
+                        let (code, detail) = crate::errors::classify(&error);
+                        summary.invalid += 1;
+                        summary.results.push(AddResult {
+                            url: url_text,
+                            status: "invalid".to_string(),
+                            message: detail,
+                            id: None,
+                            code,
+                        });
+                    }
+                }
+                continue;
+            }
+
+            let title = if engine == "idm" {
+                idm_engine::filename_from_url(&url_text)
+            } else {
+                String::new()
+            };
             let category = if options_target_audio(&options) {
                 "Audio".to_string()
             } else {
@@ -1109,9 +1199,9 @@ fn add_urls_inner(
             let item = build_queue_item(
                 &options,
                 url_text.clone(),
+                title,
                 String::new(),
                 String::new(),
-                db::PLAYLIST_PENDING_ID.to_string(),
                 &engine,
                 category,
                 &batch_id,
@@ -1119,23 +1209,20 @@ fn add_urls_inner(
                 String::new(),
                 &archive_json,
             );
+
             match state.db.insert_queue(&item) {
                 Ok(id) => {
-                    if let Err(error) = state.db.mark_expanding(id) {
-                        let _ = state.db.delete_queue(id);
-                        return Err(error);
-                    }
                     summary.added += 1;
                     summary.results.push(AddResult {
                         url: url_text.clone(),
                         status: "added".to_string(),
-                        message: "reading playlist".to_string(),
+                        message: String::new(),
                         id: Some(id),
                         code: String::new(),
                     });
-                    spawn_playlist_expansion(app.clone(), state.clone(), id, url_text);
                 }
                 Err(error) if error.contains("UNIQUE constraint failed") => {
+                    // The (extractor, video_id) identity already exists in the queue.
                     summary.duplicates += 1;
                     summary.results.push(AddResult {
                         url: url_text,
@@ -1156,66 +1243,6 @@ fn add_urls_inner(
                         code,
                     });
                 }
-            }
-            continue;
-        }
-
-        let title = if engine == "idm" {
-            idm_engine::filename_from_url(&url_text)
-        } else {
-            String::new()
-        };
-        let category = if options_target_audio(&options) {
-            "Audio".to_string()
-        } else {
-            router::category_for(&url_text, "")
-        };
-        let item = build_queue_item(
-            &options,
-            url_text.clone(),
-            title,
-            String::new(),
-            String::new(),
-            &engine,
-            category,
-            &batch_id,
-            &group_id,
-            String::new(),
-            &archive_json,
-        );
-
-        match state.db.insert_queue(&item) {
-            Ok(id) => {
-                summary.added += 1;
-                summary.results.push(AddResult {
-                    url: url_text.clone(),
-                    status: "added".to_string(),
-                    message: String::new(),
-                    id: Some(id),
-                    code: String::new(),
-                });
-            }
-            Err(error) if error.contains("UNIQUE constraint failed") => {
-                // The (extractor, video_id) identity already exists in the queue.
-                summary.duplicates += 1;
-                summary.results.push(AddResult {
-                    url: url_text,
-                    status: "duplicate".to_string(),
-                    message: "already in the queue".to_string(),
-                    id: None,
-                    code: "queue.duplicate".to_string(),
-                });
-            }
-            Err(error) => {
-                let (code, detail) = crate::errors::classify(&error);
-                summary.invalid += 1;
-                summary.results.push(AddResult {
-                    url: url_text,
-                    status: "invalid".to_string(),
-                    message: detail,
-                    id: None,
-                    code,
-                });
             }
         }
     }
@@ -1284,6 +1311,7 @@ fn requeue_from_row(
         video_container: row.video_container.clone(),
         embed_metadata: row.embed_metadata,
         embed_thumbnail: row.embed_thumbnail,
+        expected_sha256: row.expected_sha256.clone(),
     }
 }
 
@@ -1542,6 +1570,15 @@ fn cancel_idm(state: &AppState, id: i64) {
 
 #[tauri::command]
 pub fn pause_download(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    pause_download_internal(&app, &state, id)
+}
+
+/// Shared by the Tauri command and the loopback RPC bridge.
+pub(crate) fn pause_download_internal(
+    app: &AppHandle,
+    state: &AppState,
+    id: i64,
+) -> Result<(), String> {
     let id = validate::validate_id(id)?;
     let row = state
         .db
@@ -1554,9 +1591,9 @@ pub fn pause_download(app: AppHandle, state: State<'_, AppState>, id: i64) -> Re
             // a pause that lands while the process is still starting cannot be
             // lost and leave an orphan download running in the background.
             state.db.mark_paused(id)?;
-            cancel_idm(&state, id);
-            kill_child(&state, id);
-            emit_queue(&app);
+            cancel_idm(state, id);
+            kill_child(state, id);
+            emit_queue(app);
             Ok(())
         }
         "paused" => Ok(()),
@@ -1566,6 +1603,15 @@ pub fn pause_download(app: AppHandle, state: State<'_, AppState>, id: i64) -> Re
 
 #[tauri::command]
 pub fn resume_download(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    resume_download_internal(&app, &state, id)
+}
+
+/// Shared by the Tauri command and the loopback RPC bridge.
+pub(crate) fn resume_download_internal(
+    app: &AppHandle,
+    state: &AppState,
+    id: i64,
+) -> Result<(), String> {
     let id = validate::validate_id(id)?;
     let row = state
         .db
@@ -1574,7 +1620,7 @@ pub fn resume_download(app: AppHandle, state: State<'_, AppState>, id: i64) -> R
     if db::resume_target(&row.status) == Some("queued") {
         state.db.mark_queued(id)?;
         state.scheduler.notify_one();
-        emit_queue(&app);
+        emit_queue(app);
         Ok(())
     } else if row.status == "queued" || row.status == "downloading" {
         Ok(())
@@ -1585,6 +1631,15 @@ pub fn resume_download(app: AppHandle, state: State<'_, AppState>, id: i64) -> R
 
 #[tauri::command]
 pub fn retry_download(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    retry_download_internal(&app, &state, id)
+}
+
+/// Shared by the Tauri command and the loopback RPC bridge.
+pub(crate) fn retry_download_internal(
+    app: &AppHandle,
+    state: &AppState,
+    id: i64,
+) -> Result<(), String> {
     let id = validate::validate_id(id)?;
     let row = state
         .db
@@ -1593,7 +1648,7 @@ pub fn retry_download(app: AppHandle, state: State<'_, AppState>, id: i64) -> Re
     if row.status == "error" || row.status == "canceled" {
         state.db.mark_retry(id)?;
         state.scheduler.notify_one();
-        emit_queue(&app);
+        emit_queue(app);
         Ok(())
     } else {
         Err("only failed or canceled downloads can be retried".to_string())
@@ -1949,12 +2004,18 @@ pub(crate) async fn probe_preview(state: &AppState, url: String) -> Result<UrlPr
     let url = parsed.to_string();
     let engine = router::resolve_engine("auto", &url);
     if engine == "idm" {
-        let proxy = state.db.get_settings()?.proxy;
-        let client = idm_engine::build_client_with_proxy(if proxy.trim().is_empty() {
-            None
-        } else {
-            Some(proxy.as_str())
-        })?;
+        let settings = state.db.get_settings()?;
+        let proxy = settings.proxy;
+        // Use the same pooled download client class as the transfer so the
+        // drained one-byte probe connection stays warm for the opener.
+        let client = idm_engine::build_download_client(
+            if proxy.trim().is_empty() {
+                None
+            } else {
+                Some(proxy.as_str())
+            },
+            settings.idm_connections.clamp(1, 16),
+        )?;
         match idm_engine::probe_direct_url(&client, &url).await {
             Ok(probe) => {
                 idm_engine::remember_probe(&probe);
@@ -2904,11 +2965,8 @@ async fn run_idm(
         )?;
     }
 
-    let expected = if row.expected_sha256.trim().is_empty() {
-        None
-    } else {
-        Some(row.expected_sha256.clone())
-    };
+    let expected = crate::checksum::parse_expected(&row.expected_sha256, "auto")
+        .map_err(crate::errors::tag)?;
     let app_for_warning = app.clone();
     let warn: idm_engine::WarnHandle = Arc::new(move |code: &str| {
         crate::emit::emit_main(
@@ -2925,7 +2983,7 @@ async fn run_idm(
             connections,
             rate: state.rate.clone(),
             proxy: settings.proxy.clone(),
-            expected_sha256: expected.clone(),
+            expected_checksum: expected.clone(),
             resume: resume.clone(),
             cancel: cancel.clone(),
             warn: Some(warn.clone()),
@@ -2939,7 +2997,14 @@ async fn run_idm(
             hub.record_idm(id, &progress);
         };
 
-        match idm_engine::download_started(request, opening.take(), progress).await {
+        match idm_engine::download_started_with_client(
+            request,
+            opening.take(),
+            Some(client.clone()),
+            progress,
+        )
+        .await
+        {
             Ok(outcome) => break Ok(outcome),
             Err(error) => {
                 // Persist the last durable checkpoints so a mirror attempt
@@ -3027,12 +3092,12 @@ async fn run_idm(
         Ok(IdmOutcome::Completed {
             path: final_path,
             bytes,
-            sha256,
+            checksum,
             resumed,
         }) => {
             cleanup_partial_files(&dest);
             state.progress.finish(&state.db, id);
-            if let Some(digest) = sha256 {
+            if let Some(digest) = checksum {
                 let _ = state.db.set_verified_sha256(id, &digest);
             }
             let path = final_path.to_string_lossy().into_owned();
@@ -3164,6 +3229,81 @@ fn finalize_muted_download(
             row.id,
         )?;
     }
+    Ok(())
+}
+
+/// Verifies a finished yt-dlp file when the queue row requested a checksum.
+/// Returns the digest on success, `None` when no checksum was requested, or a
+/// tagged `checksum.mismatch` error after removing the rejected file.
+fn verify_expected_checksum(
+    row: &crate::models::QueueRow,
+    file_path: &str,
+) -> Result<Option<String>, String> {
+    let expected = crate::checksum::parse_expected(&row.expected_sha256, "auto")
+        .map_err(crate::errors::tag)?;
+    let Some(expected) = expected else {
+        return Ok(None);
+    };
+    if file_path.trim().is_empty() {
+        return Err(crate::errors::raise(
+            "checksum.mismatch",
+            "download finished without a file to verify",
+        ));
+    }
+    match crate::checksum::verify_file(Path::new(file_path), &expected) {
+        Ok(digest) => Ok(Some(digest)),
+        Err(error) => {
+            // A retry must fetch the bytes again instead of keeping a file
+            // whose content failed verification.
+            if crate::errors::parse(&error).is_some_and(|(code, _)| code == "checksum.mismatch") {
+                let _ = std::fs::remove_file(file_path);
+            }
+            Err(crate::errors::tag(error))
+        }
+    }
+}
+
+/// Shared completion path for a yt-dlp job whose media file is on disk: mute
+/// post-processing, optional checksum verification, then history/notification.
+fn finish_ytdlp_completion(
+    app: &AppHandle,
+    state: &AppState,
+    id: i64,
+    row: crate::models::QueueRow,
+    file_path: &str,
+) -> Result<(), String> {
+    if let Err(error) = finalize_muted_download(state, &row, file_path) {
+        if queue_stopped_or_missing(state, id) {
+            return Ok(());
+        }
+        state.db.mark_error(id, &error)?;
+        emit_queue(app);
+        return Ok(());
+    }
+    if queue_stopped_or_missing(state, id) {
+        return Ok(());
+    }
+    match verify_expected_checksum(&row, file_path) {
+        Ok(Some(digest)) => {
+            let _ = state.db.set_verified_sha256(id, &digest);
+        }
+        Ok(None) => {}
+        Err(error) => {
+            if queue_stopped_or_missing(state, id) {
+                return Ok(());
+            }
+            state.db.mark_error(id, &error)?;
+            emit_queue(app);
+            return Ok(());
+        }
+    }
+    state.db.mark_completed(id, file_path)?;
+    let mut history_row = row;
+    history_row.file_path = file_path.to_string();
+    let _ = state.db.insert_history(id, &history_row);
+    emit_history(app);
+    schedule_thumbnail_enrichment(app, state, id, &history_row.file_path);
+    notify_complete(app, state, &history_row.title);
     Ok(())
 }
 
@@ -3432,48 +3572,14 @@ fn run_ytdlp_with_cache(
 
     if exit_status.success() {
         let file_path = current.file_path.clone();
-        if let Err(error) = finalize_muted_download(state, &current, &file_path) {
-            if queue_stopped_or_missing(state, id) {
-                return Ok(());
-            }
-            state.db.mark_error(id, &error)?;
-            emit_queue(app);
-            return Ok(());
-        }
-        if queue_stopped_or_missing(state, id) {
-            return Ok(());
-        }
-        state.db.mark_completed(id, &file_path)?;
-        let mut history_row = current;
-        history_row.file_path = file_path;
-        let _ = state.db.insert_history(id, &history_row);
-        emit_history(app);
-        schedule_thumbnail_enrichment(app, state, id, &history_row.file_path);
-        notify_complete(app, state, &history_row.title);
+        finish_ytdlp_completion(app, state, id, current, &file_path)?;
     } else if let Some(path) = salvage_completed_file(
         &current,
         saw_final.load(Ordering::Relaxed) || saw_postprocess.load(Ordering::Relaxed),
     ) {
         // The media finished; only a post-processing step failed.
         let path_text = path.to_string_lossy().into_owned();
-        if let Err(error) = finalize_muted_download(state, &current, &path_text) {
-            if queue_stopped_or_missing(state, id) {
-                return Ok(());
-            }
-            state.db.mark_error(id, &error)?;
-            emit_queue(app);
-            return Ok(());
-        }
-        if queue_stopped_or_missing(state, id) {
-            return Ok(());
-        }
-        state.db.mark_completed(id, &path_text)?;
-        let mut history_row = current;
-        history_row.file_path = path_text;
-        let _ = state.db.insert_history(id, &history_row);
-        emit_history(app);
-        schedule_thumbnail_enrichment(app, state, id, &history_row.file_path);
-        notify_complete(app, state, &history_row.title);
+        finish_ytdlp_completion(app, state, id, current, &path_text)?;
     } else if let Some(cache) = cache.as_ref() {
         // The cached info can expire or reference a moved format. Drop it and
         // let yt-dlp extract fresh once instead of failing the download.
@@ -3792,6 +3898,7 @@ mod restart_tests {
             video_container: "auto".to_string(),
             embed_metadata: false,
             embed_thumbnail: false,
+            expected_sha256: String::new(),
         }
     }
 
@@ -4220,5 +4327,132 @@ mod process_tree_tests {
         }
         assert!(!alive(child.id() as i32));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod checksum_tests {
+    use super::*;
+    use crate::checksum::ChecksumAlgorithm;
+    use crate::db::Db;
+
+    #[test]
+    fn options_validate_checksums_and_store_the_digest() {
+        let dir = std::env::temp_dir().join(format!("zylra-checksum-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let settings = Settings::defaults(dir.to_string_lossy().into_owned());
+        let base = download_options_from_settings(&settings);
+        assert!(base.expected_checksum.is_empty());
+        assert_eq!(base.checksum_algorithm, "auto");
+
+        let sha1 = "da39a3ee5e6b4b0d3255bfef95601890afd80709";
+        let mut explicit = base.clone();
+        explicit.expected_checksum = sha1.to_string();
+        explicit.checksum_algorithm = "sha1".to_string();
+        let normalized = normalize_options(explicit).unwrap();
+        let expected = normalized.expected_checksum.clone().unwrap();
+        assert_eq!(expected.algorithm, ChecksumAlgorithm::Sha1);
+        assert_eq!(expected.digest, sha1);
+
+        let item = build_queue_item(
+            &normalized,
+            "https://example.com/payload.bin".to_string(),
+            "payload.bin".to_string(),
+            String::new(),
+            String::new(),
+            "idm",
+            "Programs".to_string(),
+            "b1",
+            "b1",
+            String::new(),
+            "{}",
+        );
+        assert_eq!(item.expected_sha256, sha1);
+
+        let mut auto = base.clone();
+        auto.expected_checksum = sha1.to_ascii_uppercase();
+        let normalized = normalize_options(auto).unwrap();
+        assert_eq!(normalized.expected_checksum.unwrap().digest, sha1);
+
+        let mut wrong_algorithm = base.clone();
+        wrong_algorithm.expected_checksum = sha1.to_string();
+        wrong_algorithm.checksum_algorithm = "md5".to_string();
+        let error = normalize_options(wrong_algorithm).unwrap_err();
+        assert!(
+            error.starts_with("checksum.invalid:"),
+            "unexpected: {error}"
+        );
+
+        let mut bad_hex = base;
+        bad_hex.expected_checksum = "zzzz".to_string();
+        let error = normalize_options(bad_hex).unwrap_err();
+        assert!(
+            error.starts_with("checksum.invalid:"),
+            "unexpected: {error}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn ytdlp_checksum_verification_accepts_and_removes_mismatched_files() {
+        let dir = std::env::temp_dir().join(format!("zylra-ytdlp-check-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Db::open(&dir.join("test.db")).unwrap();
+        db.init(&dir.to_string_lossy()).unwrap();
+        let settings = Settings::defaults(dir.to_string_lossy().into_owned());
+        let normalized = normalize_options(download_options_from_settings(&settings)).unwrap();
+        let body = b"checksum payload";
+        let digest = crate::checksum::hash_bytes(ChecksumAlgorithm::Md5, body);
+
+        let mut item = build_queue_item(
+            &normalized,
+            "https://example.com/payload.bin".to_string(),
+            "payload.bin".to_string(),
+            String::new(),
+            String::new(),
+            "ytdlp",
+            "Programs".to_string(),
+            "b1",
+            "b1",
+            String::new(),
+            "{}",
+        );
+        item.expected_sha256 = digest.clone();
+        let id = db.insert_queue(&item).unwrap();
+        let row = db.get_queue_row(id).unwrap().unwrap();
+        assert_eq!(row.expected_sha256, digest);
+
+        let good_file = dir.join("payload.bin");
+        std::fs::write(&good_file, body).unwrap();
+        let verified = verify_expected_checksum(&row, &good_file.to_string_lossy()).unwrap();
+        assert_eq!(verified.as_deref(), Some(digest.as_str()));
+        db.set_verified_sha256(id, &digest).unwrap();
+        let listed = db.list_queue().unwrap();
+        assert_eq!(listed[0].verified_checksum, digest);
+
+        let bad_row = crate::models::QueueRow {
+            expected_sha256: "0000000000000000000000000000000000000000".to_string(),
+            ..row
+        };
+        let bad_file = dir.join("bad.bin");
+        std::fs::write(&bad_file, body).unwrap();
+        let error = verify_expected_checksum(&bad_row, &bad_file.to_string_lossy()).unwrap_err();
+        assert!(
+            error.starts_with("checksum.mismatch:"),
+            "unexpected: {error}"
+        );
+        assert!(!bad_file.exists());
+
+        let no_checksum = crate::models::QueueRow {
+            expected_sha256: String::new(),
+            ..bad_row
+        };
+        assert_eq!(
+            verify_expected_checksum(&no_checksum, &good_file.to_string_lossy()).unwrap(),
+            None
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

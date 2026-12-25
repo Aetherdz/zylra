@@ -1,7 +1,9 @@
 mod app_updater;
 mod archive;
 mod autostart;
+mod batch;
 mod bridge;
+mod checksum;
 mod commands;
 mod db;
 pub mod diagnostics;

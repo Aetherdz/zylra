@@ -151,9 +151,82 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  cli:
+    name: CLI ${{ matrix.label }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            label: Linux x64
+            asset: zylra-cli-linux-x86_64
+            ext: ""
+          - os: ubuntu-24.04-arm
+            label: Linux arm64
+            asset: zylra-cli-linux-aarch64
+            ext: ""
+          - os: macos-15-intel
+            label: macOS Intel
+            asset: zylra-cli-macos-x86_64
+            ext: ""
+          - os: macos-latest
+            label: macOS arm64
+            asset: zylra-cli-macos-aarch64
+            ext: ""
+          - os: windows-latest
+            label: Windows x64
+            asset: zylra-cli-windows-x86_64.exe
+            ext: ".exe"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Linux dependencies
+        if: startsWith(matrix.os, 'ubuntu')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Build zylra-cli
+        run: cargo build --release --manifest-path src-tauri/Cargo.toml --bin zylra-cli
+
+      - name: Upload zylra-cli to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp "src-tauri/target/release/zylra-cli${{ matrix.ext }}" "${{ matrix.asset }}"
+          if [ "${{ matrix.os }}" != "windows-latest" ]; then
+            chmod +x "${{ matrix.asset }}"
+          fi
+          gh release upload "$GITHUB_REF_NAME" "${{ matrix.asset }}" --clobber --repo "$GITHUB_REPOSITORY"
+
+      - name: Upload CLI workflow artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cli-${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+          if-no-files-found: error
+          retention-days: 14
+
   checksums:
     name: Publish checksums
-    needs: build
+    needs: [build, cli]
     runs-on: ubuntu-22.04
     steps:
       - name: Download all bundles
@@ -167,7 +240,7 @@ jobs:
           cd artifacts
           # Flat basenames only: app_updater.rs matches the file name, and paths
           # like deb/foo.deb would never resolve.
-          find . -type f \( -name "*.deb" -o -name "*.AppImage" -o -name "*.exe" -o -name "*.dmg" -o -name "*.msi" \) |
+          find . -type f \( -name "*.deb" -o -name "*.AppImage" -o -name "*.exe" -o -name "*.dmg" -o -name "*.msi" -o -name "zylra-cli-*" \) |
             while read -r file; do
               printf '%s  %s\n' "$(sha256sum "$file" | cut -d' ' -f1)" "$(basename "$file")"
             done | sort -k2 > SHA256SUMS

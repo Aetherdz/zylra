@@ -171,7 +171,7 @@ const SETTINGS_COLUMNS_V2: &[(&str, &str)] = &[
     ("minimize_to_tray", "INTEGER NOT NULL DEFAULT 0"),
     ("notify_on_complete", "INTEGER NOT NULL DEFAULT 1"),
     ("auto_check_app_updates", "INTEGER NOT NULL DEFAULT 1"),
-    ("clipboard_watch", "INTEGER NOT NULL DEFAULT 1"),
+    ("clipboard_watch", "INTEGER NOT NULL DEFAULT 0"),
 ];
 
 const QUEUE_COLUMNS_V3: &[(&str, &str)] = &[
@@ -474,6 +474,15 @@ fn migrate(conn: &Connection) -> Result<(), String> {
             .map_err(|error| format!("cannot record database schema version: {error}"))?;
     }
 
+    if current < 15 {
+        // Clipboard watching is opt-in. The column existed since v2 with a
+        // default of 1 but was never read; reset existing rows explicitly.
+        conn.execute("UPDATE settings SET clipboard_watch = 0 WHERE id = 1", [])
+            .map_err(|error| format!("cannot reset clipboard watch setting: {error}"))?;
+        conn.pragma_update(None, "user_version", 15_i64)
+            .map_err(|error| format!("cannot record database schema version: {error}"))?;
+    }
+
     Ok(())
 }
 
@@ -643,7 +652,7 @@ const SETTINGS_SELECT: &str =
             archive_delete_originals, archive_name_template, archive_split_size,
             archive_verify, site_profiles, run_in_background, density,
             video_codec, video_container, template_style, embed_metadata,
-            embed_thumbnail, paste_starts_download, cookies_from_browser
+            embed_thumbnail, paste_starts_download, cookies_from_browser, clipboard_watch
      FROM settings WHERE id = 1";
 
 const SETTINGS_WRITE: &str = "INSERT OR REPLACE INTO settings
@@ -656,10 +665,10 @@ const SETTINGS_WRITE: &str = "INSERT OR REPLACE INTO settings
       archive_delete_originals, archive_name_template, archive_split_size,
       archive_verify, site_profiles, run_in_background, density,
       video_codec, video_container, template_style, embed_metadata,
-      embed_thumbnail, paste_starts_download, cookies_from_browser)
+      embed_thumbnail, paste_starts_download, cookies_from_browser, clipboard_watch)
      VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
              ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27,
-             ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39)";
+             ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40)";
 
 fn read_settings(row: &Row<'_>) -> rusqlite::Result<Settings> {
     Ok(Settings {
@@ -702,10 +711,11 @@ fn read_settings(row: &Row<'_>) -> rusqlite::Result<Settings> {
         embed_thumbnail: row.get(36)?,
         paste_starts_download: row.get(37)?,
         cookies_from_browser: row.get(38)?,
+        clipboard_watch: row.get(39)?,
     })
 }
 
-fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSql; 39] {
+fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSql; 40] {
     [
         &settings.download_dir,
         &settings.language,
@@ -746,6 +756,7 @@ fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSql; 39] {
         &settings.embed_thumbnail,
         &settings.paste_starts_download,
         &settings.cookies_from_browser,
+        &settings.clipboard_watch,
     ]
 }
 
@@ -899,11 +910,11 @@ impl Db {
               subtitle_langs, category, video_format_id, audio_format_id,
               batch_id, group_id, playlist_title, archive_json, not_before,
               download_mode, video_codec, video_container, embed_metadata,
-              embed_thumbnail)
+              embed_thumbnail, expected_sha256)
              VALUES (?1, ?2, ?3, ?4, 'queued', 0, '', '', NULL, NULL, '', '',
                      ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 0, ?16, ?16,
                      ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29,
-                     ?30, ?31, ?32, ?33, ?34, ?35)",
+                     ?30, ?31, ?32, ?33, ?34, ?35, ?36)",
             params![
                 item.url,
                 item.title,
@@ -940,34 +951,62 @@ impl Db {
                 item.video_container,
                 item.embed_metadata,
                 item.embed_thumbnail,
+                item.expected_sha256,
             ],
         )
         .map_err(|error| format!("cannot add queue item: {error}"))?;
         Ok(conn.last_insert_rowid())
     }
 
-    pub fn list_queue(&self) -> Result<Vec<DownloadItem>, String> {
+    fn query_queue_items<P: rusqlite::Params>(
+        &self,
+        sql: &str,
+        params: P,
+    ) -> Result<Vec<DownloadItem>, String> {
         let conn = self.lock()?;
         let mut statement = conn
-            .prepare(
-                "SELECT id, url, title, extractor, video_id,
-                        CASE WHEN status IN ('queued', 'scheduled') AND not_before > ?1 THEN 'scheduled' ELSE status END,
-                        progress, speed,
-                        eta, fragment_index, fragment_count, file_path, error, preset,
-                        created_at, updated_at, retry_count, engine, thumbnail_url,
-                        total_bytes, downloaded_bytes, connections, speed_bps, category,
-                        allow_playlist, download_subtitles, subtitle_langs,
-                        video_format_id, audio_format_id,
-                        batch_id, group_id, playlist_title, archive_state, archive_path,
-                        not_before, mirrors
-                 FROM queue ORDER BY id DESC",
-            )
+            .prepare(sql)
             .map_err(|error| format!("cannot prepare queue query: {error}"))?;
         let rows = statement
-            .query_map(params![now_secs()], map_download_item)
+            .query_map(params, map_download_item)
             .map_err(|error| format!("cannot read queue: {error}"))?;
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|error| format!("cannot map queue: {error}"))
+    }
+
+    pub fn list_queue(&self) -> Result<Vec<DownloadItem>, String> {
+        self.query_queue_items(
+            "SELECT id, url, title, extractor, video_id,
+                    CASE WHEN status IN ('queued', 'scheduled') AND not_before > ?1 THEN 'scheduled' ELSE status END,
+                    progress, speed,
+                    eta, fragment_index, fragment_count, file_path, error, preset,
+                    created_at, updated_at, retry_count, engine, thumbnail_url,
+                    total_bytes, downloaded_bytes, connections, speed_bps, category,
+                    allow_playlist, download_subtitles, subtitle_langs,
+                    video_format_id, audio_format_id,
+                    batch_id, group_id, playlist_title, archive_state, archive_path,
+                    not_before, mirrors, verified_sha256
+             FROM queue ORDER BY id DESC",
+            params![now_secs()],
+        )
+    }
+
+    pub fn get_queue_item(&self, id: i64) -> Result<Option<DownloadItem>, String> {
+        let mut items = self.query_queue_items(
+            "SELECT id, url, title, extractor, video_id,
+                    CASE WHEN status IN ('queued', 'scheduled') AND not_before > ?1 THEN 'scheduled' ELSE status END,
+                    progress, speed,
+                    eta, fragment_index, fragment_count, file_path, error, preset,
+                    created_at, updated_at, retry_count, engine, thumbnail_url,
+                    total_bytes, downloaded_bytes, connections, speed_bps, category,
+                    allow_playlist, download_subtitles, subtitle_langs,
+                    video_format_id, audio_format_id,
+                    batch_id, group_id, playlist_title, archive_state, archive_path,
+                    not_before, mirrors, verified_sha256
+             FROM queue WHERE id = ?2",
+            params![now_secs(), id],
+        )?;
+        Ok(items.pop())
     }
 
     pub fn get_queue_row(&self, id: i64) -> Result<Option<QueueRow>, String> {
@@ -2193,6 +2232,7 @@ fn map_download_item(row: &Row<'_>) -> rusqlite::Result<DownloadItem> {
         scheduled: row.get::<_, String>(5)? == "scheduled",
         error_code,
         mirrors: serde_json::from_str(&row.get::<_, String>(35)?).unwrap_or_default(),
+        verified_checksum: row.get(36)?,
     })
 }
 
@@ -2345,6 +2385,7 @@ mod tests {
             video_container: "auto".to_string(),
             embed_metadata: false,
             embed_thumbnail: false,
+            expected_sha256: String::new(),
         }
     }
 
@@ -2495,7 +2536,7 @@ mod tests {
             .unwrap()
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 14);
+        assert_eq!(version, 15);
         let guard = db.conn.lock().unwrap();
         let index: i64 = guard
             .query_row(
@@ -2571,7 +2612,7 @@ mod tests {
             let version: i64 = guard
                 .pragma_query_value(None, "user_version", |row| row.get(0))
                 .unwrap();
-            assert_eq!(version, 14);
+            assert_eq!(version, 15);
         }
         let history = db.history_page("", None, 100).unwrap();
         assert_eq!(history.items.len(), 1);
@@ -2612,7 +2653,7 @@ mod tests {
             let version: i64 = guard
                 .pragma_query_value(None, "user_version", |row| row.get(0))
                 .unwrap();
-            assert_eq!(version, 14);
+            assert_eq!(version, 15);
         }
         let mut settings = db.get_settings().unwrap();
         assert_eq!(settings.download_dir, "/tmp/zylra-downloads");
@@ -2622,6 +2663,48 @@ mod tests {
         let loaded = db.get_settings().unwrap();
         assert_eq!(loaded.cookies_from_browser, "firefox");
         assert_eq!(loaded.download_dir, "/tmp/zylra-downloads");
+    }
+
+    #[test]
+    fn clipboard_watch_defaults_off_and_v15_resets_legacy_rows() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        assert!(!db.get_settings().unwrap().clipboard_watch);
+
+        {
+            let guard = db.conn.lock().unwrap();
+            // Legacy rows carried the unused v2 default of 1.
+            guard
+                .execute(
+                    "UPDATE settings SET clipboard_watch = 1, language = 'ar' WHERE id = 1",
+                    [],
+                )
+                .unwrap();
+            guard.pragma_update(None, "user_version", 14_i64).unwrap();
+        }
+        // Re-run the migration with the database pinned back to v14.
+        let conn = db.conn.lock().unwrap();
+        migrate(&conn).unwrap();
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 15);
+        let watch: bool = conn
+            .query_row(
+                "SELECT clipboard_watch FROM settings WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(!watch);
+        drop(conn);
+        let settings = db.get_settings().unwrap();
+        assert!(!settings.clipboard_watch);
+        assert_eq!(settings.language, "ar");
+        let mut enabled = settings;
+        enabled.clipboard_watch = true;
+        db.save_settings(&enabled).unwrap();
+        assert!(db.get_settings().unwrap().clipboard_watch);
     }
 
     #[test]
@@ -2669,7 +2752,7 @@ mod tests {
             let version: i64 = guard
                 .pragma_query_value(None, "user_version", |row| row.get(0))
                 .unwrap();
-            assert_eq!(version, 14);
+            assert_eq!(version, 15);
             guard
                 .execute("UPDATE settings SET theme = 'dark' WHERE id = 1", [])
                 .unwrap();

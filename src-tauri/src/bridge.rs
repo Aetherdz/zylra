@@ -36,20 +36,25 @@
 //!   unchanged.
 //! * **Limits**: the request head (request line + headers + `CRLFCRLF`) is
 //!   capped at 16 KiB while reading -> `431 Request Header Fields Too Large`.
-//!   Request bodies are capped at 64 KiB: a declared `Content-Length` over the
+//!   Request bodies are capped at 1 MiB: a declared `Content-Length` over the
 //!   cap gets `413 Payload Too Large` without reading the body, and an
 //!   oversized body read is also refused with `413`. Malformed or duplicate
-//!   `Content-Length` gets `400 Bad Request`. Every response uses
-//!   `Connection: close`.
+//!   `Content-Length` gets `400 Bad Request`. Authorized `POST /add` and
+//!   `POST /rpc` require `Content-Type: application/json` (parameters after
+//!   `;` are ignored and the media type is compared ASCII-case-insensitively);
+//!   a missing, duplicate or other `Content-Type` gets
+//!   `415 Unsupported Media Type` (`/rpc` uses the `{"ok":false,...}`
+//!   envelope). Every response uses `Connection: close`.
 
 use std::path::Path;
 use std::sync::Arc;
 
+use serde_json::{json, Value};
 use tauri::AppHandle;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-use crate::models::NewQueueItem;
+use crate::models::{DownloadOptions, NewQueueItem};
 use crate::router;
 use crate::validate;
 use crate::AppState;
@@ -58,8 +63,8 @@ pub const DEFAULT_PORT: u16 = 47654;
 
 /// Maximum size of the request line, headers and their terminating `CRLFCRLF`.
 const MAX_HEADER_BYTES: usize = 16 * 1024;
-/// Maximum request body accepted for `POST /add`.
-const MAX_BODY_BYTES: usize = 64 * 1024;
+/// Maximum request body accepted for `POST /add` and `POST /rpc`.
+const MAX_BODY_BYTES: usize = 1024 * 1024;
 
 const CORS_ALLOW_HEADERS: &str = "Authorization, Content-Type";
 const CORS_ALLOW_METHODS: &str = "GET, POST, OPTIONS";
@@ -110,6 +115,38 @@ fn write_token_private(path: &Path, token: &str) -> Result<(), String> {
 #[cfg(not(unix))]
 fn write_token_private(path: &Path, token: &str) -> Result<(), String> {
     std::fs::write(path, token).map_err(|error| format!("cannot write bridge token: {error}"))
+}
+
+/// Writes the bound loopback port as plain decimal digits (0600 on Unix),
+/// matching the `bridge_token` permissions. Returns `Err` without affecting
+/// the running bridge when the file cannot be written.
+pub fn write_bridge_port_file(app_data_dir: &Path, port: u16) -> Result<(), String> {
+    write_port_private(&app_data_dir.join("bridge_port"), port)
+}
+
+#[cfg(unix)]
+fn write_port_private(path: &Path, port: u16) -> Result<(), String> {
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(|error| format!("cannot create bridge port file: {error}"))?;
+    file.write_all(port.to_string().as_bytes())
+        .map_err(|error| format!("cannot write bridge port file: {error}"))?;
+    // An older file may already exist with wider permissions; tighten it.
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+        .map_err(|error| format!("cannot restrict bridge port file: {error}"))?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn write_port_private(path: &Path, port: u16) -> Result<(), String> {
+    std::fs::write(path, port.to_string())
+        .map_err(|error| format!("cannot write bridge port file: {error}"))
 }
 
 struct Request {
@@ -208,6 +245,24 @@ fn single_header<'a>(headers: &'a [(String, String)], name: &str) -> Result<Opti
         Err(())
     } else {
         Ok(first)
+    }
+}
+
+/// Returns whether a `Content-Type` value names `application/json`, ignoring
+/// parameters after `;` and ASCII case. The caller detects missing or
+/// duplicate headers through `single_header`.
+fn is_json_content_type(value: &str) -> bool {
+    let media_type = value
+        .split_once(';')
+        .map_or(value, |(media_type, _)| media_type)
+        .trim();
+    media_type.eq_ignore_ascii_case("application/json")
+}
+
+fn has_json_content_type(headers: &[(String, String)]) -> bool {
+    match single_header(headers, "content-type") {
+        Ok(Some(value)) => is_json_content_type(value),
+        Ok(None) | Err(()) => false,
     }
 }
 
@@ -521,7 +576,7 @@ async fn serve_connection(
             write_response(
                 &mut stream,
                 "400 Bad Request",
-                "{\"error\":\"invalid content-length\"}",
+                &bridge_error_body(&request.path, "invalid content-length"),
                 allowed_origin,
             )
             .await;
@@ -531,7 +586,7 @@ async fn serve_connection(
             write_response(
                 &mut stream,
                 "413 Payload Too Large",
-                "{\"error\":\"payload too large\"}",
+                &bridge_error_body(&request.path, "payload too large"),
                 allowed_origin,
             )
             .await;
@@ -558,13 +613,23 @@ async fn serve_connection(
         ("GET", "/health") => ("200 OK", "{\"ok\":true,\"app\":\"zylra\"}".to_string()),
         ("OPTIONS", _) => ("204 No Content", String::new()),
         ("POST", "/add") if authorized => {
+            if !has_json_content_type(&request.headers) {
+                write_response(
+                    &mut stream,
+                    "415 Unsupported Media Type",
+                    &bridge_error_body(&request.path, "unsupported content-type"),
+                    allowed_origin,
+                )
+                .await;
+                return;
+            }
             let body = match read_body(&mut stream, &mut raw, header_end, declared_body).await {
                 BodyRead::Complete(body) => body,
                 BodyRead::Incomplete => {
                     write_response(
                         &mut stream,
                         "400 Bad Request",
-                        "{\"error\":\"incomplete body\"}",
+                        &bridge_error_body(&request.path, "incomplete body"),
                         allowed_origin,
                     )
                     .await;
@@ -574,7 +639,7 @@ async fn serve_connection(
                     write_response(
                         &mut stream,
                         "413 Payload Too Large",
-                        "{\"error\":\"payload too large\"}",
+                        &bridge_error_body(&request.path, "payload too large"),
                         allowed_origin,
                     )
                     .await;
@@ -602,6 +667,53 @@ async fn serve_connection(
             "401 Unauthorized",
             "{\"error\":\"missing or invalid token\"}".to_string(),
         ),
+        ("POST", "/rpc") if authorized => {
+            if !has_json_content_type(&request.headers) {
+                write_response(
+                    &mut stream,
+                    "415 Unsupported Media Type",
+                    &bridge_error_body(&request.path, "unsupported content-type"),
+                    allowed_origin,
+                )
+                .await;
+                return;
+            }
+            let body = match read_body(&mut stream, &mut raw, header_end, declared_body).await {
+                BodyRead::Complete(body) => body,
+                BodyRead::Incomplete => {
+                    write_response(
+                        &mut stream,
+                        "400 Bad Request",
+                        &rpc_error_body("incomplete body"),
+                        allowed_origin,
+                    )
+                    .await;
+                    return;
+                }
+                BodyRead::TooLarge => {
+                    write_response(
+                        &mut stream,
+                        "413 Payload Too Large",
+                        &rpc_error_body("payload too large"),
+                        allowed_origin,
+                    )
+                    .await;
+                    return;
+                }
+            };
+            request.body = body;
+            let host = AppRpcHost {
+                app: &app,
+                state: &state,
+                version: app.package_info().version.to_string(),
+            };
+            let (code, body) = dispatch_rpc(&host, true, &request.body);
+            (rpc_status_line(code), body)
+        }
+        ("POST", "/rpc") => {
+            let (code, body) = rpc_unauthorized();
+            (rpc_status_line(code), body)
+        }
         _ => ("404 Not Found", "{\"error\":\"not found\"}".to_string()),
     };
     write_response(&mut stream, status, &body, allowed_origin).await;
@@ -627,6 +739,9 @@ pub fn start(app: AppHandle, state: AppState, token: Arc<String>) {
         state
             .bridge_port
             .store(bound_port, std::sync::atomic::Ordering::Relaxed);
+        if let Err(error) = write_bridge_port_file(&state.app_data_dir, bound_port) {
+            crate::logging::warn(&error);
+        }
         loop {
             let Ok((stream, _)) = listener.accept().await else {
                 continue;
@@ -722,6 +837,7 @@ fn insert_urls(state: &AppState, urls: &[String]) -> Vec<String> {
             video_container: settings.video_container.clone(),
             embed_metadata: settings.embed_metadata,
             embed_thumbnail: settings.embed_thumbnail,
+            expected_sha256: String::new(),
         };
         if state.db.insert_queue(&item).is_ok() {
             added.push(url);
@@ -730,9 +846,261 @@ fn insert_urls(state: &AppState, urls: &[String]) -> Vec<String> {
     added
 }
 
+fn rpc_status_line(status: u16) -> &'static str {
+    match status {
+        200 => "200 OK",
+        400 => "400 Bad Request",
+        401 => "401 Unauthorized",
+        _ => "500 Internal Server Error",
+    }
+}
+
+fn rpc_ok_body(result: Value) -> String {
+    json!({ "ok": true, "result": result }).to_string()
+}
+
+fn rpc_error_body(error: &str) -> String {
+    json!({ "ok": false, "error": error }).to_string()
+}
+
+/// Error body for bridge-level failures: `/rpc` uses the RPC envelope while
+/// other endpoints keep the plain `{"error":"..."}` shape.
+fn bridge_error_body(path: &str, error: &str) -> String {
+    if path == "/rpc" {
+        rpc_error_body(error)
+    } else {
+        json!({ "error": error }).to_string()
+    }
+}
+
+fn rpc_unauthorized() -> (u16, String) {
+    (401, rpc_error_body("missing or invalid token"))
+}
+
+/// Operations the JSON RPC dispatcher needs. Implemented by the real app
+/// handle/state pair and by a recording fake in unit tests.
+trait RpcHost {
+    fn version(&self) -> &str;
+    fn base_options(&self) -> Result<DownloadOptions, String>;
+    fn add(&self, urls: Vec<String>, options: DownloadOptions) -> Result<Value, String>;
+    fn list(&self) -> Result<Value, String>;
+    fn status(&self, id: i64) -> Result<Value, String>;
+    fn pause(&self, id: i64) -> Result<(), String>;
+    fn resume(&self, id: i64) -> Result<(), String>;
+    fn retry(&self, id: i64) -> Result<(), String>;
+    fn remove(&self, id: i64) -> Result<(), String>;
+}
+
+struct AppRpcHost<'a> {
+    app: &'a AppHandle,
+    state: &'a AppState,
+    version: String,
+}
+
+impl RpcHost for AppRpcHost<'_> {
+    fn version(&self) -> &str {
+        &self.version
+    }
+
+    fn base_options(&self) -> Result<DownloadOptions, String> {
+        let settings = self.state.db.get_settings()?;
+        Ok(crate::commands::download_options_from_settings(&settings))
+    }
+
+    fn add(&self, urls: Vec<String>, options: DownloadOptions) -> Result<Value, String> {
+        let summary = crate::commands::add_urls(self.app, self.state, urls, options)?;
+        serde_json::to_value(summary)
+            .map_err(|error| format!("cannot serialize add result: {error}"))
+    }
+
+    fn list(&self) -> Result<Value, String> {
+        let items = self.state.db.list_queue()?;
+        Ok(json!({ "items": items }))
+    }
+
+    fn status(&self, id: i64) -> Result<Value, String> {
+        let item = self.state.db.get_queue_item(id)?;
+        Ok(json!({ "item": item }))
+    }
+
+    fn pause(&self, id: i64) -> Result<(), String> {
+        crate::commands::pause_download_internal(self.app, self.state, id)
+    }
+
+    fn resume(&self, id: i64) -> Result<(), String> {
+        crate::commands::resume_download_internal(self.app, self.state, id)
+    }
+
+    fn retry(&self, id: i64) -> Result<(), String> {
+        crate::commands::retry_download_internal(self.app, self.state, id)
+    }
+
+    fn remove(&self, id: i64) -> Result<(), String> {
+        crate::commands::remove_download_internal(self.app, self.state, id)
+    }
+}
+
+/// Overlay for the documented `POST /rpc` `add` options keys. Missing keys
+/// keep the app's current settings defaults.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RpcAddOptions {
+    #[serde(default)]
+    download_dir: Option<String>,
+    #[serde(default)]
+    rate_limit: Option<String>,
+    #[serde(default)]
+    expected_checksum: Option<String>,
+    #[serde(default)]
+    checksum_algorithm: Option<String>,
+    #[serde(default)]
+    engine: Option<String>,
+}
+
+fn merge_add_options(
+    mut base: DownloadOptions,
+    options: Option<&Value>,
+) -> Result<DownloadOptions, String> {
+    let overlay = match options {
+        None | Some(Value::Null) => RpcAddOptions::default(),
+        Some(value) => serde_json::from_value::<RpcAddOptions>(value.clone())
+            .map_err(|_| "invalid options".to_string())?,
+    };
+    if let Some(download_dir) = overlay.download_dir {
+        base.download_dir = download_dir;
+    }
+    if let Some(rate_limit) = overlay.rate_limit {
+        base.rate_limit = rate_limit;
+    }
+    if let Some(expected_checksum) = overlay.expected_checksum {
+        base.expected_checksum = expected_checksum;
+    }
+    if let Some(checksum_algorithm) = overlay.checksum_algorithm {
+        base.checksum_algorithm = checksum_algorithm;
+    }
+    if let Some(engine) = overlay.engine {
+        base.engine = engine;
+    }
+    Ok(base)
+}
+
+fn rpc_urls(params: Option<&serde_json::Map<String, Value>>) -> Result<Vec<String>, String> {
+    let array = params
+        .and_then(|map| map.get("urls"))
+        .and_then(Value::as_array)
+        .ok_or_else(|| "urls must be an array of strings".to_string())?;
+    if array.is_empty() {
+        return Err("urls must not be empty".to_string());
+    }
+    let mut urls = Vec::with_capacity(array.len());
+    for item in array {
+        let Some(text) = item.as_str() else {
+            return Err("urls must be an array of strings".to_string());
+        };
+        urls.push(text.to_string());
+    }
+    Ok(urls)
+}
+
+fn rpc_id(params: Option<&serde_json::Map<String, Value>>) -> Result<i64, String> {
+    let value = params
+        .and_then(|map| map.get("id"))
+        .ok_or_else(|| "id must be a positive integer".to_string())?;
+    match value.as_i64() {
+        Some(id) if id > 0 => Ok(id),
+        _ => Err("id must be a positive integer".to_string()),
+    }
+}
+
+fn rpc_result(result: Result<Value, String>) -> (u16, String) {
+    match result {
+        Ok(value) => (200, rpc_ok_body(value)),
+        Err(error) => (400, rpc_error_body(&error)),
+    }
+}
+
+fn rpc_mutation<F>(params: Option<&serde_json::Map<String, Value>>, call: F) -> (u16, String)
+where
+    F: FnOnce(i64) -> Result<(), String>,
+{
+    let id = match rpc_id(params) {
+        Ok(id) => id,
+        Err(error) => return (400, rpc_error_body(&error)),
+    };
+    match call(id) {
+        Ok(()) => (200, rpc_ok_body(json!({}))),
+        Err(error) => (400, rpc_error_body(&error)),
+    }
+}
+
+fn rpc_add<H: RpcHost>(host: &H, params: Option<&serde_json::Map<String, Value>>) -> (u16, String) {
+    let urls = match rpc_urls(params) {
+        Ok(urls) => urls,
+        Err(error) => return (400, rpc_error_body(&error)),
+    };
+    let base = match host.base_options() {
+        Ok(base) => base,
+        Err(error) => return (400, rpc_error_body(&error)),
+    };
+    let options = match merge_add_options(base, params.and_then(|map| map.get("options"))) {
+        Ok(options) => options,
+        Err(error) => return (400, rpc_error_body(&error)),
+    };
+    match host.add(urls, options) {
+        Ok(result) => (200, rpc_ok_body(result)),
+        Err(error) => (400, rpc_error_body(&error)),
+    }
+}
+
+/// Handles one `POST /rpc` JSON request and returns the HTTP status code and
+/// response body. Pure apart from the host callbacks so every branch is unit
+/// testable without a network listener or Tauri runtime.
+fn dispatch_rpc<H: RpcHost>(host: &H, authorized: bool, body: &str) -> (u16, String) {
+    if !authorized {
+        return rpc_unauthorized();
+    }
+    let parsed: Value = match serde_json::from_str(body) {
+        Ok(value) => value,
+        Err(_) => return (400, rpc_error_body("invalid JSON body")),
+    };
+    let Some(object) = parsed.as_object() else {
+        return (400, rpc_error_body("request must be a JSON object"));
+    };
+    let Some(method) = object.get("method").and_then(Value::as_str) else {
+        return (400, rpc_error_body("missing method"));
+    };
+    let params = match object.get("params") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(map)) => Some(map),
+        Some(_) => return (400, rpc_error_body("params must be an object")),
+    };
+    match method {
+        "health" => (
+            200,
+            rpc_ok_body(json!({ "version": host.version(), "status": "ok" })),
+        ),
+        "version" => (200, rpc_ok_body(json!({ "version": host.version() }))),
+        "add" => rpc_add(host, params),
+        "list" => rpc_result(host.list()),
+        "status" => {
+            let id = match rpc_id(params) {
+                Ok(id) => id,
+                Err(error) => return (400, rpc_error_body(&error)),
+            };
+            rpc_result(host.status(id))
+        }
+        "pause" => rpc_mutation(params, |id| host.pause(id)),
+        "resume" => rpc_mutation(params, |id| host.resume(id)),
+        "retry" => rpc_mutation(params, |id| host.retry(id)),
+        "remove" => rpc_mutation(params, |id| host.remove(id)),
+        other => (400, rpc_error_body(&format!("unknown method: {other}"))),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
 
     fn chrome_origin() -> String {
         format!(
@@ -916,6 +1284,84 @@ mod tests {
     }
 
     #[test]
+    fn body_cap_is_one_mebibyte_at_the_boundary() {
+        assert_eq!(MAX_BODY_BYTES, 1024 * 1024);
+        assert_eq!(
+            parse_content_length("1048576"),
+            ContentLengthVerdict::Length(MAX_BODY_BYTES)
+        );
+        assert_eq!(
+            parse_content_length("1048577"),
+            ContentLengthVerdict::TooLarge
+        );
+    }
+
+    #[test]
+    fn json_content_type_matches_media_type_ignoring_case_and_parameters() {
+        for valid in [
+            "application/json",
+            "Application/JSON",
+            "APPLICATION/JSON; charset=utf-8",
+            "application/json;charset=utf-8",
+            " application/json ; charset=utf-8 ",
+        ] {
+            assert!(is_json_content_type(valid), "{valid:?}");
+        }
+        for invalid in [
+            "",
+            "   ",
+            "application/jsonp",
+            "text/json",
+            "application/x-www-form-urlencoded",
+            "application/",
+            "/json",
+            "json",
+            "application/json/extra",
+            "application/json, text/plain",
+        ] {
+            assert!(!is_json_content_type(invalid), "{invalid:?}");
+        }
+    }
+
+    #[test]
+    fn json_content_type_header_requires_exactly_one_json_value() {
+        let headers = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+            pairs
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.to_string()))
+                .collect()
+        };
+        assert!(has_json_content_type(&headers(&[(
+            "content-type",
+            "application/json; charset=utf-8"
+        )])));
+        assert!(!has_json_content_type(&headers(&[])));
+        assert!(!has_json_content_type(&headers(&[(
+            "content-type",
+            "text/plain"
+        )])));
+        assert!(!has_json_content_type(&headers(&[
+            ("content-type", "application/json"),
+            ("content-type", "application/json"),
+        ])));
+    }
+
+    #[test]
+    fn bridge_error_body_uses_rpc_envelope_only_for_rpc_path() {
+        let rpc_body = bridge_error_body("/rpc", "payload too large");
+        assert_eq!(
+            serde_json::from_str::<Value>(&rpc_body).unwrap(),
+            json!({ "ok": false, "error": "payload too large" })
+        );
+        for path in ["/add", "/health", "/", "/rpc/"] {
+            let body = bridge_error_body(path, "payload too large");
+            let value: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(value, json!({ "error": "payload too large" }), "{path}");
+            assert!(value.get("ok").is_none(), "{path}");
+        }
+    }
+
+    #[test]
     fn header_scan_enforces_the_header_cap_while_reading() {
         let small = b"GET /health HTTP/1.1\r\nHost: 127.0.0.1:47654\r\n\r\n";
         assert_eq!(scan_headers(small), HeaderScan::Complete(small.len()));
@@ -1015,5 +1461,357 @@ mod tests {
         assert!(!without_origin.contains("Access-Control-"));
         assert!(!without_origin.contains("Content-Length"));
         assert!(without_origin.ends_with("\r\n\r\n"));
+    }
+
+    struct FakeHost {
+        version: String,
+        base: DownloadOptions,
+        add_calls: RefCell<Vec<(Vec<String>, DownloadOptions)>>,
+        method_calls: RefCell<Vec<(&'static str, i64)>>,
+        add_result: RefCell<Result<Value, String>>,
+        list_result: RefCell<Result<Value, String>>,
+        status_result: RefCell<Result<Value, String>>,
+        mutation_result: RefCell<Result<(), String>>,
+    }
+
+    impl FakeHost {
+        fn new() -> Self {
+            let settings = crate::models::Settings::defaults("/tmp/zylra-rpc-test".to_string());
+            Self {
+                version: "9.8.7".to_string(),
+                base: crate::commands::download_options_from_settings(&settings),
+                add_calls: RefCell::new(Vec::new()),
+                method_calls: RefCell::new(Vec::new()),
+                add_result: RefCell::new(Ok(json!({
+                    "added": 1,
+                    "duplicates": 0,
+                    "invalid": 0,
+                    "results": []
+                }))),
+                list_result: RefCell::new(Ok(json!({ "items": [] }))),
+                status_result: RefCell::new(Ok(json!({ "item": null }))),
+                mutation_result: RefCell::new(Ok(())),
+            }
+        }
+    }
+
+    impl RpcHost for FakeHost {
+        fn version(&self) -> &str {
+            &self.version
+        }
+
+        fn base_options(&self) -> Result<DownloadOptions, String> {
+            Ok(self.base.clone())
+        }
+
+        fn add(&self, urls: Vec<String>, options: DownloadOptions) -> Result<Value, String> {
+            self.add_calls.borrow_mut().push((urls, options));
+            self.add_result.borrow().clone()
+        }
+
+        fn list(&self) -> Result<Value, String> {
+            self.list_result.borrow().clone()
+        }
+
+        fn status(&self, id: i64) -> Result<Value, String> {
+            self.method_calls.borrow_mut().push(("status", id));
+            self.status_result.borrow().clone()
+        }
+
+        fn pause(&self, id: i64) -> Result<(), String> {
+            self.method_calls.borrow_mut().push(("pause", id));
+            self.mutation_result.borrow().clone()
+        }
+
+        fn resume(&self, id: i64) -> Result<(), String> {
+            self.method_calls.borrow_mut().push(("resume", id));
+            self.mutation_result.borrow().clone()
+        }
+
+        fn retry(&self, id: i64) -> Result<(), String> {
+            self.method_calls.borrow_mut().push(("retry", id));
+            self.mutation_result.borrow().clone()
+        }
+
+        fn remove(&self, id: i64) -> Result<(), String> {
+            self.method_calls.borrow_mut().push(("remove", id));
+            self.mutation_result.borrow().clone()
+        }
+    }
+
+    #[test]
+    fn rpc_requires_authorization_before_parsing() {
+        let host = FakeHost::new();
+        let (status, body) = dispatch_rpc(&host, false, "not-json");
+        assert_eq!(status, 401);
+        let value: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(value["ok"], json!(false));
+        assert!(value["error"].as_str().unwrap().contains("token"));
+        assert!(host.add_calls.borrow().is_empty());
+        assert!(host.method_calls.borrow().is_empty());
+    }
+
+    #[test]
+    fn rpc_health_and_version_report_app_version() {
+        let host = FakeHost::new();
+        for (method, expected) in [
+            (
+                "health",
+                json!({ "ok": true, "result": { "version": "9.8.7", "status": "ok" } }),
+            ),
+            (
+                "version",
+                json!({ "ok": true, "result": { "version": "9.8.7" } }),
+            ),
+        ] {
+            let request = json!({ "method": method, "params": {} }).to_string();
+            let (status, body) = dispatch_rpc(&host, true, &request);
+            assert_eq!(status, 200);
+            assert_eq!(serde_json::from_str::<Value>(&body).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn rpc_rejects_bad_requests_and_unknown_methods() {
+        let host = FakeHost::new();
+        for (input, needle) in [
+            ("not json", "JSON"),
+            ("[]", "object"),
+            (r#"{"params":{}}"#, "method"),
+            (r#"{"method":"nope","params":{}}"#, "unknown method"),
+            (r#"{"method":"list","params":[]}"#, "params"),
+        ] {
+            let (status, body) = dispatch_rpc(&host, true, input);
+            assert_eq!(status, 400, "{input}");
+            let value: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(value["ok"], json!(false), "{input}");
+            let error = value["error"].as_str().unwrap();
+            assert!(error.contains(needle), "{input}: {error}");
+        }
+        assert!(host.add_calls.borrow().is_empty());
+    }
+
+    #[test]
+    fn rpc_add_forwards_urls_and_overrides_only_given_options() {
+        let host = FakeHost::new();
+        let base = host.base.clone();
+        let request = json!({
+            "method": "add",
+            "params": {
+                "urls": ["https://example.com/a.bin", "https://example.com/b[1-2].bin"],
+                "options": {
+                    "downloadDir": "/tmp/override",
+                    "rateLimit": "2M",
+                    "expectedChecksum": "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+                    "checksumAlgorithm": "sha1",
+                    "engine": "idm"
+                }
+            }
+        })
+        .to_string();
+        let (status, body) = dispatch_rpc(&host, true, &request);
+        assert_eq!(status, 200);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap()["ok"],
+            json!(true)
+        );
+        let calls = host.add_calls.borrow();
+        assert_eq!(calls.len(), 1);
+        let (urls, options) = &calls[0];
+        assert_eq!(
+            urls,
+            &vec![
+                "https://example.com/a.bin".to_string(),
+                "https://example.com/b[1-2].bin".to_string()
+            ]
+        );
+        assert_eq!(options.download_dir, "/tmp/override");
+        assert_eq!(options.rate_limit, "2M");
+        assert_eq!(
+            options.expected_checksum,
+            "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+        );
+        assert_eq!(options.checksum_algorithm, "sha1");
+        assert_eq!(options.engine, "idm");
+        assert_eq!(options.preset, base.preset);
+        assert_eq!(options.connections, base.connections);
+        drop(calls);
+
+        let minimal = json!({
+            "method": "add",
+            "params": { "urls": ["https://example.com/c.bin"] }
+        })
+        .to_string();
+        let (status, _) = dispatch_rpc(&host, true, &minimal);
+        assert_eq!(status, 200);
+        let calls = host.add_calls.borrow();
+        let (_, options) = &calls[1];
+        assert_eq!(options.download_dir, base.download_dir);
+        assert_eq!(options.rate_limit, base.rate_limit);
+        assert_eq!(options.expected_checksum, "");
+        assert_eq!(options.checksum_algorithm, "auto");
+        assert_eq!(options.engine, "auto");
+        drop(calls);
+
+        for bad in [
+            json!({ "method": "add", "params": {} }),
+            json!({ "method": "add", "params": { "urls": "https://example.com" } }),
+            json!({ "method": "add", "params": { "urls": ["https://example.com", 5] } }),
+            json!({ "method": "add", "params": { "urls": [] } }),
+            json!({
+                "method": "add",
+                "params": { "urls": ["https://example.com"], "options": "nope" }
+            }),
+            json!({
+                "method": "add",
+                "params": {
+                    "urls": ["https://example.com"],
+                    "options": { "downloadDir": 5 }
+                }
+            }),
+        ] {
+            let (status, body) = dispatch_rpc(&host, true, &bad.to_string());
+            assert_eq!(status, 400, "{bad}");
+            let value: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(value["ok"], json!(false), "{bad}");
+        }
+        assert_eq!(host.add_calls.borrow().len(), 2);
+    }
+
+    #[test]
+    fn rpc_add_passes_command_errors_through() {
+        let host = FakeHost::new();
+        *host.add_result.borrow_mut() = Err("checksum.invalid: bad digest".to_string());
+        let request = json!({
+            "method": "add",
+            "params": { "urls": ["https://example.com/a.bin"] }
+        })
+        .to_string();
+        let (status, body) = dispatch_rpc(&host, true, &request);
+        assert_eq!(status, 400);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap(),
+            json!({ "ok": false, "error": "checksum.invalid: bad digest" })
+        );
+    }
+
+    #[test]
+    fn rpc_list_and_status_return_queue_shapes() {
+        let host = FakeHost::new();
+        *host.list_result.borrow_mut() = Ok(json!({
+            "items": [{ "id": 7, "url": "https://example.com/a" }]
+        }));
+        let (status, body) = dispatch_rpc(&host, true, r#"{"method":"list","params":{}}"#);
+        assert_eq!(status, 200);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap(),
+            json!({
+                "ok": true,
+                "result": { "items": [{ "id": 7, "url": "https://example.com/a" }] }
+            })
+        );
+
+        *host.status_result.borrow_mut() = Ok(json!({ "item": { "id": 7 } }));
+        let (status, body) = dispatch_rpc(&host, true, r#"{"method":"status","params":{"id":7}}"#);
+        assert_eq!(status, 200);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap(),
+            json!({ "ok": true, "result": { "item": { "id": 7 } } })
+        );
+        assert_eq!(&host.method_calls.borrow()[..], &[("status", 7)]);
+
+        *host.status_result.borrow_mut() = Ok(json!({ "item": null }));
+        let (status, body) = dispatch_rpc(&host, true, r#"{"method":"status","params":{"id":8}}"#);
+        assert_eq!(status, 200);
+        let value: Value = serde_json::from_str(&body).unwrap();
+        assert!(value["result"]["item"].is_null());
+
+        for bad in [
+            json!({ "method": "status", "params": {} }),
+            json!({ "method": "status", "params": { "id": 0 } }),
+            json!({ "method": "status", "params": { "id": -2 } }),
+            json!({ "method": "status", "params": { "id": "7" } }),
+            json!({ "method": "status", "params": { "id": 7.5 } }),
+        ] {
+            let (status, body) = dispatch_rpc(&host, true, &bad.to_string());
+            assert_eq!(status, 400, "{bad}");
+            let value: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(value["ok"], json!(false), "{bad}");
+            assert!(value["error"].as_str().unwrap().contains("id"), "{bad}");
+        }
+        assert_eq!(host.method_calls.borrow().len(), 2);
+
+        *host.list_result.borrow_mut() = Err("db.failed: cannot read queue".to_string());
+        let (status, body) = dispatch_rpc(&host, true, r#"{"method":"list","params":{}}"#);
+        assert_eq!(status, 400);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap(),
+            json!({ "ok": false, "error": "db.failed: cannot read queue" })
+        );
+    }
+
+    #[test]
+    fn rpc_queue_mutations_call_host_and_pass_errors_through() {
+        let host = FakeHost::new();
+        for method in ["pause", "resume", "retry", "remove"] {
+            let request = json!({ "method": method, "params": { "id": 12 } }).to_string();
+            let (status, body) = dispatch_rpc(&host, true, &request);
+            assert_eq!(status, 200, "{method}");
+            assert_eq!(
+                serde_json::from_str::<Value>(&body).unwrap(),
+                json!({ "ok": true, "result": {} })
+            );
+            let calls = host.method_calls.borrow();
+            let expected_name: &'static str = match method {
+                "pause" => "pause",
+                "resume" => "resume",
+                "retry" => "retry",
+                _ => "remove",
+            };
+            assert_eq!(calls.last().unwrap(), &(expected_name, 12));
+        }
+
+        *host.mutation_result.borrow_mut() = Err("queue.not_found: download 99".to_string());
+        let (status, body) = dispatch_rpc(&host, true, r#"{"method":"pause","params":{"id":99}}"#);
+        assert_eq!(status, 400);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap(),
+            json!({ "ok": false, "error": "queue.not_found: download 99" })
+        );
+    }
+
+    #[test]
+    fn bridge_port_file_is_plain_decimal_and_private() {
+        let dir = std::env::temp_dir().join(format!(
+            "zylra-bridge-port-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("bridge_port");
+        write_bridge_port_file(&dir, 47654).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text, "47654");
+        assert_eq!(text.trim().parse::<u16>().unwrap(), 47654);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        write_bridge_port_file(&dir, 51234).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "51234");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

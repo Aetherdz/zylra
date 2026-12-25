@@ -4,6 +4,7 @@ version = "0.6.3"
 description = "A hybrid high-speed download studio built with Tauri 2 and React 19"
 authors = ["Zylra contributors"]
 edition = "2021"
+default-run = "zylra"
 license = "MIT"
 rust-version = "1.77"
 
@@ -22,6 +23,7 @@ base64 = "0.22"
 rusqlite = { version = "0.32", features = ["bundled"] }
 reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls", "json", "socks"] }
 sha2 = "0.10"
+sha1 = "0.10"
 getrandom = "0.2"
 url = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "net"] }

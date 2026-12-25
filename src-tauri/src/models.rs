@@ -63,6 +63,9 @@ pub struct Settings {
     /// Browser to pull cookies from for manually pasted yt-dlp links (`--cookies-from-browser`).
     #[serde(default)]
     pub cookies_from_browser: String,
+    /// Opt-in clipboard polling for copied links; never starts downloads silently.
+    #[serde(default)]
+    pub clipboard_watch: bool,
 }
 
 fn default_video_option() -> String {
@@ -216,6 +219,7 @@ impl Settings {
             embed_thumbnail: false,
             paste_starts_download: false,
             cookies_from_browser: String::new(),
+            clipboard_watch: false,
         }
     }
 }
@@ -274,6 +278,17 @@ pub struct DownloadOptions {
     pub embed_metadata: bool,
     #[serde(default)]
     pub embed_thumbnail: bool,
+    /// Expected file digest for verification after download (hex).
+    #[serde(default)]
+    pub expected_checksum: String,
+    /// `auto` infers the algorithm from the digest length; `sha256`, `sha1`
+    /// and `md5` require a matching digest.
+    #[serde(default = "default_checksum_algorithm")]
+    pub checksum_algorithm: String,
+}
+
+fn default_checksum_algorithm() -> String {
+    "auto".to_string()
 }
 
 fn default_engine() -> String {
@@ -307,6 +322,7 @@ pub struct NormalizedOptions {
     pub video_container: String,
     pub embed_metadata: bool,
     pub embed_thumbnail: bool,
+    pub expected_checksum: Option<crate::checksum::ExpectedChecksum>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -353,6 +369,9 @@ pub struct DownloadItem {
     pub error_code: String,
     #[serde(default)]
     pub mirrors: Vec<String>,
+    /// Lowercase hex digest recorded after checksum verification succeeded.
+    #[serde(default)]
+    pub verified_checksum: String,
 }
 
 #[derive(Debug, Clone)]
@@ -453,6 +472,7 @@ pub struct NewQueueItem {
     pub video_container: String,
     pub embed_metadata: bool,
     pub embed_thumbnail: bool,
+    pub expected_sha256: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
