@@ -1,8 +1,8 @@
 import { useId } from "react";
 
 /**
- * Monochrome Zylra mark: two white ribbons fold into a Z, the lower ribbon
- * opens into a download arrow on an ink tile. Gradient ids are scoped with
+ * Zylra mark: two white ribbons fold into a Z, the lower ribbon opens into a
+ * download arrow on a warm ink tile with an amber rim light. Gradient ids are scoped with
  * useId so header and footer can render the mark side by side without id
  * collisions.
  */
@@ -36,13 +36,13 @@ export function BrandMark({
     >
       <defs>
         <linearGradient id={tile} x1="60" y1="24" x2="452" y2="496" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#1a1a1a" />
-          <stop offset="0.55" stopColor="#0a0a0a" />
-          <stop offset="1" stopColor="#000000" />
+          <stop offset="0" stopColor="#241d14" />
+          <stop offset="0.55" stopColor="#16130e" />
+          <stop offset="1" stopColor="#0d0b08" />
         </linearGradient>
         <radialGradient id={glow} cx="0.78" cy="0.08" r="0.82">
-          <stop offset="0" stopColor="#ffffff" stopOpacity="0.12" />
-          <stop offset="0.55" stopColor="#ffffff" stopOpacity="0.03" />
+          <stop offset="0" stopColor="#ffa63d" stopOpacity="0.18" />
+          <stop offset="0.55" stopColor="#ffa63d" stopOpacity="0.04" />
           <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
         </radialGradient>
         <linearGradient id={edge} x1="256" y1="16" x2="256" y2="496" gradientUnits="userSpaceOnUse">

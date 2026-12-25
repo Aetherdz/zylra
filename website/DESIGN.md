@@ -1,107 +1,131 @@
-# Zylra site — design direction "Monochrome terminal"
+# Zylra site — design direction "Paper, ink and amber"
 
-The site is a black-and-white product page in the spirit of opencode.ai: pure
-white in light, pure black in dark, hairline rules, sharp 2–4px corners, no
-shadows, gradients, blobs or decorative colour. The only colour on the page is
-a single blue signal badge in the hero, the screenshots of the product itself,
-and the focus ring. Everything else is ink on ground. JetBrains Mono carries
-headlines, navigation, labels and data; Instrument Sans carries body copy;
-Alexandria carries Arabic.
+Zylra is a desktop download manager, and the site is built around that
+instrument: a warm paper ground, dark ink type, one amber current for motion
+and progress, and a deep teal echo of the mark as the quiet second accent. The
+recurring device is the **sixteen-cell transfer bar** — one cell per connection
+— borrowed from the app's queue rows and repeated in the hero preview, the
+footer meter and the CLI plates. The page is editorial rather than templated:
+a magazine masthead across the top, a split hero, and ruled sections that flow
+like a well-set manual.
+
+Deliberately absent: fixed sidebars, numbered `[1]`–`[5]` navigation, "01 ·"
+folio prefixes, marquees, giant clipped footer wordmarks, monochrome-only
+palettes. This is Zylra's own identity, not a reskin of another product's site.
 
 ## Tokens
 
-Semantic tokens only; legacy accent names remain as aliases to ink so shared
-components keep working without colour.
+Semantic tokens in `src/styles.css`; every text/background pair is verified by
+`npm run test:contrast` in both themes.
 
 | Token | Light | Dark |
 | --- | --- | --- |
-| `--bg` | `#ffffff` | `#000000` |
-| `--bg-soft` | `#f6f6f6` | `#0d0d0d` |
-| `--surface` | `#ffffff` | `#0a0a0a` |
-| `--surface-2` | `#fafafa` | `#111111` |
-| `--ink` / `--ink-2` / `--ink-3` | `#111111` / `#525252` / `#6b6b6b` | `#fafafa` / `#b8b8b8` / `#8a8a8a` |
-| `--line` / `--line-strong` | `#e5e5e5` / `#c9c9c9` | `#242424` / `#3d3d3d` |
-| `--accent` / `--accent-bright` / `--accent-2` / `--accent-3` | `var(--ink)` | `var(--ink)` |
-| `--accent-hover` / `--accent-ink` / `--accent-soft` | `#000` / `#fff` / `var(--bg-soft)` | `#fff` / `#000` / `#1a1a1a` |
-| `--signal` / `--signal-ink` | `#1d4ed8` / `#ffffff` | `#8ab4ff` / `#000000` |
-| `--dark` / `--dark-2` | `#0a0a0a` / `#151515` | `#0d0d0d` / `#171717` |
-| `--dark-ink` / `--dark-ink-2` / `--dark-ink-3` | `#fafafa` / `70%` / `50%` white | same |
+| `--bg` | `#f5f1e8` | `#100e0b` |
+| `--bg-soft` | `#ece6d9` | `#17140f` |
+| `--surface` | `#fbf8f1` | `#1a1712` |
+| `--surface-2` | `#f3eee4` | `#211c16` |
+| `--ink` / `--ink-2` / `--ink-3` | `#16130e` / `#4b4539` / `#6d6555` | `#f5f0e4` / `#c9c0ae` / `#a19885` |
+| `--line` / `--line-strong` | `#d9d1c1` / `#b9ae99` | `#2e2820` / `#453d31` |
+| `--accent` / `--accent-hover` / `--accent-ink` | `#a84a05` / `#8a3c03` / `#fffaf0` | `#ffa63d` / `#ffb85c` / `#1c0d02` |
+| `--accent-soft` / `--accent-bright` / `--accent-3` | `#f3e3cd` / `#b45309` / `#a84a05` | `#2a2013` / `#ffc16b` / `#ffa63d` |
+| `--accent-2` (teal echo) | `#1f5d57` | `#7fd4c8` |
+| `--signal` / `--signal-ink` | `#8a3c03` / `#fffaf0` | `#ffa63d` / `#1c0d02` |
+| `--dark` / `--dark-2` | `#14120e` / `#1c1813` | `#14120e` / `#1b1712` |
+| `--dark-ink` / `--dark-ink-2` / `--dark-ink-3` | `#f7f3e9` / `#bfb7a5` / `#948b79` | same |
 
-- Radii are `2 / 3 / 4 / 6px`; shadow tokens are `none` except the language and
-  mobile menu popover (`--shadow-3`).
-- `npm run test:contrast` checks both themes against the monochrome tokens,
-  including the signal badge pair.
+- Dark plates (`.plate`, `.command`, `.dark-band`) stay dark in both themes and
+  locally override the accent to `#ffa63d` on `#1c0d02` so amber reads on ink.
+- Radii: `6 / 8 / 12 / 18 / 22px`; soft warm shadows for lifted paper cards.
+- Type stacks: Instrument Sans (display + body), JetBrains Mono (labels,
+  commands, data, kickers), Alexandria (Arabic), Noto Sans (Cyrillic, SC,
+  Devanagari), all self-hosted in `src/fonts/`.
 
 ## Type
 
-- Display, nav, labels, pills, buttons, table heads, footer titles and the
-  wordmark: **JetBrains Mono** 400–700, tight tracking (`-0.02em` to `-0.07em`).
-- Body: **Instrument Sans** 400–600. `--font-sans` and `--font-display` share
-  the same stacks with Alexandria, Noto Sans SC / Devanagari fallbacks.
-- Arabic: Alexandria for every Arabic glyph; RTL gets `letter-spacing: 0`,
-  looser line-height (1.78 body, 1.4 hero, 1.35 headings) and bolder hero
-  weight. Commands, paths, screenshots and the wordmark keep `dir="ltr"`.
+- Display and headlines: **Instrument Sans** 600–700, tight tracking
+  (`-0.02em` to `-0.035em`), line-height 0.99–1.25. Hero h1 is two lines, the
+  second line in amber (`.hero-accent-line`).
+- Body: Instrument Sans 400–550 at 14–18.5px with 1.6–1.7 line-height.
+- Data, kickers, labels, commands, versions: **JetBrains Mono** 400, uppercase
+  10–12px with `0.08em–0.12em` tracking.
+- Arabic: Alexandria everywhere; RTL drops tracking, loosens line-height and
+  switches mono labels to the sans stack (`[dir="rtl"] .kicker`, etc.).
+  Filenames, paths, commands and screenshots stay `dir="ltr"`.
 
 ## Layout
 
-- Desktop (≥1025px): fixed 244px left sidebar (`position: fixed`, full height,
-  hairline on the inline-end side). Brand at the top with the GitHub icon
-  button, numbered vertical nav `[1]`–`[5]` (How it works, The app, Extension,
-  CLI, Questions) with active ink, and bottom controls: theme button, language
-  picker and full-width Download button. `main` and footer offset by `--side`.
-- Mobile (≤1024px): sticky 60px top bar with brand, GitHub, theme, language,
-  download icon button and hamburger. The hamburger opens `#mobile-nav`: full
-  width panel on `var(--bg)` with numbered nav rows, arrows, download CTA,
-  Escape/outside-click/resize close, focus return and reduced-motion support.
-- Wrap: `min(1220px, 100% - 2 * clamp(20px, 4vw, 56px))`.
-- Reading progress: 2px fixed rail at the top of the viewport starting after
-  the sidebar, ink fill, mirrored origin in RTL.
-- Hero: single column. Signal badge (`Free`, uppercase mono) + eyebrow link →
-  huge mono headline (`clamp(38px, 5.4vw, 74px)`, two lines, no colour) → lead
-  → three product cards in a row (Desktop app screenshot, Browser extension
-  popup screenshot, CLI terminal mock with the real install one-liner and JSON
-  output), each with title, one-paragraph body and one action → hairline trust
-  row (GitHub source + stars, MIT) → platform note → three hairline stat
-  columns. Screenshots always show the dark app theme and use `dir="ltr"`.
-- Ticker: hairline band, mono uppercase 10.5px terms, ink stars, pauses on
-  hover/focus, static under reduced motion.
-- Sections use hairline `border-top` separators instead of panels: spec grid
-  four columns ruled by hairlines; app rows alternate copy and a flat dark
-  preview frame; extension steps as a hairline list with 26px numbered squares,
-  wrapped path chips, hairline browser matrix and a soft-ground managed block
-  with the dark install command; download panel with ink heading accent and
-  full-width platform list (auto-fit); CLI two dark command plates; compare
-  table with soft-ground Zylra column and plain ink check marks; FAQ hairline
-  rows with square plus toggles; footer four columns plus a giant low-contrast
-  mono wordmark clipped at the bottom edge.
-- Help article (`/windows-extension-help/`) reuses the same grammar: hairline
-  cards, 26px numbered squares, soft-ground reason box, mono headings, dark
-  command plate, square badges.
-- Responsive: 1024px sidebar → top bar; 900px product cards become a
-  snap-scrolling horizontal shelf and app rows stack; 860px extension and CLI
-  stack; 680px single-column spec grid, stacked tables, tighter type; 420px
-  hides GitHub label/stars.
-- Motion: reveal-on-scroll (opacity/translate only), ticker scroll, terminal
-  caret blink, count-up stats; all disabled under `prefers-reduced-motion`.
-  No spotlight, tilt, canvas dot field, blobs or gradient sheens.
+- **Topline**: thin ink strip above the header (always dark) with a square
+  amber mark, "MIT · free to use" and "Free and open source".
+- **Masthead header** (`position: sticky`, blurred paper): brand mark + wordmark
+  left, centred nav links with an amber underline on the active section, right
+  controls — GitHub button with star count, theme toggle, language picker, and
+  the amber Download CTA. Below 980px the nav collapses to a hamburger that
+  opens a paper panel with arrows and the Download CTA.
+- **Reading progress**: 2px fixed amber rail at the very top, mirrored origin in
+  RTL.
+- **Hero**: split grid — copy (announce pill → two-line display headline →
+  lead → primary/outline actions → trust row → note) beside the dark **release
+  plate**: a mocked queue of three downloads with 16-cell meters, percentages,
+  speed, size and a live footer. Sixteen faint vertical lanes sit behind the
+  hero. Below, a three-column hairline stat row (`16×`, `0`, `1`).
+- **Facts band**: static ruled band (no marquee) listing the product facts with
+  small amber diamonds.
+- **Spec grid**: four columns divided by hairlines, each with an amber icon
+  chip, title and short paragraph.
+- **App band**: full-width dark section with a heading and three alternating
+  rows (copy + icon chip + title + paragraph, paired with real screenshots in
+  dark frames; `.is-reverse` swaps sides). Ends with an amber "See the
+  interactive tour" button.
+- **Extension**: two columns — four numbered steps with wrapped path chips
+  beside a browser matrix table (stacks into labelled cards under 760px),
+  followed by the "More than one machine" managed card with a dark install
+  command plate.
+- **Download**: lifted paper card with an amber top rule — copy, actions and
+  fine print on the left; hairline platform list (Windows / Linux / macOS) with
+  mono package names and arrows on the right.
+- **Command line**: soft band with two dark plates — the curl installer with
+  OS tabs, prompt, copy button and docs link, and a CLI examples plate with
+  amber prompts and muted hint captions.
+- **Compare**: ruled table with a softly amber-tinted Zylra column and amber
+  check marks; horizontally scrollable on small screens.
+- **FAQ**: sticky intro column beside hairline `details` rows with square plus
+  toggles that rotate amber when open.
+- **Footer**: soft ground, brand + source link and three link columns, a
+  16-cell transfer meter (decorative), and a bottom row. No giant wordmark.
+- **Help article** (`/windows-extension-help/`): breadcrumbs, kicker, display
+  title, lead and updated line; numbered paper cards with amber mono eyebrows,
+  reason blocks, steps, command plate; sticky aside with the real Windows
+  screenshot in a dark frame and an "after the update" result card.
+- Wrap: `max-width: 1180px` with fluid inline padding.
+- Responsive: 980px collapses nav and stacks hero/feature/columns; 760px stacks
+  stats, converts the matrix table to labelled blocks, tightens type; 600px
+  hides the header CTA and stacks actions; 420px single-column footer and full
+  width hero buttons. No horizontal overflow at 320px.
+
+## Motion
+
+- `data-reveal`: opacity + 14px translate on intersection, staggered by
+  `--d`; disabled under `prefers-reduced-motion` and with `scripting: none`.
+- Amber pulse on the plate's status dot; count-up on hero stats; smooth anchor
+  scroll. Nothing scrolls, ticks or loops across the page.
+- Arrows mirror in RTL (`scaleX(-1)`); reduced-motion also removes hover lifts.
 
 ## Rules
 
-- Colour is not decoration. No gradients, blurred washes, glow shadows, accent
-  ramps or palette picker. Only `--signal` (hero badge), real product captures
-  and the focus ring carry colour.
-- Corners stay sharp: 2–3px on controls, cards and frames; 4px on the language
-  menu and mark tiles.
-- Depth is impossible by design: surfaces are separated by 1px hairlines and
-  `--bg-soft` fills, not shadows. Dark plates stay dark in both themes.
-- Buttons: primary is solid ink on ground with mono label and download glyph,
-  hover dips opacity; outline and secondary are hairline-bordered transparent
-  buttons; text links are underlined mono with `text-underline-offset: 4px`.
-- Arrows mirror in RTL with `scaleX(-1)`; filenames, paths, versions, commands
-  and terminal content carry `dir="ltr"`.
-- Live previews are real app screenshots in `public/` with `alt`; decorative
-  glyphs are `aria-hidden`.
+- Amber is the single signal: actions, active nav, kickers, meters, check
+  marks, focus ring. Teal (`--accent-2`) appears only as a quiet echo (after-
+  update marker, status chips). No rainbow accents, no gradients on text.
+- Depth comes from paper elevation (surface + warm shadow) on light, and from
+  hairlines on dark bands. Dark plates never invert in light mode.
+- Sixteen cells per meter is a product truth (16 connections), not decoration:
+  keep `.parts-meter` at 16 children with `.is-on` states.
+- Buttons: solid amber primary with dark ink; outline secondary on paper;
+  amber `.btn-amber` only inside dark plates. All controls keep ≥36px hit
+  targets and visible focus.
+- Live previews are real app screenshots in `public/` with `alt`; screenshots
+  and code examples carry `dir="ltr"`; decorative glyphs are `aria-hidden`.
 - Theme persists in `localStorage` (`zylra-theme`) and is applied by an inline
-  pre-paint script (`?theme=` also supported); there is no palette state.
+  pre-paint script (`?theme=` also supported); `theme-color` and the manifest
+  follow the paper palette.
 - No invented claims: every number on the page comes from the app or the
   release (16 connections, 0 accounts, 1 database, MIT, version).

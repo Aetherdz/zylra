@@ -46,7 +46,7 @@ export const hi: Copy = {
   repoAria: "GitHub पर Zylra खोलें",
   repoStarsLabel: "GitHub स्टार्स",
 
-  folioHow: "01 · यह कैसे काम करता है",
+  folioHow: "यह कैसे काम करता है",
   benefitsTitle: "यह करता क्या है, बिना बड़े दावों के।",
   benefitsLead: "पहली बड़ी फ़ाइल में ही चार चीज़ें साफ़ दिख जाएँगी।",
   benefit1Title: "बड़ी फ़ाइलें अब धीमी नहीं चलतीं।",
@@ -62,7 +62,7 @@ export const hi: Copy = {
   benefit4Body:
     "सूची, इतिहास और सेटिंग्स आपके कंप्यूटर पर एक ही फ़ोल्डर में रहते हैं। कोई अकाउंट नहीं, कोई सिंक नहीं, कोई ट्रैकिंग नहीं।",
 
-  folioApp: "02 · ऐप",
+  folioApp: "ऐप",
   surfacesTitle: "तीन स्क्रीन। सीखने को कुछ नहीं।",
   surfacesLead: "पहला डाउनलोड ही ट्यूटोरियल है।",
   surface1Title: "चित्र 1 — कतार",
@@ -76,7 +76,7 @@ export const hi: Copy = {
     "पूरा हो चुका हर डाउनलोड एक स्थानीय सूची में रहता है। शीर्षक, लिंक या फ़ोल्डर से खोजें, फिर फ़ाइल खोलें, फ़ोल्डर में दिखाएँ, लिंक कॉपी करें या बिल्ट-इन प्लेयर में वीडियो चलाएँ। इतिहास कभी भी साफ़ करें; कुछ भी इस कंप्यूटर से बाहर नहीं जाता।",
   surfaceLiveLink: "असली इंटरफ़ेस ब्राउज़र में खोलें",
 
-  folioExtension: "03 · एक्सटेंशन",
+  folioExtension: "एक्सटेंशन",
   extTitle: "एक बटन, दूसरा डाउनलोडर नहीं।",
   extLead:
     "एक्सटेंशन लिंक ढूँढ़ता है और उसे आपके कंप्यूटर पर Zylra को सौंप देता है। यह खुद कुछ भी डाउनलोड नहीं करता।",
@@ -116,7 +116,7 @@ export const hi: Copy = {
   extCopy: "कॉपी",
   extCopied: "कॉपी हो गया",
 
-  folioDownload: "04 · डाउनलोड",
+  folioDownload: "डाउनलोड",
   dlTitleA: "डाउनलोड",
   dlTitleB: "Zylra",
   dlLead:
@@ -131,7 +131,7 @@ export const hi: Copy = {
   platformDeb: "Linux deb",
   platformUnknown: "आपका सिस्टम",
 
-  folioCli: "05 · कमांड लाइन",
+  folioCli: "कमांड लाइन",
   cliTitle: "वही कतार, अब आपके टर्मिनल से।",
   cliLead:
     "zylra-cli, Zylra डेस्कटॉप ऐप के लिए एक छोटा कमांड-लाइन क्लाइंट है। यह ब्राउज़र एक्सटेंशन वाले उसी लोकल ब्रिज से चल रहे ऐप से बात करता है — कोई अकाउंट नहीं, कोई दूसरा डाउनलोडर नहीं।",
@@ -149,14 +149,14 @@ export const hi: Copy = {
   cliEx5Hint: "id से एक डाउनलोड देखें",
   cliDocsLink: "CLI दस्तावेज़",
 
-  folioCompare: "06 · तुलना",
+  folioCompare: "तुलना",
   compareTitle: "जो पहले से है, या जो काम के लिए बना है।",
   compareLead:
     "ब्राउज़र लिंक सहेजता है। Zylra क्लिक के बाद फ़ाइल को केंद्र में रखकर बना है।",
   compareFeature: "आपको क्या मिलता है",
   compareBrowser: "ब्राउज़र डाउनलोडर",
   compareZylra: "Zylra",
-  folioFaq: "07 · सवाल",
+  folioFaq: "सवाल",
   faqTitle: "सवाल, सीधे-सीधे जवाब।",
   faqLead: "आपका सवाल यहाँ न मिले तो GitHub पर इश्यूज़ खुले हैं।",
   faq1Q: "Zylra की कीमत क्या है?",

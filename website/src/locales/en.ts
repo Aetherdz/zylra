@@ -45,7 +45,7 @@ export const en = {
   repoAria: "Open Zylra on GitHub",
   repoStarsLabel: "GitHub stars",
 
-  folioHow: "01 · How it works",
+  folioHow: "How it works",
   benefitsTitle: "What it does, without the pitch.",
   benefitsLead: "Four things you will notice on the first large file.",
   benefit1Title: "Big files stop crawling.",
@@ -61,7 +61,7 @@ export const en = {
   benefit4Body:
     "The list, history and settings live in one folder on your computer. No account, no sync, no tracking.",
 
-  folioApp: "02 · The app",
+  folioApp: "The app",
   surfacesTitle: "Three screens. Nothing to learn.",
   surfacesLead: "The first download is the tutorial.",
   surface1Title: "Fig. 1 — The queue",
@@ -75,7 +75,7 @@ export const en = {
     "Every finished download stays in one local list. Search it by title, link or folder, then open the file, reveal it, copy its link or play a video in the built-in player. Clear history whenever you like; nothing leaves this computer.",
   surfaceLiveLink: "Open the real interface in your browser",
 
-  folioExtension: "03 · Extension",
+  folioExtension: "Extension",
   extTitle: "A button, not a second downloader.",
   extLead:
     "The extension finds the link and hands it to Zylra on your computer. It never downloads anything itself.",
@@ -115,7 +115,7 @@ export const en = {
   extCopy: "Copy",
   extCopied: "Copied",
 
-  folioDownload: "04 · Download",
+  folioDownload: "Download",
   dlTitleA: "Download",
   dlTitleB: "Zylra",
   dlLead:
@@ -130,7 +130,7 @@ export const en = {
   platformDeb: "Linux deb",
   platformUnknown: "your system",
 
-  folioCli: "05 · Command line",
+  folioCli: "Command line",
   cliTitle: "The same queue, from your terminal.",
   cliLead:
     "zylra-cli is a small command-line client for the Zylra desktop app. It talks to the running app over the same local bridge as the browser extension — no account, no second downloader.",
@@ -148,14 +148,14 @@ export const en = {
   cliEx5Hint: "Inspect one download by id",
   cliDocsLink: "CLI documentation",
 
-  folioCompare: "06 · Compared",
+  folioCompare: "Compared",
   compareTitle: "Built in, or built for the job.",
   compareLead:
     "A browser saves a link. Zylra is built around the file after the click.",
   compareFeature: "What you get",
   compareBrowser: "Browser downloader",
   compareZylra: "Zylra",
-  folioFaq: "07 · Questions",
+  folioFaq: "Questions",
   faqTitle: "Questions, answered plainly.",
   faqLead: "If yours is missing, the issues are open on GitHub.",
   faq1Q: "What does Zylra cost?",

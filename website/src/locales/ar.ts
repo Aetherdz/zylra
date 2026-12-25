@@ -46,7 +46,7 @@ export const ar: Copy = {
   repoAria: "افتح زيلرا على GitHub",
   repoStarsLabel: "نجوم GitHub",
 
-  folioHow: "01 · كيف يعمل",
+  folioHow: "كيف يعمل",
   benefitsTitle: "ما يفعله، بلا كلام زائد.",
   benefitsLead: "أربعة أشياء تلاحظها في أول ملف كبير.",
   benefit1Title: "الملفات الكبيرة تتوقف عن الزحف",
@@ -62,7 +62,7 @@ export const ar: Copy = {
   benefit4Body:
     "بلا تسجيل ولا مزامنة ولا إحصاءات. روابطك وسجلك وإعداداتك في مجلد على قرصك.",
 
-  folioApp: "02 · التطبيق",
+  folioApp: "التطبيق",
   surfacesTitle: "ثلاث شاشات. بلا شيء تتعلمه.",
   surfacesLead: "أول تنزيل هو الشرح.",
   surface1Title: "شكل 1 — قائمة التنزيلات",
@@ -76,7 +76,7 @@ export const ar: Copy = {
     "كل تنزيل انتهى يبقى في قائمة محلية واحدة. ابحث فيه بالعنوان أو الرابط أو المجلد، ثم افتح الملف أو أظهره في مجلده أو انسخ رابطه أو شغّل الفيديو في المشغّل المدمج. امسح السجل متى شئت؛ لا شيء منه يغادر حاسوبك.",
   surfaceLiveLink: "افتح الواجهة الحقيقية في متصفحك",
 
-  folioExtension: "03 · الإضافة",
+  folioExtension: "الإضافة",
   extTitle: "زر، لا برنامج تنزيل ثانٍ.",
   extLead:
     "الإضافة تجد الرابط وتسلّمه إلى زيلرا على حاسوبك. لا تنزّل شيئاً بنفسها.",
@@ -115,7 +115,7 @@ export const ar: Copy = {
   extCopy: "انسخ",
   extCopied: "تم النسخ",
 
-  folioDownload: "04 · التنزيل",
+  folioDownload: "التنزيل",
   dlTitleA: "نزّل",
   dlTitleB: "زيلرا",
   dlLead:
@@ -129,7 +129,7 @@ export const ar: Copy = {
   platformDeb: "لينكس deb",
   platformUnknown: "نظامك",
 
-  folioCli: "05 · سطر الأوامر",
+  folioCli: "سطر الأوامر",
   cliTitle: "القائمة نفسها، من طرفيتك.",
   cliLead:
     "zylra-cli عميل صغير لسطر الأوامر لتطبيق زيلرا المكتبي. يتصل بالتطبيق قيد التشغيل عبر الجسر المحلي نفسه الذي تستخدمه إضافة المتصفح — بلا حساب وبلا برنامج تنزيل إضافي.",
@@ -147,13 +147,13 @@ export const ar: Copy = {
   cliEx5Hint: "افحص تنزيلًا واحدًا برقمه",
   cliDocsLink: "توثيق CLI",
 
-  folioCompare: "06 · مقارنة",
+  folioCompare: "مقارنة",
   compareTitle: "مدمج في المتصفح، أم مبني للمهمة.",
   compareLead: "المتصفح يحفظ رابطًا. زيلرا مبني حول الملف بعد النقر.",
   compareFeature: "ما تحصل عليه",
   compareBrowser: "تنزيل المتصفح",
   compareZylra: "زيلرا",
-  folioFaq: "07 · الأسئلة",
+  folioFaq: "الأسئلة",
   faqTitle: "أسئلة بأجوبة واضحة",
   faqLead: "وإن لم تجد سؤالك، فالمشاكل مفتوحة على GitHub.",
   faq1Q: "كم يكلّف زيلرا؟",

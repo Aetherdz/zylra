@@ -321,8 +321,8 @@ if (failures.length) {
 }
 console.log("\nContrast check passed for dark and light themes across all accents.");
 
-// Website tokens: monochrome ink on white/black, a single signal blue for the
-// availability badge, and dark product frames.
+// Website tokens: warm paper and ink, an amber signal with a deep teal
+// second accent, and always-dark product frames.
 const siteFailures = [];
 const siteRows = [];
 for (const theme of ["dark", "light"]) {
@@ -394,7 +394,7 @@ for (const row of siteRows) {
   const key = `${row.theme}/${row.name}`;
   if (!siteWorst.has(key) || row.ratio < siteWorst.get(key).ratio) siteWorst.set(key, row);
 }
-console.log("\nWebsite lowest contrast per theme/pair (monochrome):");
+console.log("\nWebsite lowest contrast per theme/pair (paper and amber):");
 for (const row of siteWorst.values()) {
   console.log(
     `  ${row.theme.padEnd(5)} ${row.name.padEnd(22)} ${row.ratio.toFixed(2)}:1 (min ${row.minimum}) [${row.accent}]`,
@@ -405,4 +405,4 @@ if (siteFailures.length) {
   for (const failure of siteFailures) console.error(`  - ${failure}`);
   process.exit(1);
 }
-console.log("\nWebsite contrast check passed for dark and light monochrome themes.");
+console.log("\nWebsite contrast check passed for dark and light paper themes.");

@@ -47,7 +47,7 @@ export const fr: Copy = {
   repoAria: "Ouvrir Zylra sur GitHub",
   repoStarsLabel: "Étoiles GitHub",
 
-  folioHow: "01 · Fonctionnement",
+  folioHow: "Fonctionnement",
   benefitsTitle: "Ce qu'il fait, sans argumentaire.",
   benefitsLead: "Quatre choses que vous remarquerez dès le premier gros fichier.",
   benefit1Title: "Les gros fichiers ne traînent plus.",
@@ -63,7 +63,7 @@ export const fr: Copy = {
   benefit4Body:
     "La liste, l'historique et les réglages vivent dans un seul dossier sur votre ordinateur. Sans compte, sans synchronisation, sans traçage.",
 
-  folioApp: "02 · L'application",
+  folioApp: "L'application",
   surfacesTitle: "Trois écrans. Rien à apprendre.",
   surfacesLead: "Le premier téléchargement fait office de tutoriel.",
   surface1Title: "Fig. 1 — La file d'attente",
@@ -77,7 +77,7 @@ export const fr: Copy = {
     "Chaque téléchargement terminé reste dans une liste locale unique. Recherchez-y par titre, lien ou dossier, puis ouvrez le fichier, affichez-le dans son dossier, copiez son lien ou lisez une vidéo dans le lecteur intégré. Effacez l'historique quand vous voulez : rien ne quitte cet ordinateur.",
   surfaceLiveLink: "Ouvrir la vraie interface dans votre navigateur",
 
-  folioExtension: "03 · Extension",
+  folioExtension: "Extension",
   extTitle: "Un bouton, pas un deuxième téléchargeur.",
   extLead:
     "L'extension trouve le lien et le confie à Zylra sur votre ordinateur. Elle ne télécharge jamais rien elle-même.",
@@ -117,7 +117,7 @@ export const fr: Copy = {
   extCopy: "Copier",
   extCopied: "Copié",
 
-  folioDownload: "04 · Téléchargement",
+  folioDownload: "Téléchargement",
   dlTitleA: "Téléchargez",
   dlTitleB: "Zylra",
   dlLead:
@@ -132,7 +132,7 @@ export const fr: Copy = {
   platformDeb: "Linux deb",
   platformUnknown: "votre système",
 
-  folioCli: "05 · Ligne de commande",
+  folioCli: "Ligne de commande",
   cliTitle: "La même file d'attente, depuis votre terminal.",
   cliLead:
     "zylra-cli est un petit client en ligne de commande pour l'application de bureau Zylra. Il parle à l'application en cours d'exécution via le même pont local que l'extension de navigateur — sans compte, sans second téléchargeur.",
@@ -150,14 +150,14 @@ export const fr: Copy = {
   cliEx5Hint: "Inspecter un téléchargement par son id",
   cliDocsLink: "Documentation de la CLI",
 
-  folioCompare: "06 · Comparaison",
+  folioCompare: "Comparaison",
   compareTitle: "Intégré au navigateur, ou conçu pour la tâche.",
   compareLead:
     "Un navigateur enregistre un lien. Zylra est pensé autour du fichier, après le clic.",
   compareFeature: "Ce que vous obtenez",
   compareBrowser: "Téléchargeur du navigateur",
   compareZylra: "Zylra",
-  folioFaq: "07 · Questions",
+  folioFaq: "Questions",
   faqTitle: "Des questions, des réponses claires.",
   faqLead: "Si la vôtre manque, ouvrez une issue sur GitHub.",
   faq1Q: "Combien coûte Zylra ?",
