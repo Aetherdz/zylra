@@ -1,0 +1,362 @@
+{
+ "schema": 1,
+ "kind": "stage5-checksum",
+ "label": "checksum-none-sha256-sha1",
+ "date": "2026-12-25T11:26:57.027487+00:00",
+ "platform": "linux",
+ "machine": "x86_64",
+ "cpu_count": 2,
+ "display": "Xvfb :99 1920x1080x24 + openbox",
+ "app_binary": {
+  "path": "/home/zaikabdou1/work/zylra-stage5/artifacts/after/zylra",
+  "size_bytes": 11983032
+ },
+ "host_binary": {
+  "path": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu",
+  "size_bytes": 458408
+ },
+ "cli_binary": null,
+ "config": {
+  "algorithms": [
+   "none",
+   "sha256",
+   "sha1"
+  ],
+  "bytes": 268435456,
+  "per_conn_rate": 2000000,
+  "samples_interval": 0.5,
+  "add_transport": "rpc"
+ },
+ "binary_size_bytes": 11983032,
+ "source_sha256": "a6d72ac7690f53be6ae46ba88506bd97302a093f7108472bd9efc3cefda06484",
+ "source_sha1": "7b91dbdc56c5781edf6c8847b4aa6965566c5c75",
+ "source_file_bytes": 268435456,
+ "runs": {
+  "none": {
+   "algorithm": "none",
+   "option_payload": {},
+   "seed": {
+    "home": "/tmp/opencode/stage5-work/checksum/checksum-none/home",
+    "db_user_version": 15,
+    "clipboard_watch_column": true,
+    "clipboard_watch": 0,
+    "max_concurrent_downloads": 3,
+    "idm_connections": 12
+   },
+   "http_add": {
+    "transport": "rpc",
+    "status": 200,
+    "elapsed_ms": 6.42,
+    "result": {
+     "added": 1,
+     "duplicates": 0,
+     "invalid": 0,
+     "results": [
+      {
+       "code": "",
+       "id": 1,
+       "message": "",
+       "status": "added",
+       "url": "http://127.0.0.1:35139/big.bin?i=none"
+      }
+     ]
+    },
+    "response": {
+     "ok": true,
+     "result": {
+      "added": 1,
+      "duplicates": 0,
+      "invalid": 0,
+      "results": [
+       {
+        "code": "",
+        "id": 1,
+        "message": "",
+        "status": "added",
+        "url": "http://127.0.0.1:35139/big.bin?i=none"
+       }
+      ]
+     }
+    }
+   },
+   "queue_row": {
+    "id": 1,
+    "status": "completed",
+    "error": "",
+    "expected_sha256": "",
+    "verified_sha256": "",
+    "file_path": "/tmp/opencode/stage5-work/checksum/checksum-none/home/Downloads/big.bin",
+    "downloaded_bytes": 268435456,
+    "total_bytes": 268435456,
+    "connections": 0,
+    "updated_at": 1798198033
+   },
+   "elapsed_sec": 11.741,
+   "time_to_downloading_sec": 0.008,
+   "server_stats_delta": {
+    "active_connections": 0,
+    "auth_rejected": 0,
+    "bytes_sent": 269623301,
+    "connections": 35,
+    "failures": 0,
+    "range_requests": 45,
+    "rejected_connections": 0,
+    "requests": 45,
+    "resets": 0,
+    "stalls": 0,
+    "switches": 0
+   },
+   "file": {
+    "exists": true,
+    "bytes": 268435456,
+    "sha256": "a6d72ac7690f53be6ae46ba88506bd97302a093f7108472bd9efc3cefda06484",
+    "sha256_matches_source": true
+   },
+   "memory": {
+    "metric": "pss",
+    "raw_report": "/tmp/opencode/stage5-work/checksum/checksum-none/memory.json",
+    "samples": 24,
+    "sample_interval_sec": 0.5,
+    "active_filter": true,
+    "median_pss_bytes": 233205760,
+    "median_pss_mib": 222.4,
+    "peak_pss_bytes": 237551616,
+    "peak_pss_mib": 226.55,
+    "min_pss_mib": 213.87,
+    "max_pss_mib": 226.55,
+    "peak_role_mib": {
+     "app": 88.96,
+     "bridge-host": 0.54,
+     "webview": 143.65
+    },
+    "median_role_mib": {
+     "app": 85.25,
+     "bridge-host": 0.54,
+     "webview": 135.99
+    },
+    "median_ui_cpu_percent": 9.72,
+    "median_total_cpu_percent": 9.72
+   }
+  },
+  "sha256": {
+   "algorithm": "sha256",
+   "option_payload": {
+    "expectedChecksum": "a6d72ac7690f53be6ae46ba88506bd97302a093f7108472bd9efc3cefda06484",
+    "checksumAlgorithm": "sha256"
+   },
+   "seed": {
+    "home": "/tmp/opencode/stage5-work/checksum/checksum-sha256/home",
+    "db_user_version": 15,
+    "clipboard_watch_column": true,
+    "clipboard_watch": 0,
+    "max_concurrent_downloads": 3,
+    "idm_connections": 12
+   },
+   "http_add": {
+    "transport": "rpc",
+    "status": 200,
+    "elapsed_ms": 7.32,
+    "result": {
+     "added": 1,
+     "duplicates": 0,
+     "invalid": 0,
+     "results": [
+      {
+       "code": "",
+       "id": 1,
+       "message": "",
+       "status": "added",
+       "url": "http://127.0.0.1:34711/big.bin?i=sha256"
+      }
+     ]
+    },
+    "response": {
+     "ok": true,
+     "result": {
+      "added": 1,
+      "duplicates": 0,
+      "invalid": 0,
+      "results": [
+       {
+        "code": "",
+        "id": 1,
+        "message": "",
+        "status": "added",
+        "url": "http://127.0.0.1:34711/big.bin?i=sha256"
+       }
+      ]
+     }
+    }
+   },
+   "queue_row": {
+    "id": 1,
+    "status": "completed",
+    "error": "",
+    "expected_sha256": "a6d72ac7690f53be6ae46ba88506bd97302a093f7108472bd9efc3cefda06484",
+    "verified_sha256": "a6d72ac7690f53be6ae46ba88506bd97302a093f7108472bd9efc3cefda06484",
+    "file_path": "/tmp/opencode/stage5-work/checksum/checksum-sha256/home/Downloads/big.bin",
+    "downloaded_bytes": 268435456,
+    "total_bytes": 268435456,
+    "connections": 0,
+    "updated_at": 1798198065
+   },
+   "elapsed_sec": 15.136,
+   "time_to_downloading_sec": 0.009,
+   "server_stats_delta": {
+    "active_connections": 0,
+    "auth_rejected": 0,
+    "bytes_sent": 269511343,
+    "connections": 29,
+    "failures": 0,
+    "range_requests": 43,
+    "rejected_connections": 0,
+    "requests": 43,
+    "resets": 0,
+    "stalls": 0,
+    "switches": 0
+   },
+   "file": {
+    "exists": true,
+    "bytes": 268435456,
+    "sha256": "a6d72ac7690f53be6ae46ba88506bd97302a093f7108472bd9efc3cefda06484",
+    "sha256_matches_source": true
+   },
+   "memory": {
+    "metric": "pss",
+    "raw_report": "/tmp/opencode/stage5-work/checksum/checksum-sha256/memory.json",
+    "samples": 30,
+    "sample_interval_sec": 0.5,
+    "active_filter": true,
+    "median_pss_bytes": 231584768,
+    "median_pss_mib": 220.86,
+    "peak_pss_bytes": 239514624,
+    "peak_pss_mib": 228.42,
+    "min_pss_mib": 212.91,
+    "max_pss_mib": 228.42,
+    "peak_role_mib": {
+     "app": 86.99,
+     "bridge-host": 0.54,
+     "webview": 141.31
+    },
+    "median_role_mib": {
+     "app": 85.86,
+     "bridge-host": 0.54,
+     "webview": 134.94
+    },
+    "median_ui_cpu_percent": 13.58,
+    "median_total_cpu_percent": 13.58
+   }
+  },
+  "sha1": {
+   "algorithm": "sha1",
+   "option_payload": {
+    "expectedChecksum": "7b91dbdc56c5781edf6c8847b4aa6965566c5c75",
+    "checksumAlgorithm": "sha1"
+   },
+   "seed": {
+    "home": "/tmp/opencode/stage5-work/checksum/checksum-sha1/home",
+    "db_user_version": 15,
+    "clipboard_watch_column": true,
+    "clipboard_watch": 0,
+    "max_concurrent_downloads": 3,
+    "idm_connections": 12
+   },
+   "http_add": {
+    "transport": "rpc",
+    "status": 200,
+    "elapsed_ms": 5.92,
+    "result": {
+     "added": 1,
+     "duplicates": 0,
+     "invalid": 0,
+     "results": [
+      {
+       "code": "",
+       "id": 1,
+       "message": "",
+       "status": "added",
+       "url": "http://127.0.0.1:43143/big.bin?i=sha1"
+      }
+     ]
+    },
+    "response": {
+     "ok": true,
+     "result": {
+      "added": 1,
+      "duplicates": 0,
+      "invalid": 0,
+      "results": [
+       {
+        "code": "",
+        "id": 1,
+        "message": "",
+        "status": "added",
+        "url": "http://127.0.0.1:43143/big.bin?i=sha1"
+       }
+      ]
+     }
+    }
+   },
+   "queue_row": {
+    "id": 1,
+    "status": "completed",
+    "error": "",
+    "expected_sha256": "7b91dbdc56c5781edf6c8847b4aa6965566c5c75",
+    "verified_sha256": "7b91dbdc56c5781edf6c8847b4aa6965566c5c75",
+    "file_path": "/tmp/opencode/stage5-work/checksum/checksum-sha1/home/Downloads/big.bin",
+    "downloaded_bytes": 268435456,
+    "total_bytes": 268435456,
+    "connections": 0,
+    "updated_at": 1798198093
+   },
+   "elapsed_sec": 13.73,
+   "time_to_downloading_sec": 0.007,
+   "server_stats_delta": {
+    "active_connections": 0,
+    "auth_rejected": 0,
+    "bytes_sent": 269567323,
+    "connections": 32,
+    "failures": 0,
+    "range_requests": 41,
+    "rejected_connections": 0,
+    "requests": 41,
+    "resets": 0,
+    "stalls": 0,
+    "switches": 0
+   },
+   "file": {
+    "exists": true,
+    "bytes": 268435456,
+    "sha256": "a6d72ac7690f53be6ae46ba88506bd97302a093f7108472bd9efc3cefda06484",
+    "sha256_matches_source": true
+   },
+   "memory": {
+    "metric": "pss",
+    "raw_report": "/tmp/opencode/stage5-work/checksum/checksum-sha1/memory.json",
+    "samples": 28,
+    "sample_interval_sec": 0.5,
+    "active_filter": true,
+    "median_pss_bytes": 233113600,
+    "median_pss_mib": 222.31,
+    "peak_pss_bytes": 237555712,
+    "peak_pss_mib": 226.55,
+    "min_pss_mib": 214.0,
+    "max_pss_mib": 226.55,
+    "peak_role_mib": {
+     "app": 88.33,
+     "bridge-host": 0.51,
+     "webview": 141.96
+    },
+    "median_role_mib": {
+     "app": 85.92,
+     "bridge-host": 0.51,
+     "webview": 135.55
+    },
+    "median_ui_cpu_percent": 15.62,
+    "median_total_cpu_percent": 15.62
+   }
+  }
+ },
+ "passed": true,
+ "problems": []
+}

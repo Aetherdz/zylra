@@ -1,0 +1,107 @@
+{
+ "schema": 1,
+ "kind": "stage5-cli",
+ "label": "cli",
+ "date": "2026-12-25T11:28:24.962218+00:00",
+ "platform": "linux",
+ "machine": "x86_64",
+ "cpu_count": 2,
+ "display": "Xvfb :99 1920x1080x24 + openbox",
+ "app_binary": {
+  "path": "/home/zaikabdou1/work/zylra-stage5/artifacts/after/zylra",
+  "size_bytes": 11983032
+ },
+ "host_binary": {
+  "path": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu",
+  "size_bytes": 458408
+ },
+ "cli_binary": {
+  "path": "/home/zaikabdou1/work/zylra-stage5/artifacts/after/zylra-cli",
+  "size_bytes": 459176
+ },
+ "config": {
+  "samples": 20,
+  "interval": 0.5,
+  "settle_sec": 8.0,
+  "cli_requested": "/home/zaikabdou1/work/zylra-stage5/artifacts/after/zylra-cli"
+ },
+ "seed": {
+  "home": "/tmp/opencode/stage5-work/cli/home",
+  "db_user_version": 15,
+  "clipboard_watch_column": true,
+  "clipboard_watch": 0,
+  "max_concurrent_downloads": 3,
+  "idm_connections": 12
+ },
+ "app_idle": {
+  "note": "sampled with no CLI process running; app process tree PSS",
+  "settle_sec": 8.0,
+  "memory": {
+   "metric": "pss",
+   "raw_report": "/tmp/opencode/stage5-work/cli/app-idle-memory.json",
+   "samples": 20,
+   "sample_interval_sec": 0.5,
+   "active_filter": false,
+   "median_pss_bytes": 217726976,
+   "median_pss_mib": 207.64,
+   "peak_pss_bytes": 219410432,
+   "peak_pss_mib": 209.25,
+   "min_pss_mib": 207.52,
+   "max_pss_mib": 209.25,
+   "peak_role_mib": {
+    "app": 81.17,
+    "bridge-host": 0.46,
+    "webview": 127.62
+   },
+   "median_role_mib": {
+    "app": 80.54,
+    "bridge-host": 0.46,
+    "webview": 126.64
+   },
+   "median_ui_cpu_percent": 0.0,
+   "median_total_cpu_percent": 0.0
+  }
+ },
+ "cli_process": {
+  "metric": "maximum RSS (kbytes) from /usr/bin/time -v for a short-lived CLI process; not PSS and never combined with app PSS",
+  "version": {
+   "argv": [
+    "/home/zaikabdou1/work/zylra-stage5/artifacts/after/zylra-cli",
+    "--version"
+   ],
+   "exit_code": 0,
+   "runner_elapsed_sec": 0.0052,
+   "stdout": "zylra-cli 0.6.3",
+   "stderr": "",
+   "parsed_json": null,
+   "time": {
+    "maximum_resident_set_kb": 2008,
+    "elapsed_wall_clock": "0:00.00",
+    "raw": "/tmp/opencode/stage5-work/cli/version.time.txt"
+   }
+  },
+  "list": {
+   "argv": [
+    "/home/zaikabdou1/work/zylra-stage5/artifacts/after/zylra-cli",
+    "--json",
+    "list",
+    "--app-data",
+    "/tmp/opencode/stage5-work/cli/home/.local/share/app.zylra.desktop"
+   ],
+   "exit_code": 0,
+   "runner_elapsed_sec": 0.0036,
+   "stdout": "{\"items\":[]}",
+   "stderr": "",
+   "parsed_json": {
+    "items": []
+   },
+   "time": {
+    "maximum_resident_set_kb": 2312,
+    "elapsed_wall_clock": "0:00.00",
+    "raw": "/tmp/opencode/stage5-work/cli/list.time.txt"
+   }
+  }
+ },
+ "passed": true,
+ "problems": []
+}

@@ -1,0 +1,68 @@
+{
+ "schema": 1,
+ "kind": "stage5-cli",
+ "label": "cli",
+ "date": "2026-12-25T11:35:53.818331+00:00",
+ "platform": "linux",
+ "machine": "x86_64",
+ "cpu_count": 2,
+ "display": "Xvfb :99 1920x1080x24 + openbox",
+ "app_binary": {
+  "path": "/home/zaikabdou1/work/zylra-stage5/artifacts/before/zylra",
+  "size_bytes": 11935288
+ },
+ "host_binary": {
+  "path": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu",
+  "size_bytes": 458408
+ },
+ "cli_binary": null,
+ "config": {
+  "samples": 20,
+  "interval": 0.5,
+  "settle_sec": 8.0,
+  "cli_requested": null
+ },
+ "seed": {
+  "home": "/tmp/opencode/stage5-work-before/cli/home",
+  "db_user_version": 14,
+  "clipboard_watch_column": true,
+  "clipboard_watch": 0,
+  "max_concurrent_downloads": 3,
+  "idm_connections": 12
+ },
+ "app_idle": {
+  "note": "sampled with no CLI process running; app process tree PSS",
+  "settle_sec": 8.0,
+  "memory": {
+   "metric": "pss",
+   "raw_report": "/tmp/opencode/stage5-work-before/cli/app-idle-memory.json",
+   "samples": 20,
+   "sample_interval_sec": 0.5,
+   "active_filter": false,
+   "median_pss_bytes": 224240640,
+   "median_pss_mib": 213.85,
+   "peak_pss_bytes": 226968576,
+   "peak_pss_mib": 216.45,
+   "min_pss_mib": 213.68,
+   "max_pss_mib": 216.45,
+   "peak_role_mib": {
+    "app": 80.69,
+    "bridge-host": 0.43,
+    "webview": 135.69
+   },
+   "median_role_mib": {
+    "app": 80.35,
+    "bridge-host": 0.43,
+    "webview": 133.09
+   },
+   "median_ui_cpu_percent": 0.0,
+   "median_total_cpu_percent": 0.0
+  }
+ },
+ "cli_process": {
+  "present": false,
+  "note": "no CLI binary provided or file missing (pre-CLI state)"
+ },
+ "passed": true,
+ "problems": []
+}

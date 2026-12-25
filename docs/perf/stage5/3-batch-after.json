@@ -1,0 +1,189 @@
+{
+ "schema": 1,
+ "kind": "stage5-batch",
+ "label": "batch-pattern",
+ "date": "2026-12-25T11:25:55.205739+00:00",
+ "platform": "linux",
+ "machine": "x86_64",
+ "cpu_count": 2,
+ "display": "Xvfb :99 1920x1080x24 + openbox",
+ "app_binary": {
+  "path": "/home/zaikabdou1/work/zylra-stage5/artifacts/after/zylra",
+  "size_bytes": 11983032
+ },
+ "host_binary": {
+  "path": "/home/zaikabdou1/work/zylra/src-tauri/binaries/zylra-host-x86_64-unknown-linux-gnu",
+  "size_bytes": 458408
+ },
+ "cli_binary": null,
+ "config": {
+  "add_mode": "pattern",
+  "url_count": 200,
+  "per_conn_rate": 100000,
+  "samples": 20,
+  "interval": 0.5,
+  "settle_sec": 8.0
+ },
+ "seed": {
+  "home": "/tmp/opencode/stage5-work/batch/home",
+  "db_user_version": 15,
+  "clipboard_watch_column": true,
+  "clipboard_watch": 0,
+  "max_concurrent_downloads": 3,
+  "idm_connections": 12
+ },
+ "batch_add": {
+  "request_urls": 1,
+  "request_url": "http://127.0.0.1:44381/big.bin?i=[1-200]",
+  "request_count": 1,
+  "raw_chunks": null,
+  "http_status": 200,
+  "add_elapsed_ms": 38.74,
+  "add_wall_ms": 204.61,
+  "reported_added": 200,
+  "reported_duplicates": 0,
+  "reported_invalid": 0,
+  "queue_total": 200,
+  "time_to_3_active_sec": 0.204,
+  "queue_statuses": {
+   "downloading": 3,
+   "queued": 197
+  }
+ },
+ "download": {
+  "queue_statuses_after_sample": {
+   "downloading": 3,
+   "queued": 197
+  },
+  "server_stats_before": {
+   "connections": 34,
+   "requests": 16,
+   "range_requests": 16,
+   "bytes_sent": 1048576,
+   "resets": 0,
+   "failures": 0,
+   "rejected_connections": 0,
+   "active_connections": 0,
+   "switches": 0,
+   "stalls": 0,
+   "auth_rejected": 0
+  },
+  "server_stats_after": {
+   "connections": 81,
+   "requests": 39,
+   "range_requests": 39,
+   "bytes_sent": 39518208,
+   "resets": 0,
+   "failures": 0,
+   "rejected_connections": 0,
+   "active_connections": 0,
+   "switches": 0,
+   "stalls": 0,
+   "auth_rejected": 0
+  },
+  "server_stats_delta": {
+   "active_connections": 0,
+   "auth_rejected": 0,
+   "bytes_sent": 38469632,
+   "connections": 47,
+   "failures": 0,
+   "range_requests": 23,
+   "rejected_connections": 0,
+   "requests": 23,
+   "resets": 0,
+   "stalls": 0,
+   "switches": 0
+  },
+  "memory": {
+   "metric": "pss",
+   "raw_report": "/tmp/opencode/stage5-work/batch/download-memory.json",
+   "samples": 20,
+   "sample_interval_sec": 0.5,
+   "active_filter": false,
+   "median_pss_bytes": 238646784,
+   "median_pss_mib": 227.59,
+   "peak_pss_bytes": 239228928,
+   "peak_pss_mib": 228.15,
+   "min_pss_mib": 224.22,
+   "max_pss_mib": 228.15,
+   "peak_role_mib": {
+    "app": 87.12,
+    "bridge-host": 0.53,
+    "webview": 141.74
+   },
+   "median_role_mib": {
+    "app": 86.91,
+    "bridge-host": 0.53,
+    "webview": 140.49
+   },
+   "median_ui_cpu_percent": 3.91,
+   "median_total_cpu_percent": 3.91
+  }
+ },
+ "idle_200_paused": {
+  "settle_sec": 8.0,
+  "queue_statuses": {
+   "paused": 200
+  },
+  "queue_total": 200,
+  "clipboard_watch": 0,
+  "memory": {
+   "metric": "pss",
+   "raw_report": "/tmp/opencode/stage5-work/batch/idle-200-memory.json",
+   "samples": 20,
+   "sample_interval_sec": 0.5,
+   "active_filter": false,
+   "median_pss_bytes": 227832320,
+   "median_pss_mib": 217.28,
+   "peak_pss_bytes": 228974592,
+   "peak_pss_mib": 218.37,
+   "min_pss_mib": 216.41,
+   "max_pss_mib": 218.37,
+   "peak_role_mib": {
+    "app": 80.39,
+    "bridge-host": 0.53,
+    "webview": 137.6
+   },
+   "median_role_mib": {
+    "app": 79.95,
+    "bridge-host": 0.53,
+    "webview": 136.96
+   },
+   "median_ui_cpu_percent": 0.0,
+   "median_total_cpu_percent": 0.0
+  }
+ },
+ "clipboard_disabled_idle": {
+  "clipboard_watch": 0,
+  "clipboard_watch_column": true,
+  "settle_sec": 8.0,
+  "queue_total": 0,
+  "memory": {
+   "metric": "pss",
+   "raw_report": "/tmp/opencode/stage5-work/batch/clipboard-idle-memory.json",
+   "samples": 20,
+   "sample_interval_sec": 0.5,
+   "active_filter": false,
+   "median_pss_bytes": 221758464,
+   "median_pss_mib": 211.49,
+   "peak_pss_bytes": 223201280,
+   "peak_pss_mib": 212.86,
+   "min_pss_mib": 211.35,
+   "max_pss_mib": 212.86,
+   "peak_role_mib": {
+    "app": 80.97,
+    "bridge-host": 0.54,
+    "webview": 131.35
+   },
+   "median_role_mib": {
+    "app": 80.56,
+    "bridge-host": 0.54,
+    "webview": 130.37
+   },
+   "median_ui_cpu_percent": 0.0,
+   "median_total_cpu_percent": 0.0
+  }
+ },
+ "passed": true,
+ "problems": []
+}
