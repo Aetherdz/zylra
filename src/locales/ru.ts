@@ -36,8 +36,12 @@ export const ru: Record<TranslationKey, string> = {
   pasted: "Ссылки вставлены в поле.",
   clipboardEmpty: "В буфере обмена нет ссылок.",
   clipboardUnavailable: "Доступ к буферу обмена заблокирован. Нажмите Ctrl+V в поле.",
+  clipboardFoundToast: "В буфере обмена найдена ссылка.",
+  clipboardFoundAdd: "Добавить",
   clearLinks: "Очистить ссылки",
   linksReady: "Готово: {count}",
+  batchPatternHint: "Шаблон разворачивается в {count} ссылок",
+  batchPatternInvalid: "Неверный шаблон пакета. Используйте [start-end], где начало ≤ конца.",
   linksEmpty: "Пусто",
   urlsPlaceholder: "https://www.youtube.com/watch?v=…\nhttps://youtu.be/…",
   importTxt: "Импорт .txt",
@@ -238,18 +242,6 @@ export const ru: Record<TranslationKey, string> = {
   turtleOn: "Лимит включён",
   turtleOff: "Лимит выключен",
   turtleSpeedLabel: "Лимит скорости",
-  paletteLabel: "Палитра",
-  paletteHint: "Окрашивает кнопки, активные элементы, прогресс и ссылки.",
-  paletteAmber: "Янтарь",
-  paletteAmberHint: "Нейтральные плоскости с оранжевым пламенем, золотом и бирюзой — по умолчанию.",
-  paletteHum: "Hum",
-  paletteHumHint: "Нейтральный серый фон с маджентой, кораллом и кобальтом.",
-  paletteFolio: "Folio",
-  paletteFolioHint: "Нейтральный фон с изумрудом, золотом и рубином.",
-  paletteTenth: "Tenth",
-  paletteTenthHint: "Нейтральный фон со сливой, золотом и розовым.",
-  paletteArgot: "Argot",
-  paletteArgotHint: "Монохромные чернила с зелёным, фиолетовым и спектральными акцентами.",
   densityLabel: "Плотность интерфейса",
   densityComfortable: "Свободная",
   densityCompact: "Компактная",
@@ -553,7 +545,21 @@ export const ru: Record<TranslationKey, string> = {
   shortcutHelp: "Показать или скрыть этот диалог",
   shortcutClose: "Закрыть диалоги и боковую панель",
   dlpNote: "Файлы приходят частями, поэтому медленный сервер не замедлит загрузку. Страницы с видео анализируются автоматически. Всё остаётся на этом компьютере.",
-  verifiedChecksum: "SHA-256 проверен",
+  checksumLabel: "Ожидаемая контрольная сумма",
+  checksumAlgorithmLabel: "Алгоритм контрольной суммы",
+  checksumAuto: "Авто",
+  checksumSha256: "SHA-256",
+  checksumSha1: "SHA-1",
+  checksumMd5: "MD5",
+  checksumFormatHint:
+    "Необязательно. Вставьте шестнадцатеричный дайджест для проверки файла после загрузки: 64 символа для SHA-256, 40 для SHA-1, 32 для MD5.",
+  checksumInvalidHex: "Контрольная сумма должна содержать только шестнадцатеричные символы (0-9, a-f).",
+  checksumInvalidLength:
+    "Длина контрольной суммы должна быть 64 (SHA-256), 40 (SHA-1) или 32 (MD5) символа.",
+  checksumAlgorithmMismatch:
+    "Выбранный алгоритм не соответствует длине контрольной суммы.",
+  checksumReady: "Формат контрольной суммы корректен.",
+  verifiedChecksum: "Контрольная сумма проверена",
   queueSummary: "В очереди: {queued} · активно: {active} · готово: {done}",
   noHistorySearch: "Поиск среди завершённых загрузок.",
   downloadDefaultsTitle: "Параметры загрузок по умолчанию",
@@ -597,6 +603,9 @@ export const ru: Record<TranslationKey, string> = {
   pasteStartsDownload: "Вставка запускает загрузку",
   pasteStartsDownloadHint:
     "Если вставить одну допустимую ссылку в пустое поле ссылок, Zylra сразу начнёт загрузку. Несколько ссылок по-прежнему ждут вас.",
+  clipboardWatch: "Следить за буфером обмена",
+  clipboardWatchHint:
+    "Когда окно Zylra на переднем плане, копирование ссылки показывает уведомление с кнопкой «Добавить». Без вашего нажатия ничего не загружается.",
   pasteStartedToast: "Загрузка запущена из буфера обмена.",
   undo: "Отменить",
   undoneToast: "Загрузка удалена.",
@@ -672,6 +681,8 @@ export const ru: Record<TranslationKey, string> = {
   "error.download.link_not_replaceable":
     "Менять ссылку можно только у загрузок в очереди, на паузе, отменённых или завершившихся с ошибкой.",
   "error.url.too_many": "Слишком много ссылок в одном пакете. Добавляйте до 200 за раз.",
+  "error.url.pattern_invalid":
+    "Шаблон пакета неверен. Используйте [start-end], где начальное число не больше конечного.",
   "error.queue.duplicate": "Эта ссылка уже в очереди.",
   "error.download.not_pausable": "Приостановить можно только загрузки в очереди или активные.",
   "error.download.not_resumable": "Эту загрузку нельзя продолжить. Запустите её заново.",
@@ -692,5 +703,8 @@ export const ru: Record<TranslationKey, string> = {
   "error.url.invalid": "Введите допустимую ссылку http:// или https://.",
   "error.setting.invalid":
     "Одна из настроек недопустима. Проверьте выбранные параметры и повторите попытку.",
+  "error.checksum.invalid":
+    "Контрольная сумма недопустима. Используйте 64 шестнадцатеричных символа для SHA-256, 40 для SHA-1 или 32 для MD5.",
+  "error.checksum.mismatch": "Загруженный файл не соответствует ожидаемой контрольной сумме.",
   "error.error.generic": "Что-то пошло не так. Проверьте детали и повторите попытку.",
 };

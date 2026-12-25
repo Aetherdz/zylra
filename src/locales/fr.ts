@@ -36,8 +36,12 @@ export const fr: Record<TranslationKey, string> = {
   pasted: "Liens collés dans le champ.",
   clipboardEmpty: "Le presse-papiers ne contient aucun lien.",
   clipboardUnavailable: "L’accès au presse-papiers est bloqué. Appuyez sur Ctrl+V dans le champ.",
+  clipboardFoundToast: "Un lien a été trouvé dans le presse-papiers.",
+  clipboardFoundAdd: "Ajouter",
   clearLinks: "Effacer les liens",
   linksReady: "{count} prêt(s)",
+  batchPatternHint: "Le motif se développe en {count} liens",
+  batchPatternInvalid: "Motif de lot non valide. Utilisez [start-end] avec début ≤ fin.",
   linksEmpty: "Vide",
   urlsPlaceholder: "https://www.youtube.com/watch?v=…\nhttps://youtu.be/…",
   importTxt: "Importer un .txt",
@@ -234,18 +238,6 @@ export const fr: Record<TranslationKey, string> = {
   turtleOn: "Limite de vitesse activée",
   turtleOff: "Limite de vitesse désactivée",
   turtleSpeedLabel: "Limite de vitesse",
-  paletteLabel: "Palette",
-  paletteHint: "Colore les boutons, les contrôles actifs, la progression et les liens.",
-  paletteAmber: "Ambre",
-  paletteAmberHint: "Surfaces neutres, accents flamme orange, or et bleu canard — la palette par défaut.",
-  paletteHum: "Hum",
-  paletteHumHint: "Toile grise neutre avec magenta, corail et cobalt.",
-  paletteFolio: "Folio",
-  paletteFolioHint: "Toile neutre avec émeraude, or et rubis.",
-  paletteTenth: "Tenth",
-  paletteTenthHint: "Toile neutre avec prune, or et rose.",
-  paletteArgot: "Argot",
-  paletteArgotHint: "Encre monochrome avec des accents vert, violet et spectral.",
   densityLabel: "Densité de l’interface",
   densityComfortable: "Confortable",
   densityCompact: "Compacte",
@@ -549,7 +541,21 @@ export const fr: Record<TranslationKey, string> = {
   shortcutHelp: "Afficher ou masquer cette boîte de dialogue",
   shortcutClose: "Fermer les boîtes de dialogue et la barre latérale",
   dlpNote: "Les fichiers arrivent par parties, donc un serveur lent ne vous ralentit pas. Les pages vidéo sont analysées pour vous. Tout reste sur cet ordinateur.",
-  verifiedChecksum: "SHA-256 vérifié",
+  checksumLabel: "Empreinte attendue",
+  checksumAlgorithmLabel: "Algorithme d’empreinte",
+  checksumAuto: "Auto",
+  checksumSha256: "SHA-256",
+  checksumSha1: "SHA-1",
+  checksumMd5: "MD5",
+  checksumFormatHint:
+    "Facultatif. Collez une empreinte hexadécimale pour vérifier le fichier après le téléchargement : 64 caractères pour SHA-256, 40 pour SHA-1, 32 pour MD5.",
+  checksumInvalidHex: "L’empreinte ne doit contenir que des caractères hexadécimaux (0-9, a-f).",
+  checksumInvalidLength:
+    "L’empreinte doit comporter 64 caractères (SHA-256), 40 (SHA-1) ou 32 (MD5).",
+  checksumAlgorithmMismatch:
+    "L’algorithme sélectionné ne correspond pas à la longueur de l’empreinte.",
+  checksumReady: "Le format de l’empreinte semble valide.",
+  verifiedChecksum: "Empreinte vérifiée",
   queueSummary: "{queued} en attente · {active} actifs · {done} terminés",
   noHistorySearch: "Recherchez dans les téléchargements terminés.",
   downloadDefaultsTitle: "Valeurs par défaut des téléchargements",
@@ -593,6 +599,9 @@ export const fr: Record<TranslationKey, string> = {
   pasteStartsDownload: "Le collage démarre le téléchargement",
   pasteStartsDownloadHint:
     "Lorsqu’un seul lien valide est collé dans un champ de liens vide, Zylra le télécharge immédiatement. Plusieurs liens attendent toujours votre validation.",
+  clipboardWatch: "Surveiller le presse-papiers",
+  clipboardWatchHint:
+    "Quand Zylra est au premier plan, copier un lien affiche une notification avec un bouton Ajouter. Rien ne se télécharge tant que vous ne cliquez pas.",
   pasteStartedToast: "Téléchargement lancé depuis le presse-papiers.",
   undo: "Annuler",
   undoneToast: "Téléchargement retiré.",
@@ -668,6 +677,8 @@ export const fr: Record<TranslationKey, string> = {
   "error.download.link_not_replaceable":
     "Seuls les téléchargements en attente, en pause, annulés ou échoués peuvent changer de lien.",
   "error.url.too_many": "Trop de liens dans un lot. Ajoutez-en jusqu’à 200 à la fois.",
+  "error.url.pattern_invalid":
+    "Le motif de lot n’est pas valide. Utilisez [start-end] avec un nombre de début inférieur ou égal au nombre de fin.",
   "error.queue.duplicate": "Ce lien est déjà dans la file d’attente.",
   "error.download.not_pausable": "Seuls les téléchargements en attente ou actifs peuvent être mis en pause.",
   "error.download.not_resumable": "Ce téléchargement ne peut pas être repris. Relancez-le.",
@@ -688,5 +699,8 @@ export const fr: Record<TranslationKey, string> = {
   "error.url.invalid": "Saisissez un lien http:// ou https:// valide.",
   "error.setting.invalid":
     "Un des paramètres n’est pas valide. Vérifiez les options choisies et réessayez.",
+  "error.checksum.invalid":
+    "L’empreinte n’est pas valide. Utilisez 64 caractères hexadécimaux pour SHA-256, 40 pour SHA-1 ou 32 pour MD5.",
+  "error.checksum.mismatch": "Le fichier téléchargé ne correspond pas à l’empreinte attendue.",
   "error.error.generic": "Un problème est survenu. Vérifiez les détails et réessayez.",
 };

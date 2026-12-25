@@ -36,8 +36,12 @@ export const en = {
   pasted: "Pasted links into the input.",
   clipboardEmpty: "The clipboard has no links.",
   clipboardUnavailable: "Clipboard access is blocked. Press Ctrl+V inside the box.",
+  clipboardFoundToast: "A link was found on the clipboard.",
+  clipboardFoundAdd: "Add",
   clearLinks: "Clear links",
   linksReady: "{count} ready",
+  batchPatternHint: "Pattern expands to {count} links",
+  batchPatternInvalid: "Invalid batch pattern. Use [start-end] with start ≤ end.",
   linksEmpty: "Empty",
   urlsPlaceholder: "https://www.youtube.com/watch?v=…\nhttps://youtu.be/…",
   importTxt: "Import .txt",
@@ -238,18 +242,6 @@ export const en = {
   turtleOn: 'Speed limit on',
   turtleOff: 'Speed limit off',
   turtleSpeedLabel: 'Speed limit',
-  paletteLabel: 'Palette',
-  paletteHint: 'Accents buttons, active controls, progress and links.',
-  paletteAmber: 'Amber',
-  paletteAmberHint: 'Neutral planes with orange flame, gold and teal accents — the default.',
-  paletteHum: 'Hum',
-  paletteHumHint: 'Neutral grey canvas with magenta, coral and cobalt.',
-  paletteFolio: 'Folio',
-  paletteFolioHint: 'Neutral canvas with emerald, gold and ruby.',
-  paletteTenth: 'Tenth',
-  paletteTenthHint: 'Neutral canvas with plum, gold and rose pink.',
-  paletteArgot: 'Argot',
-  paletteArgotHint: 'Monochrome ink with green, violet and spectrum accents.',
   densityLabel: 'Interface density',
   densityComfortable: 'Comfortable',
   densityCompact: 'Compact',
@@ -553,7 +545,20 @@ export const en = {
   shortcutHelp: "Show or hide this dialog",
   shortcutClose: "Close dialogs and the sidebar",
   dlpNote: "Files arrive in parts, so a slow server does not slow you down. Video pages are read for you. Everything stays on this computer.",
-  verifiedChecksum: 'SHA-256 verified',
+  checksumLabel: "Expected checksum",
+  checksumAlgorithmLabel: "Checksum algorithm",
+  checksumAuto: "Auto",
+  checksumSha256: "SHA-256",
+  checksumSha1: "SHA-1",
+  checksumMd5: "MD5",
+  checksumFormatHint:
+    "Optional. Paste a hex digest to verify the file after it downloads: 64 characters for SHA-256, 40 for SHA-1, 32 for MD5.",
+  checksumInvalidHex: "Checksum must contain only hexadecimal characters (0-9, a-f).",
+  checksumInvalidLength:
+    "Checksum length must be 64 (SHA-256), 40 (SHA-1) or 32 (MD5) characters.",
+  checksumAlgorithmMismatch: "The selected algorithm does not match the checksum length.",
+  checksumReady: "Checksum format looks valid.",
+  verifiedChecksum: "Checksum verified",
   queueSummary: '{queued} queued · {active} active · {done} done',
   noHistorySearch: 'Search completed downloads.',
   downloadDefaultsTitle: "Download defaults",
@@ -597,6 +602,9 @@ export const en = {
   pasteStartsDownload: "Paste starts download",
   pasteStartsDownloadHint:
     "When a single valid link is pasted into an empty link box, Zylra starts downloading it right away. Multiple links still wait for you.",
+  clipboardWatch: "Watch clipboard",
+  clipboardWatchHint:
+    "While Zylra is in front, copying a link shows a notification with an Add button. Nothing downloads until you click it.",
   pasteStartedToast: "Download started from clipboard.",
   undo: "Undo",
   undoneToast: "Download removed.",
@@ -672,6 +680,8 @@ export const en = {
   "error.download.link_not_replaceable":
     "Only queued, paused, canceled or failed downloads can change their link.",
   "error.url.too_many": "Too many links in one batch. Add up to 200 at a time.",
+  "error.url.pattern_invalid":
+    "The batch pattern is not valid. Use [start-end] with a start number no greater than the end number.",
   "error.queue.duplicate": "This link is already in the queue.",
   "error.download.not_pausable": "Only queued or active downloads can be paused.",
   "error.download.not_resumable": "This download cannot be resumed. Start it again.",
@@ -692,6 +702,9 @@ export const en = {
   "error.url.invalid": "Enter a valid http:// or https:// link.",
   "error.setting.invalid":
     "One of the settings is not valid. Check the selected options and try again.",
+  "error.checksum.invalid":
+    "The checksum is not valid. Use 64 hex characters for SHA-256, 40 for SHA-1 or 32 for MD5.",
+  "error.checksum.mismatch": "The downloaded file did not match the expected checksum.",
   "error.error.generic": "Something went wrong. Check the details and try again.",
 } as const;
 
@@ -733,8 +746,12 @@ const ar: Record<TranslationKey, string> = {
   pasted: "تم لصق الروابط في الحقل.",
   clipboardEmpty: "الحافظة لا تحتوي على روابط.",
   clipboardUnavailable: "تعذّر الوصول إلى الحافظة. استخدم Ctrl+V داخل الحقل.",
+  clipboardFoundToast: "تم العثور على رابط في الحافظة.",
+  clipboardFoundAdd: "إضافة",
   clearLinks: "مسح الروابط",
   linksReady: "{count} جاهز",
+  batchPatternHint: "النمط يتوسع إلى {count} رابط",
+  batchPatternInvalid: "نمط دفعة غير صالح. استخدم [start-end] مع بداية ≤ النهاية.",
   linksEmpty: "فارغ",
   urlsPlaceholder: "https://www.youtube.com/watch?v=…\nhttps://youtu.be/…",
   importTxt: "استيراد ملف .txt",
@@ -936,18 +953,6 @@ const ar: Record<TranslationKey, string> = {
   turtleOn: 'تحديد السرعة مفعّل',
   turtleOff: 'تحديد السرعة متوقف',
   turtleSpeedLabel: 'حد السرعة',
-  paletteLabel: 'لوحة الألوان',
-  paletteHint: 'تلوّن الأزرار وعناصر التحكم النشطة وأشرطة التقدم والروابط.',
-  paletteAmber: 'عنبري',
-  paletteAmberHint: 'خلفيات محايدة مع لهب برتقالي ولمسات ذهبية وتيل — الافتراضي.',
-  paletteHum: 'Hum',
-  paletteHumHint: 'خلفية رمادية محايدة مع ماجنتا ومرجاني وأزرق كوبالت.',
-  paletteFolio: 'Folio',
-  paletteFolioHint: 'خلفية محايدة مع أخضر زمردي وذهبي وياقوتي.',
-  paletteTenth: 'Tenth',
-  paletteTenthHint: 'خلفية محايدة مع بنفسجي داكن وذهبي ووردي.',
-  paletteArgot: 'Argot',
-  paletteArgotHint: 'حبر أحادي اللون مع أخضر وبنفسجي ولمسات من الطيف.',
   densityLabel: 'كثافة الواجهة',
   densityComfortable: 'مريحة',
   densityCompact: 'مضغوطة',
@@ -1249,7 +1254,20 @@ const ar: Record<TranslationKey, string> = {
   shortcutHelp: "إظهار أو إخفاء هذه النافذة",
   shortcutClose: "إغلاق النوافذ والشريط الجانبي",
   dlpNote: 'الملفات تصل على أجزاء، فلا يبطئك سيرفر بطيء. وصفحات الفيديو تُقرأ لك تلقائيًا. وكل شيء يبقى على هذا الجهاز.',
-  verifiedChecksum: 'تم التحقق من SHA-256',
+  checksumLabel: "البصمة المتوقعة",
+  checksumAlgorithmLabel: "خوارزمية البصمة",
+  checksumAuto: "تلقائي",
+  checksumSha256: "SHA-256",
+  checksumSha1: "SHA-1",
+  checksumMd5: "MD5",
+  checksumFormatHint:
+    "اختياري. ألصق بصمة سداسية للتحقق من الملف بعد تنزيله: 64 حرفاً لـ SHA-256، و40 لـ SHA-1، و32 لـ MD5.",
+  checksumInvalidHex: "يجب أن تحتوي البصمة على أحرف سداسية عشرية فقط (0-9، a-f).",
+  checksumInvalidLength:
+    "يجب أن يكون طول البصمة 64 (SHA-256) أو 40 (SHA-1) أو 32 (MD5) حرفاً.",
+  checksumAlgorithmMismatch: "الخوارزمية المختارة لا تطابق طول البصمة.",
+  checksumReady: "تنسيق البصمة صالح.",
+  verifiedChecksum: "تم التحقق من البصمة",
   queueSummary: '{queued} في الانتظار · {active} نشط · {done} مكتمل',
   noHistorySearch: 'ابحث في التنزيلات المكتملة.',
   downloadDefaultsTitle: "افتراضيات التنزيل",
@@ -1293,6 +1311,9 @@ const ar: Record<TranslationKey, string> = {
   pasteStartsDownload: "اللصق يبدأ التنزيل",
   pasteStartsDownloadHint:
     "عند لصق رابط واحد صالح في حقل روابط فارغ يبدأ زيلرا تنزيله فورًا. الروابط المتعددة تبقى بانتظارك.",
+  clipboardWatch: "مراقبة الحافظة",
+  clipboardWatchHint:
+    "أثناء وجود زيلرا في المقدمة، يؤدي نسخ رابط إلى إظهار إشعار بزر إضافة. لا يبدأ أي تنزيل حتى تنقر.",
   pasteStartedToast: "بدأ التنزيل من الحافظة.",
   undo: "تراجع",
   undoneToast: "أُزيل التنزيل.",
@@ -1370,6 +1391,8 @@ const ar: Record<TranslationKey, string> = {
   "error.download.link_not_replaceable":
     "يمكن تغيير الرابط فقط للتنزيلات المنتظرة أو المتوقفة مؤقتاً أو الملغاة أو الفاشلة.",
   "error.url.too_many": "روابط كثيرة في دفعة واحدة. أضف حتى 200 رابط في المرة.",
+  "error.url.pattern_invalid":
+    "نمط الدفعة غير صالح. استخدم [start-end] مع رقم بداية لا يتجاوز رقم النهاية.",
   "error.queue.duplicate": "هذا الرابط موجود مسبقًا في قائمة الانتظار.",
   "error.download.not_pausable":
     "يمكن إيقاف التنزيلات التي في الانتظار أو الجارية فقط.",
@@ -1393,6 +1416,9 @@ const ar: Record<TranslationKey, string> = {
   "error.url.invalid": "أدخل رابطًا صالحًا يبدأ بـ http:// أو https://.",
   "error.setting.invalid":
     "إحدى الإعدادات غير صالحة. تحقق من الخيارات المحددة وحاول مرة أخرى.",
+  "error.checksum.invalid":
+    "البصمة غير صالحة. استخدم 64 حرفاً سداسياً لـ SHA-256، أو 40 لـ SHA-1، أو 32 لـ MD5.",
+  "error.checksum.mismatch": "الملف المنزّل لا يطابق البصمة المتوقعة.",
   "error.error.generic": "حدث خطأ ما. تحقق من التفاصيل وحاول مرة أخرى.",
 };
 

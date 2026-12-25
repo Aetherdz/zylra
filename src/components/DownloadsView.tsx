@@ -14,19 +14,22 @@ import {
   type Range,
 } from "@tanstack/react-virtual";
 import { api, isTauri } from "../api";
+import { batchSummary } from "../batch";
+import { clipboardCandidate, singleHttpUrl } from "../clipboard";
 import { bumpDevCounter, probeEnabled, probeListSnapshot } from "../devProbe";
 import { errorDetail, errorFromParts, errorMessage } from "../errors";
 import { sampleFilename, TEMPLATE_STYLES, templateForStyle } from "../filename";
 import { formatBytes, formatPercentOf, formatSpeed } from "../format";
 import { Picker } from "./Picker";
 import { Thumb } from "./Thumb";
-import type { TFunction } from "../i18n";
+import type { TFunction, TranslationKey } from "../i18n";
 import { useLive, useSparkline, useTotals } from "../live";
 import type {
   ArchiveFormat,
   ArchiveJob,
   ArchiveLevel,
   ArchiveMode,
+  ChecksumAlgorithm,
   DownloadItem,
   DownloadMode,
   DownloadOptions,
@@ -41,11 +44,30 @@ import type {
   VideoContainer,
 } from "../types";
 import { ConfirmDialog } from "./Dialog";
+import { inferChecksumAlgorithm, validateChecksumInput } from "../checksum";
+import { useVisibleInterval } from "../useVisibleInterval";
 import { LinksModal } from "./LinksModal";
 import { Icon } from "../App";
 
+export { singleHttpUrl };
+
 /** Sidebar status chips collapse back to "all" when pressed twice. */
 export type QueueFilter = "all" | "queued" | "active" | "done";
+
+const CHECKSUM_ALGORITHMS: { value: ChecksumAlgorithm; key: TranslationKey }[] = [
+  { value: "auto", key: "checksumAuto" },
+  { value: "sha256", key: "checksumSha256" },
+  { value: "sha1", key: "checksumSha1" },
+  { value: "md5", key: "checksumMd5" },
+];
+
+function checksumAlgorithmLabel(t: TFunction, digest: string): string {
+  const algorithm = inferChecksumAlgorithm(digest);
+  if (algorithm === "sha256") return t("checksumSha256");
+  if (algorithm === "sha1") return t("checksumSha1");
+  if (algorithm === "md5") return t("checksumMd5");
+  return t("verifiedChecksum");
+}
 
 /** Applies the sidebar status chip to the queue, preserving queue order. */
 export function filterQueue(
@@ -128,19 +150,6 @@ const VIDEO_CONTAINERS: { value: VideoContainer; key: string }[] = [
 ];
 
 /** A paste auto-starts only when the clipboard is exactly one http(s) link. */
-export function singleHttpUrl(text: string): string | null {
-  const trimmed = text.trim();
-  if (!trimmed || trimmed.length > 8192 || /\s/.test(trimmed)) return null;
-  try {
-    const url = new URL(trimmed);
-    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-    if (!url.hostname) return null;
-    if (url.username || url.password) return null;
-    return trimmed;
-  } catch {
-    return null;
-  }
-}
 
 function labelKey(key: string): Parameters<TFunction>[0] {
   return key as Parameters<TFunction>[0];
@@ -391,8 +400,8 @@ const DownloadLive = memo(function DownloadLive({
   const speed = live?.speedBps ?? item.speedBps;
   const eta = live?.eta || item.eta;
   const isActive = item.status === "downloading";
-  // No bytes yet: the link is still being resolved. Show a quiet shimmer
-  // instead of a 0% bar, on the exact same track height.
+  // No bytes yet: the link is still being resolved. Show a quiet indeterminate
+  // bar instead of a 0% one, on the exact same track height.
   const preparing = isActive && (total ?? 0) === 0 && downloaded === 0;
   return (
     <>
@@ -547,6 +556,15 @@ const DownloadRow = memo(function DownloadRow({
               {categoryLabel(t, item.category)}
             </span>
             <StatusPill t={t} status={item.status} />
+            {item.verifiedChecksum && (
+              <span
+                className="verified-chip"
+                title={`${checksumAlgorithmLabel(t, item.verifiedChecksum)} · ${item.verifiedChecksum}`}
+              >
+                <Icon name="check" size={11} />
+                {t("verifiedChecksum")}
+              </span>
+            )}
             {archiveLabel && (
               <span className={`archive-chip ${item.archiveState}`}>
                 {archiveLabel}
@@ -880,6 +898,8 @@ export function DownloadsView({
   const [embedThumbnail, setEmbedThumbnail] = useState(settings.embedThumbnail);
   const [proxy, setProxy] = useState(settings.proxy);
   const [rateLimit, setRateLimit] = useState(settings.rateLimit);
+  const [expectedChecksum, setExpectedChecksum] = useState("");
+  const [checksumAlgorithm, setChecksumAlgorithm] = useState<ChecksumAlgorithm>("auto");
   const [trimStart, setTrimStart] = useState("");
   const [trimEnd, setTrimEnd] = useState("");
   const [busy, setBusy] = useState(false);
@@ -916,6 +936,8 @@ export function DownloadsView({
   const pendingTimers = useRef<number[]>([]);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const urlsRef = useRef(urls);
+  const clipboardSeen = useRef<string | null>(null);
+  const clipboardBlocked = useRef(false);
   const itemsRef = useRef(items);
   const listRef = useRef<HTMLUListElement | null>(null);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
@@ -937,6 +959,13 @@ export function DownloadsView({
   useEffect(() => {
     urlsRef.current = urls;
   }, [urls]);
+  // Enabling or disabling clipboard watching starts a fresh watch session:
+  // the next read establishes a new baseline and clipboard errors may report
+  // once more.
+  useEffect(() => {
+    clipboardSeen.current = null;
+    clipboardBlocked.current = false;
+  }, [settings.clipboardWatch]);
   useEffect(() => {
     itemsRef.current = items;
   }, [items]);
@@ -977,6 +1006,11 @@ export function DownloadsView({
     return Math.floor(parsed / 1000);
   }, [scheduleAt]);
 
+  const checksumHint = useMemo(
+    () => validateChecksumInput(expectedChecksum, checksumAlgorithm),
+    [expectedChecksum, checksumAlgorithm],
+  );
+
   const buildOptions = useCallback(
     (): DownloadOptions => ({
       downloadDir: settings.downloadDir,
@@ -1015,6 +1049,8 @@ export function DownloadsView({
       templateStyle,
       embedMetadata,
       embedThumbnail,
+      expectedChecksum: expectedChecksum.trim(),
+      checksumAlgorithm,
     }),
     [
       settings,
@@ -1026,6 +1062,8 @@ export function DownloadsView({
       videoContainer,
       embedMetadata,
       embedThumbnail,
+      expectedChecksum,
+      checksumAlgorithm,
       trimStart,
       trimEnd,
       proxy,
@@ -1058,6 +1096,8 @@ export function DownloadsView({
     () => urls.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).length,
     [urls],
   );
+
+  const batch = useMemo(() => batchSummary(urls), [urls]);
 
   const submitUrls = useCallback(
     async (list: string[], autoFromPaste = false) => {
@@ -1130,6 +1170,8 @@ export function DownloadsView({
         setPreview(null);
         setScheduleAt("");
         setArchivePassword("");
+        setExpectedChecksum("");
+        setChecksumAlgorithm("auto");
         onChanged();
         return summary;
       } catch (error) {
@@ -1155,6 +1197,40 @@ export function DownloadsView({
     },
     [settings.pasteStartsDownload, submitUrls],
   );
+
+  const pollClipboard = useCallback(async () => {
+    if (!isTauri || !settings.clipboardWatch) return;
+    if (clipboardBlocked.current) return;
+    if (
+      typeof document !== "undefined" &&
+      typeof document.hasFocus === "function" &&
+      !document.hasFocus()
+    ) {
+      return;
+    }
+    try {
+      if (!navigator.clipboard?.readText) throw new Error("unavailable");
+      const text = await navigator.clipboard.readText();
+      const previous = clipboardSeen.current;
+      const candidate = clipboardCandidate(previous, text, settings.clipboardWatch);
+      clipboardSeen.current = text;
+      if (!candidate) return;
+      notify("info", t("clipboardFoundToast"), {
+        label: t("clipboardFoundAdd"),
+        onClick: () => {
+          void submitUrls([candidate], false);
+        },
+      });
+    } catch {
+      if (clipboardBlocked.current) return;
+      clipboardBlocked.current = true;
+      notify("error", t("clipboardUnavailable"));
+    }
+  }, [notify, settings.clipboardWatch, submitUrls, t]);
+
+  useVisibleInterval(() => {
+    void pollClipboard();
+  }, 1500);
 
   const pasteFromClipboard = useCallback(async () => {
     try {
@@ -1661,6 +1737,16 @@ export function DownloadsView({
               {linkCount > 0 && (
                 <span className="link-count ready">
                   {t("linksReady", { count: linkCount })}
+                </span>
+              )}
+              {batch.hasPattern && !batch.invalid && (
+                <span className="link-count">
+                  {t("batchPatternHint", { count: batch.expanded })}
+                </span>
+              )}
+              {batch.invalid && (
+                <span className="field-hint field-hint-error">
+                  {t("batchPatternInvalid")}
                 </span>
               )}
             </div>
@@ -2242,6 +2328,36 @@ export function DownloadsView({
                 <span className="field-label">{t("rateLimitLabel")}</span>
                 <input className="text-input" value={rateLimit} onChange={(event) => setRateLimit(event.target.value)} placeholder="2M" />
               </label>
+              <label className="field checksum-field">
+                <span className="field-label">{t("checksumLabel")}</span>
+                <input
+                  className="text-input"
+                  dir="ltr"
+                  value={expectedChecksum}
+                  onChange={(event) => setExpectedChecksum(event.target.value)}
+                  placeholder="64, 40 or 32 hex characters"
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+                <span
+                  className={checksumHint.valid ? "field-hint" : "field-hint field-hint-error"}
+                  role={checksumHint.valid ? undefined : "alert"}
+                >
+                  {t(checksumHint.key)}
+                </span>
+              </label>
+              <div className="field">
+                <span className="field-label">{t("checksumAlgorithmLabel")}</span>
+                <Picker
+                  value={checksumAlgorithm}
+                  options={CHECKSUM_ALGORITHMS.map((entry) => ({
+                    value: entry.value,
+                    label: t(entry.key),
+                  }))}
+                  onChange={(value) => setChecksumAlgorithm(value as ChecksumAlgorithm)}
+                  ariaLabel={t("checksumAlgorithmLabel")}
+                />
+              </div>
               <div className="field">
                 <span className="field-label">{t("trimLabel")}</span>
                 <div className="trim-row">

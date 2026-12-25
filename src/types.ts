@@ -4,9 +4,11 @@ export type Theme = "dark" | "light" | "system";
 
 export type Density = "comfortable" | "compact";
 
-export type Accent = "amber" | "hum" | "folio" | "tenth" | "argot";
+export type Accent = "amber";
 
 export type Engine = "auto" | "idm" | "ytdlp";
+
+export type ChecksumAlgorithm = "auto" | "sha256" | "sha1" | "md5";
 
 export type Preset =
   | "best"
@@ -145,6 +147,7 @@ export interface Settings {
   embedMetadata: boolean;
   embedThumbnail: boolean;
   pasteStartsDownload: boolean;
+  clipboardWatch: boolean;
   cookiesFromBrowser: string;
 }
 
@@ -175,6 +178,8 @@ export interface DownloadOptions {
   templateStyle: TemplateStyle;
   embedMetadata: boolean;
   embedThumbnail: boolean;
+  expectedChecksum: string;
+  checksumAlgorithm: ChecksumAlgorithm;
 }
 
 export interface DownloadItem {
@@ -216,6 +221,7 @@ export interface DownloadItem {
   scheduled: boolean;
   errorCode: string;
   mirrors: string[];
+  verifiedChecksum?: string;
 }
 
 export interface AddResult {

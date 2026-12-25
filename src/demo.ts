@@ -287,6 +287,7 @@ export function demoSnapshot(options?: {
       embedMetadata: false,
       embedThumbnail: false,
       pasteStartsDownload: false,
+      clipboardWatch: false,
       cookiesFromBrowser: "",
       siteProfiles: JSON.stringify([
         {

@@ -7,7 +7,6 @@ import { ExtensionTeaser } from "./ExtensionTeaser";
 import { Picker } from "./Picker";
 import { LANGUAGES, LANGUAGE_NATIVE, LANGUAGE_SHORT, type TFunction } from "../i18n";
 import type {
-  Accent,
   AppUpdateInfo,
   Density,
   ArchiveFormat,
@@ -88,14 +87,6 @@ const COOKIE_BROWSERS: { value: string; key: string }[] = [
   { value: "vivaldi", key: "settings.cookiesFromBrowser.vivaldi" },
   { value: "whale", key: "settings.cookiesFromBrowser.whale" },
   { value: "safari", key: "settings.cookiesFromBrowser.safari" },
-];
-
-const PALETTES: { value: Accent; key: string; hint: string }[] = [
-  { value: "amber", key: "paletteAmber", hint: "paletteAmberHint" },
-  { value: "hum", key: "paletteHum", hint: "paletteHumHint" },
-  { value: "folio", key: "paletteFolio", hint: "paletteFolioHint" },
-  { value: "tenth", key: "paletteTenth", hint: "paletteTenthHint" },
-  { value: "argot", key: "paletteArgot", hint: "paletteArgotHint" },
 ];
 
 export function SettingsView({
@@ -461,26 +452,6 @@ export function SettingsView({
           </div>
 
           <div className="field">
-            <span className="field-label">{t("paletteLabel")}</span>
-            <div className="accent-row">
-              {PALETTES.map((item) => (
-                <button
-                  key={item.value}
-                  type="button"
-                  className={draft.accent === item.value ? "accent-swatch active" : "accent-swatch"}
-                  data-accent-value={item.value}
-                  onClick={() => saveImmediate({ accent: item.value })}
-                  title={t(item.hint as Parameters<TFunction>[0])}
-                >
-                  <span />
-                  {t(item.key as Parameters<TFunction>[0])}
-                </button>
-              ))}
-            </div>
-            <span className="field-hint">{t("paletteHint")}</span>
-          </div>
-
-          <div className="field">
             <span className="field-label">{t("densityLabel")}</span>
             <div className="segmented wide">
               {(["comfortable", "compact"] as Density[]).map((value) => (
@@ -584,6 +555,11 @@ export function SettingsView({
             <input type="checkbox" checked={draft.pasteStartsDownload} onChange={(event) => patch({ pasteStartsDownload: event.target.checked })} />
           </label>
           <span className="field-hint">{t("pasteStartsDownloadHint")}</span>
+          <label className="switch-row">
+            <span>{t("clipboardWatch")}</span>
+            <input type="checkbox" checked={draft.clipboardWatch} onChange={(event) => patch({ clipboardWatch: event.target.checked })} />
+          </label>
+          <span className="field-hint">{t("clipboardWatchHint")}</span>
           <label className="switch-row">
             <span>{t("runInBackground")}</span>
             <input type="checkbox" checked={draft.runInBackground} onChange={(event) => patch({ runInBackground: event.target.checked })} />

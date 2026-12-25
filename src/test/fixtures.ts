@@ -87,6 +87,7 @@ export function queueItem(overrides: Partial<DownloadItem> = {}): DownloadItem {
     scheduled: false,
     errorCode: "",
     mirrors: [],
+    verifiedChecksum: "",
     ...overrides,
   };
 }

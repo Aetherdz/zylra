@@ -123,6 +123,7 @@ const DEFAULT_SETTINGS: Settings = {
   embedMetadata: false,
   embedThumbnail: false,
   pasteStartsDownload: false,
+  clipboardWatch: false,
   cookiesFromBrowser: "",
 };
 
@@ -131,20 +132,9 @@ const storedLanguage: Language =
     ? parseLanguage(window.localStorage.getItem("zylra-language"))
     : "en";
 
-const ACCENT_VALUES: Accent[] = ["amber", "hum", "folio", "tenth", "argot"];
-const LEGACY_ACCENTS: Record<string, Accent> = {
-  brass: "hum",
-  emerald: "folio",
-  sky: "argot",
-  vermilion: "tenth",
-  cobalt: "hum",
-};
-
-function normalizeAccent(value: string | null): Accent {
-  if (value && (ACCENT_VALUES as string[]).includes(value)) {
-    return value as Accent;
-  }
-  return (value && LEGACY_ACCENTS[value]) || "amber";
+/** Only the amber palette ships; any stored, URL or legacy value maps to it. */
+function normalizeAccent(_value?: string | null): Accent {
+  return "amber";
 }
 
 const storedAccent = (): Accent =>
@@ -230,7 +220,6 @@ function SidebarTelemetry({ t, seed }: { t: TFunction; seed: number[] | null }) 
   const totals = useTotals();
   return (
     <div className="sidebar-telemetry">
-      <span className="facet-art" aria-hidden="true" />
       <div className="spark-head">
         <span className="eyebrow">{t("totalSpeed")}</span>
         <span className="spark-value mono" dir="ltr">
@@ -711,7 +700,11 @@ export default function App() {
         const loaded = await api.getSettings();
         if (cancelled) return;
         const resolvedTheme = normalizeTheme(loaded.theme);
-        const normalized = { ...loaded, theme: resolvedTheme };
+        const normalized = {
+          ...loaded,
+          theme: resolvedTheme,
+          accent: normalizeAccent(loaded.accent),
+        };
         setSettings(normalized);
         setLanguage(normalized.language);
         setAccent(normalized.accent);
@@ -897,8 +890,8 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    document.documentElement.dataset.accent = accent;
-    window.localStorage.setItem("zylra-accent", accent);
+    document.documentElement.dataset.accent = "amber";
+    window.localStorage.setItem("zylra-accent", "amber");
   }, [accent]);
 
   useEffect(() => {
