@@ -1,5 +1,5 @@
 /* Zylra — one default palette.
-   Amber is the only palette: an orange flame on the shared neutral white light
+   Mint is the only palette: a green signal on the shared neutral white light
    plane and the shared neutral black dark plane. Semantic tokens alias the
    shared 50–950 shade ramps in light mode and remap to lighter steps in dark
    mode. The aliases live under :root[data-accent], :root[data-theme="dark"]
@@ -25,10 +25,10 @@
      anchored to the shipped palette tokens. Success-600 is nudged one hair
      darker than the old token so small success text clears 4.5:1 on its tint. */
 
-  /* Amber — orange flame. */
-  --amber-50: #fff3e7; --amber-100: #ffe2c6; --amber-200: #ffb86b; --amber-300: #ff9a3d;
-  --amber-400: #e6732c; --amber-500: #c2410c; --amber-600: #9a3412; --amber-700: #772d11;
-  --amber-800: #53220c; --amber-900: #311807; --amber-950: #1c0d02;
+  /* Mint — green signal. */
+  --mint-50: #eaf7f1; --mint-100: #c9f3e0; --mint-200: #7ce9bc; --mint-300: #3ddc97;
+  --mint-400: #0b9e72; --mint-500: #077b5b; --mint-600: #055f46; --mint-700: #17543f;
+  --mint-800: #103c2c; --mint-900: #0f2a1f; --mint-950: #04150e;
 
   /* Shared semantic ramps — success, warning, danger and info. */
   --success-50: #dcffed; --success-100: #bcf8da; --success-200: #9ce7c4; --success-300: #5ed1a0;
@@ -67,9 +67,9 @@
   --success: var(--success-600);
   --info: var(--info-600);
 
-  /* Amber — orange flame. */
-  --accent: var(--amber-500);
-  --accent-strong: var(--amber-600);
+  /* Mint — green signal. */
+  --accent: var(--mint-500);
+  --accent-strong: var(--mint-600);
   --accent-contrast: #ffffff;
 
   /* Derived tokens follow --accent and --text. */
@@ -84,10 +84,10 @@
   color-scheme: light;
 }
 
-/* Amber light — burnt-orange flame on the shared neutral white plane. */
-:root[data-accent="amber"] {
-  --accent: var(--amber-500);
-  --accent-strong: var(--amber-600);
+/* Mint light — green signal on the shared neutral white plane. */
+:root[data-accent="mint"] {
+  --accent: var(--mint-500);
+  --accent-strong: var(--mint-600);
   --accent-contrast: #ffffff;
 }
 
@@ -117,19 +117,19 @@
   --shadow-float: 0 24px 52px -24px rgba(0, 0, 0, 0.96);
   --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.55), 0 3px 8px -6px rgba(0, 0, 0, 0.6);
   --page-bg: var(--bg);
-  /* Amber — bright orange flame (the only palette). */
-  --accent: var(--amber-300);
-  --accent-strong: var(--amber-200);
-  --accent-contrast: var(--amber-950);
+  /* Mint — bright green signal (the only palette). */
+  --accent: var(--mint-300);
+  --accent-strong: var(--mint-200);
+  --accent-contrast: var(--mint-950);
   color-scheme: dark;
 }
 
-/* Amber dark — orange flame on the shared neutral black plane. Only the
+/* Mint dark — green signal on the shared neutral black plane. Only the
    accent changes here; blacks stay black. */
-:root[data-theme="dark"][data-accent="amber"] {
-  --accent: var(--amber-300);
-  --accent-strong: var(--amber-200);
-  --accent-contrast: var(--amber-950);
+:root[data-theme="dark"][data-accent="mint"] {
+  --accent: var(--mint-300);
+  --accent-strong: var(--mint-200);
+  --accent-contrast: var(--mint-950);
 }
 
 /* System theme: the light planes above apply unless the OS asks for dark. */
@@ -156,15 +156,15 @@
     --shadow-float: 0 24px 52px -24px rgba(0, 0, 0, 0.96);
     --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.55), 0 3px 8px -6px rgba(0, 0, 0, 0.6);
     --page-bg: var(--bg);
-    --accent: var(--amber-300);
-    --accent-strong: var(--amber-200);
-    --accent-contrast: var(--amber-950);
+    --accent: var(--mint-300);
+    --accent-strong: var(--mint-200);
+    --accent-contrast: var(--mint-950);
     color-scheme: dark;
   }
-  :root[data-theme="system"][data-accent="amber"] {
-    --accent: var(--amber-300);
-    --accent-strong: var(--amber-200);
-    --accent-contrast: var(--amber-950);
+  :root[data-theme="system"][data-accent="mint"] {
+    --accent: var(--mint-300);
+    --accent-strong: var(--mint-200);
+    --accent-contrast: var(--mint-950);
   }
 }
 
@@ -425,7 +425,7 @@ button {
 .status-chip.selected .chip-caption {
   color: var(--accent-contrast);
 }
-/* The Active chip is a regular selected chip now that only amber ships. */
+/* The Active chip is a regular selected chip now that only mint ships. */
 
 .sidebar-telemetry {
   position: relative;

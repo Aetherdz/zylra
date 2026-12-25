@@ -172,12 +172,9 @@ pub fn validate_density(raw: &str) -> Result<String, String> {
 
 pub fn validate_accent(raw: &str) -> Result<String, String> {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "" | "amber" => Ok("amber".to_string()),
-        "hum" | "brass" | "cobalt" => Ok("hum".to_string()),
-        "folio" | "emerald" => Ok("folio".to_string()),
-        "tenth" | "vermilion" => Ok("tenth".to_string()),
-        "argot" | "sky" => Ok("argot".to_string()),
-        _ => Err("palette must be amber, hum, folio, tenth or argot".to_string()),
+        "" | "mint" | "amber" | "hum" | "brass" | "cobalt" | "folio" | "emerald" | "tenth"
+        | "vermilion" | "argot" | "sky" => Ok("mint".to_string()),
+        _ => Err("palette must be mint".to_string()),
     }
 }
 
@@ -742,6 +739,31 @@ mod tests {
         assert_eq!(normalize_language("hi").unwrap(), "hi");
         assert!(normalize_language("de").is_err());
         assert!(normalize_language("zh-TW").is_err());
+    }
+
+    #[test]
+    fn accent_validation_ships_only_mint() {
+        for raw in [
+            "",
+            "mint",
+            " Mint ",
+            "amber",
+            "hum",
+            "brass",
+            "cobalt",
+            "folio",
+            "emerald",
+            "tenth",
+            "vermilion",
+            "argot",
+            "sky",
+        ] {
+            assert_eq!(validate_accent(raw).unwrap(), "mint");
+        }
+        assert_eq!(
+            validate_accent("rainbow").unwrap_err(),
+            "palette must be mint"
+        );
     }
 
     #[test]

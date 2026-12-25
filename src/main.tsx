@@ -9,7 +9,7 @@ const storedTheme = window.localStorage.getItem("zylra-theme");
 if (storedTheme) {
   document.documentElement.dataset.theme = storedTheme;
 }
-document.documentElement.dataset.accent = "amber";
+document.documentElement.dataset.accent = "mint";
 const storedLanguage = parseLanguage(window.localStorage.getItem("zylra-language"));
 document.documentElement.lang = storedLanguage;
 document.documentElement.dir = directionFor(storedLanguage);

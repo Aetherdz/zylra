@@ -182,17 +182,17 @@ fn settings_round_trip() {
     db.init("/tmp/zylra-downloads").unwrap();
     let mut settings = db.get_settings().unwrap();
     assert_eq!(settings.download_dir, "/tmp/zylra-downloads");
-    assert_eq!(settings.accent, "amber");
+    assert_eq!(settings.accent, "mint");
     settings.language = "ar".to_string();
     settings.concurrent_fragments = 8;
-    settings.accent = "tenth".to_string();
+    settings.accent = "mint".to_string();
     settings.max_concurrent_downloads = 5;
     settings.turtle_mode = true;
     db.save_settings(&settings).unwrap();
     let loaded = db.get_settings().unwrap();
     assert_eq!(loaded.language, "ar");
     assert_eq!(loaded.concurrent_fragments, 8);
-    assert_eq!(loaded.accent, "tenth");
+    assert_eq!(loaded.accent, "mint");
     assert_eq!(loaded.max_concurrent_downloads, 5);
     assert!(loaded.turtle_mode);
 }
@@ -207,7 +207,7 @@ fn migration_reaches_v12_and_adds_columns() {
         .unwrap()
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 16);
+    assert_eq!(version, 17);
     let guard = db.conn.lock().unwrap();
     let index: i64 = guard
         .query_row(
@@ -284,7 +284,7 @@ fn migration_from_v10_preserves_rows_and_adds_last_modified() {
         let version: i64 = guard
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 16);
+        assert_eq!(version, 17);
     }
     let history = db.history_page("", None, 100).unwrap();
     assert_eq!(history.items.len(), 1);
@@ -325,7 +325,7 @@ fn migration_from_v13_adds_cookies_from_browser_and_round_trips() {
         let version: i64 = guard
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 16);
+        assert_eq!(version, 17);
     }
     let mut settings = db.get_settings().unwrap();
     assert_eq!(settings.download_dir, "/tmp/zylra-downloads");
@@ -360,7 +360,7 @@ fn clipboard_watch_defaults_off_and_v15_resets_legacy_rows() {
     let version: i64 = conn
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 16);
+    assert_eq!(version, 17);
     let watch: bool = conn
         .query_row(
             "SELECT clipboard_watch FROM settings WHERE id = 1",
@@ -401,7 +401,7 @@ fn memory_saving_mode_defaults_on_and_migrates_from_v15() {
         let version: i64 = guard
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 16);
+        assert_eq!(version, 17);
     }
     // Existing installs keep the previous default (memory saving on) after upgrade.
     assert!(db.get_settings().unwrap().memory_saving_mode);
@@ -452,17 +452,41 @@ fn palette_migration_maps_legacy_names_and_keeps_later_choices() {
             )
             .unwrap();
         assert_eq!(theme, "light");
-        assert_eq!(accent, "folio");
+        assert_eq!(accent, "mint");
         let version: i64 = guard
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 16);
+        assert_eq!(version, 17);
         guard
             .execute("UPDATE settings SET theme = 'dark' WHERE id = 1", [])
             .unwrap();
         migrate(&guard).unwrap();
     }
     assert_eq!(db.get_settings().unwrap().theme, "dark");
+}
+
+#[test]
+fn mint_palette_migration_replaces_every_stored_accent() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    for stored in ["amber", "hum", "folio", "tenth", "argot"] {
+        let guard = db.conn.lock().unwrap();
+        guard
+            .execute("UPDATE settings SET accent = ?1 WHERE id = 1", [stored])
+            .unwrap();
+        guard.pragma_update(None, "user_version", 16_i64).unwrap();
+        migrate(&guard).unwrap();
+        let accent: String = guard
+            .query_row("SELECT accent FROM settings WHERE id = 1", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(accent, "mint", "stored accent {stored} should map to mint");
+        let version: i64 = guard
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 17);
+    }
 }
 
 #[test]

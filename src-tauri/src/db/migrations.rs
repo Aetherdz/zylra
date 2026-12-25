@@ -93,7 +93,7 @@ pub(super) const QUEUE_COLUMNS_V2: &[(&str, &str)] = &[
 
 pub(super) const SETTINGS_COLUMNS_V2: &[(&str, &str)] = &[
     ("theme", "TEXT NOT NULL DEFAULT 'light'"),
-    ("accent", "TEXT NOT NULL DEFAULT 'amber'"),
+    ("accent", "TEXT NOT NULL DEFAULT 'mint'"),
     ("max_concurrent_downloads", "INTEGER NOT NULL DEFAULT 3"),
     ("idm_connections", "INTEGER NOT NULL DEFAULT 8"),
     ("smart_categories", "INTEGER NOT NULL DEFAULT 1"),
@@ -428,6 +428,18 @@ pub(super) fn migrate(conn: &Connection) -> Result<(), String> {
             "INTEGER NOT NULL DEFAULT 1",
         )?;
         conn.pragma_update(None, "user_version", 16_i64)
+            .map_err(|error| format!("cannot record database schema version: {error}"))?;
+    }
+
+    if current < 17 {
+        // Palette v3: Mint replaces Amber as the single shipped palette.
+        // Every stored palette name maps to mint once.
+        conn.execute(
+            "UPDATE settings SET accent = 'mint' WHERE id = 1 AND accent <> 'mint'",
+            [],
+        )
+        .map_err(|error| format!("cannot apply mint palette migration: {error}"))?;
+        conn.pragma_update(None, "user_version", 17_i64)
             .map_err(|error| format!("cannot record database schema version: {error}"))?;
     }
 

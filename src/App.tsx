@@ -96,7 +96,7 @@ const DEFAULT_SETTINGS: Settings = {
   proxy: "",
   rateLimit: "",
   theme: "light",
-  accent: "amber",
+  accent: "mint",
   density: "comfortable",
   maxConcurrentDownloads: 3,
   idmConnections: 12,
@@ -133,9 +133,9 @@ const storedLanguage: Language =
     ? parseLanguage(window.localStorage.getItem("zylra-language"))
     : "en";
 
-/** Only the amber palette ships; any stored, URL or legacy value maps to it. */
+/** Only the mint palette ships; any stored, URL or legacy value maps to it. */
 function normalizeAccent(_value?: string | null): Accent {
-  return "amber";
+  return "mint";
 }
 
 const storedAccent = (): Accent =>
@@ -891,8 +891,8 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    document.documentElement.dataset.accent = "amber";
-    window.localStorage.setItem("zylra-accent", "amber");
+    document.documentElement.dataset.accent = "mint";
+    window.localStorage.setItem("zylra-accent", "mint");
   }, [accent]);
 
   useEffect(() => {
