@@ -1,0 +1,135 @@
+use super::{
+    capture_probe_error_reason, capture_probe_rejection, clear_request_context,
+    download_options_from_settings, lookup_request_context,
+};
+use crate::db::Db;
+use crate::models::Settings;
+use crate::AppState;
+
+fn probe(content_type: &str, content_length: Option<u64>) -> crate::idm_engine::ProbeResult {
+    crate::idm_engine::ProbeResult {
+        url: "https://site.example/file.bin".to_string(),
+        final_url: "https://site.example/file.bin".to_string(),
+        content_length,
+        accepts_ranges: false,
+        etag: String::new(),
+        last_modified: String::new(),
+        content_type: content_type.to_string(),
+        file_name: "file.bin".to_string(),
+        requires_https: true,
+    }
+}
+
+#[test]
+fn capture_probe_rejects_html_and_too_small_files() {
+    assert_eq!(
+        capture_probe_rejection(&probe("text/html; charset=utf-8", Some(999_999)), 1024),
+        Some("html")
+    );
+    assert_eq!(
+        capture_probe_rejection(&probe("application/xhtml+xml", None), 1024),
+        Some("html")
+    );
+    assert_eq!(
+        capture_probe_rejection(&probe("application/octet-stream", Some(500)), 1024),
+        Some("too_small")
+    );
+    assert_eq!(
+        capture_probe_rejection(&probe("application/octet-stream", Some(1024)), 1024),
+        None
+    );
+    assert_eq!(
+        capture_probe_rejection(&probe("application/octet-stream", None), 1024),
+        None
+    );
+    assert_eq!(
+        capture_probe_rejection(&probe("application/octet-stream", Some(10)), 0),
+        None
+    );
+}
+
+#[test]
+fn capture_probe_errors_classify_auth_failures() {
+    assert_eq!(
+        capture_probe_error_reason("URL probe failed with HTTP status 401"),
+        "auth"
+    );
+    assert_eq!(
+        capture_probe_error_reason("URL probe failed with HTTP status 403"),
+        "auth"
+    );
+    assert_eq!(
+        capture_probe_error_reason("URL probe failed with HTTP status 404"),
+        "unavailable"
+    );
+    assert_eq!(
+        capture_probe_error_reason("URL probe failed: connection refused"),
+        "unavailable"
+    );
+}
+
+#[test]
+fn download_options_from_settings_uses_expected_defaults() {
+    let mut settings = Settings::defaults("/tmp/downloads".to_string());
+    settings.preset = "audio_mp3".to_string();
+    let options = download_options_from_settings(&settings);
+    assert_eq!(options.preset, "best");
+    assert!(!options.allow_playlist);
+    assert_eq!(options.engine, "auto");
+    assert_eq!(options.download_mode, "auto");
+    assert_eq!(options.scheduled_at, 0);
+    assert!(options.proxy.is_empty());
+    assert!(options.trim_start.is_empty());
+    assert!(options.video_format_id.is_empty());
+}
+
+#[test]
+fn request_context_moves_from_pending_to_queue_and_clears() {
+    let dir = std::env::temp_dir().join(format!("zylra-ctx-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = Db::open(&dir.join("test.db")).unwrap();
+    db.init(&dir.to_string_lossy()).unwrap();
+    let state = AppState {
+        db: std::sync::Arc::new(db),
+        app_data_dir: dir.clone(),
+        default_download_dir: dir.clone(),
+        bridge_token: std::sync::Arc::new("test".to_string()),
+        bridge_port: std::sync::Arc::new(std::sync::atomic::AtomicU16::new(0)),
+        running: Default::default(),
+        children: Default::default(),
+        idm_cancels: Default::default(),
+        turtle: Default::default(),
+        rate: Default::default(),
+        scheduler: Default::default(),
+        archive_notify: Default::default(),
+        archive_busy: Default::default(),
+        archive_cancels: Default::default(),
+        playlist_expansions: Default::default(),
+        media_prep_cancels: Default::default(),
+        player_children: Default::default(),
+        progress: Default::default(),
+        request_contexts: Default::default(),
+        pending_contexts: Default::default(),
+        quit_prompt_open: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    };
+    let url = "https://site.example/file.bin";
+    state.pending_contexts.lock().unwrap().insert(
+        url.to_string(),
+        crate::models::RequestContext {
+            referrer: "https://site.example/".to_string(),
+            user_agent: "UA".to_string(),
+            cookie: "a=b".to_string(),
+        },
+    );
+    let context = lookup_request_context(&state, 42, url).unwrap();
+    assert_eq!(context.cookie, "a=b");
+    assert!(state.pending_contexts.lock().unwrap().is_empty());
+    assert_eq!(
+        lookup_request_context(&state, 42, url).unwrap().cookie,
+        "a=b"
+    );
+    clear_request_context(&state, 42);
+    assert!(lookup_request_context(&state, 42, url).is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
