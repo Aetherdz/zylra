@@ -20,7 +20,7 @@ export const SITE_URL = "https://zylra.aether-dz.cv";
 export const SITE_NAME = "Zylra";
 export const REPO_URL = "https://github.com/Aetherdz/zylra";
 /** Date the visible copy last changed; feeds WebPage.dateModified. */
-export const SITE_UPDATED = "2026-12-20";
+export const SITE_UPDATED = "2026-12-25";
 
 /** One 1200×630 share card per language, generated from each hero. */
 export const OG_IMAGES: Record<Lang, string> = {

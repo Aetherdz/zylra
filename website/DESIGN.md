@@ -1,126 +1,107 @@
-# Zylra site — design direction "Signal on a neutral ground"
+# Zylra site — design direction "Monochrome terminal"
 
-The live site is a neutral product page: white in light, pure black in dark. Four
-palettes (Hum, Folio, Tenth, Argot) change only the accent signals — primary
-signal, download action, and extension/violet accent — while the ground, ink and
-lines stay neutral. Hero washes, the progress rail, pills, chips and buttons pull
-from those accents. Instrument Sans for Latin, Alexandria for Arabic, JetBrains
-Mono for data.
+The site is a black-and-white product page in the spirit of opencode.ai: pure
+white in light, pure black in dark, hairline rules, sharp 2–4px corners, no
+shadows, gradients, blobs or decorative colour. The only colour on the page is
+a single blue signal badge in the hero, the screenshots of the product itself,
+and the focus ring. Everything else is ink on ground. JetBrains Mono carries
+headlines, navigation, labels and data; Instrument Sans carries body copy;
+Alexandria carries Arabic.
 
-## Palette
+## Tokens
 
-Each palette has three accents, all aliased from 50–950 OKLCH primitive ramps in
-`src/styles.css`. Light mode maps semantic tokens to mid ramp steps; dark mode
-remaps them to lighter steps (and darker soft/ink steps). Only these semantic
-tokens are used by components:
-
-| Token | Role |
-| --- | --- |
-| `--accent` / `--accent-hover` | primary signal, pill borders, links |
-| `--accent-bright` | gradient start, progress rail |
-| `--accent-soft` | tinted chips and active states |
-| `--accent-ink` | text on accent fills |
-| `--accent-2` | download accent (red / gold / green) |
-| `--accent-3` | extension accent (violet / rose) |
-
-Defaults (Hum, mint / red / violet):
+Semantic tokens only; legacy accent names remain as aliases to ink so shared
+components keep working without colour.
 
 | Token | Light | Dark |
 | --- | --- | --- |
-| `--bg` | `#FFFFFF` | `#000000` |
-| `--bg-soft` | `#F5F5F5` | `#0A0B0B` |
-| `--surface` | `#FFFFFF` | `#0B0C0C` |
-| `--surface-2` | `#FAFAFA` | `#131514` |
-| `--ink` / `--ink-2` / `--ink-3` | `#0A0B0B` / `#414544` / `#6B706E` | `#FAFAFA` / `#C9CDCB` / `#919694` |
-| `--line` / `--line-strong` | `#E8E9E8` / `#D6D9D7` | `#232625` / `#353938` |
-| `--accent` | `var(--site-mint-500)` `#077B5B` | `var(--site-mint-300)` `#3DDC97` |
-| `--accent-hover` | `var(--site-mint-600)` `#055F46` | `var(--site-mint-200)` `#7CE9BC` |
-| `--accent-bright` | `var(--site-mint-400)` `#0B9E72` | `var(--site-mint-300)` `#3DDC97` |
-| `--accent-soft` | `var(--site-mint-50)` `#EAF7F1` | `var(--site-mint-900)` `#0F2A1F` |
-| `--accent-ink` | `#FFFFFF` | `var(--site-mint-950)` `#04150E` |
-| `--accent-2` | `var(--site-red-500)` `#D92D20` | `var(--site-red-400)` `#FF6B6B` |
-| `--accent-3` | `var(--site-violet-500)` `#6D4AFF` | `var(--site-violet-400)` `#A78BFA` |
-| `--dark` / `--dark-2` | `#0B0C0C` / `#151717` | `#0E1010` / `#181A1A` |
+| `--bg` | `#ffffff` | `#000000` |
+| `--bg-soft` | `#f6f6f6` | `#0d0d0d` |
+| `--surface` | `#ffffff` | `#0a0a0a` |
+| `--surface-2` | `#fafafa` | `#111111` |
+| `--ink` / `--ink-2` / `--ink-3` | `#111111` / `#525252` / `#6b6b6b` | `#fafafa` / `#b8b8b8` / `#8a8a8a` |
+| `--line` / `--line-strong` | `#e5e5e5` / `#c9c9c9` | `#242424` / `#3d3d3d` |
+| `--accent` / `--accent-bright` / `--accent-2` / `--accent-3` | `var(--ink)` | `var(--ink)` |
+| `--accent-hover` / `--accent-ink` / `--accent-soft` | `#000` / `#fff` / `var(--bg-soft)` | `#fff` / `#000` / `#1a1a1a` |
+| `--signal` / `--signal-ink` | `#1d4ed8` / `#ffffff` | `#8ab4ff` / `#000000` |
+| `--dark` / `--dark-2` | `#0a0a0a` / `#151515` | `#0d0d0d` / `#171717` |
+| `--dark-ink` / `--dark-ink-2` / `--dark-ink-3` | `#fafafa` / `70%` / `50%` white | same |
 
-Other palettes (light → dark):
-
-- **Folio** — emerald `500→300` (`#0F7A54` → `#4ADE9F`), hover `600→200`,
-  bright `400→300`, soft `50→900`, ink `#FFF → emerald-950`; gold `500→300`,
-  shared violet `500→400`.
-- **Tenth** — plum `700→300` (`#5C2C73` → `#D8A6F0`), hover `800→200`, bright
-  `500→300`, soft `50→900`, ink `#FFF → plum-950`; gold `500→300`, rose
-  `500→300`.
-- **Argot** — monochrome ink `900→100` (`#101113` → `#F5F5F2`), hover
-  `950→50`, bright `900→100`, soft `200→800`, ink `#FFF → ink-950`; green
-  `500→300`, shared violet `500→400`.
-
-Dark ground and lines are shared across palettes; only the accent vars change
-under `:root[data-theme="dark"][data-accent]`. Swatch dots in `.palette-toggle`
-reuse the ramp primitives.
+- Radii are `2 / 3 / 4 / 6px`; shadow tokens are `none` except the language and
+  mobile menu popover (`--shadow-3`).
+- `npm run test:contrast` checks both themes against the monochrome tokens,
+  including the signal badge pair.
 
 ## Type
 
-- Display and body: **Instrument Sans** 400–700, variable Latin, fallback
-  **Alexandria** 100–900 for Arabic. `--font-sans` and `--font-display` share
-  the same stack.
-- Data: **JetBrains Mono** 400 for versions, paths, sizes, counters.
-- Arabic: Alexandria for every Arabic glyph; RTL swaps `--font-sans` glyphs
-  naturally. Arabic gets looser line-height (1.78 body, 1.28 hero, 1.34
-  headings), `letter-spacing: 0`, no uppercase.
-- All fonts are self-hosted in `src/fonts/` and fingerprinted by Vite under both
-  `/` and `/zylra/`.
-- Headings use tight tracking (`-0.02em` to `-0.05em`) and weights 600–700.
+- Display, nav, labels, pills, buttons, table heads, footer titles and the
+  wordmark: **JetBrains Mono** 400–700, tight tracking (`-0.02em` to `-0.07em`).
+- Body: **Instrument Sans** 400–600. `--font-sans` and `--font-display` share
+  the same stacks with Alexandria, Noto Sans SC / Devanagari fallbacks.
+- Arabic: Alexandria for every Arabic glyph; RTL gets `letter-spacing: 0`,
+  looser line-height (1.78 body, 1.4 hero, 1.35 headings) and bolder hero
+  weight. Commands, paths, screenshots and the wordmark keep `dir="ltr"`.
 
 ## Layout
 
-- Wrap `min(1200px, 100% - 48px)` (`calc(100% - 32px)` below 680px); page has
-  `overflow-x: clip`.
-- Reading progress: 2px fixed top rail with `--accent-bright` → `--accent-2`
-  gradient, mirrored origin in RTL.
-- Header: sticky 64px bar, blurred translucent ground, bottom hairline, deepens
-  shadow after scroll. Contains brand, section nav (hidden ≤1024px), GitHub
-  chip, palette toggle (four swatches), theme toggle (light/dark/system),
-  language toggle (EN/AR), and download CTA.
-- Hero: two columns, copy + dark release plate. Behind it: DotField canvas plus
-  three blurred accent washes (`--accent`, `--accent-2`, `--accent-3`) and a
-  soft radial overlay. Copy: announce pill, display headline with second line
-  in `--accent`, lead, segmented primary download button, secondary button,
-  trust row, platform note, three-column stat strip. Plate: dark gradient,
-  shimmer sheen, label + state chip, title, two queue rows with accent bars,
-  key/value list, source/license footer.
-- Ticker band: scrolling highlights strip, pauses on hover/focus; static and
-  scrollable under reduced motion.
-- Sections are rounded panels (28px radius) with a pill eyebrow, h2, lead, then:
-  spec-grid (2×2 → 2 cols → 1), alternating app preview rows with screenshots,
-  extension steps + browser matrix + managed-install command panel, download
-  panel with `--accent-2` heading accent and platform list, compare table with
-  tinted Zylra column, FAQ details cards, and a four-column footer with large
-  low-opacity wordmark.
-- `#extension` carries `--accent-3` in its pill, icon chips and step numerals;
-  `#download` carries `--accent-2`.
-- Responsive: 1120px spec-grid/footer collapse; 1024px nav hides and extension
-  stacks; 900px hero stacks; 860px feature rows stack; 680px and below tighten
-  wrap, typography and tables.
-- Motion: reveal-on-scroll, spotlight cards, tilt previews, ticker, signal-flow
-  button sheen; all disabled under `prefers-reduced-motion`.
+- Desktop (≥1025px): fixed 244px left sidebar (`position: fixed`, full height,
+  hairline on the inline-end side). Brand at the top with the GitHub icon
+  button, numbered vertical nav `[1]`–`[5]` (How it works, The app, Extension,
+  CLI, Questions) with active ink, and bottom controls: theme button, language
+  picker and full-width Download button. `main` and footer offset by `--side`.
+- Mobile (≤1024px): sticky 60px top bar with brand, GitHub, theme, language,
+  download icon button and hamburger. The hamburger opens `#mobile-nav`: full
+  width panel on `var(--bg)` with numbered nav rows, arrows, download CTA,
+  Escape/outside-click/resize close, focus return and reduced-motion support.
+- Wrap: `min(1220px, 100% - 2 * clamp(20px, 4vw, 56px))`.
+- Reading progress: 2px fixed rail at the top of the viewport starting after
+  the sidebar, ink fill, mirrored origin in RTL.
+- Hero: single column. Signal badge (`Free`, uppercase mono) + eyebrow link →
+  huge mono headline (`clamp(38px, 5.4vw, 74px)`, two lines, no colour) → lead
+  → three product cards in a row (Desktop app screenshot, Browser extension
+  popup screenshot, CLI terminal mock with the real install one-liner and JSON
+  output), each with title, one-paragraph body and one action → hairline trust
+  row (GitHub source + stars, MIT) → platform note → three hairline stat
+  columns. Screenshots always show the dark app theme and use `dir="ltr"`.
+- Ticker: hairline band, mono uppercase 10.5px terms, ink stars, pauses on
+  hover/focus, static under reduced motion.
+- Sections use hairline `border-top` separators instead of panels: spec grid
+  four columns ruled by hairlines; app rows alternate copy and a flat dark
+  preview frame; extension steps as a hairline list with 26px numbered squares,
+  wrapped path chips, hairline browser matrix and a soft-ground managed block
+  with the dark install command; download panel with ink heading accent and
+  full-width platform list (auto-fit); CLI two dark command plates; compare
+  table with soft-ground Zylra column and plain ink check marks; FAQ hairline
+  rows with square plus toggles; footer four columns plus a giant low-contrast
+  mono wordmark clipped at the bottom edge.
+- Help article (`/windows-extension-help/`) reuses the same grammar: hairline
+  cards, 26px numbered squares, soft-ground reason box, mono headings, dark
+  command plate, square badges.
+- Responsive: 1024px sidebar → top bar; 900px product cards become a
+  snap-scrolling horizontal shelf and app rows stack; 860px extension and CLI
+  stack; 680px single-column spec grid, stacked tables, tighter type; 420px
+  hides GitHub label/stars.
+- Motion: reveal-on-scroll (opacity/translate only), ticker scroll, terminal
+  caret blink, count-up stats; all disabled under `prefers-reduced-motion`.
+  No spotlight, tilt, canvas dot field, blobs or gradient sheens.
 
 ## Rules
 
-- Colour is reserved for accents and signals: primary buttons, download arrow,
-  chips, progress rail, washes, pill accents. Ground and text stay neutral.
-- Radii scale from tokens (`7 / 10 / 13 / 18 / 24px`); panels use 28px. Pills
-  are reserved for eyebrows, badges and toggles.
-- Depth is one soft shadow per surface (`--shadow-1/2/3`). The release plate and
-  command panel are the dark plates; light mode keeps them dark as contrast.
-- Primary button: segmented bar (icon cell, label, optional arrow) on `--ink`
-  fill; hover reveals an accent → violet gradient sheen. In dark mode it
-  inverts to light ink on black ground.
+- Colour is not decoration. No gradients, blurred washes, glow shadows, accent
+  ramps or palette picker. Only `--signal` (hero badge), real product captures
+  and the focus ring carry colour.
+- Corners stay sharp: 2–3px on controls, cards and frames; 4px on the language
+  menu and mark tiles.
+- Depth is impossible by design: surfaces are separated by 1px hairlines and
+  `--bg-soft` fills, not shadows. Dark plates stay dark in both themes.
+- Buttons: primary is solid ink on ground with mono label and download glyph,
+  hover dips opacity; outline and secondary are hairline-bordered transparent
+  buttons; text links are underlined mono with `text-underline-offset: 4px`.
 - Arrows mirror in RTL with `scaleX(-1)`; filenames, paths, versions, commands
-  carry `dir="ltr"`.
+  and terminal content carry `dir="ltr"`.
 - Live previews are real app screenshots in `public/` with `alt`; decorative
-  hero ornaments are `aria-hidden`.
-- Theme and palette persist in `localStorage` and are applied by an inline
-  pre-paint script (`zylra-theme`, `zylra-palette`, `?theme=`, `?palette=`) to
-  avoid a flash of the wrong theme.
+  glyphs are `aria-hidden`.
+- Theme persists in `localStorage` (`zylra-theme`) and is applied by an inline
+  pre-paint script (`?theme=` also supported); there is no palette state.
 - No invented claims: every number on the page comes from the app or the
   release (16 connections, 0 accounts, 1 database, MIT, version).

@@ -171,7 +171,7 @@ const base = declarationsFor(rules, (selector) => selector === ":root");
 const siteRules = parseRootRules(siteCss);
 const siteBase = declarationsFor(siteRules, (selector) => selector === ":root");
 const appAccents = ["amber"];
-const siteAccents = ["hum", "folio", "tenth", "argot"];
+const siteAccents = ["mono"];
 const failures = [];
 
 // Every primitive ramp must carry all 11 steps and get strictly darker from
@@ -321,8 +321,8 @@ if (failures.length) {
 }
 console.log("\nContrast check passed for dark and light themes across all accents.");
 
-// Website tokens: neutral ground, ink text, mint primary, red download accent,
-// violet extension accent, plus the dark release plate.
+// Website tokens: monochrome ink on white/black, a single signal blue for the
+// availability badge, and dark product frames.
 const siteFailures = [];
 const siteRows = [];
 for (const theme of ["dark", "light"]) {
@@ -375,6 +375,7 @@ for (const theme of ["dark", "light"]) {
       ["plate ink/dark", resolve("var(--dark-ink)", vars), dark, 7],
       ["plate ink-2/dark", resolve("var(--dark-ink-2)", vars), dark, 4.5],
       ["plate ink-3/dark", resolve("var(--dark-ink-3)", vars), dark, 4.5],
+      ["signal-ink/signal", resolve("var(--signal-ink)", vars), resolve("var(--signal)", vars), 4.5],
     ];
     for (const [name, fg, back, minimum] of pairs) {
       const ratio = contrast(over(fg, back), back);
@@ -393,7 +394,7 @@ for (const row of siteRows) {
   const key = `${row.theme}/${row.name}`;
   if (!siteWorst.has(key) || row.ratio < siteWorst.get(key).ratio) siteWorst.set(key, row);
 }
-console.log("\nWebsite lowest contrast per theme/pair (across all accents):");
+console.log("\nWebsite lowest contrast per theme/pair (monochrome):");
 for (const row of siteWorst.values()) {
   console.log(
     `  ${row.theme.padEnd(5)} ${row.name.padEnd(22)} ${row.ratio.toFixed(2)}:1 (min ${row.minimum}) [${row.accent}]`,
@@ -404,4 +405,4 @@ if (siteFailures.length) {
   for (const failure of siteFailures) console.error(`  - ${failure}`);
   process.exit(1);
 }
-console.log("\nWebsite contrast check passed for dark and light themes across all accents.");
+console.log("\nWebsite contrast check passed for dark and light monochrome themes.");

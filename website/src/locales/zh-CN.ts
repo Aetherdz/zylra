@@ -10,9 +10,10 @@ export const zhCN: Copy = {
   navQuestions: "常见问题",
   navDownload: "下载",
   navCli: "CLI",
+  menuOpen: "打开菜单",
+  menuClose: "关闭菜单",
 
   themeLabel: "主题",
-  paletteLabel: "配色",
   light: "浅色",
   dark: "深色",
   system: "跟随系统",
@@ -25,6 +26,12 @@ export const zhCN: Copy = {
   heroTitle2: "一个下载器。",
   heroLead:
     "Zylra 是你电脑上的下载管理器。它把来自任何网站的下载汇集到一个列表，用多个连接同时抓取大文件，并从中断处接着下载。无需账号，不依赖云端。",
+  cardAppTitle: "桌面应用",
+  cardAppBody: "所有链接共用一条队列。每个文件最多十六条连接，真正续传，另有历史记录和内置播放器。",
+  cardExtTitle: "浏览器扩展",
+  cardExtBody: "在页面上点击 Zylra，选好想要的内容，把链接交给桌面应用。扩展自己从不下载。",
+  cardCliTitle: "命令行",
+  cardCliBody: "在终端里使用同一队列。安装 zylra-cli，即可在任何 shell 或 SSH 会话中脚本化下载。",
   downloadFor: "下载适用于",
   addToBrowser: "添加到浏览器",
   heroPlatformNote: "从 GitHub Releases 获取安装包即可开始。",
@@ -222,7 +229,7 @@ export const zhCNHelp: HelpCopy = {
   eyebrow: "Windows · 扩展安装",
   title: "Windows 提示“未写入”？扩展安装报错的原因与修复",
   lead: "在 Windows 上，Zylra 0.6.0 尝试把扩展添加到 Brave、Chrome 或 Edge 时停在“未写入”。Zylra 0.6.1 会在 Windows 允许的位置写入策略，并在个人电脑上准备好文件夹，供一次性“加载已解压的扩展程序”。",
-  updated: "适用于 Zylra 0.6.1 · 扩展 1.0.5",
+  updated: "适用于 Zylra 0.6.1 及更高版本 · 扩展 1.0.5",
   shotAlt:
     "Zylra 0.6.0 在 Windows 上的浏览器安装卡片：Brave、未写入、HKCU 下的注册表路径，以及“无法写入注册表项”的提示。",
   shotCaption: "Zylra 0.6.0 在 Windows 上使用 Brave 时收到的报错卡片。",
@@ -240,7 +247,7 @@ export const zhCNHelp: HelpCopy = {
   fixLead:
     "写入策略时请求一次管理员批准，并回读每一项写入的值。如果浏览器仍未加载扩展，应用会准备好已发布的 Chromium 版本供手动加载，这一步不需要任何额外权限。",
   step1Title: "更新桌面应用",
-  step1Body: "从下载区安装 Zylra 0.6.1。扩展仍是 1.0.5，只有桌面应用有变化。",
+  step1Body: "从下载区安装 Zylra 0.6.1 或更新版本。扩展仍是 1.0.5，只有桌面应用有变化。",
   step2Title: "先安装桥接",
   step2Body:
     "在 Zylra 中打开“扩展”，点击“安装桥接”。它会把 zylra-host.exe 复制到用户文件夹，并为检测到的每个浏览器注册本机消息宿主。这一步从不需要管理员权限。",
@@ -270,14 +277,14 @@ export const zhCNHelp: HelpCopy = {
     "在受管理机群中，或以管理员身份打开 PowerShell，运行已发布的脚本即可写入相同策略并打开浏览器：",
   scriptLabel: "Windows 安装脚本（管理员 PowerShell）",
   docsLink: "完整 Windows 安装说明",
-  ctaDownload: "下载 Zylra 0.6.1",
+  ctaDownload: "下载 Zylra",
   ctaExtension: "返回扩展设置",
 };
 
 export const zhCNHelpMeta: LocaleMeta = {
   title: "Zylra Windows：“未写入”扩展错误的原因与修复",
   description:
-    "为什么 Zylra 0.6.0 在 Windows 上显示“无法写入注册表项”，以及 0.6.1 如何写入浏览器策略并准备一次性手动加载。",
+    "为什么 Zylra 0.6.0 在 Windows 上显示“无法写入注册表项”，以及 Zylra 0.6.1 及更高版本如何写入浏览器策略并准备一次性手动加载。",
   ogAlt: "Zylra — Windows 扩展安装错误与修复",
   ogLocale: "zh_CN",
   keywords:

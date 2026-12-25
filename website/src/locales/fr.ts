@@ -10,9 +10,10 @@ export const fr: Copy = {
   navQuestions: "Questions",
   navDownload: "Télécharger",
   navCli: "CLI",
+  menuOpen: "Ouvrir le menu",
+  menuClose: "Fermer le menu",
 
   themeLabel: "Thème",
-  paletteLabel: "Palette",
   light: "Clair",
   dark: "Sombre",
   system: "Système",
@@ -25,6 +26,12 @@ export const fr: Copy = {
   heroTitle2: "Un seul téléchargeur.",
   heroLead:
     "Zylra est un gestionnaire de téléchargements pour votre ordinateur. Il réunit les téléchargements de tous les sites dans une seule liste, récupère les gros fichiers en plusieurs parties à la fois et reprend là où il s'est arrêté. Sans compte, sans cloud.",
+  cardAppTitle: "Application de bureau",
+  cardAppBody: "Une seule file pour tous les liens. Jusqu’à seize connexions par fichier, une vraie reprise, un historique et un lecteur intégré.",
+  cardExtTitle: "Extension de navigateur",
+  cardExtBody: "Cliquez sur Zylra dans une page, choisissez ce que vous voulez, puis confiez le lien à l’application. Elle ne télécharge jamais toute seule.",
+  cardCliTitle: "Ligne de commande",
+  cardCliBody: "La même file depuis un terminal. Installez zylra-cli et pilotez vos téléchargements depuis n’importe quel shell ou session SSH.",
   downloadFor: "Télécharger pour",
   addToBrowser: "Ajouter au navigateur",
   heroPlatformNote:
@@ -229,7 +236,7 @@ export const frHelp: HelpCopy = {
   eyebrow: "Windows · Installation de l’extension",
   title: "« Non écrite » sous Windows ? La cause de l’erreur d’extension et le correctif",
   lead: "Sous Windows, Zylra 0.6.0 s’arrêtait sur « Non écrite » en essayant d’ajouter l’extension à Brave, Chrome ou Edge. Zylra 0.6.1 écrit la stratégie là où Windows l’autorise et, sur un PC personnel, prépare le dossier pour un « Charger l’extension non empaquetée » unique.",
-  updated: "Mis à jour pour Zylra 0.6.1 · Extension 1.0.5",
+  updated: "S’applique à Zylra 0.6.1 et plus · Extension 1.0.5",
   shotAlt:
     "La carte d’installation navigateur de Zylra 0.6.0 sous Windows : Brave, Non écrite, le chemin de registre sous HKCU et le message impossible d’écrire la clé de registre.",
   shotCaption: "La carte signalée sous Windows avec Brave dans Zylra 0.6.0.",
@@ -248,7 +255,7 @@ export const frHelp: HelpCopy = {
     "L’écriture de la stratégie demande une fois l’accord de l’Administrateur et relit chaque valeur écrite. Si le navigateur ne charge toujours pas l’extension, l’application prépare la version Chromium publiée pour un chargement manuel qui ne demande aucun droit supplémentaire.",
   step1Title: "Mettez l’application à jour",
   step1Body:
-    "Installez Zylra 0.6.1 depuis la section de téléchargement. L’extension reste en 1.0.5 ; seule l’application de bureau a changé.",
+    "Installez Zylra 0.6.1 ou une version plus récente depuis la section de téléchargement. L’extension reste en 1.0.5 ; seule l’application de bureau a changé.",
   step2Title: "Enregistrez d’abord le pont",
   step2Body:
     "Ouvrez Extension dans Zylra et appuyez sur Installer le pont. Il copie zylra-host.exe dans votre dossier utilisateur et enregistre la messagerie native pour chaque navigateur trouvé. Cette étape ne demande jamais de droits administrateur.",
@@ -280,14 +287,14 @@ export const frHelp: HelpCopy = {
     "Sur un parc géré, ou depuis PowerShell en mode administrateur, le script publié écrit la même stratégie et ouvre le navigateur :",
   scriptLabel: "Script d’installation Windows (PowerShell administrateur)",
   docsLink: "Notes complètes d’installation Windows",
-  ctaDownload: "Télécharger Zylra 0.6.1",
+  ctaDownload: "Télécharger Zylra",
   ctaExtension: "Retour à l’installation de l’extension",
 };
 
 export const frHelpMeta: LocaleMeta = {
   title: "Zylra sous Windows : corriger l’erreur d’extension « Non écrite »",
   description:
-    "Pourquoi Zylra 0.6.0 affichait « impossible d’écrire la clé de registre » sous Windows, et comment 0.6.1 écrit la stratégie du navigateur et prépare un chargement manuel unique.",
+    "Pourquoi Zylra 0.6.0 affichait « impossible d’écrire la clé de registre » sous Windows, et comment Zylra 0.6.1 et plus écrit la stratégie du navigateur et prépare un chargement manuel unique.",
   ogAlt: "Zylra — erreur d’installation de l’extension sous Windows et correctif",
   ogLocale: "fr_FR",
   keywords:

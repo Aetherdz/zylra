@@ -8,6 +8,7 @@ Key facts:
 - Browser extension: Chrome, Edge, Brave, Opera and Vivaldi (Chromium build) plus Firefox. Safari is not supported.
 - Command-line client: `zylra-cli` is installed separately from the desktop app (Linux/macOS: `curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash`; Windows PowerShell: `irm https://zylra.aether-dz.cv/cli/install.ps1 | iex`) into `~/.zylra/bin`. It controls the running desktop app over the local bridge and needs the app running or `--launch`.
 - Desktop app and extension languages: English, Arabic (right-to-left), Russian, Simplified Chinese, French and Hindi. This website is available in the same six languages.
+- Latest desktop version: 0.7.0 (browser extension 1.0.5, native messaging host 1.0.4).
 - License: MIT. Price: free, no paid tier, no account.
 - Source code: https://github.com/Aetherdz/zylra
 - Latest release: https://github.com/Aetherdz/zylra/releases/latest

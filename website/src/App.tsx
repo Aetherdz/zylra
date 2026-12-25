@@ -1,7 +1,6 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
-import DotField from "./DotField";
 import { BrandMark } from "./BrandMark";
-import { CountUp, SpotlightCard, TiltedPreview } from "./Motion";
+import { CountUp } from "./Motion";
 import HelpPage from "./HelpPage";
 import { applyDocumentSeo } from "./seo";
 import { ArrowGlyph, DownloadGlyph, Glyph, ShellCommand, type GlyphName } from "./ui";
@@ -27,15 +26,6 @@ import {
 } from "./i18n";
 type Theme = "light" | "dark";
 type ThemePref = Theme | "system";
-type Palette = "hum" | "folio" | "tenth" | "argot";
-
-const PALETTES: { id: Palette; name: string }[] = [
-  { id: "hum", name: "Hum" },
-  { id: "folio", name: "Folio" },
-  { id: "tenth", name: "Tenth" },
-  { id: "argot", name: "Argot" },
-];
-
 interface ReleaseAsset {
   name: string;
   browser_download_url: string;
@@ -108,25 +98,22 @@ const NAV: Array<{ id: SectionId; key: keyof Copy }> = [
   { id: "faq", key: "navQuestions" },
 ];
 
-/* Real captures of the desktop app and the extension popup. Each screen has a
-   light and a dark capture taken from the live demo and the built extension. */
+/* Real captures of the desktop app and the extension popup, always shown in
+   their dark theme like a product frame on the white page. */
 const SURFACE_PREVIEWS = [
   {
-    light: "screenshots/preview-queue-light.webp",
     dark: "screenshots/preview-queue-dark.webp",
     width: 1600,
     height: 1000,
     popup: false,
   },
   {
-    light: "screenshots/preview-popup-light.webp",
     dark: "screenshots/preview-popup-dark.webp",
     width: 768,
     height: 1160,
     popup: true,
   },
   {
-    light: "screenshots/preview-history-light.webp",
     dark: "screenshots/preview-history-dark.webp",
     width: 1600,
     height: 1000,
@@ -423,23 +410,6 @@ function initialThemePref(): ThemePref {
   return storedTheme() ?? "light";
 }
 
-function storedPalette(): Palette {
-  if (typeof window === "undefined") return "hum";
-  const query = new URLSearchParams(window.location.search).get("palette");
-  if (query === "hum" || query === "folio" || query === "tenth" || query === "argot") {
-    return query;
-  }
-  try {
-    const saved = window.localStorage.getItem("zylra-palette");
-    if (saved === "hum" || saved === "folio" || saved === "tenth" || saved === "argot") {
-      return saved;
-    }
-  } catch {
-    // Storage can be unavailable; the default palette still applies.
-  }
-  return "hum";
-}
-
 function resolveTheme(pref: ThemePref): Theme {
   if (pref !== "system") return pref;
   if (typeof window === "undefined") return "light";
@@ -527,21 +497,32 @@ function ThemeGlyph({ pref }: { pref: ThemePref }) {
   );
 }
 
-function SurfacePreview({
-  index,
-  theme,
-  alt,
-}: {
-  index: number;
-  theme: Theme;
-  alt: string;
-}) {
+function MenuGlyph({ open }: { open: boolean }) {
+  return (
+    <svg viewBox="0 0 18 18" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+      {open ? (
+        <>
+          <path d="M4 4l10 10" />
+          <path d="M14 4L4 14" />
+        </>
+      ) : (
+        <>
+          <path d="M3 5h12" />
+          <path d="M3 9h12" />
+          <path d="M3 13h12" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+function SurfacePreview({ index, alt }: { index: number; alt: string }) {
   const shot = SURFACE_PREVIEWS[index];
   return (
     <figure className={`preview-stage${shot.popup ? " preview-stage--popup" : ""}`}>
       <img
         className="preview-shot"
-        src={`${BASE}${theme === "dark" ? shot.dark : shot.light}`}
+        src={`${BASE}${shot.dark}`}
         width={shot.width}
         height={shot.height}
         alt={alt}
@@ -564,11 +545,13 @@ export default function App({
   );
   const [themePref, setThemePref] = useState<ThemePref>(initialThemePref);
   const [theme, setTheme] = useState<Theme>(() => resolveTheme(initialThemePref()));
-  const [palette, setPalette] = useState<Palette>(storedPalette);
   const [copied, setCopied] = useState(false);
   const [cliCopied, setCliCopied] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
   const langMenuRef = useRef<HTMLDivElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
   const [installOs, setInstallOs] = useState<"linux" | "windows" | "macos">(() => {
     const detected = detectPlatform();
     return detected === "windows" || detected === "macos" ? detected : "linux";
@@ -624,14 +607,30 @@ export default function App({
   }, [langOpen]);
 
   useEffect(() => {
-    const root = document.documentElement;
-    root.dataset.accent = palette;
-    try {
-      window.localStorage.setItem("zylra-palette", palette);
-    } catch {
-      // Storage can be unavailable; the palette still applies for this visit.
-    }
-  }, [palette]);
+    if (!menuOpen) return;
+    const media = window.matchMedia?.("(max-width: 1024px)");
+    const onPointerDown = (event: PointerEvent) => {
+      if (!headerRef.current?.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setMenuOpen(false);
+      menuButtonRef.current?.focus();
+    };
+    const onMedia = (event: MediaQueryListEvent) => {
+      if (!event.matches) setMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    media?.addEventListener("change", onMedia);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+      media?.removeEventListener("change", onMedia);
+    };
+  }, [menuOpen]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -732,21 +731,32 @@ export default function App({
         <div className="rail-fill" style={{ transform: `scaleX(${progress})` }} />
       </div>
 
-      <header className={`site-header${scrolled ? " is-scrolled" : ""}`}>
+      <header
+        ref={headerRef}
+        className={`site-header${scrolled ? " is-scrolled" : ""}`}
+      >
         <div className="wrap header-inner">
-          <a className="brand" href={homeHref} aria-label="Zylra">
+          <a
+            className="brand"
+            href={homeHref}
+            aria-label="Zylra"
+            onClick={() => setMenuOpen(false)}
+          >
             <BrandMark size={34} className="brand-mark" title={null} />
             <span className="brand-name">Zylra</span>
           </a>
 
           <nav className="nav-links" aria-label={t.navLabel}>
-            {NAV.map((item) => (
+            {NAV.map((item, index) => (
               <a
                 key={item.id}
                 href={anchor(`#${item.id}`)}
                 aria-current={active === item.id ? "true" : undefined}
               >
-                {t[item.key]}
+                <span className="nav-idx" aria-hidden="true" dir="ltr">
+                  [{index + 1}]
+                </span>
+                <span>{t[item.key]}</span>
               </a>
             ))}
           </nav>
@@ -777,23 +787,6 @@ export default function App({
                 </span>
               ) : null}
             </a>
-
-            <div className="palette-toggle" role="group" aria-label={t.paletteLabel}>
-              {PALETTES.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={palette === item.id ? "active" : ""}
-                  data-palette={item.id}
-                  onClick={() => setPalette(item.id)}
-                  aria-label={`${t.paletteLabel}: ${item.name}`}
-                  aria-pressed={palette === item.id}
-                  title={item.name}
-                >
-                  <span />
-                </button>
-              ))}
-            </div>
 
             <button
               type="button"
@@ -850,12 +843,61 @@ export default function App({
               ) : null}
             </div>
 
-            <a className="header-cta" href={anchor("#download")} aria-label={t.navDownload}>
+            <a
+              className="header-cta"
+              href={anchor("#download")}
+              aria-label={t.navDownload}
+              onClick={() => setMenuOpen(false)}
+            >
               <DownloadGlyph size={14} />
               <span>{t.navDownload}</span>
             </a>
+
+            <button
+              ref={menuButtonRef}
+              type="button"
+              className="icon-btn nav-toggle"
+              onClick={() => setMenuOpen((open) => !open)}
+              aria-expanded={menuOpen}
+              aria-controls="mobile-nav"
+              aria-label={menuOpen ? t.menuClose : t.menuOpen}
+              title={menuOpen ? t.menuClose : t.menuOpen}
+            >
+              <MenuGlyph open={menuOpen} />
+            </button>
           </div>
         </div>
+
+        {menuOpen ? (
+          <nav id="mobile-nav" className="mobile-nav" aria-label={t.navLabel}>
+            <div className="wrap mobile-nav-inner">
+              {NAV.map((item, index) => (
+                <a
+                  key={item.id}
+                  href={anchor(`#${item.id}`)}
+                  aria-current={active === item.id ? "true" : undefined}
+                  onClick={() => setMenuOpen(false)}
+                >
+                  <span className="nav-idx" aria-hidden="true" dir="ltr">
+                    [{index + 1}]
+                  </span>
+                  <span>{t[item.key]}</span>
+                  <span className="mobile-nav-arrow" aria-hidden="true">
+                    <ArrowGlyph />
+                  </span>
+                </a>
+              ))}
+              <a
+                className="mobile-nav-cta"
+                href={anchor("#download")}
+                onClick={() => setMenuOpen(false)}
+              >
+                <DownloadGlyph size={15} />
+                <span>{t.navDownload}</span>
+              </a>
+            </div>
+          </nav>
+        ) : null}
       </header>
 
       <main id="main">
@@ -864,185 +906,171 @@ export default function App({
         ) : (
           <>
         <section className="hero" id="top">
-          <div className="hero-bg" aria-hidden="true">
-            <span className="hero-blob hero-blob--a" />
-            <span className="hero-blob hero-blob--b" />
-            <span className="hero-blob hero-blob--c" />
-            <DotField />
-          </div>
-
           <div className="wrap hero-inner">
-            <div className="hero-copy">
-              <a className="eyebrow announce" href="#download">
-                <span className="ping" aria-hidden="true" />
-                <span className="announce-badge">{t.heroBadge}</span>
-                <span className="announce-text">{t.heroEyebrow}</span>
-                <span className="announce-arrow" aria-hidden="true">
+            <a className="eyebrow announce" href="#download">
+              <span className="announce-badge">{t.heroBadge}</span>
+              <span className="announce-text">{t.heroEyebrow}</span>
+              <span className="announce-arrow" aria-hidden="true">
+                <ArrowGlyph />
+              </span>
+            </a>
+
+            <h1>
+              <span>{t.heroTitle1}</span>
+              <span className="hero-accent-line">{t.heroTitle2}</span>
+            </h1>
+
+            <p className="hero-lead">{t.heroLead}</p>
+
+            <div className="surface-grid">
+              <article className="surface-card">
+                <figure className="surface-visual surface-visual--desktop">
+                  <img
+                    src={`${BASE}screenshots/preview-queue-dark.webp`}
+                    width={1600}
+                    height={1000}
+                    alt={t.cardAppTitle}
+                    decoding="async"
+                  />
+                </figure>
+                <div className="surface-copy">
+                  <h2>{t.cardAppTitle}</h2>
+                  <p>{t.cardAppBody}</p>
+                  <div className="surface-actions">
+                    <a
+                      className="btn-primary"
+                      href={asset?.url ?? RELEASES}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <span className="btn-icon">
+                        <DownloadGlyph />
+                      </span>
+                      <span className="btn-label">
+                        {t.downloadFor} {platformLabel}
+                      </span>
+                    </a>
+                  </div>
+                </div>
+              </article>
+
+              <article className="surface-card">
+                <figure className="surface-visual surface-visual--popup">
+                  <img
+                    src={`${BASE}screenshots/preview-popup-dark.webp`}
+                    width={768}
+                    height={1160}
+                    alt={t.cardExtTitle}
+                    decoding="async"
+                  />
+                </figure>
+                <div className="surface-copy">
+                  <h2>{t.cardExtTitle}</h2>
+                  <p>{t.cardExtBody}</p>
+                  <div className="surface-actions">
+                    <a className="btn-outline" href="#extension">
+                      <span>{t.addToBrowser}</span>
+                      <ArrowGlyph />
+                    </a>
+                  </div>
+                </div>
+              </article>
+
+              <article className="surface-card">
+                <div
+                  className="surface-visual surface-visual--terminal"
+                  role="img"
+                  aria-label={t.cardCliTitle}
+                >
+                  <div className="term-mock" dir="ltr" aria-hidden="true">
+                    <div className="term-bar">
+                      <i />
+                      <i />
+                      <i />
+                      <span>zylra-cli</span>
+                    </div>
+                    <p className="term-line">
+                      <span className="term-prompt">$ </span>
+                      curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash
+                    </p>
+                    <p className="term-line term-line--dim">
+                      installed zylra-cli 0.7.0 → ~/.zylra/bin
+                    </p>
+                    <p className="term-line">
+                      <span className="term-prompt">$ </span>
+                      zylra-cli --json status 12
+                    </p>
+                    <p className="term-line term-line--dim">
+                      {`{"id":12,"state":"downloading","progress":68.4}`}
+                    </p>
+                    <p className="term-line">
+                      <span className="term-prompt">$ </span>
+                      <span className="term-caret" />
+                    </p>
+                  </div>
+                </div>
+                <div className="surface-copy">
+                  <h2>{t.cardCliTitle}</h2>
+                  <p>{t.cardCliBody}</p>
+                  <div className="surface-actions">
+                    <a className="btn-outline" href="#cli">
+                      <span>{t.cliInstallLabel}</span>
+                      <ArrowGlyph />
+                    </a>
+                  </div>
+                </div>
+              </article>
+            </div>
+
+            <div className="hero-trust">
+              <a
+                href={REPO_URL}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={
+                  stars !== null
+                    ? `${t.repoAria} — ${t.repoStarsLabel}: ${stars}`
+                    : t.repoAria
+                }
+              >
+                <GitHubGlyph size={14} />
+                {t.heroSource}
+                {stars !== null ? (
+                  <span className="trust-stars" dir="ltr">
+                    <StarGlyph size={11} />
+                    {formatStars(stars)}
+                  </span>
+                ) : null}
+                <span className="ext-arrow" aria-hidden="true">
                   <ArrowGlyph />
                 </span>
               </a>
-
-              <h1>
-                <span>{t.heroTitle1}</span>
-                <span className="hero-accent-line">{t.heroTitle2}</span>
-              </h1>
-
-              <p className="hero-lead">{t.heroLead}</p>
-
-              <div className="hero-actions">
-                <a
-                  className="btn-primary"
-                  href={asset?.url ?? RELEASES}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <span className="btn-icon">
-                    <DownloadGlyph />
-                  </span>
-                  <span className="btn-label">
-                    {t.downloadFor} {platformLabel}
-                  </span>
-                  <span className="btn-arrow">
-                    <ArrowGlyph />
-                  </span>
-                </a>
-                <a className="btn-secondary" href="#extension">
-                  <span className="btn-disc">
-                    <ArrowGlyph />
-                  </span>
-                  <span>{t.addToBrowser}</span>
-                </a>
-              </div>
-
-              <div className="hero-trust">
-                <a
-                  href={REPO_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label={
-                    stars !== null
-                      ? `${t.repoAria} — ${t.repoStarsLabel}: ${stars}`
-                      : t.repoAria
-                  }
-                >
-                  <GitHubGlyph size={14} />
-                  {t.heroSource}
-                  {stars !== null ? (
-                    <span className="trust-stars" dir="ltr">
-                      <StarGlyph size={11} />
-                      {formatStars(stars)}
-                    </span>
-                  ) : null}
-                  <span className="ext-arrow" aria-hidden="true">
-                    <ArrowGlyph />
-                  </span>
-                </a>
-                <span className="trust-sep" aria-hidden="true" />
-                <span className="trust-note">{t.heroLicenseNote}</span>
-              </div>
-
-              <p className="hero-note">{t.heroPlatformNote}</p>
-
-              <dl className="hero-stats">
-                <div>
-                  <dt className="mono" dir="ltr">
-                    <CountUp to={16} />
-                  </dt>
-                  <dd>{t.heroStat1}</dd>
-                </div>
-                <div>
-                  <dt className="mono" dir="ltr">
-                    <CountUp to={0} />
-                  </dt>
-                  <dd>{t.heroStat2}</dd>
-                </div>
-                <div>
-                  <dt className="mono" dir="ltr">
-                    <CountUp to={1} />
-                  </dt>
-                  <dd>{t.heroStat3}</dd>
-                </div>
-              </dl>
+              <span className="trust-sep" aria-hidden="true" />
+              <span className="trust-note">{t.heroLicenseNote}</span>
             </div>
 
-            <div className="hero-plate">
-              <SpotlightCard className="plate">
-                <span className="plate-sheen shimmer" aria-hidden="true" />
-                <div className="plate-head">
-                  <p className="plate-label">{t.heroReleaseLabel}</p>
-                  <span className="plate-state">
-                    <i aria-hidden="true" />
-                    {t.heroReleaseState}
-                  </span>
-                </div>
-                <p className="plate-title">{t.heroPlateTitle}</p>
+            <p className="hero-note">{t.heroPlatformNote}</p>
 
-                <div className="plate-queue" aria-hidden="true">
-                  <div className="pq">
-                    <div className="pq-top">
-                      <span className="pq-name" dir="ltr">
-                        archive.tar.zst
-                      </span>
-                      <span className="pq-pct" dir="ltr">
-                        72%
-                      </span>
-                    </div>
-                    <div className="pq-track">
-                      <i style={{ width: "72%", "--i": 0 } as CSSProperties} />
-                    </div>
-                    <div className="pq-meta">
-                      <span dir="ltr">8.4 MB/s</span>
-                      <span dir="ltr">2.1 GB</span>
-                    </div>
-                  </div>
-                  <div className="pq">
-                    <div className="pq-top">
-                      <span className="pq-name" dir="ltr">
-                        training-set.zip
-                      </span>
-                      <span className="pq-pct" dir="ltr">
-                        46%
-                      </span>
-                    </div>
-                    <div className="pq-track">
-                      <i style={{ width: "46%", "--i": 1 } as CSSProperties} />
-                    </div>
-                    <div className="pq-meta">
-                      <span dir="ltr">5.1 MB/s</span>
-                      <span dir="ltr">890 MB</span>
-                    </div>
-                  </div>
-                </div>
-
-                <dl className="plate-list">
-                  <div className="plate-row">
-                    <dt>{t.platformLinux}</dt>
-                    <dd className="mono" dir="ltr">
-                      .deb · AppImage
-                    </dd>
-                  </div>
-                  <div className="plate-row">
-                    <dt>{t.platformWindows}</dt>
-                    <dd className="mono" dir="ltr">
-                      .exe
-                    </dd>
-                  </div>
-                  <div className="plate-row">
-                    <dt>{t.platformMac}</dt>
-                    <dd className="mono" dir="ltr">
-                      .dmg
-                    </dd>
-                  </div>
-                </dl>
-                <div className="plate-foot">
-                  <a href={REPO_URL} target="_blank" rel="noreferrer">
-                    <GitHubGlyph size={14} />
-                    {t.heroSource}
-                  </a>
-                  <span>{t.heroLicenseNote}</span>
-                </div>
-              </SpotlightCard>
-            </div>
+            <dl className="hero-stats">
+              <div>
+                <dt className="mono" dir="ltr">
+                  <CountUp to={16} />
+                </dt>
+                <dd>{t.heroStat1}</dd>
+              </div>
+              <div>
+                <dt className="mono" dir="ltr">
+                  <CountUp to={0} />
+                </dt>
+                <dd>{t.heroStat2}</dd>
+              </div>
+              <div>
+                <dt className="mono" dir="ltr">
+                  <CountUp to={1} />
+                </dt>
+                <dd>{t.heroStat3}</dd>
+              </div>
+            </dl>
           </div>
         </section>
 
@@ -1089,7 +1117,7 @@ export default function App({
 
             <div className="spec-grid">
               {benefits.map(([title, body], index) => (
-                <SpotlightCard
+                <div
                   className="spec-card"
                   key={title}
                   data-reveal
@@ -1103,7 +1131,7 @@ export default function App({
                   </span>
                   <h3>{title}</h3>
                   <p>{body}</p>
-                </SpotlightCard>
+                </div>
               ))}
             </div>
           </div>
@@ -1137,13 +1165,9 @@ export default function App({
                       <p>{body}</p>
                     </div>
                     <div className="preview-wrap">
-                      <TiltedPreview
-                        className="preview"
-                        baseRotateY={index % 2 === 1 ? 5 : -5}
-                        baseRotateX={2}
-                      >
-                        <SurfacePreview index={index} theme={theme} alt={title} />
-                      </TiltedPreview>
+                      <div className="preview">
+                        <SurfacePreview index={index} alt={title} />
+                      </div>
                     </div>
                   </article>
                 ))}
@@ -1273,7 +1297,7 @@ export default function App({
                 </p>
               </div>
 
-              <SpotlightCard className="managed" data-reveal>
+              <div className="managed" data-reveal>
                 <div className="managed-copy">
                   <span className="icon-chip">
                     <Glyph name="terminal" size={20} />
@@ -1330,7 +1354,7 @@ export default function App({
                     </span>
                   </div>
                 </div>
-              </SpotlightCard>
+              </div>
             </div>
           </div>
         </section>

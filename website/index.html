@@ -34,16 +34,6 @@
               ? "dark"
               : "light"
             : theme;
-        let palette = params.get("palette");
-        if (palette !== "hum" && palette !== "folio" && palette !== "tenth" && palette !== "argot") {
-          try {
-            palette = localStorage.getItem("zylra-palette");
-          } catch {
-            palette = null;
-          }
-        }
-        root.dataset.accent =
-          palette === "folio" || palette === "tenth" || palette === "argot" ? palette : "hum";
         const queryLang = params.get("lang");
         if (queryLang) {
           const code = queryLang.trim().toLowerCase();

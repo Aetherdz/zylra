@@ -9,9 +9,10 @@ export const en = {
   navQuestions: "Questions",
   navDownload: "Download",
   navCli: "CLI",
+  menuOpen: "Open menu",
+  menuClose: "Close menu",
 
   themeLabel: "Theme",
-  paletteLabel: "Palette",
   light: "Light",
   dark: "Dark",
   system: "System",
@@ -24,6 +25,12 @@ export const en = {
   heroTitle2: "One downloader.",
   heroLead:
     "Zylra is a download manager for your computer. It brings downloads from any site into one list, grabs big files in several pieces at once, and picks up where it stopped. No account, no cloud.",
+  cardAppTitle: "Desktop app",
+  cardAppBody: "One queue for every link. Up to sixteen connections per file, real resume, history and a built-in player.",
+  cardExtTitle: "Browser extension",
+  cardExtBody: "Press Zylra on a page, pick what you want, and hand the link to the app. It never downloads on its own.",
+  cardCliTitle: "Command line",
+  cardCliBody: "The same queue from a terminal. Install zylra-cli and script downloads from any shell or SSH session.",
   downloadFor: "Download for",
   addToBrowser: "Add to browser",
   heroPlatformNote: "Grab the installer from GitHub Releases and you are ready to go.",
@@ -228,7 +235,7 @@ export const enHelp: HelpCopy = {
   eyebrow: "Windows · Extension install",
   title: "Fix “the registry key could not be written” on Windows",
   lead: "On Windows, Zylra 0.6.0 stopped at “Not written” when it tried to add the extension to Brave, Chrome or Edge. Zylra 0.6.1 writes the policy where Windows allows it and, on a personal PC, prepares the folder for a one-time Load unpacked.",
-  updated: "Updated for Zylra 0.6.1 · Extension 1.0.5",
+  updated: "Applies to Zylra 0.6.1 and later · Extension 1.0.5",
   shotAlt:
     "The Browser install card in Zylra 0.6.0 on Windows: Brave, Not written, the registry path under HKCU and the message the registry key could not be written.",
   shotCaption: "The card reported on Windows with Brave in Zylra 0.6.0.",
@@ -247,7 +254,7 @@ export const enHelp: HelpCopy = {
     "The policy write asks for Administrator approval once and verifies every value it wrote. When the browser still does not pick the extension up, the app stages the published Chromium build for a manual load that needs no further rights.",
   step1Title: "Update the desktop app",
   step1Body:
-    "Install Zylra 0.6.1 from the download section. The extension stays at 1.0.5 — only the desktop app changed.",
+    "Install Zylra 0.6.1 or newer from the download section. The extension stays at 1.0.5 — only the desktop app changed.",
   step2Title: "Register the bridge first",
   step2Body:
     "Open Extension in Zylra and press Install bridge. It copies zylra-host.exe into your user folder and registers native messaging for every browser it finds. This step never asks for administrator rights.",
@@ -279,14 +286,14 @@ export const enHelp: HelpCopy = {
     "On a managed fleet, or from an elevated PowerShell, the published script writes the same policy and opens the browser:",
   scriptLabel: "Windows install script (elevated PowerShell)",
   docsLink: "Full Windows install notes",
-  ctaDownload: "Download Zylra 0.6.1",
+  ctaDownload: "Download Zylra",
   ctaExtension: "Back to the extension setup",
 };
 
 export const enHelpMeta: LocaleMeta = {
   title: "Zylra on Windows: fix the “Not written” extension error",
   description:
-    "Why Zylra 0.6.0 showed “the registry key could not be written” on Windows, and how 0.6.1 writes the browser policy and prepares a one-time Load unpacked.",
+    "Why Zylra 0.6.0 showed “the registry key could not be written” on Windows, and how 0.6.1 and later write the browser policy and prepare a one-time Load unpacked.",
   ogAlt: "Zylra — the Windows extension install error and its fix",
   ogLocale: "en_US",
   keywords:
