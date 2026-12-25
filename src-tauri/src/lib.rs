@@ -4,6 +4,7 @@ mod autostart;
 mod bridge;
 mod commands;
 mod db;
+pub mod diagnostics;
 pub mod downloader;
 mod emit;
 mod errors;
@@ -11,6 +12,7 @@ mod ext_bridge;
 mod ext_install;
 mod ext_policy;
 mod idm_engine;
+pub mod logging;
 pub mod memory;
 mod models;
 mod native_text;
@@ -248,7 +250,10 @@ fn focus_main_window(app: &tauri::AppHandle) {
             let _ = window.show();
             let _ = window.set_focus();
         }
-        Err(error) => eprintln!("could not open the main window: {error}"),
+        Err(error) => {
+            logging::error(&format!("could not open the main window: {error}"));
+            eprintln!("could not open the main window: {error}");
+        }
     }
 }
 
@@ -302,7 +307,7 @@ fn persist_window_bounds(
     let existing = window_state::load(&path);
     let merged = window_state::merge_geometry(existing, current);
     if let Err(error) = window_state::save(&path, &merged) {
-        eprintln!("cannot save window geometry: {error}");
+        logging::warn(&format!("cannot save window geometry: {error}"));
     }
 }
 
@@ -443,6 +448,13 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .map_err(|error| std::io::Error::other(error.to_string()))?;
+            logging::init(&app_data_dir);
+            logging::info(&format!(
+                "Zylra {} starting on {} {}",
+                app.package_info().version,
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            ));
             let default_download_dir =
                 default_download_dir(app.path().download_dir().ok(), &app_data_dir);
             let state = AppState::new(app_data_dir.clone(), default_download_dir)
@@ -522,6 +534,7 @@ pub fn run() {
                     })
                     .build(app);
                 if let Err(error) = tray {
+                    logging::error(&format!("could not create tray icon: {error}"));
                     eprintln!("could not create tray icon: {error}");
                 }
             }
@@ -532,10 +545,14 @@ pub fn run() {
                 .map(|settings| settings.run_in_background)
                 .unwrap_or(true);
             if let Err(error) = autostart::apply(start_hidden) {
+                logging::warn(&format!(
+                    "cannot update the background startup entry: {error}"
+                ));
                 eprintln!("cannot update the background startup entry: {error}");
             }
             if !autostart::launched_hidden() {
                 if let Err(error) = build_main_window(app.handle()) {
+                    logging::error(&format!("could not open the main window: {error}"));
                     eprintln!("could not open the main window: {error}");
                 }
             }
@@ -568,6 +585,9 @@ pub fn run() {
                         // not emit CloseRequested, so this cannot loop back here.
                         api.prevent_close();
                         if let Err(error) = window.destroy() {
+                            logging::error(&format!(
+                                "could not destroy the main window for the tray: {error}"
+                            ));
                             eprintln!("could not destroy the main window for the tray: {error}");
                         }
                         memory::trim_allocator();
@@ -623,6 +643,7 @@ pub fn run() {
             commands::install_extension_host,
             commands::install_browser_extension,
             commands::uninstall_browser_extension,
+            commands::diagnostics_info,
             commands::launch_browser,
             commands::open_extension_page,
             commands::check_ytdlp_update,
@@ -661,6 +682,7 @@ pub fn run() {
             }
         }
         tauri::RunEvent::Exit => {
+            logging::info("Zylra exiting");
             if let Some(state) = handle.try_state::<AppState>() {
                 commands::kill_all_children(&state);
                 archive::cancel_all(&state);

@@ -54,12 +54,16 @@ impl ProgressWriter {
                     match message {
                         WriterMsg::Batch(writes) => {
                             if let Err(error) = db.write_progress_batch(&writes) {
-                                eprintln!("could not persist download progress batch: {error}");
+                                crate::logging::error(&format!(
+                                    "could not persist download progress batch: {error}"
+                                ));
                             }
                         }
                         WriterMsg::Finalize(writes, ack) => {
                             if let Err(error) = db.write_progress_batch(&writes) {
-                                eprintln!("could not persist final progress: {error}");
+                                crate::logging::error(&format!(
+                                    "could not persist final progress: {error}"
+                                ));
                             }
                             crate::memory::trim_allocator();
                             let _ = ack.send(());
@@ -171,7 +175,9 @@ impl ProgressHub {
             Ok(writer) => {
                 let _ = self.writer.set(writer);
             }
-            Err(error) => eprintln!("could not start progress writer thread: {error}"),
+            Err(error) => {
+                crate::logging::error(&format!("could not start progress writer thread: {error}"))
+            }
         }
     }
 
@@ -336,9 +342,9 @@ impl ProgressHub {
                     // progress is not lost.
                     if let WriterMsg::Finalize(writes, _) = error.0 {
                         if let Err(error) = db.write_progress_batch(&writes) {
-                            eprintln!(
+                            crate::logging::error(&format!(
                                 "could not persist final progress for download {id}: {error}"
-                            );
+                            ));
                         }
                     }
                     return;
@@ -346,7 +352,9 @@ impl ProgressHub {
             }
         }
         if let Err(error) = db.write_progress_batch(&[entry.write(true)]) {
-            eprintln!("could not persist final progress for download {id}: {error}");
+            crate::logging::error(&format!(
+                "could not persist final progress for download {id}: {error}"
+            ));
         }
     }
 
@@ -427,7 +435,9 @@ impl ProgressHub {
                     }
                     if let Some(writes) = direct {
                         if let Err(error) = db.write_progress_batch(&writes) {
-                            eprintln!("could not persist download progress batch: {error}");
+                            crate::logging::error(&format!(
+                                "could not persist download progress batch: {error}"
+                            ));
                         }
                     }
                 }

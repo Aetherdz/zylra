@@ -117,7 +117,9 @@ pub fn start_scheduler(app: AppHandle, state: AppState) {
 /// failed: successful files are still archived and failures are reported.
 pub fn on_download_finished(app: &AppHandle, state: &AppState, queue_id: i64) {
     if let Err(error) = try_enqueue(app, state, queue_id) {
-        eprintln!("archive enqueue failed for queue item {queue_id}: {error}");
+        crate::logging::error(&format!(
+            "archive enqueue failed for queue item {queue_id}: {error}"
+        ));
     }
 }
 
@@ -1698,7 +1700,7 @@ pub fn cancel_all(state: &AppState) {
 /// Rebuilds the cancel map after a restart and re-queues interrupted jobs.
 pub fn recover(state: &AppState) {
     if let Err(error) = state.db.reset_interrupted_archives() {
-        eprintln!("cannot recover interrupted archives: {error}");
+        crate::logging::error(&format!("cannot recover interrupted archives: {error}"));
     }
 }
 

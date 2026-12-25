@@ -448,6 +448,7 @@ export const ru: Record<TranslationKey, string> = {
   extensionManualHint:
     "Выберите сборку zylra-host, которая уже есть на диске, — Zylra зарегистрирует эту копию для всех найденных браузеров.",
   extensionDiagnostics: "Диагностика",
+  diagnosticsTitle: "Диагностика",
   diagnosticsHint:
     "Скопируйте версию, платформу, состояние моста и последние отредактированные строки журнала для отчёта об ошибке.",
   diagnosticsCopyButton: "Копировать диагностику",

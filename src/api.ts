@@ -152,6 +152,7 @@ export const api = {
     }),
   uninstallBrowserExtension: () =>
     call<import("./types").RemovePolicyReport>("uninstall_browser_extension"),
+  diagnosticsInfo: () => call<string>("diagnostics_info"),
   launchBrowser: (launcher: string) =>
     call<void>("launch_browser", { launcher }),
   openExtensionPage: (launcher: string) =>

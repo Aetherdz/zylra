@@ -122,6 +122,7 @@ export function SettingsView({
   const [checkingApp, setCheckingApp] = useState(false);
   const [installingApp, setInstallingApp] = useState(false);
   const [clearingCache, setClearingCache] = useState(false);
+  const [copyingDiagnostics, setCopyingDiagnostics] = useState(false);
 
   // The simple view keeps the frequent choices in front; the rest stays one
   // click away in advanced mode and the choice survives restarts.
@@ -327,6 +328,20 @@ export function SettingsView({
       notify("error", errorMessage(t, error));
     } finally {
       setClearingCache(false);
+    }
+  }, [notify, t]);
+
+  const copyDiagnostics = useCallback(async () => {
+    if (!isTauri) return;
+    setCopyingDiagnostics(true);
+    try {
+      const text = await api.diagnosticsInfo();
+      await navigator.clipboard.writeText(text);
+      notify("success", t("diagnosticsCopied"));
+    } catch (error) {
+      notify("error", errorMessage(t, error));
+    } finally {
+      setCopyingDiagnostics(false);
     }
   }, [notify, t]);
 
@@ -1101,6 +1116,22 @@ export function SettingsView({
         </section>
           </>
         )}
+        <section className="card settings-card">
+          <header>
+            <h2>{t("diagnosticsTitle")}</h2>
+          </header>
+          <p className="field-hint">{t("diagnosticsHint")}</p>
+          <div className="update-actions">
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={() => void copyDiagnostics()}
+              disabled={copyingDiagnostics}
+            >
+              {copyingDiagnostics ? t("diagnosticsCopying") : t("diagnosticsCopyButton")}
+            </button>
+          </div>
+        </section>
       </div>
 
       {dirty && (

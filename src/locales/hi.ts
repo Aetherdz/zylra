@@ -448,6 +448,7 @@ export const hi: Record<TranslationKey, string> = {
   extensionManualHint:
     "डिस्क पर पहले से मौजूद zylra-host बिल्ड चुनें, और Zylra उस कॉपी को मिले हुए हर ब्राउज़र के लिए रजिस्टर कर देगा।",
   extensionDiagnostics: "डायग्नोस्टिक्स",
+  diagnosticsTitle: "डायग्नोस्टिक्स",
   diagnosticsHint:
     "बग रिपोर्ट के लिए संस्करण, प्लेटफ़ॉर्म, ब्रिज स्थिति और हाल की साफ़ की गई लॉग पंक्तियाँ कॉपी करें।",
   diagnosticsCopyButton: "डायग्नोस्टिक्स कॉपी करें",

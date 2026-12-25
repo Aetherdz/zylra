@@ -771,7 +771,7 @@ pub fn start(app: AppHandle, state: AppState) {
     let token = match ensure_token(&state.app_data_dir) {
         Ok(token) => Arc::new(token),
         Err(error) => {
-            eprintln!("extension bridge disabled: {error}");
+            crate::logging::error(&format!("extension bridge disabled: {error}"));
             return;
         }
     };
@@ -783,17 +783,19 @@ pub fn start(app: AppHandle, state: AppState) {
         let path = socket_path(&state.app_data_dir);
         tauri::async_runtime::spawn(async move {
             if tokio::net::UnixStream::connect(&path).await.is_ok() {
-                eprintln!(
+                crate::logging::warn(&format!(
                     "extension bridge: another instance already listens on {}",
                     path.display()
-                );
+                ));
                 return;
             }
             let _ = std::fs::remove_file(&path);
             let listener = match tokio::net::UnixListener::bind(&path) {
                 Ok(listener) => listener,
                 Err(error) => {
-                    eprintln!("extension bridge disabled: cannot bind socket: {error}");
+                    crate::logging::error(&format!(
+                        "extension bridge disabled: cannot bind socket: {error}"
+                    ));
                     return;
                 }
             };
@@ -812,7 +814,7 @@ pub fn start(app: AppHandle, state: AppState) {
                         tokio::spawn(serve_connection(app, state, token, stream, events));
                     }
                     Err(error) => {
-                        eprintln!("extension bridge accept failed: {error}");
+                        crate::logging::warn(&format!("extension bridge accept failed: {error}"));
                         tokio::time::sleep(std::time::Duration::from_millis(400)).await;
                     }
                 }
@@ -828,13 +830,15 @@ pub fn start(app: AppHandle, state: AppState) {
             let mut server = match ServerOptions::new().create(&name) {
                 Ok(server) => server,
                 Err(error) => {
-                    eprintln!("extension bridge disabled: cannot create pipe: {error}");
+                    crate::logging::error(&format!(
+                        "extension bridge disabled: cannot create pipe: {error}"
+                    ));
                     return;
                 }
             };
             loop {
                 if let Err(error) = server.connect().await {
-                    eprintln!("extension bridge pipe connect failed: {error}");
+                    crate::logging::warn(&format!("extension bridge pipe connect failed: {error}"));
                     tokio::time::sleep(std::time::Duration::from_millis(400)).await;
                     continue;
                 }
@@ -842,7 +846,9 @@ pub fn start(app: AppHandle, state: AppState) {
                 match ServerOptions::new().create(&name) {
                     Ok(next) => server = next,
                     Err(error) => {
-                        eprintln!("extension bridge cannot create next pipe instance: {error}");
+                        crate::logging::error(&format!(
+                            "extension bridge cannot create next pipe instance: {error}"
+                        ));
                         return;
                     }
                 }

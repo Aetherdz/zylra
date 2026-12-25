@@ -444,6 +444,7 @@ export const fr: Record<TranslationKey, string> = {
   extensionManualHint:
     "Choisissez une version de zylra-host déjà présente sur le disque, et Zylra enregistre cette copie pour chaque navigateur détecté.",
   extensionDiagnostics: "Diagnostic",
+  diagnosticsTitle: "Diagnostic",
   diagnosticsHint:
     "Copiez la version, la plateforme, l’état du pont et les dernières lignes expurgées du journal pour signaler un bogue.",
   diagnosticsCopyButton: "Copier les diagnostics",

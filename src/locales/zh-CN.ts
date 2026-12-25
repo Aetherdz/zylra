@@ -408,6 +408,7 @@ export const zhCN: Record<TranslationKey, string> = {
   extensionManualTitle: "手动安装",
   extensionManualHint: "选择磁盘上已有的 zylra-host 构建，Zylra 会将该副本注册到它找到的每个浏览器。",
   extensionDiagnostics: "诊断",
+  diagnosticsTitle: "诊断",
   diagnosticsHint: "复制版本、平台、桥接状态以及最近脱敏的日志，用于报告问题。",
   diagnosticsCopyButton: "复制诊断信息",
   diagnosticsCopying: "正在复制…",

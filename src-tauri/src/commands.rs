@@ -423,7 +423,9 @@ pub fn save_settings(
     let normalized = normalize_settings(settings)?;
     state.db.save_settings(&normalized)?;
     if let Err(error) = crate::autostart::apply(normalized.run_in_background) {
-        eprintln!("cannot update the background startup entry: {error}");
+        crate::logging::warn(&format!(
+            "cannot update the background startup entry: {error}"
+        ));
     }
     state
         .turtle
@@ -432,7 +434,7 @@ pub fn save_settings(
         .rate
         .store(effective_rate(&normalized), Ordering::Relaxed);
     if let Err(error) = crate::refresh_tray_menu(&app, &normalized.language) {
-        eprintln!("cannot refresh tray menu: {error}");
+        crate::logging::warn(&format!("cannot refresh tray menu: {error}"));
     }
     state.scheduler.notify_one();
     Ok(normalized)
@@ -1378,7 +1380,9 @@ async fn expand_playlist(app: &AppHandle, state: &AppState, id: i64, url: String
         if inserted > 0 {
             let _ = state.db.delete_queue(id);
             if let Err(error) = crate::archive::on_playlist_expanded(app, state, &row, inserted) {
-                eprintln!("archive expansion update failed for queue item {id}: {error}");
+                crate::logging::error(&format!(
+                    "archive expansion update failed for queue item {id}: {error}"
+                ));
             }
         } else if let Some(error) = last_error {
             let _ = state
@@ -3685,6 +3689,26 @@ pub async fn uninstall_browser_extension(
     tauri::async_runtime::spawn_blocking(move || crate::ext_policy::remove_policy(&app_data_dir))
         .await
         .map_err(|error| format!("policy removal task failed: {error}"))?
+}
+
+/// Text for the "Copy diagnostics" button: versions, platform, bridge state
+/// and the redacted tail of the rotating log.
+#[tauri::command]
+pub fn diagnostics_info(app: AppHandle, state: State<'_, AppState>) -> Result<String, String> {
+    let version = app.package_info().version.to_string();
+    let language = state
+        .db
+        .get_settings()
+        .map(|settings| settings.language)
+        .unwrap_or_else(|_| "en".to_string());
+    let host_installed = crate::ext_bridge::host_binary_present(&state.app_data_dir);
+    Ok(crate::diagnostics::collect(
+        &version,
+        &language,
+        &state.app_data_dir.to_string_lossy(),
+        host_installed,
+        crate::ext_bridge::client_count(),
+    ))
 }
 
 /// Opens a browser that the setup just configured.

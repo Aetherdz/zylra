@@ -448,6 +448,7 @@ export const en = {
   extensionManualHint:
     "Pick a zylra-host build you already have on disk, and Zylra registers that copy for every browser it finds.",
   extensionDiagnostics: "Diagnostics",
+  diagnosticsTitle: "Diagnostics",
   diagnosticsHint:
     "Copy the app version, platform, bridge state and the recent redacted log lines for a bug report.",
   diagnosticsCopyButton: "Copy diagnostics",
@@ -1143,6 +1144,7 @@ const ar: Record<TranslationKey, string> = {
   extensionManualHint:
     "اختر نسخة zylra-host موجودة على جهازك، ويسجّلها زيلرا في كل متصفح يجده.",
   extensionDiagnostics: "التشخيص",
+  diagnosticsTitle: "التشخيص",
   diagnosticsHint: "انسخ الإصدار والمنصة وحالة الجسر وأحدث سطور السجل المنقّحة لإرسالها مع بلاغ المشكلة.",
   diagnosticsCopyButton: "نسخ معلومات التشخيص",
   diagnosticsCopying: "جارٍ النسخ…",
