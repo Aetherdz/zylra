@@ -13,6 +13,8 @@ mod errors;
 mod ext_bridge;
 mod ext_install;
 mod ext_policy;
+#[cfg(test)]
+mod fuzz_tests;
 mod idm_engine;
 pub mod logging;
 pub mod memory;

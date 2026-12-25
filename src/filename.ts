@@ -51,19 +51,25 @@ export function renderFilenamePreview(
       return values[name] ?? match;
     },
   );
-  rendered = rendered.replace(/[\u0000-\u001f]/g, "");
+  rendered = rendered.replace(/[\u0000-\u001f\u007f-\u009f]/g, "");
   rendered = rendered.replace(/[\\/]/g, "-").replace(/[<>:"|?*]/g, "_");
   while (rendered.includes("..")) {
     rendered = rendered.replace(/\.\./g, "_");
   }
-  rendered = rendered.trim().replace(/^[. ]+/, "").replace(/[. ]+$/, "");
+  // Strip any mix of dots and Unicode whitespace from both ends; trimming
+  // one class at a time can leave a trailing dot after the other is removed.
+  rendered = rendered.replace(/^[.\s]+/, "").replace(/[.\s]+$/, "");
+  // Mirrors `sanitize_template` in validate.rs: prefix Windows device names
+  // before truncating so a long extension cannot hide them.
+  const stem = (rendered.split(".")[0] ?? "")
+    .replace(/[.\s]+$/u, "")
+    .toUpperCase();
+  if (/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/.test(stem)) {
+    rendered = `_${rendered}`;
+  }
   const chars = Array.from(rendered);
   if (chars.length > 180) {
-    rendered = chars
-      .slice(0, 180)
-      .join("")
-      .trimEnd()
-      .replace(/[. ]+$/, "");
+    rendered = chars.slice(0, 180).join("").replace(/[.\s]+$/, "");
   }
   return rendered || "download";
 }

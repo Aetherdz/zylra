@@ -260,10 +260,23 @@ pub fn sanitize_template(raw: &str) -> Result<String, String> {
     while output.contains("..") {
         output = output.replace("..", "_");
     }
-    let mut cleaned = output.trim().trim_matches('.').trim().to_string();
+    // Strip any mix of dots and whitespace from both ends; trimming only one
+    // class at a time can leave a trailing dot after the other is removed.
+    let mut cleaned = output
+        .trim_matches(|ch: char| ch == '.' || ch.is_whitespace())
+        .to_string();
+    // Windows refuses CON/NUL/COM1-style device names; prefixing keeps the
+    // file name recognizable instead of dropping the whole transfer to a
+    // fallback. Checked before truncation so a long extension cannot hide it.
+    let stem = cleaned.split('.').next().unwrap_or(&cleaned).to_string();
+    if is_reserved_windows_name(&stem) {
+        cleaned.insert(0, '_');
+    }
     if cleaned.chars().count() > 180 {
         cleaned = cleaned.chars().take(180).collect();
-        cleaned = cleaned.trim_end_matches(['.', ' ']).to_string();
+        cleaned = cleaned
+            .trim_end_matches(|ch: char| ch == '.' || ch.is_whitespace())
+            .to_string();
     }
     if cleaned.is_empty() {
         return Err("filename template is empty".to_string());
@@ -404,20 +417,17 @@ pub fn validate_split_size(raw: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
-fn is_reserved_windows_name(stem: &str) -> bool {
+pub(crate) fn is_reserved_windows_name(stem: &str) -> bool {
     let upper = stem.trim_end_matches(['.', ' ']).to_ascii_uppercase();
     if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
         return true;
     }
     let bytes = upper.as_bytes();
-    if bytes.len() == 4 {
-        let prefix = &upper[..3];
-        let digit = bytes[3];
-        if matches!(prefix, "COM" | "LPT") && digit.is_ascii_digit() && digit != b'0' {
-            return true;
-        }
-    }
-    false
+    // Compare raw bytes: `upper[..3]` would panic when a 4-byte name is not
+    // ASCII at a char boundary (for example an emoji or replacement glyph).
+    bytes.len() == 4
+        && (bytes.starts_with(b"COM") || bytes.starts_with(b"LPT"))
+        && matches!(bytes[3], b'1'..=b'9')
 }
 
 /// Archive names are single file names with no path components. Tokens such as
@@ -446,10 +456,14 @@ pub fn sanitize_archive_name(raw: &str) -> Result<String, String> {
     while output.contains("..") {
         output = output.replace("..", "_");
     }
-    let mut cleaned = output.trim().trim_matches('.').trim().to_string();
+    let mut cleaned = output
+        .trim_matches(|ch: char| ch == '.' || ch.is_whitespace())
+        .to_string();
     if cleaned.chars().count() > 120 {
         cleaned = cleaned.chars().take(120).collect();
-        cleaned = cleaned.trim_end_matches(['.', ' ']).to_string();
+        cleaned = cleaned
+            .trim_end_matches(|ch: char| ch == '.' || ch.is_whitespace())
+            .to_string();
     }
     if cleaned.is_empty() {
         return Err("archive name is empty".to_string());
@@ -775,6 +789,34 @@ mod tests {
     fn sanitize_rejects_empty_template() {
         assert!(sanitize_template("   ").is_err());
         assert!(sanitize_template("...").is_err());
+    }
+
+    #[test]
+    fn sanitize_prefixes_windows_reserved_names() {
+        assert_eq!(sanitize_template("CON").unwrap(), "_CON");
+        assert_eq!(sanitize_template("nul.txt").unwrap(), "_nul.txt");
+        assert_eq!(sanitize_template("com1").unwrap(), "_com1");
+        assert_eq!(sanitize_template("COM0.txt").unwrap(), "COM0.txt");
+        assert_eq!(
+            sanitize_template(&format!("CON.{}", "x".repeat(300)))
+                .unwrap()
+                .chars()
+                .count(),
+            180
+        );
+        // Four-byte multibyte names must not be sliced at a non-char boundary.
+        assert_eq!(sanitize_template("😀").unwrap(), "😀");
+        assert_eq!(sanitize_template("abé").unwrap(), "abé");
+    }
+
+    #[test]
+    fn sanitize_strips_mixed_trailing_dots_and_spaces() {
+        assert_eq!(sanitize_template("report. .").unwrap(), "report");
+        assert_eq!(sanitize_template("report . .").unwrap(), "report");
+        assert_eq!(sanitize_template("report.\u{00a0}").unwrap(), "report");
+        assert_eq!(sanitize_archive_name("archive. .").unwrap(), "archive");
+        let long = sanitize_template(&format!("{}. .", "a".repeat(179))).unwrap();
+        assert_eq!(long, "a".repeat(179));
     }
 
     #[test]

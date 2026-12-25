@@ -344,7 +344,7 @@ fn sanitize_capture_cookie(raw: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
-fn sanitize_capture_filename(raw: &str) -> String {
+pub(crate) fn sanitize_capture_filename(raw: &str) -> String {
     let base = raw.rsplit(['/', '\\']).next().unwrap_or("");
     let cleaned: String = base.chars().filter(|ch| !ch.is_control()).collect();
     let cleaned = truncate_utf8_bytes(cleaned.trim(), MAX_CAPTURE_FILENAME_BYTES);

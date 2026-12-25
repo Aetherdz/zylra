@@ -286,7 +286,7 @@ fn parse_total_from_content_range(value: &str) -> Option<u64> {
     value.rsplit('/').next()?.trim().parse::<u64>().ok()
 }
 
-fn percent_decode(raw: &str) -> String {
+pub(crate) fn percent_decode(raw: &str) -> String {
     fn nibble(byte: u8) -> Option<u8> {
         match byte {
             b'0'..=b'9' => Some(byte - b'0'),
@@ -314,25 +314,99 @@ fn percent_decode(raw: &str) -> String {
     String::from_utf8_lossy(&output).into_owned()
 }
 
-pub fn filename_from_disposition(value: &str) -> Option<String> {
-    for part in value.split(';') {
-        let part = part.trim();
-        if let Some(encoded) = part.strip_prefix("filename*=") {
-            let encoded = encoded.trim().trim_matches('"');
-            let value = encoded.split("''").nth(1).unwrap_or(encoded);
-            let decoded = percent_decode(value).trim().to_string();
-            if !decoded.is_empty() {
-                return Some(decoded);
-            }
+/// Splits a header parameter list on `;` while leaving quoted text intact.
+fn split_disposition_params(value: &str) -> Vec<String> {
+    let mut params: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    let mut escaped = false;
+    for ch in value.chars() {
+        if escaped {
+            current.push(ch);
+            escaped = false;
+            continue;
         }
-        if let Some(plain) = part.strip_prefix("filename=") {
-            let decoded = plain.trim().trim_matches('"').to_string();
+        if ch == '\\' && in_quotes {
+            current.push(ch);
+            escaped = true;
+            continue;
+        }
+        if ch == '"' {
+            in_quotes = !in_quotes;
+            current.push(ch);
+            continue;
+        }
+        if ch == ';' && !in_quotes {
+            params.push(std::mem::take(&mut current));
+            continue;
+        }
+        current.push(ch);
+    }
+    params.push(current);
+    params
+}
+
+/// Unwraps a possibly quoted parameter value and resolves `\\` / `\"`.
+fn unquote_disposition_value(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let Some(stripped) = trimmed.strip_prefix('"') else {
+        return trimmed.trim_matches('"').to_string();
+    };
+    let mut output = String::with_capacity(stripped.len());
+    let mut chars = stripped.chars();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\\' => {
+                if let Some(next) = chars.next() {
+                    output.push(next);
+                } else {
+                    output.push('\\');
+                }
+            }
+            '"' => break,
+            _ => output.push(ch),
+        }
+    }
+    output
+}
+
+/// Decodes the RFC 5987 `charset'lang'value` form; bare values stay lenient.
+fn decode_extended_disposition_value(raw: &str) -> String {
+    let unquoted = raw.trim().trim_matches('"');
+    let mut parts = unquoted.splitn(3, '\'');
+    let _charset = parts.next();
+    let encoded = match (parts.next(), parts.next()) {
+        (Some(_language), Some(value)) => value,
+        _ => unquoted,
+    };
+    percent_decode(encoded).trim().to_string()
+}
+
+pub fn filename_from_disposition(value: &str) -> Option<String> {
+    let mut extended: Option<String> = None;
+    let mut plain: Option<String> = None;
+    for part in split_disposition_params(value) {
+        let part = part.trim();
+        let Some((name, raw)) = part.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        if name.eq_ignore_ascii_case("filename*") {
+            if extended.is_none() {
+                let decoded = decode_extended_disposition_value(raw);
+                if !decoded.is_empty() {
+                    extended = Some(decoded);
+                }
+            }
+        } else if name.eq_ignore_ascii_case("filename") && plain.is_none() {
+            let decoded = unquote_disposition_value(raw).trim().to_string();
             if !decoded.is_empty() {
-                return Some(decoded);
+                plain = Some(decoded);
             }
         }
     }
-    None
+    // RFC 6266 prefers the extended parameter even when it follows filename=.
+    extended.or(plain)
 }
 
 pub fn filename_from_url(url: &str) -> String {
@@ -347,7 +421,7 @@ pub fn filename_from_url(url: &str) -> String {
     "download.bin".to_string()
 }
 
-fn safe_filename(raw: &str) -> String {
+pub(crate) fn safe_filename(raw: &str) -> String {
     let base = std::path::Path::new(raw)
         .file_name()
         .map(|value| value.to_string_lossy().into_owned())
@@ -3402,6 +3476,36 @@ mod tests {
             filename_from_url("https://example.com/files/report%202024.pdf"),
             "report 2024.pdf"
         );
+    }
+
+    #[test]
+    fn disposition_parser_prefers_extended_and_respects_quotes() {
+        assert_eq!(
+            filename_from_disposition(
+                "attachment; filename=\"fallback.pdf\"; filename*=UTF-8''real%20name.pdf"
+            )
+            .as_deref(),
+            Some("real name.pdf")
+        );
+        assert_eq!(
+            filename_from_disposition("attachment; filename=\"semi;colon.txt\"").as_deref(),
+            Some("semi;colon.txt")
+        );
+        assert_eq!(
+            filename_from_disposition("attachment; filename*=UTF-8'en'spaced%20name.txt")
+                .as_deref(),
+            Some("spaced name.txt")
+        );
+        assert_eq!(
+            filename_from_disposition("attachment; FILENAME=\"a\\\"b.txt\"").as_deref(),
+            Some("a\"b.txt")
+        );
+        assert_eq!(
+            filename_from_disposition("attachment; filename*=UTF-8''; filename=\"fallback.txt\"")
+                .as_deref(),
+            Some("fallback.txt")
+        );
+        assert_eq!(filename_from_disposition("inline"), None);
     }
 
     #[test]
