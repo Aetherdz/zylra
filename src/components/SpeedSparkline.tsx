@@ -78,7 +78,6 @@ export function SpeedSparkline({
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(" ");
-  const area = `0,${HEIGHT} ${points} ${WIDTH},${HEIGHT}`;
 
   return (
     <div className="speed-spark">
@@ -88,7 +87,6 @@ export function SpeedSparkline({
         role="img"
         aria-label={`${label}: ${formatSpeed(value)}`}
       >
-        <polygon className="speed-spark-area" points={area} />
         <polyline
           className="speed-spark-line"
           points={points}

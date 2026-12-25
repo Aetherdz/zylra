@@ -913,13 +913,6 @@ export function MediaPlayerModal({
                 ) : (
                   <PlayerIcon name="audio" size={48} />
                 )}
-                <div className="audio-eq">
-                  <span />
-                  <span />
-                  <span />
-                  <span />
-                  <span />
-                </div>
               </div>
               <div className="audio-caption">
                 <strong className="audio-title" title={heading}>

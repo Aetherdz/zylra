@@ -1,12 +1,10 @@
-/* Zylra — five switchable palettes.
-   Amber is the default: an orange flame with gold and teal accents on the
-   shared neutral white light plane and the shared neutral black dark plane.
-   Hum (magenta), Folio (emerald), Tenth (plum) and Argot (monochrome ink with
-   a spectrum) share the same neutral planes. Every palette's three accents
-   come from 50–950 OKLCH shade scales; semantic tokens alias those steps in
-   light mode and remap to lighter steps in dark mode. Each palette defines
-   its aliases under :root[data-accent], :root[data-theme="dark"][data-accent]
-   and the same pair for data-theme="system" inside prefers-color-scheme: dark. */
+/* Zylra — one default palette.
+   Amber is the only palette: an orange flame on the shared neutral white light
+   plane and the shared neutral black dark plane. Semantic tokens alias the
+   shared 50–950 shade ramps in light mode and remap to lighter steps in dark
+   mode. The aliases live under :root[data-accent], :root[data-theme="dark"]
+   [data-accent] and the same pair for data-theme="system" inside
+   prefers-color-scheme: dark. */
 
 :root {
   /* One humanist family carries both scripts; JetBrains Mono is reserved for
@@ -27,70 +25,10 @@
      anchored to the shipped palette tokens. Success-600 is nudged one hair
      darker than the old token so small success text clears 4.5:1 on its tint. */
 
-  /* Amber — flame (accent), gold (accent-2) and teal (accent-3). */
+  /* Amber — orange flame. */
   --amber-50: #fff3e7; --amber-100: #ffe2c6; --amber-200: #ffb86b; --amber-300: #ff9a3d;
   --amber-400: #e6732c; --amber-500: #c2410c; --amber-600: #9a3412; --amber-700: #772d11;
   --amber-800: #53220c; --amber-900: #311807; --amber-950: #1c0d02;
-
-  --amber-gold-50: #fff4dd; --amber-gold-100: #ffe5ad; --amber-gold-200: #ffd166; --amber-gold-300: #f59e0b;
-  --amber-gold-400: #d18500; --amber-gold-500: #9d6300; --amber-gold-600: #825100; --amber-gold-700: #653e00;
-  --amber-gold-800: #492b00; --amber-gold-900: #2f1a00; --amber-gold-950: #160a00;
-
-  --amber-teal-50: #d8fff7; --amber-teal-100: #98feec; --amber-teal-200: #5eead4; --amber-teal-300: #2dd4bf;
-  --amber-teal-400: #14b8a6; --amber-teal-500: #008478; --amber-teal-600: #0f766e; --amber-teal-700: #00534e;
-  --amber-teal-800: #003c39; --amber-teal-900: #042f2e; --amber-teal-950: #001110;
-
-  /* Hum — magenta (accent), coral (accent-2) and cobalt (accent-3). */
-  --hum-50: #fff1f6; --hum-100: #ffddeb; --hum-200: #ffbfda; --hum-300: #ff7dbb;
-  --hum-400: #ff4fa3; --hum-500: #e11d74; --hum-600: #c21661; --hum-700: #850241;
-  --hum-800: #5e0c30; --hum-900: #380c20; --hum-950: #200512;
-
-  --hum-coral-50: #fff2ed; --hum-coral-100: #ffe0d5; --hum-coral-200: #ffc5af; --hum-coral-300: #ff8a5c;
-  --hum-coral-400: #ff7a59; --hum-coral-500: #c93300; --hum-coral-600: #a72900; --hum-coral-700: #821e00;
-  --hum-coral-800: #5f1300; --hum-coral-900: #3e0900; --hum-coral-950: #200300;
-
-  --hum-cobalt-50: #eef6ff; --hum-cobalt-100: #d8eaff; --hum-cobalt-200: #b5d8ff; --hum-cobalt-300: #93c5fd;
-  --hum-cobalt-400: #60a5fa; --hum-cobalt-500: #2563eb; --hum-cobalt-600: #1d4ed8; --hum-cobalt-700: #143ba3;
-  --hum-cobalt-800: #0d2b73; --hum-cobalt-900: #081c47; --hum-cobalt-950: #0b1b3a;
-
-  /* Folio — emerald (accent), gold (accent-2) and ruby (accent-3). */
-  --folio-50: #dbffef; --folio-100: #a0ffd8; --folio-200: #6ff5c4; --folio-300: #2ee6a4;
-  --folio-400: #18b37c; --folio-500: #0a8659; --folio-600: #076b47; --folio-700: #0e5539;
-  --folio-800: #0b3d29; --folio-900: #072619; --folio-950: #03170e;
-
-  --folio-gold-50: #fff4df; --folio-gold-100: #ffe4b3; --folio-gold-200: #ffc857; --folio-gold-300: #e7ac3d;
-  --folio-gold-400: #c98a12; --folio-gold-500: #986600; --folio-gold-600: #7e5400; --folio-gold-700: #614000;
-  --folio-gold-800: #462d00; --folio-gold-900: #2d1b00; --folio-gold-950: #150b00;
-
-  --folio-ruby-50: #fff1f2; --folio-ruby-100: #ffdfe2; --folio-ruby-200: #ffc2c8; --folio-ruby-300: #fda4af;
-  --folio-ruby-400: #fb7185; --folio-ruby-500: #be123c; --folio-ruby-600: #9f1239; --folio-ruby-700: #811832;
-  --folio-ruby-800: #5d1224; --folio-ruby-900: #3b0b17; --folio-ruby-950: #2a0710;
-
-  /* Tenth — violet (accent), gold (accent-2) and rose (accent-3). */
-  --tenth-50: #f6f3ff; --tenth-100: #ebe3ff; --tenth-200: #dacaff; --tenth-300: #c0a0ff;
-  --tenth-400: #9d6bff; --tenth-500: #7c3aed; --tenth-600: #6327cf; --tenth-700: #4f22a1;
-  --tenth-800: #391873; --tenth-900: #250f48; --tenth-950: #17052e;
-
-  --tenth-gold-50: #fff4de; --tenth-gold-100: #ffe5b0; --tenth-gold-200: #f8ce76; --tenth-gold-300: #fbbf24;
-  --tenth-gold-400: #c98a12; --tenth-gold-500: #986600; --tenth-gold-600: #7e5400; --tenth-gold-700: #614000;
-  --tenth-gold-800: #462d00; --tenth-gold-900: #2d1b00; --tenth-gold-950: #150b00;
-
-  --tenth-rose-50: #fff0f8; --tenth-rose-100: #ffddee; --tenth-rose-200: #f9c9e2; --tenth-rose-300: #f0a6cf;
-  --tenth-rose-400: #d473a9; --tenth-rose-500: #c2478f; --tenth-rose-600: #a6387a; --tenth-rose-700: #762055;
-  --tenth-rose-800: #56163e; --tenth-rose-900: #3a0f2a; --tenth-rose-950: #1f0013;
-
-  /* Argot — monochrome ink (accent), green (accent-2) and violet (accent-3). */
-  --argot-ink-50: #ffffff; --argot-ink-100: #fafafa; --argot-ink-200: #e4e4e5; --argot-ink-300: #cacacb;
-  --argot-ink-400: #ababac; --argot-ink-500: #868687; --argot-ink-600: #69696a; --argot-ink-700: #4d4d4f;
-  --argot-ink-800: #2d2e30; --argot-ink-900: #0a0a0c; --argot-ink-950: #000000;
-
-  --argot-green-50: #dfffe4; --argot-green-100: #bdfac8; --argot-green-200: #9ee9ac; --argot-green-300: #62d37f;
-  --argot-green-400: #22c55e; --argot-green-500: #0e9f6e; --argot-green-600: #006f4b; --argot-green-700: #005639;
-  --argot-green-800: #003e28; --argot-green-900: #002718; --argot-green-950: #001209;
-
-  --argot-violet-50: #f5f3ff; --argot-violet-100: #e8e4ff; --argot-violet-200: #d6ccff; --argot-violet-300: #c4b5fd;
-  --argot-violet-400: #a78bfa; --argot-violet-500: #6d4aff; --argot-violet-600: #5936e0; --argot-violet-700: #4327a7;
-  --argot-violet-800: #311d75; --argot-violet-900: #1a0b3f; --argot-violet-950: #0f022c;
 
   /* Shared semantic ramps — success, warning, danger and info. */
   --success-50: #dcffed; --success-100: #bcf8da; --success-200: #9ce7c4; --success-300: #5ed1a0;
@@ -128,106 +66,29 @@
   --warning: var(--warning-600);
   --success: var(--success-600);
   --info: var(--info-600);
-  /* Chart categories stay independent of the active palette. */
-  --c-blue: #2563eb;
-  --c-cyan: #0e8fa8;
-  --c-violet: #7c3aed;
-  --c-amber: #b45309;
-  --c-rose: #db2777;
-  --c-orange: #dc4a24;
-  --spectrum: linear-gradient(100deg, #2563eb, #7c3aed 30%, #ff1f8f 58%, #ff7a00 82%, #10d98a);
 
-  /* Amber — orange flame with a gold secondary and a teal action accent (the default). */
+  /* Amber — orange flame. */
   --accent: var(--amber-500);
   --accent-strong: var(--amber-600);
   --accent-contrast: #ffffff;
-  --accent-2: var(--amber-gold-300);
-  --accent-3: var(--amber-teal-300);
-  --accent-3-strong: var(--amber-teal-400);
-  --accent-3-contrast: var(--amber-teal-900);
-  --accent-3-ink: var(--amber-teal-600);
 
-  /* Derived tokens follow --accent and --text; no palette repeats them. */
+  /* Derived tokens follow --accent and --text. */
   --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
-  --accent-line: color-mix(in srgb, var(--accent) 38%, transparent);
   --accent-ink: color-mix(in srgb, var(--accent) 74%, var(--text));
-  --accent-3-soft: color-mix(in srgb, var(--accent-3) 15%, transparent);
   --hairline: color-mix(in srgb, var(--border) 76%, transparent);
 
   --shadow: 0 1px 2px rgba(15, 15, 20, 0.04), 0 14px 30px -26px rgba(15, 15, 20, 0.28);
   --shadow-float: 0 22px 46px -24px rgba(15, 15, 20, 0.32);
   --shadow-control: 0 1px 2px rgba(15, 15, 20, 0.06), 0 3px 8px -6px rgba(15, 15, 20, 0.18);
   --page-bg: var(--bg);
-  --card-sheen: var(--surface);
-  /* Faceted shards behind text (sidebar speed card and rail call-to-action). */
-  --gem-shard: linear-gradient(112deg, #0d0e12 0%, #2b2c34 30%, #50515c 47%, #1d1e24 63%, #0b0b0e 100%);
-  --gem-edge: rgba(255, 255, 255, 0.62);
-  --facet-line: rgba(13, 13, 16, 0.12);
   color-scheme: light;
 }
 
-/* Amber light — burnt-orange flame, gold secondary and teal action accent on
-   the shared neutral white plane; whites stay white. */
+/* Amber light — burnt-orange flame on the shared neutral white plane. */
 :root[data-accent="amber"] {
   --accent: var(--amber-500);
   --accent-strong: var(--amber-600);
   --accent-contrast: #ffffff;
-  --accent-2: var(--amber-gold-300);
-  --accent-3: var(--amber-teal-300);
-  --accent-3-strong: var(--amber-teal-400);
-  --accent-3-contrast: var(--amber-teal-900);
-  --accent-3-ink: var(--amber-teal-600);
-  --gem-shard: linear-gradient(112deg, #1c130b 0%, #4d2c12 30%, #8a4f1f 47%, #2a190c 63%, #100a06 100%);
-  --gem-edge: rgba(255, 224, 178, 0.58);
-  --facet-line: rgba(255, 224, 178, 0.18);
-}
-
-/* Hum — vivid magenta, coral and cobalt on the shared neutral plane. */
-:root[data-accent="hum"] {
-  --accent: var(--hum-500);
-  --accent-strong: var(--hum-600);
-  --accent-contrast: #ffffff;
-  --accent-2: var(--hum-coral-400);
-  --accent-3: var(--hum-cobalt-500);
-  --accent-3-strong: var(--hum-cobalt-600);
-  --accent-3-contrast: #ffffff;
-  --accent-3-ink: var(--hum-cobalt-600);
-}
-
-/* Folio — vivid emerald with gold and ruby. */
-:root[data-accent="folio"] {
-  --accent: var(--folio-500);
-  --accent-strong: var(--folio-600);
-  --accent-contrast: #ffffff;
-  --accent-2: var(--folio-gold-400);
-  --accent-3: var(--folio-ruby-500);
-  --accent-3-strong: var(--folio-ruby-600);
-  --accent-3-contrast: #ffffff;
-  --accent-3-ink: var(--folio-ruby-600);
-}
-
-/* Tenth — vivid violet with gold and rose. */
-:root[data-accent="tenth"] {
-  --accent: var(--tenth-500);
-  --accent-strong: var(--tenth-600);
-  --accent-contrast: #ffffff;
-  --accent-2: var(--tenth-gold-400);
-  --accent-3: var(--tenth-rose-500);
-  --accent-3-strong: var(--tenth-rose-600);
-  --accent-3-contrast: #ffffff;
-  --accent-3-ink: var(--tenth-rose-600);
-}
-
-/* Argot — solid ink black with a vivid spectrum. */
-:root[data-accent="argot"] {
-  --accent: var(--argot-ink-900);
-  --accent-strong: var(--argot-ink-950);
-  --accent-contrast: var(--argot-ink-50);
-  --accent-2: var(--argot-green-500);
-  --accent-3: var(--argot-violet-500);
-  --accent-3-strong: var(--argot-violet-600);
-  --accent-3-contrast: var(--argot-ink-50);
-  --accent-3-ink: var(--argot-violet-600);
 }
 
 /* Dark planes — graphite base, brighter palette accents. -------------------- */
@@ -252,91 +113,23 @@
   --warning: var(--warning-300);
   --success: var(--success-400);
   --info: var(--info-400);
-  --c-blue: #6d96ff;
-  --c-cyan: #56c4de;
-  --c-violet: #b18cff;
-  --c-amber: #f0b64a;
-  --c-rose: #f07fb4;
-  --c-orange: #ff8a70;
-  --spectrum: linear-gradient(100deg, #3b82f6, #8b5cf6 30%, #ff3d9a 58%, #ff7a00 82%, #10d98a);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.6), 0 16px 36px -26px rgba(0, 0, 0, 0.95);
   --shadow-float: 0 24px 52px -24px rgba(0, 0, 0, 0.96);
   --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.55), 0 3px 8px -6px rgba(0, 0, 0, 0.6);
   --page-bg: var(--bg);
-  --card-sheen: var(--surface);
-  /* Amber — bright orange flame with gold and teal accents (the default). */
+  /* Amber — bright orange flame (the only palette). */
   --accent: var(--amber-300);
   --accent-strong: var(--amber-200);
   --accent-contrast: var(--amber-950);
-  --accent-2: var(--amber-gold-200);
-  --accent-3: var(--amber-teal-300);
-  --accent-3-strong: var(--amber-teal-200);
-  --accent-3-contrast: var(--amber-teal-900);
-  --accent-3-ink: var(--amber-teal-300);
-  --gem-shard: linear-gradient(112deg, #3e3f48 0%, #16171c 32%, #53545f 49%, #23242b 65%, #101014 100%);
-  --gem-edge: rgba(255, 255, 255, 0.36);
-  --facet-line: rgba(255, 255, 255, 0.14);
   color-scheme: dark;
 }
 
-/* Amber dark — orange flame, gold secondary and teal action accent on the
-   shared neutral black plane. Only the accents change here; blacks stay black. */
+/* Amber dark — orange flame on the shared neutral black plane. Only the
+   accent changes here; blacks stay black. */
 :root[data-theme="dark"][data-accent="amber"] {
   --accent: var(--amber-300);
   --accent-strong: var(--amber-200);
   --accent-contrast: var(--amber-950);
-  --accent-2: var(--amber-gold-200);
-  --accent-3: var(--amber-teal-300);
-  --accent-3-strong: var(--amber-teal-200);
-  --accent-3-contrast: var(--amber-teal-900);
-  --accent-3-ink: var(--amber-teal-300);
-  --gem-shard: linear-gradient(112deg, #24170c 0%, #4b2c12 30%, #8a4f1f 47%, #2a190c 63%, #140d07 100%);
-  --gem-edge: rgba(255, 214, 170, 0.48);
-  --facet-line: rgba(255, 214, 170, 0.16);
-}
-
-:root[data-theme="dark"][data-accent="hum"] {
-  --accent: var(--hum-400);
-  --accent-strong: var(--hum-300);
-  --accent-contrast: var(--hum-950);
-  --accent-2: var(--hum-coral-300);
-  --accent-3: var(--hum-cobalt-400);
-  --accent-3-strong: var(--hum-cobalt-300);
-  --accent-3-contrast: var(--hum-cobalt-950);
-  --accent-3-ink: var(--hum-cobalt-400);
-}
-
-:root[data-theme="dark"][data-accent="folio"] {
-  --accent: var(--folio-300);
-  --accent-strong: var(--folio-200);
-  --accent-contrast: var(--folio-950);
-  --accent-2: var(--folio-gold-200);
-  --accent-3: var(--folio-ruby-400);
-  --accent-3-strong: var(--folio-ruby-300);
-  --accent-3-contrast: var(--folio-ruby-950);
-  --accent-3-ink: var(--folio-ruby-400);
-}
-
-:root[data-theme="dark"][data-accent="tenth"] {
-  --accent: var(--tenth-400);
-  --accent-strong: var(--tenth-300);
-  --accent-contrast: var(--tenth-950);
-  --accent-2: var(--tenth-gold-300);
-  --accent-3: var(--tenth-rose-300);
-  --accent-3-strong: var(--tenth-rose-200);
-  --accent-3-contrast: var(--tenth-rose-900);
-  --accent-3-ink: var(--tenth-rose-300);
-}
-
-:root[data-theme="dark"][data-accent="argot"] {
-  --accent: var(--argot-ink-100);
-  --accent-strong: var(--argot-ink-50);
-  --accent-contrast: var(--argot-ink-950);
-  --accent-2: var(--argot-green-400);
-  --accent-3: var(--argot-violet-400);
-  --accent-3-strong: var(--argot-violet-300);
-  --accent-3-contrast: var(--argot-violet-900);
-  --accent-3-ink: var(--argot-violet-400);
 }
 
 /* System theme: the light planes above apply unless the OS asks for dark. */
@@ -359,83 +152,19 @@
     --warning: var(--warning-300);
     --success: var(--success-400);
     --info: var(--info-400);
-    --c-blue: #6d96ff;
-    --c-cyan: #56c4de;
-    --c-violet: #b18cff;
-    --c-amber: #f0b64a;
-    --c-rose: #f07fb4;
-    --c-orange: #ff8a70;
-    --spectrum: linear-gradient(100deg, #3b82f6, #8b5cf6 30%, #ff3d9a 58%, #ff7a00 82%, #10d98a);
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.6), 0 16px 36px -26px rgba(0, 0, 0, 0.95);
     --shadow-float: 0 24px 52px -24px rgba(0, 0, 0, 0.96);
     --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.55), 0 3px 8px -6px rgba(0, 0, 0, 0.6);
     --page-bg: var(--bg);
-    --card-sheen: var(--surface);
     --accent: var(--amber-300);
     --accent-strong: var(--amber-200);
     --accent-contrast: var(--amber-950);
-    --accent-2: var(--amber-gold-200);
-    --accent-3: var(--amber-teal-300);
-    --accent-3-strong: var(--amber-teal-200);
-    --accent-3-contrast: var(--amber-teal-900);
-    --accent-3-ink: var(--amber-teal-300);
-    --gem-shard: linear-gradient(112deg, #3e3f48 0%, #16171c 32%, #53545f 49%, #23242b 65%, #101014 100%);
-    --gem-edge: rgba(255, 255, 255, 0.36);
-    --facet-line: rgba(255, 255, 255, 0.14);
     color-scheme: dark;
   }
   :root[data-theme="system"][data-accent="amber"] {
     --accent: var(--amber-300);
     --accent-strong: var(--amber-200);
     --accent-contrast: var(--amber-950);
-    --accent-2: var(--amber-gold-200);
-    --accent-3: var(--amber-teal-300);
-    --accent-3-strong: var(--amber-teal-200);
-    --accent-3-contrast: var(--amber-teal-900);
-    --accent-3-ink: var(--amber-teal-300);
-    --gem-shard: linear-gradient(112deg, #24170c 0%, #4b2c12 30%, #8a4f1f 47%, #2a190c 63%, #140d07 100%);
-    --gem-edge: rgba(255, 214, 170, 0.48);
-    --facet-line: rgba(255, 214, 170, 0.16);
-  }
-  :root[data-theme="system"][data-accent="hum"] {
-    --accent: var(--hum-400);
-    --accent-strong: var(--hum-300);
-    --accent-contrast: var(--hum-950);
-    --accent-2: var(--hum-coral-300);
-    --accent-3: var(--hum-cobalt-400);
-    --accent-3-strong: var(--hum-cobalt-300);
-    --accent-3-contrast: var(--hum-cobalt-950);
-    --accent-3-ink: var(--hum-cobalt-400);
-  }
-  :root[data-theme="system"][data-accent="folio"] {
-    --accent: var(--folio-300);
-    --accent-strong: var(--folio-200);
-    --accent-contrast: var(--folio-950);
-    --accent-2: var(--folio-gold-200);
-    --accent-3: var(--folio-ruby-400);
-    --accent-3-strong: var(--folio-ruby-300);
-    --accent-3-contrast: var(--folio-ruby-950);
-    --accent-3-ink: var(--folio-ruby-400);
-  }
-  :root[data-theme="system"][data-accent="tenth"] {
-    --accent: var(--tenth-400);
-    --accent-strong: var(--tenth-300);
-    --accent-contrast: var(--tenth-950);
-    --accent-2: var(--tenth-gold-300);
-    --accent-3: var(--tenth-rose-300);
-    --accent-3-strong: var(--tenth-rose-200);
-    --accent-3-contrast: var(--tenth-rose-900);
-    --accent-3-ink: var(--tenth-rose-300);
-  }
-  :root[data-theme="system"][data-accent="argot"] {
-    --accent: var(--argot-ink-100);
-    --accent-strong: var(--argot-ink-50);
-    --accent-contrast: var(--argot-ink-950);
-    --accent-2: var(--argot-green-400);
-    --accent-3: var(--argot-violet-400);
-    --accent-3-strong: var(--argot-violet-300);
-    --accent-3-contrast: var(--argot-violet-900);
-    --accent-3-ink: var(--argot-violet-400);
   }
 }
 
@@ -642,17 +371,11 @@ button {
   text-align: start;
   transition:
     background 160ms ease,
-    color 160ms ease,
-    box-shadow 160ms ease,
-    transform 160ms ease;
+    color 160ms ease;
 }
 .status-chip:hover {
   background: var(--surface-3);
   color: var(--text);
-  transform: translateY(-1px);
-}
-.status-chip:active {
-  transform: translateY(0);
 }
 .status-chip:focus-visible {
   outline: 2px solid var(--accent);
@@ -670,10 +393,6 @@ button {
 }
 .status-chip:hover .chip-icon {
   color: var(--text);
-}
-.status-chip.accent:not(.selected) .chip-icon {
-  background: var(--accent-3-soft);
-  color: var(--accent-3-ink);
 }
 .chip-count {
   font-family: var(--font-mono);
@@ -696,9 +415,7 @@ button {
 .status-chip.selected,
 .status-chip.selected:hover {
   background: var(--accent);
-  box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--accent) 70%, transparent);
   color: var(--accent-contrast);
-  transform: translateY(-1px);
 }
 .status-chip.selected .chip-icon {
   background: color-mix(in srgb, var(--accent-contrast) 20%, transparent);
@@ -708,26 +425,10 @@ button {
 .status-chip.selected .chip-caption {
   color: var(--accent-contrast);
 }
-/* The Active chip carries the download signal, so it uses the third accent. */
-.status-chip.accent.selected,
-.status-chip.accent.selected:hover {
-  background: var(--accent-3);
-  box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--accent-3) 70%, transparent);
-  color: var(--accent-3-contrast);
-}
-.status-chip.accent.selected .chip-icon {
-  background: color-mix(in srgb, var(--accent-3-contrast) 20%, transparent);
-  color: var(--accent-3-contrast);
-}
-.status-chip.accent.selected .chip-count,
-.status-chip.accent.selected .chip-caption {
-  color: var(--accent-3-contrast);
-}
+/* The Active chip is a regular selected chip now that only amber ships. */
 
 .sidebar-telemetry {
   position: relative;
-  overflow: hidden;
-  isolation: isolate;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -737,28 +438,6 @@ button {
   border: 1px solid var(--border);
   box-shadow: var(--shadow);
 }
-/* Folded-shard backdrop tucked behind the words, like the reference plate. */
-.facet-art {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-}
-.facet-art::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: var(--gem-shard);
-  clip-path: polygon(0 0, 100% 0, 100% 21%, 64% 45%, 45% 62%, 0 76%);
-}
-.facet-art::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: var(--gem-edge);
-  clip-path: polygon(58% 0, 61% 0, 16% 80%, 11% 80%);
-  opacity: 0.72;
-}
 .spark-head {
   position: relative;
   display: flex;
@@ -767,7 +446,7 @@ button {
   gap: 3px;
 }
 .sidebar-telemetry .spark-head .eyebrow {
-  color: rgba(255, 255, 255, 0.74);
+  color: var(--muted-2);
   font-size: 10.5px;
 }
 .spark-value {
@@ -775,7 +454,7 @@ button {
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.1;
-  color: #ffffff;
+  color: var(--text);
 }
 .speed-spark {
   position: relative;
@@ -788,10 +467,6 @@ button {
   width: 100%;
   height: 100%;
   overflow: visible;
-}
-.speed-spark-area {
-  fill: color-mix(in srgb, var(--accent) 15%, transparent);
-  stroke: none;
 }
 .telemetry-active {
   position: relative;
@@ -807,7 +482,6 @@ button {
   height: 6px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 .limit-button {
@@ -938,12 +612,11 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   outline-offset: 2px;
 }
 .lang-trigger[aria-expanded="true"] {
-  border-color: var(--accent-line);
-  box-shadow: 0 0 0 2px var(--accent-line);
+  border-color: var(--border-strong);
 }
 .lang-trigger > svg:first-child {
   flex: none;
-  color: var(--accent);
+  color: var(--muted);
 }
 .lang-trigger > svg:last-child {
   flex: none;
@@ -1020,7 +693,7 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   outline-offset: -2px;
 }
 .lang-menu button.active {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--surface-3);
   color: var(--text);
 }
 .lang-option-name {
@@ -1156,7 +829,7 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   letter-spacing: -0.03em;
 }
 .title-slash {
-  color: var(--accent);
+  color: var(--muted-2);
   font-family: var(--font-mono);
   font-size: 0.68em;
   font-weight: 600;
@@ -1281,11 +954,12 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   cursor: not-allowed;
 }
 .btn.primary {
-  background: var(--accent-3);
-  color: var(--accent-3-contrast);
+  background: var(--accent);
+  color: var(--accent-contrast);
 }
 .btn.primary:hover:not(:disabled) {
-  background: var(--accent-3-strong);
+  background: var(--accent-strong);
+  color: var(--accent-contrast);
 }
 .btn.ghost {
   background: var(--surface-2);
@@ -1304,11 +978,12 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   color: var(--text);
 }
 .btn.danger {
-  background: color-mix(in srgb, var(--danger) 14%, var(--surface));
+  background: var(--surface-2);
   color: var(--danger);
 }
 .btn.danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--danger) 22%, var(--surface));
+  background: var(--surface-3);
+  color: var(--danger);
 }
 .btn.small {
   --btn-h: 30px;
@@ -1404,9 +1079,8 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   white-space: nowrap;
 }
 .link-count.ready {
-  color: var(--accent-ink);
-  border-color: var(--accent-line);
-  background: var(--accent-soft);
+  color: var(--text);
+  border-color: var(--border-strong);
 }
 
 .link-bench {
@@ -1499,7 +1173,8 @@ select.text-input {
 .url-input:focus,
 .text-input:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 .url-input::placeholder,
 .text-input::placeholder {
@@ -1807,10 +1482,9 @@ select.text-input {
   outline-offset: 2px;
 }
 .language-card.active {
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  border-color: var(--accent);
+  background: var(--surface-2);
+  border-color: var(--border-strong);
   color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .language-card-name {
   flex: 1;
@@ -2027,6 +1701,24 @@ input[type="range"] {
   border: 1px solid var(--border);
 }
 
+.verified-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 650;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+  color: var(--success);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.field-hint-error {
+  color: var(--danger);
+}
+
 .archive-chip.queued {
   color: var(--muted);
 }
@@ -2034,21 +1726,15 @@ input[type="range"] {
 .archive-chip.running,
 .archive-chip.verifying {
   color: var(--accent-ink);
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
 .archive-chip.done {
   color: var(--success);
-  background: color-mix(in srgb, var(--success) 13%, transparent);
-  border-color: color-mix(in srgb, var(--success) 26%, transparent);
 }
 
 .archive-chip.failed,
 .archive-chip.canceled {
   color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
-  border-color: color-mix(in srgb, var(--danger) 24%, transparent);
 }
 
 .archive-track {
@@ -2213,34 +1899,9 @@ html[dir="rtl"] .rail-manage:hover .rail-manage-arrow {
 }
 .rail-cta {
   min-height: 154px;
-  isolation: isolate;
   justify-content: space-between;
   gap: 10px;
   padding: 16px 14px 14px;
-}
-.rail-cta::before {
-  content: "";
-  position: absolute;
-  right: -46px;
-  bottom: -70px;
-  width: 178px;
-  height: 178px;
-  z-index: -1;
-  background: var(--gem-shard);
-  clip-path: polygon(100% 0, 100% 100%, 0 100%, 24% 76%, 60% 42%);
-  opacity: 0.9;
-}
-.rail-cta::after {
-  content: "";
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 132px;
-  height: 104px;
-  z-index: -1;
-  background: repeating-linear-gradient(118deg, transparent 0 19px, var(--facet-line) 19px 22px);
-  opacity: 0.75;
-  pointer-events: none;
 }
 .rail-cta-mark {
   font-family: Georgia, "Times New Roman", serif;
@@ -2301,15 +1962,6 @@ html[dir="rtl"] .rail-manage:hover .rail-manage-arrow {
   border-radius: var(--radius-pill);
   background: var(--accent);
 }
-.rail-connections-bar span:nth-child(2n) {
-  background: var(--accent-2);
-}
-.rail-connections-bar span:nth-child(3n) {
-  background: var(--accent-3);
-}
-:root[data-accent="argot"] .rail-connections-bar span {
-  background: var(--accent-2);
-}
 .rail-connections-bar.empty {
   opacity: 0.65;
 }
@@ -2317,20 +1969,6 @@ html[dir="rtl"] .rail-manage:hover .rail-manage-arrow {
   font-size: 11px;
   line-height: 1.4;
   color: var(--muted);
-}
-/* Mirror the decorative shard so RTL text sits over the dark side too. */
-html[dir="rtl"] .facet-art {
-  transform: scaleX(-1);
-}
-html[dir="rtl"] .rail-cta::before {
-  right: auto;
-  left: -46px;
-  transform: scaleX(-1);
-}
-html[dir="rtl"] .rail-cta::after {
-  right: auto;
-  left: 0;
-  transform: scaleX(-1);
 }
 @media (max-width: 1319px) {
   .downloads-layout {
@@ -2427,21 +2065,6 @@ html[dir="rtl"] .rail-cta::after {
   border-color: var(--border-strong);
   background: var(--surface);
 }
-.download-card.downloading {
-  position: relative;
-  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
-  background: var(--surface);
-}
-.download-card.downloading::before {
-  content: "";
-  position: absolute;
-  inset-block: 16px;
-  inset-inline-start: 0;
-  width: 3px;
-  border-radius: 3px;
-  background: var(--accent);
-  pointer-events: none;
-}
 
 .download-thumb {
   width: 74px;
@@ -2468,18 +2091,10 @@ html[dir="rtl"] .rail-cta::after {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  /* Flat category tile: tinted ground with readable category ink. */
-  color: color-mix(in srgb, var(--cat, var(--muted)) 82%, var(--text));
-  background: color-mix(in srgb, var(--cat, var(--muted)) 16%, var(--surface));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cat, var(--muted)) 26%, transparent);
+  /* Quiet category tile: neutral ground with muted ink. */
+  color: var(--muted);
+  background: var(--surface-2);
 }
-.thumb-fallback.cat-programs { --cat: var(--c-blue); }
-.thumb-fallback.cat-videos { --cat: var(--c-rose); }
-.thumb-fallback.cat-audio { --cat: var(--c-violet); }
-.thumb-fallback.cat-documents { --cat: var(--c-amber); }
-.thumb-fallback.cat-compressed { --cat: var(--c-orange); }
-.thumb-fallback.cat-images { --cat: var(--c-cyan); }
-.thumb-fallback.cat-other { --cat: #94a3b8; }
 
 .download-body {
   flex: 1;
@@ -2562,20 +2177,16 @@ html[dir="rtl"] .rail-cta::after {
 }
 .status-pill.downloading {
   color: var(--accent-ink);
-  background: var(--accent-soft);
 }
 .status-pill.paused {
   color: var(--warning);
-  background: color-mix(in srgb, var(--warning) 14%, transparent);
 }
 .status-pill.completed {
   color: var(--success);
-  background: color-mix(in srgb, var(--success) 13%, transparent);
 }
 .status-pill.error,
 .status-pill.canceled {
   color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 13%, transparent);
 }
 
 .progress-row {
@@ -2606,8 +2217,8 @@ html[dir="rtl"] .rail-cta::after {
   text-align: end;
 }
 
-/* Indeterminate shimmer while a link is still being resolved. It shares the
-   exact track height of the real bar, so the switch never shifts the row. */
+/* Indeterminate neutral bar while a link is still being resolved. It shares
+   the exact track height of the real bar, so the switch never shifts the row. */
 .preparing-bar {
   flex: 1;
   height: 6px;
@@ -2623,7 +2234,7 @@ html[dir="rtl"] .rail-cta::after {
   inset-inline-start: 0;
   width: 40%;
   border-radius: 999px;
-  background: var(--accent);
+  background: var(--muted-2);
   animation: preparing 1.5s ease-in-out infinite;
 }
 @keyframes preparing {
@@ -2634,7 +2245,7 @@ html[dir="rtl"] .rail-cta::after {
     transform: translateX(250%);
   }
 }
-/* The shimmer follows the reading direction: right to left in Arabic. */
+/* The bar follows the reading direction: right to left in Arabic. */
 html[dir="rtl"] .preparing-bar::after {
   animation-name: preparing-rtl;
 }
@@ -2800,7 +2411,7 @@ html.app-hidden *::after {
   gap: 10px;
 }
 .empty svg {
-  color: var(--accent-3-ink);
+  color: var(--muted-2);
 }
 .empty p {
   margin: 0;
@@ -2828,8 +2439,8 @@ html.app-hidden *::after {
   height: 22px;
   margin-block-start: -1px;
   border-radius: 7px;
-  background: var(--accent-soft);
-  color: var(--accent-ink);
+  background: var(--surface-3);
+  color: var(--muted);
 }
 
 /* ---------- History ---------- */
@@ -3069,9 +2680,6 @@ html.app-hidden *::after {
   border-radius: 8px;
   font-size: 12.5px;
 }
-.settings-mode-switch button.active {
-  box-shadow: 0 3px 10px -4px color-mix(in srgb, var(--accent) 60%, transparent);
-}
 .settings-advanced-head {
   grid-column: 1 / -1;
   display: flex;
@@ -3210,93 +2818,6 @@ html.app-hidden *::after {
   font-size: 14px;
   font-weight: 650;
   letter-spacing: -0.01em;
-}
-
-.accent-row {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.accent-swatch {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 11px 6px 7px;
-  border-radius: var(--radius-pill);
-  border: 0;
-  background: var(--surface-2);
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
-  transition: background 150ms ease, color 150ms ease, box-shadow 150ms ease;
-}
-.accent-swatch > span {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: linear-gradient(
-    135deg,
-    var(--swatch, var(--accent)) 0 34%,
-    var(--swatch-2, var(--accent-2)) 34% 67%,
-    var(--swatch-3, var(--accent-3)) 67% 100%
-  );
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
-}
-/* Swatch dots mirror each palette's exact light-theme tokens: --accent,
-   --accent-2 and --accent-3 in three diagonal bands. */
-.accent-swatch[data-accent-value="amber"] > span { --swatch: #c2410c; --swatch-2: #f59e0b; --swatch-3: #2dd4bf; }
-.accent-swatch[data-accent-value="hum"] > span { --swatch: #e11d74; --swatch-2: #ff7a59; --swatch-3: #2563eb; }
-.accent-swatch[data-accent-value="folio"] > span { --swatch: #0a8659; --swatch-2: #c98a12; --swatch-3: #be123c; }
-.accent-swatch[data-accent-value="tenth"] > span { --swatch: #7c3aed; --swatch-2: #c98a12; --swatch-3: #c2478f; }
-/* Argot is monochrome ink (--accent with --accent-contrast); its swatch
-   stays black and white instead of borrowing the spectrum. */
-.accent-swatch[data-accent-value="argot"] > span {
-  --swatch: #0a0a0c;
-  --swatch-2: #ffffff;
-  background: linear-gradient(135deg, #0a0a0c 52%, #ffffff 52%);
-}
-:root[data-theme="dark"] .accent-swatch[data-accent-value="amber"] > span { --swatch: #ff9a3d; --swatch-2: #ffd166; --swatch-3: #2dd4bf; }
-:root[data-theme="dark"] .accent-swatch[data-accent-value="hum"] > span { --swatch: #ff4fa3; --swatch-2: #ff8a5c; --swatch-3: #60a5fa; }
-:root[data-theme="dark"] .accent-swatch[data-accent-value="folio"] > span { --swatch: #2ee6a4; --swatch-2: #ffc857; --swatch-3: #fb7185; }
-:root[data-theme="dark"] .accent-swatch[data-accent-value="tenth"] > span { --swatch: #9d6bff; --swatch-2: #fbbf24; --swatch-3: #f0a6cf; }
-:root[data-theme="dark"] .accent-swatch[data-accent-value="argot"] > span {
-  --swatch: #fafafa;
-  --swatch-2: #08080a;
-  background: linear-gradient(135deg, #fafafa 52%, #08080a 52%);
-}
-:root[data-theme="dark"] .accent-swatch[data-accent-value="argot"]:not(.active) > span {
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32);
-}
-@media (prefers-color-scheme: dark) {
-  :root[data-theme="system"] .accent-swatch[data-accent-value="amber"] > span { --swatch: #ff9a3d; --swatch-2: #ffd166; --swatch-3: #2dd4bf; }
-  :root[data-theme="system"] .accent-swatch[data-accent-value="hum"] > span { --swatch: #ff4fa3; --swatch-2: #ff8a5c; --swatch-3: #60a5fa; }
-  :root[data-theme="system"] .accent-swatch[data-accent-value="folio"] > span { --swatch: #2ee6a4; --swatch-2: #ffc857; --swatch-3: #fb7185; }
-  :root[data-theme="system"] .accent-swatch[data-accent-value="tenth"] > span { --swatch: #9d6bff; --swatch-2: #fbbf24; --swatch-3: #f0a6cf; }
-  :root[data-theme="system"] .accent-swatch[data-accent-value="argot"] > span {
-    --swatch: #fafafa;
-    --swatch-2: #08080a;
-    background: linear-gradient(135deg, #fafafa 52%, #08080a 52%);
-  }
-  :root[data-theme="system"] .accent-swatch[data-accent-value="argot"]:not(.active) > span {
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32);
-  }
-}
-.accent-swatch:hover {
-  color: var(--text-soft);
-  background: var(--surface-3);
-}
-.accent-swatch:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.accent-swatch.active {
-  color: var(--accent-contrast);
-  background: var(--accent);
-}
-.accent-swatch.active > span {
-  box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.18),
-    0 0 0 2px color-mix(in srgb, var(--accent-contrast) 26%, transparent);
 }
 
 .switch-row {
@@ -3668,9 +3189,9 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   gap: 10px;
   padding: 34px 46px;
   border-radius: var(--radius-lg);
-  border: 2px dashed var(--accent);
+  border: 2px dashed var(--border-strong);
   background: var(--surface);
-  color: var(--accent-ink);
+  color: var(--text-soft);
   box-shadow: var(--shadow-float);
   font-size: 15px;
 }
@@ -3710,7 +3231,7 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
 }
 .picker-trigger.open {
   background: var(--surface-3);
-  box-shadow: 0 0 0 2px var(--accent-line);
+  color: var(--text);
 }
 .picker-trigger.open svg {
   transform: rotate(180deg);
@@ -3873,11 +3394,7 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   gap: 14px;
   padding: 13px 18px;
   border-block-end: 1px solid var(--border);
-  background: linear-gradient(
-    180deg,
-    var(--surface) 0%,
-    color-mix(in srgb, var(--surface) 78%, var(--surface-2)) 100%
-  );
+  background: var(--surface);
 }
 
 .player-heading {
@@ -3895,10 +3412,9 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   border-radius: 13px;
   display: grid;
   place-items: center;
-  color: var(--accent-ink);
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-line);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 30%, transparent);
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
 }
 
 .player-meta {
@@ -3935,9 +3451,9 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   align-items: center;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--accent-line);
-  background: var(--accent-soft);
-  color: var(--accent-ink);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -3982,13 +3498,7 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
 .player-stage {
   position: relative;
   min-height: 260px;
-  background:
-    radial-gradient(
-      120% 85% at 50% 0%,
-      color-mix(in srgb, var(--accent) 11%, transparent) 0%,
-      transparent 58%
-    ),
-    var(--bg-deep);
+  background: var(--bg-deep);
   overflow: hidden;
   display: grid;
   place-items: center;
@@ -4018,19 +3528,9 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   border-radius: 30px;
   display: grid;
   place-items: center;
-  color: var(--accent-ink);
-  border: 1px solid var(--accent-line);
-  background:
-    radial-gradient(
-      120% 120% at 30% 18%,
-      color-mix(in srgb, var(--accent) 24%, var(--surface)) 0%,
-      var(--surface) 64%
-    ),
-    var(--surface-2);
-  box-shadow:
-    0 28px 54px -30px color-mix(in srgb, var(--accent) 72%, transparent),
-    0 12px 26px -20px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 color-mix(in srgb, #fff 40%, transparent);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
 }
 
 .audio-cover {
@@ -4039,64 +3539,6 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   object-fit: cover;
   border-radius: 29px;
   display: block;
-}
-
-.audio-eq {
-  position: absolute;
-  left: 50%;
-  bottom: -12px;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 3px;
-  height: 22px;
-  padding: 5px 9px;
-  border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-control);
-  opacity: 0.85;
-}
-
-.audio-eq span {
-  width: 3px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--accent);
-}
-
-.audio-art.playing .audio-eq {
-  opacity: 1;
-}
-
-.audio-art.playing .audio-eq span {
-  animation: player-eq 900ms ease-in-out infinite alternate;
-}
-
-.audio-art.playing .audio-eq span:nth-child(2) {
-  animation-delay: 110ms;
-}
-
-.audio-art.playing .audio-eq span:nth-child(3) {
-  animation-delay: 230ms;
-}
-
-.audio-art.playing .audio-eq span:nth-child(4) {
-  animation-delay: 80ms;
-}
-
-.audio-art.playing .audio-eq span:nth-child(5) {
-  animation-delay: 180ms;
-}
-
-@keyframes player-eq {
-  from {
-    height: 4px;
-  }
-  to {
-    height: 10px;
-  }
 }
 
 .audio-caption {
@@ -4144,11 +3586,8 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   padding: 14px 16px 12px;
   border-radius: 18px;
   border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
-  box-shadow:
-    0 20px 40px -30px rgba(0, 0, 0, 0.55),
-    var(--shadow);
-  backdrop-filter: blur(10px);
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 
 .player-seek {
@@ -4175,7 +3614,6 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
 
 .player-range {
   --progress: 0%;
-  --buffered: 0%;
   -webkit-appearance: none;
   appearance: none;
   flex: 1;
@@ -4193,13 +3631,11 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
 .player-range::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 999px;
-  background:
-    linear-gradient(to right, var(--accent) 0 var(--progress), transparent var(--progress) 100%),
-    linear-gradient(
-      to right,
-      color-mix(in srgb, var(--accent) 32%, var(--surface-3)) 0 var(--buffered),
-      var(--surface-3) var(--buffered) 100%
-    );
+  background: linear-gradient(
+    to right,
+    var(--accent) 0 var(--progress),
+    var(--surface-3) var(--progress) 100%
+  );
 }
 
 .player-range::-webkit-slider-thumb {
@@ -4210,10 +3646,7 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   margin-top: -4px;
   border-radius: 50%;
   background: var(--text);
-  border: 2px solid var(--accent);
-  box-shadow:
-    0 2px 8px rgba(0, 0, 0, 0.35),
-    0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+  border: 2px solid var(--surface);
   transition: transform 120ms ease;
 }
 
@@ -4238,7 +3671,7 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   height: 12px;
   border-radius: 50%;
   background: var(--text);
-  border: 2px solid var(--accent);
+  border: 2px solid var(--surface);
 }
 
 .player-transport {
@@ -4290,7 +3723,7 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
 .player-toggle.on {
   color: var(--accent-ink);
   background: var(--accent-soft);
-  border-color: var(--accent-line);
+  border-color: var(--border);
 }
 
 .player-skip {
@@ -4323,19 +3756,15 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   place-items: center;
   border-radius: 50%;
   border: 0;
-  background: linear-gradient(180deg, var(--accent), var(--accent-strong));
+  background: var(--accent);
   color: var(--accent-contrast);
-  box-shadow:
-    0 14px 28px -14px color-mix(in srgb, var(--accent) 85%, transparent),
-    inset 0 1px 0 rgba(255, 255, 255, 0.28);
   transition:
-    transform 120ms ease,
-    filter 120ms ease,
-    box-shadow 120ms ease;
+    background 150ms ease,
+    transform 120ms ease;
 }
 
 .player-play:hover {
-  filter: brightness(1.07);
+  background: var(--accent-strong);
   transform: translateY(-1px);
 }
 
@@ -4375,8 +3804,8 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  border: 2.5px solid color-mix(in srgb, var(--accent) 24%, transparent);
-  border-top-color: var(--accent);
+  border: 2.5px solid var(--border);
+  border-top-color: var(--muted);
   animation: player-spin 800ms linear infinite;
 }
 
@@ -4431,13 +3860,7 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
 .player-prepare-modal {
   width: min(440px, 92vw);
   padding: 26px 24px 22px;
-  background:
-    radial-gradient(
-      120% 100% at 50% 0%,
-      color-mix(in srgb, var(--accent) 12%, transparent) 0%,
-      transparent 62%
-    ),
-    var(--surface);
+  background: var(--surface);
 }
 
 .player-prepare-body {
@@ -4454,9 +3877,8 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-line);
-  box-shadow: 0 16px 32px -20px color-mix(in srgb, var(--accent) 70%, transparent);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
 }
 
 .player-prepare-orb .player-spinner {
@@ -4498,16 +3920,13 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(
-    90deg,
-    var(--accent),
-    color-mix(in srgb, var(--accent) 62%, var(--accent-2))
-  );
+  background: var(--accent);
   transition: width 180ms ease;
 }
 
 .player-prepare-bar.indeterminate span {
   width: 38% !important;
+  background: var(--muted-2);
   transition: none;
   animation: player-prepare-slide 1.35s cubic-bezier(0.45, 0.05, 0.35, 1) infinite;
 }
@@ -4754,9 +4173,6 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
 }
-.extension-hero.online {
-  border-color: color-mix(in srgb, var(--success) 32%, var(--border));
-}
 .extension-hero-state {
   display: flex;
   align-items: center;
@@ -4830,7 +4246,6 @@ select.text-input.extension-browser-select {
 }
 .status-dot.online {
   background: var(--success);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--success) 18%, transparent);
 }
 .extension-chips {
   display: flex;
@@ -4866,24 +4281,6 @@ select.text-input.extension-browser-select {
 }
 .extension-teaser-state p {
   margin: 2px 0 0;
-}
-
-/* Amber: download progress bars use the palette's teal accent so they
-   contrast with the orange buttons and surfaces instead of blending in. */
-:root[data-accent="amber"] .progress-track span,
-:root[data-accent="amber"] .archive-track span,
-:root[data-accent="amber"] .preparing-bar::after,
-:root[data-accent="amber"] .player-prepare-bar span {
-  background: linear-gradient(90deg, var(--accent-3-ink), var(--accent-3-strong));
-}
-
-/* ---------- Argot spectrum ---------- */
-
-/* Argot keeps its monochrome controls; the spectrum shows up on data bars. */
-:root[data-accent="argot"] .progress-track span,
-:root[data-accent="argot"] .archive-track span,
-:root[data-accent="argot"] .preparing-bar::after {
-  background: var(--spectrum);
 }
 
 /* ---------- Compact density ---------- */
