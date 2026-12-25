@@ -1,0 +1,962 @@
+use super::*;
+use crate::models::Settings;
+use base64::Engine as _;
+
+struct TempDir(PathBuf);
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn temp_dir(name: &str) -> TempDir {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("zylra-db-{name}-{}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    TempDir(dir)
+}
+
+fn sample_item(url: &str) -> NewQueueItem {
+    NewQueueItem {
+        url: url.to_string(),
+        title: "Example".to_string(),
+        extractor: "youtube".to_string(),
+        video_id: "abc".to_string(),
+        preset: "best".to_string(),
+        template: "%(title)s.%(ext)s".to_string(),
+        download_dir: "/tmp/zylra-downloads".to_string(),
+        concurrent_fragments: 4,
+        sponsorblock_enabled: false,
+        sponsorblock_mode: "mark".to_string(),
+        sponsorblock_categories: "sponsor".to_string(),
+        trim_start: String::new(),
+        trim_end: String::new(),
+        proxy: String::new(),
+        rate_limit: String::new(),
+        engine: "auto".to_string(),
+        thumbnail_url: String::new(),
+        connections: 8,
+        allow_playlist: false,
+        download_subtitles: false,
+        subtitle_langs: String::new(),
+        category: "Videos".to_string(),
+        video_format_id: String::new(),
+        audio_format_id: String::new(),
+        batch_id: String::new(),
+        group_id: String::new(),
+        playlist_title: String::new(),
+        archive_json: String::new(),
+        not_before: 0,
+        download_mode: "auto".to_string(),
+        video_codec: "auto".to_string(),
+        video_container: "auto".to_string(),
+        embed_metadata: false,
+        embed_thumbnail: false,
+        expected_sha256: String::new(),
+    }
+}
+
+#[test]
+fn resume_state_is_limited_to_incomplete_items() {
+    assert_eq!(resume_target("paused"), Some("queued"));
+    assert_eq!(resume_target("error"), Some("queued"));
+    assert_eq!(resume_target("canceled"), Some("queued"));
+    assert_eq!(resume_target("downloading"), None);
+    assert_eq!(resume_target("queued"), None);
+    assert_eq!(resume_target("completed"), None);
+}
+
+#[test]
+fn playlist_placeholder_marker_clears_once_resolved() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    let mut first = sample_item("https://example.com/list-1");
+    first.extractor.clear();
+    first.video_id = PLAYLIST_PENDING_ID.to_string();
+    let mut second = first.clone();
+    second.url = "https://example.com/list-2".to_string();
+    // The marker lives in video_id with an empty extractor, so multiple
+    // playlist placeholders can exist without tripping the identity index.
+    let first_id = db.insert_queue(&first).unwrap();
+    let second_id = db.insert_queue(&second).unwrap();
+    assert_ne!(first_id, second_id);
+    assert_eq!(
+        db.get_queue_row(first_id).unwrap().unwrap().video_id,
+        PLAYLIST_PENDING_ID
+    );
+
+    db.clear_playlist_pending(first_id).unwrap();
+    assert!(db
+        .get_queue_row(first_id)
+        .unwrap()
+        .unwrap()
+        .video_id
+        .is_empty());
+    assert_eq!(
+        db.get_queue_row(second_id).unwrap().unwrap().video_id,
+        PLAYLIST_PENDING_ID
+    );
+}
+
+#[test]
+fn retry_resets_progress_and_keeps_destination() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    let id = db
+        .insert_queue(&sample_item("https://example.com/retry"))
+        .unwrap();
+    db.mark_downloading(id).unwrap();
+    db.set_file_path(id, "/tmp/zylra-downloads/retry.mp4")
+        .unwrap();
+    db.write_progress_batch(&[ProgressWrite {
+        id,
+        downloaded_bytes: 640,
+        total_bytes: 1000,
+        percent: 64.0,
+        speed_bps: 2048,
+        speed_label: String::new(),
+        eta: String::new(),
+        fragment_index: None,
+        fragment_count: None,
+        connections: Some(4),
+        segments: Some(vec![SegmentRecord {
+            index: 0,
+            start: 0,
+            end: 999,
+            downloaded: 640,
+        }]),
+        final_write: false,
+    }])
+    .unwrap();
+    db.mark_error(id, "network dropped").unwrap();
+
+    db.mark_retry(id).unwrap();
+    let row = db.get_queue_row(id).unwrap().unwrap();
+    assert_eq!(row.status, "queued");
+    assert_eq!(row.progress, 0.0);
+    assert_eq!(row.downloaded_bytes, 0);
+    assert_eq!(row.total_bytes, 0);
+    assert_eq!(row.file_path, "/tmp/zylra-downloads/retry.mp4");
+    assert_eq!(row.retry_count, 1);
+    assert!(db.load_segments(id).unwrap().is_empty());
+}
+
+#[test]
+fn interrupted_downloads_become_paused() {
+    assert_eq!(recover_interrupted_status("downloading"), "paused");
+    assert_eq!(recover_interrupted_status("queued"), "queued");
+    assert_eq!(recover_interrupted_status("completed"), "completed");
+    assert_eq!(recover_interrupted_status("error"), "error");
+}
+
+#[test]
+fn legacy_download_dir_moves_to_the_new_default() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-legacy/Downloads").unwrap();
+    db.adopt_download_dir(
+        std::path::Path::new("/tmp/zylra-legacy/Downloads"),
+        "/home/u/Downloads",
+    )
+    .unwrap();
+    assert_eq!(db.get_settings().unwrap().download_dir, "/home/u/Downloads");
+
+    // A folder the user picked is never rewritten.
+    let mut settings = db.get_settings().unwrap();
+    settings.download_dir = "/mnt/media".to_string();
+    db.save_settings(&settings).unwrap();
+    db.adopt_download_dir(
+        std::path::Path::new("/tmp/zylra-legacy/Downloads"),
+        "/home/u/Downloads",
+    )
+    .unwrap();
+    assert_eq!(db.get_settings().unwrap().download_dir, "/mnt/media");
+}
+
+#[test]
+fn settings_round_trip() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    let mut settings = db.get_settings().unwrap();
+    assert_eq!(settings.download_dir, "/tmp/zylra-downloads");
+    assert_eq!(settings.accent, "amber");
+    settings.language = "ar".to_string();
+    settings.concurrent_fragments = 8;
+    settings.accent = "tenth".to_string();
+    settings.max_concurrent_downloads = 5;
+    settings.turtle_mode = true;
+    db.save_settings(&settings).unwrap();
+    let loaded = db.get_settings().unwrap();
+    assert_eq!(loaded.language, "ar");
+    assert_eq!(loaded.concurrent_fragments, 8);
+    assert_eq!(loaded.accent, "tenth");
+    assert_eq!(loaded.max_concurrent_downloads, 5);
+    assert!(loaded.turtle_mode);
+}
+
+#[test]
+fn migration_reaches_v12_and_adds_columns() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    let version: i64 = db
+        .conn
+        .lock()
+        .unwrap()
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 15);
+    let guard = db.conn.lock().unwrap();
+    let index: i64 = guard
+        .query_row(
+            "SELECT count(*) FROM sqlite_master
+                 WHERE type = 'index' AND name = 'history_completed_id_idx'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(index, 1);
+    let legacy_index: i64 = guard
+        .query_row(
+            "SELECT count(*) FROM sqlite_master
+                 WHERE type = 'index' AND name = 'history_completed_idx'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(legacy_index, 0);
+    assert!(column_exists(&guard, "history", "thumbnail_url").unwrap());
+    assert!(column_exists(&guard, "queue", "engine").unwrap());
+    assert!(column_exists(&guard, "queue", "video_format_id").unwrap());
+    assert!(column_exists(&guard, "queue", "audio_format_id").unwrap());
+    assert!(column_exists(&guard, "settings", "accent").unwrap());
+    assert!(column_exists(&guard, "settings", "auto_install_tools").unwrap());
+    assert!(column_exists(&guard, "settings", "auto_update_tools").unwrap());
+    assert!(column_exists(&guard, "queue", "batch_id").unwrap());
+    assert!(column_exists(&guard, "queue", "archive_json").unwrap());
+    assert!(column_exists(&guard, "queue", "not_before").unwrap());
+    assert!(column_exists(&guard, "settings", "archive_default_format").unwrap());
+    assert!(column_exists(&guard, "settings", "site_profiles").unwrap());
+    assert!(column_exists(&guard, "settings", "run_in_background").unwrap());
+    assert!(column_exists(&guard, "settings", "density").unwrap());
+    assert!(column_exists(&guard, "settings", "video_codec").unwrap());
+    assert!(column_exists(&guard, "settings", "video_container").unwrap());
+    assert!(column_exists(&guard, "settings", "template_style").unwrap());
+    assert!(column_exists(&guard, "settings", "embed_metadata").unwrap());
+    assert!(column_exists(&guard, "settings", "embed_thumbnail").unwrap());
+    assert!(column_exists(&guard, "settings", "paste_starts_download").unwrap());
+    assert!(column_exists(&guard, "settings", "cookies_from_browser").unwrap());
+    assert!(column_exists(&guard, "queue", "download_mode").unwrap());
+    assert!(column_exists(&guard, "queue", "video_codec").unwrap());
+    assert!(column_exists(&guard, "queue", "video_container").unwrap());
+    assert!(column_exists(&guard, "queue", "embed_metadata").unwrap());
+    assert!(column_exists(&guard, "queue", "embed_thumbnail").unwrap());
+    assert!(column_exists(&guard, "queue", "last_modified").unwrap());
+    assert!(column_exists(&guard, "queue", "mirrors").unwrap());
+    assert!(table_exists(&guard, "archive_jobs"));
+}
+
+#[test]
+fn migration_from_v10_preserves_rows_and_adds_last_modified() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    let item = sample_item("https://example.com/legacy");
+    let id = db.insert_queue(&item).unwrap();
+    let legacy_row = db.get_queue_row(id).unwrap().unwrap();
+    db.insert_history(id, &legacy_row).unwrap();
+    {
+        let guard = db.conn.lock().unwrap();
+        // Recreate the exact 0.6.3 schema: no last_modified column yet.
+        guard
+            .execute_batch(
+                "ALTER TABLE queue DROP COLUMN last_modified;
+                     DROP INDEX IF EXISTS history_completed_id_idx;
+                     CREATE INDEX history_completed_idx ON history(completed_at DESC);",
+            )
+            .unwrap();
+        guard.pragma_update(None, "user_version", 10_i64).unwrap();
+        migrate(&guard).unwrap();
+        assert!(column_exists(&guard, "queue", "last_modified").unwrap());
+        assert!(column_exists(&guard, "queue", "mirrors").unwrap());
+        let version: i64 = guard
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 15);
+    }
+    let history = db.history_page("", None, 100).unwrap();
+    assert_eq!(history.items.len(), 1);
+    assert_eq!(history.items[0].url, "https://example.com/legacy");
+    let row = db.get_queue_row(id).unwrap().unwrap();
+    assert_eq!(row.url, "https://example.com/legacy");
+    assert_eq!(row.last_modified, "");
+    db.set_engine_info(
+        id,
+        &EngineInfo {
+            engine: "idm",
+            etag: "\"v1\"",
+            last_modified: "Wed, 21 Oct 2015 07:28:00 GMT",
+            source_url: "https://example.com/legacy",
+            total_bytes: 42,
+            connections: 8,
+        },
+    )
+    .unwrap();
+    let row = db.get_queue_row(id).unwrap().unwrap();
+    assert_eq!(row.last_modified, "Wed, 21 Oct 2015 07:28:00 GMT");
+}
+
+#[test]
+fn migration_from_v13_adds_cookies_from_browser_and_round_trips() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    {
+        let guard = db.conn.lock().unwrap();
+        // Recreate the 0.6.3 settings table: no cookies_from_browser column.
+        guard
+            .execute_batch("ALTER TABLE settings DROP COLUMN cookies_from_browser;")
+            .unwrap();
+        guard.pragma_update(None, "user_version", 13_i64).unwrap();
+        assert!(!column_exists(&guard, "settings", "cookies_from_browser").unwrap());
+        migrate(&guard).unwrap();
+        assert!(column_exists(&guard, "settings", "cookies_from_browser").unwrap());
+        let version: i64 = guard
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 15);
+    }
+    let mut settings = db.get_settings().unwrap();
+    assert_eq!(settings.download_dir, "/tmp/zylra-downloads");
+    assert_eq!(settings.cookies_from_browser, "");
+    settings.cookies_from_browser = "firefox".to_string();
+    db.save_settings(&settings).unwrap();
+    let loaded = db.get_settings().unwrap();
+    assert_eq!(loaded.cookies_from_browser, "firefox");
+    assert_eq!(loaded.download_dir, "/tmp/zylra-downloads");
+}
+
+#[test]
+fn clipboard_watch_defaults_off_and_v15_resets_legacy_rows() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    assert!(!db.get_settings().unwrap().clipboard_watch);
+
+    {
+        let guard = db.conn.lock().unwrap();
+        // Legacy rows carried the unused v2 default of 1.
+        guard
+            .execute(
+                "UPDATE settings SET clipboard_watch = 1, language = 'ar' WHERE id = 1",
+                [],
+            )
+            .unwrap();
+        guard.pragma_update(None, "user_version", 14_i64).unwrap();
+    }
+    // Re-run the migration with the database pinned back to v14.
+    let conn = db.conn.lock().unwrap();
+    migrate(&conn).unwrap();
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 15);
+    let watch: bool = conn
+        .query_row(
+            "SELECT clipboard_watch FROM settings WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(!watch);
+    drop(conn);
+    let settings = db.get_settings().unwrap();
+    assert!(!settings.clipboard_watch);
+    assert_eq!(settings.language, "ar");
+    let mut enabled = settings;
+    enabled.clipboard_watch = true;
+    db.save_settings(&enabled).unwrap();
+    assert!(db.get_settings().unwrap().clipboard_watch);
+}
+
+#[test]
+fn path_in_use_finds_other_rows_only() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    let first = db
+        .insert_queue(&sample_item("https://example.com/one"))
+        .unwrap();
+    let mut second_item = sample_item("https://example.com/two");
+    second_item.video_id = "def".to_string();
+    let second = db.insert_queue(&second_item).unwrap();
+    let path = "/tmp/zylra-downloads/setup.exe";
+    db.set_file_path(first, path).unwrap();
+    assert_eq!(db.path_in_use(path, second).unwrap(), Some(first));
+    assert_eq!(db.path_in_use(path, first).unwrap(), None);
+    db.mark_completed(first, path).unwrap();
+    assert_eq!(db.path_in_use(path, second).unwrap(), Some(first));
+    assert_eq!(db.path_in_use("", second).unwrap(), None);
+}
+
+#[test]
+fn palette_migration_maps_legacy_names_and_keeps_later_choices() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    {
+        let guard = db.conn.lock().unwrap();
+        guard
+            .execute(
+                "UPDATE settings SET theme = 'dark', accent = 'emerald' WHERE id = 1",
+                [],
+            )
+            .unwrap();
+        guard.pragma_update(None, "user_version", 6_i64).unwrap();
+        migrate(&guard).unwrap();
+        let (theme, accent): (String, String) = guard
+            .query_row(
+                "SELECT theme, accent FROM settings WHERE id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(theme, "light");
+        assert_eq!(accent, "folio");
+        let version: i64 = guard
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 15);
+        guard
+            .execute("UPDATE settings SET theme = 'dark' WHERE id = 1", [])
+            .unwrap();
+        migrate(&guard).unwrap();
+    }
+    assert_eq!(db.get_settings().unwrap().theme, "dark");
+}
+
+#[test]
+fn duplicate_metadata_is_detected_in_queue_and_history() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    let item = sample_item("https://example.com/v");
+    let id = db.insert_queue(&item).unwrap();
+    assert_eq!(
+        db.find_duplicate_metadata("YouTube", "abc")
+            .unwrap()
+            .as_deref(),
+        Some("Example")
+    );
+    assert_eq!(
+        db.find_duplicate_url("https://example.com/v")
+            .unwrap()
+            .as_deref(),
+        Some("Example")
+    );
+    let row = db.get_queue_row(id).unwrap().unwrap();
+    db.insert_history(id, &row).unwrap();
+    db.delete_queue(id).unwrap();
+    assert_eq!(
+        db.find_duplicate_metadata("youtube", "abc")
+            .unwrap()
+            .as_deref(),
+        Some("Example")
+    );
+    assert_eq!(
+        db.history_page("EXAMPLE", None, 100).unwrap().items.len(),
+        1
+    );
+    assert_eq!(
+        db.history_page("example.com", None, 100)
+            .unwrap()
+            .items
+            .len(),
+        1
+    );
+    assert!(db
+        .history_page("no-such-title", None, 100)
+        .unwrap()
+        .items
+        .is_empty());
+}
+
+#[test]
+fn segments_round_trip_and_cascade() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    let id = db
+        .insert_queue(&sample_item("https://example.com/a"))
+        .unwrap();
+    let segments = vec![
+        SegmentRecord {
+            index: 0,
+            start: 0,
+            end: 499,
+            downloaded: 200,
+        },
+        SegmentRecord {
+            index: 1,
+            start: 500,
+            end: 999,
+            downloaded: 0,
+        },
+    ];
+    db.write_progress_batch(&[ProgressWrite {
+        id,
+        downloaded_bytes: 0,
+        total_bytes: 0,
+        percent: 0.0,
+        speed_bps: 0,
+        speed_label: String::new(),
+        eta: String::new(),
+        fragment_index: None,
+        fragment_count: None,
+        connections: None,
+        segments: Some(segments),
+        final_write: false,
+    }])
+    .unwrap();
+    let loaded = db.load_segments(id).unwrap();
+    assert_eq!(loaded.len(), 2);
+    assert_eq!(loaded[0].downloaded, 200);
+    db.update_segments(
+        id,
+        &[SegmentRecord {
+            index: 0,
+            start: 0,
+            end: 499,
+            downloaded: 500,
+        }],
+    )
+    .unwrap();
+    assert_eq!(db.load_segments(id).unwrap()[0].downloaded, 500);
+    db.delete_queue(id).unwrap();
+    assert!(db.load_segments(id).unwrap().is_empty());
+}
+
+#[test]
+fn idm_progress_updates_queue_totals() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    let id = db
+        .insert_queue(&sample_item("https://example.com/b"))
+        .unwrap();
+    db.mark_downloading(id).unwrap();
+    db.write_progress_batch(&[ProgressWrite {
+        id,
+        downloaded_bytes: 500,
+        total_bytes: 1000,
+        percent: 50.0,
+        speed_bps: 1024,
+        speed_label: String::new(),
+        eta: String::new(),
+        fragment_index: None,
+        fragment_count: None,
+        connections: Some(8),
+        segments: None,
+        final_write: false,
+    }])
+    .unwrap();
+    let row = db.get_queue_row(id).unwrap().unwrap();
+    assert_eq!(row.downloaded_bytes, 500);
+    assert_eq!(row.total_bytes, 1000);
+    assert_eq!(row.speed_bps, 1024);
+    assert!((row.progress - 50.0).abs() < f64::EPSILON);
+    let telemetry = db.telemetry().unwrap();
+    assert_eq!(telemetry.active_count, 1);
+    assert_eq!(telemetry.total_speed_bps, 1024);
+}
+
+#[test]
+fn default_settings_template_is_safe() {
+    let settings = Settings::defaults("/tmp".to_string());
+    assert_eq!(settings.preset, "best");
+    assert!(settings.template.contains("%(title)s"));
+    assert_eq!(settings.idm_connections, 12);
+}
+
+#[test]
+fn history_crud_and_metadata_conflict_tolerance() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    let mut item1 = sample_item("https://example.com/1");
+    item1.extractor.clear();
+    item1.video_id.clear();
+    let mut item2 = sample_item("https://example.com/2");
+    item2.extractor.clear();
+    item2.video_id.clear();
+    let id1 = db.insert_queue(&item1).unwrap();
+    let id2 = db.insert_queue(&item2).unwrap();
+    db.update_metadata_extended(id1, "youtube", "dup-id", "First Title", "https://img/1.jpg")
+        .unwrap();
+    // Updating id2 with the same (extractor, video_id) must keep its title instead of failing.
+    db.update_metadata_extended(id2, "youtube", "dup-id", "Second Title", "")
+        .unwrap();
+    let row2 = db.get_queue_row(id2).unwrap().unwrap();
+    assert_eq!(row2.title, "Second Title");
+
+    db.insert_history(id1, &db.get_queue_row(id1).unwrap().unwrap())
+        .unwrap();
+    let list = db.history_page("", None, 100).unwrap().items;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].thumbnail_url, "https://img/1.jpg");
+    let hist_id = list[0].id;
+    // A frame captured after completion replaces both copies.
+    db.set_completed_thumbnail(id1, "data:image/jpeg;base64,AAAA")
+        .unwrap();
+    assert_eq!(
+        db.get_queue_row(id1).unwrap().unwrap().thumbnail_url,
+        "data:image/jpeg;base64,AAAA"
+    );
+    assert_eq!(
+        db.get_history(hist_id).unwrap().unwrap().thumbnail_url,
+        "data:image/jpeg;base64,AAAA"
+    );
+    assert!(db.get_history(hist_id).unwrap().is_some());
+    assert!(db.delete_history(hist_id).unwrap());
+    assert!(db.get_history(hist_id).unwrap().is_none());
+}
+
+#[test]
+fn history_page_walks_cursor_without_duplicates_and_filters() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    let timestamps = [100_i64, 100, 90, 90, 80];
+    for (index, _completed_at) in timestamps.into_iter().enumerate() {
+        let mut item = sample_item(&format!("https://example.com/page/{index}"));
+        item.title = format!("Entry {index}");
+        item.extractor.clear();
+        item.video_id.clear();
+        let id = db.insert_queue(&item).unwrap();
+        let row = db.get_queue_row(id).unwrap().unwrap();
+        db.insert_history(id, &row).unwrap();
+    }
+    {
+        let guard = db.conn.lock().unwrap();
+        for (index, completed_at) in timestamps.into_iter().enumerate() {
+            guard
+                .execute(
+                    "UPDATE history SET completed_at = ?2 WHERE url = ?1",
+                    params![format!("https://example.com/page/{index}"), completed_at],
+                )
+                .unwrap();
+        }
+    }
+    let mut seen: Vec<i64> = Vec::new();
+    let mut cursor: Option<(i64, i64)> = None;
+    let mut pages = 0;
+    loop {
+        let page = db.history_page("", cursor, 2).unwrap();
+        pages += 1;
+        for item in &page.items {
+            assert!(
+                !seen.contains(&item.id),
+                "duplicate history id across pages"
+            );
+            seen.push(item.id);
+        }
+        match page.next_cursor {
+            Some(next) => cursor = Some((next.completed_at, next.id)),
+            None => break,
+        }
+        assert!(pages < 10, "pagination did not terminate");
+    }
+    assert_eq!(pages, 3);
+    assert_eq!(seen.len(), 5);
+    let first_page = db.history_page("", None, 2).unwrap();
+    assert_eq!(first_page.items.len(), 2);
+    assert_eq!(first_page.items[0].completed_at, 100);
+    assert!(first_page.items[0].id > first_page.items[1].id);
+    assert_eq!(first_page.next_cursor.as_ref().unwrap().completed_at, 100);
+    let second_page = db
+        .history_page(
+            "",
+            first_page.next_cursor.map(|c| (c.completed_at, c.id)),
+            2,
+        )
+        .unwrap();
+    assert_eq!(second_page.items.len(), 2);
+    assert_eq!(second_page.items[0].completed_at, 90);
+    assert!(second_page.items[0].id > second_page.items[1].id);
+    let last_page = db
+        .history_page(
+            "",
+            second_page.next_cursor.map(|c| (c.completed_at, c.id)),
+            2,
+        )
+        .unwrap();
+    assert_eq!(last_page.items.len(), 1);
+    assert_eq!(last_page.items[0].completed_at, 80);
+    assert!(last_page.next_cursor.is_none());
+
+    let filtered = db.history_page("entry 3", None, 100).unwrap();
+    assert_eq!(filtered.items.len(), 1);
+    assert_eq!(filtered.items[0].title, "Entry 3");
+    assert!(filtered.next_cursor.is_none());
+    let url_match = db.history_page("page/4", None, 100).unwrap();
+    assert_eq!(url_match.items.len(), 1);
+    assert_eq!(url_match.items[0].title, "Entry 4");
+    let filtered_page = db.history_page("entry", None, 2).unwrap();
+    assert_eq!(filtered_page.items.len(), 2);
+    assert!(filtered_page.next_cursor.is_some());
+}
+
+#[test]
+fn init_moves_legacy_base64_thumbnails_to_files() {
+    let temp = temp_dir("thumbnail-migration");
+    let db_path = temp.0.join("zylra.db");
+    let db = Db::open(&db_path).unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+
+    let jpeg_bytes = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F'];
+    let data_url = format!(
+        "data:image/jpeg;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(&jpeg_bytes)
+    );
+
+    let mut legacy_item = sample_item("https://example.com/legacy-thumb");
+    legacy_item.title = "Legacy Frame".to_string();
+    legacy_item.extractor.clear();
+    legacy_item.video_id.clear();
+    legacy_item.thumbnail_url = data_url.clone();
+    let legacy_id = db.insert_queue(&legacy_item).unwrap();
+    let legacy_row = db.get_queue_row(legacy_id).unwrap().unwrap();
+    db.insert_history(legacy_id, &legacy_row).unwrap();
+
+    let mut remote_item = sample_item("https://example.com/remote-thumb");
+    remote_item.title = "Remote Frame".to_string();
+    remote_item.extractor.clear();
+    remote_item.video_id.clear();
+    remote_item.thumbnail_url = "https://img.example/remote.jpg".to_string();
+    let remote_id = db.insert_queue(&remote_item).unwrap();
+    let remote_row = db.get_queue_row(remote_id).unwrap().unwrap();
+    db.insert_history(remote_id, &remote_row).unwrap();
+
+    let mut orphan_item = sample_item("https://example.com/orphan-thumb");
+    orphan_item.title = "Orphan Frame".to_string();
+    orphan_item.extractor.clear();
+    orphan_item.video_id.clear();
+    let orphan_queue_id = db.insert_queue(&orphan_item).unwrap();
+    let mut orphan_row = db.get_queue_row(orphan_queue_id).unwrap().unwrap();
+    orphan_row.thumbnail_url = data_url.clone();
+    db.insert_history(9_999, &orphan_row).unwrap();
+
+    let mut broken_item = sample_item("https://example.com/broken-thumb");
+    broken_item.title = "Broken Frame".to_string();
+    broken_item.extractor.clear();
+    broken_item.video_id.clear();
+    broken_item.thumbnail_url = "data:image/jpeg;base64,%%%not-base64%%%".to_string();
+    let broken_id = db.insert_queue(&broken_item).unwrap();
+
+    // The first init created the schema; the next startup migrates the rows.
+    db.init("/tmp/zylra-downloads").unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+
+    let thumbnails_dir = temp.0.join("thumbnails");
+    let legacy_path = thumbnails_dir.join(format!("q{legacy_id}.jpg"));
+    assert_eq!(std::fs::read(&legacy_path).unwrap(), jpeg_bytes);
+    let legacy_path = legacy_path.to_string_lossy().into_owned();
+    let legacy_row = db.get_queue_row(legacy_id).unwrap().unwrap();
+    assert_eq!(legacy_row.thumbnail_url, legacy_path);
+    assert!(!legacy_row.thumbnail_url.starts_with("data:"));
+
+    let remote_row = db.get_queue_row(remote_id).unwrap().unwrap();
+    assert_eq!(remote_row.thumbnail_url, "https://img.example/remote.jpg");
+    let broken_row = db.get_queue_row(broken_id).unwrap().unwrap();
+    assert_eq!(
+        broken_row.thumbnail_url,
+        "data:image/jpeg;base64,%%%not-base64%%%"
+    );
+
+    let history = db.history_page("", None, 100).unwrap().items;
+    let legacy_history = history
+        .iter()
+        .find(|entry| entry.title == "Legacy Frame")
+        .unwrap();
+    assert_eq!(legacy_history.thumbnail_url, legacy_path);
+    assert!(!thumbnails_dir
+        .join(format!("h{}.jpg", legacy_history.id))
+        .exists());
+    let remote_history = history
+        .iter()
+        .find(|entry| entry.title == "Remote Frame")
+        .unwrap();
+    assert_eq!(
+        remote_history.thumbnail_url,
+        "https://img.example/remote.jpg"
+    );
+    let orphan_history = history
+        .iter()
+        .find(|entry| entry.title == "Orphan Frame")
+        .unwrap();
+    let orphan_path = thumbnails_dir.join(format!("h{}.jpg", orphan_history.id));
+    assert_eq!(std::fs::read(&orphan_path).unwrap(), jpeg_bytes);
+    assert_eq!(
+        orphan_history.thumbnail_url,
+        orphan_path.to_string_lossy().into_owned()
+    );
+}
+#[test]
+fn thumbnail_files_are_removed_when_the_last_owner_disappears() {
+    let temp = temp_dir("thumbnail-cleanup");
+    let db_path = temp.0.join("zylra.db");
+    let db = Db::open(&db_path).unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    let thumbnails_dir = temp.0.join("thumbnails");
+    std::fs::create_dir_all(&thumbnails_dir).unwrap();
+
+    // A queue row and its history entry share one local preview file.
+    let shared_path = thumbnails_dir.join("q1.jpg");
+    std::fs::write(&shared_path, b"queue-thumb").unwrap();
+    let mut item = sample_item("https://example.com/shared-thumb");
+    item.thumbnail_url = shared_path.to_string_lossy().into_owned();
+    let queue_id = db.insert_queue(&item).unwrap();
+    let row = db.get_queue_row(queue_id).unwrap().unwrap();
+    db.insert_history(queue_id, &row).unwrap();
+    let history_id = db
+        .history_page("", None, 100)
+        .unwrap()
+        .items
+        .first()
+        .unwrap()
+        .id;
+    db.delete_queue(queue_id).unwrap();
+    assert!(shared_path.exists(), "history still owns the preview");
+    assert!(db.delete_history(history_id).unwrap());
+    assert!(!shared_path.exists(), "last owner removed the preview");
+
+    // Clearing finished rows removes previews owned only by the queue.
+    let finished_path = thumbnails_dir.join("q2.jpg");
+    std::fs::write(&finished_path, b"finished-thumb").unwrap();
+    let mut finished = sample_item("https://example.com/finished-thumb");
+    finished.thumbnail_url = finished_path.to_string_lossy().into_owned();
+    let finished_id = db.insert_queue(&finished).unwrap();
+    db.mark_completed(finished_id, "/tmp/zylra-downloads/finished.mp4")
+        .unwrap();
+    let finished_row = db.get_queue_row(finished_id).unwrap().unwrap();
+    db.insert_history(finished_id, &finished_row).unwrap();
+    let finished_history_id = db
+        .history_page("", None, 100)
+        .unwrap()
+        .items
+        .first()
+        .unwrap()
+        .id;
+    db.delete_history(finished_history_id).unwrap();
+    assert!(finished_path.exists(), "queue still owns the preview");
+    assert_eq!(db.clear_finished().unwrap(), 1);
+    assert!(
+        !finished_path.exists(),
+        "clear_finished removed the preview"
+    );
+
+    // A history-only entry (its queue row is gone) is cleaned by clear_history.
+    let orphan_path = thumbnails_dir.join("h9999.jpg");
+    std::fs::write(&orphan_path, b"history-thumb").unwrap();
+    let orphan_source = sample_item("https://example.com/orphan-history-thumb");
+    let orphan_queue_id = db.insert_queue(&orphan_source).unwrap();
+    let mut orphan_row = db.get_queue_row(orphan_queue_id).unwrap().unwrap();
+    orphan_row.thumbnail_url = orphan_path.to_string_lossy().into_owned();
+    db.delete_queue(orphan_queue_id).unwrap();
+    db.insert_history(9_999, &orphan_row).unwrap();
+    assert_eq!(db.clear_history().unwrap(), 1);
+    assert!(!orphan_path.exists(), "clear_history removed the preview");
+
+    // Files outside `<data dir>/thumbnails/` are never deleted by cleanup.
+    let outside_path = temp.0.join("keep.txt");
+    std::fs::write(&outside_path, b"user-file").unwrap();
+    let mut outside = sample_item("https://example.com/outside-thumb");
+    outside.thumbnail_url = outside_path.to_string_lossy().into_owned();
+    let outside_id = db.insert_queue(&outside).unwrap();
+    db.delete_queue(outside_id).unwrap();
+    assert!(outside_path.exists());
+}
+
+#[test]
+fn active_download_count_counts_only_downloading_and_expanding() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    let insert_unique = |url: &str, video_id: &str| {
+        let mut item = sample_item(url);
+        item.video_id = video_id.to_string();
+        db.insert_queue(&item).unwrap()
+    };
+    let a = insert_unique("https://example.com/a", "vid-a");
+    let b = insert_unique("https://example.com/b", "vid-b");
+    let c = insert_unique("https://example.com/c", "vid-c");
+    let d = insert_unique("https://example.com/d", "vid-d");
+    let _e = insert_unique("https://example.com/e", "vid-e"); // queued
+
+    db.mark_downloading(a).unwrap();
+    db.mark_paused(c).unwrap();
+    // Force `b` into expanding (active playlist expansion) directly.
+    {
+        let conn = db.lock().unwrap();
+        conn.execute(
+            "UPDATE queue SET status = 'expanding' WHERE id = ?1",
+            params![b],
+        )
+        .unwrap();
+    }
+    // a=downloading, b=expanding, c=paused, d=queued, e=queued
+    assert_eq!(db.active_download_count().unwrap(), 2);
+
+    db.mark_completed(a, "/tmp/zylra-downloads/a.bin").unwrap();
+    assert_eq!(db.active_download_count().unwrap(), 1);
+
+    // paused/queued don't count
+    assert_eq!(db.get_queue_row(c).unwrap().unwrap().status, "paused");
+    assert_eq!(db.get_queue_row(d).unwrap().unwrap().status, "queued");
+
+    // an error row is not active either
+    {
+        let conn = db.lock().unwrap();
+        conn.execute(
+            "UPDATE queue SET status = 'error' WHERE id = ?1",
+            params![b],
+        )
+        .unwrap();
+    }
+    assert_eq!(db.active_download_count().unwrap(), 0);
+}
+
+#[test]
+fn replace_link_keeps_segments_and_mirrors_round_trip() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    let id = db
+        .insert_queue(&sample_item("https://example.com/old"))
+        .unwrap();
+    db.update_segments(
+        id,
+        &[SegmentRecord {
+            index: 0,
+            start: 0,
+            end: 99,
+            downloaded: 40,
+        }],
+    )
+    .unwrap();
+    db.set_queue_mirrors(id, r#"["https://mirror.example.com/file"]"#)
+        .unwrap();
+    let row = db.get_queue_row(id).unwrap().unwrap();
+    assert_eq!(row.mirrors, r#"["https://mirror.example.com/file"]"#);
+    db.replace_queue_link(
+        id,
+        "https://example.com/new",
+        "https://cdn.example.com/new",
+        "\"v1\"",
+        "Wed, 01 Jan 2026 00:00:00 GMT",
+        100,
+        8,
+    )
+    .unwrap();
+    let row = db.get_queue_row(id).unwrap().unwrap();
+    assert_eq!(row.url, "https://example.com/new");
+    assert_eq!(row.source_url, "https://cdn.example.com/new");
+    assert_eq!(row.etag, "\"v1\"");
+    assert_eq!(row.last_modified, "Wed, 01 Jan 2026 00:00:00 GMT");
+    assert_eq!(row.total_bytes, 100);
+    assert_eq!(row.status, "queued");
+    assert_eq!(row.error, "");
+    let segments = db.load_segments(id).unwrap();
+    assert_eq!(segments.len(), 1);
+    assert_eq!(segments[0].downloaded, 40);
+}
