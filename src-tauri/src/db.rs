@@ -1863,6 +1863,17 @@ impl Db {
         Ok(affected)
     }
 
+    pub fn active_download_count(&self) -> Result<u64, String> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT COUNT(*) FROM queue WHERE status IN ('downloading', 'expanding')",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .map(|count| count.max(0) as u64)
+        .map_err(|error| format!("cannot count active downloads: {error}"))
+    }
+
     pub fn recover_interrupted(&self) -> Result<usize, String> {
         let conn = self.lock()?;
         let paused = conn
@@ -3102,6 +3113,54 @@ mod tests {
         let outside_id = db.insert_queue(&outside).unwrap();
         db.delete_queue(outside_id).unwrap();
         assert!(outside_path.exists());
+    }
+
+    #[test]
+    fn active_download_count_counts_only_downloading_and_expanding() {
+        let db = Db::in_memory().unwrap();
+        db.init("/tmp/zylra-downloads").unwrap();
+        let insert_unique = |url: &str, video_id: &str| {
+            let mut item = sample_item(url);
+            item.video_id = video_id.to_string();
+            db.insert_queue(&item).unwrap()
+        };
+        let a = insert_unique("https://example.com/a", "vid-a");
+        let b = insert_unique("https://example.com/b", "vid-b");
+        let c = insert_unique("https://example.com/c", "vid-c");
+        let d = insert_unique("https://example.com/d", "vid-d");
+        let _e = insert_unique("https://example.com/e", "vid-e"); // queued
+
+        db.mark_downloading(a).unwrap();
+        db.mark_paused(c).unwrap();
+        // Force `b` into expanding (active playlist expansion) directly.
+        {
+            let conn = db.lock().unwrap();
+            conn.execute(
+                "UPDATE queue SET status = 'expanding' WHERE id = ?1",
+                params![b],
+            )
+            .unwrap();
+        }
+        // a=downloading, b=expanding, c=paused, d=queued, e=queued
+        assert_eq!(db.active_download_count().unwrap(), 2);
+
+        db.mark_completed(a, "/tmp/zylra-downloads/a.bin").unwrap();
+        assert_eq!(db.active_download_count().unwrap(), 1);
+
+        // paused/queued don't count
+        assert_eq!(db.get_queue_row(c).unwrap().unwrap().status, "paused");
+        assert_eq!(db.get_queue_row(d).unwrap().unwrap().status, "queued");
+
+        // an error row is not active either
+        {
+            let conn = db.lock().unwrap();
+            conn.execute(
+                "UPDATE queue SET status = 'error' WHERE id = ?1",
+                params![b],
+            )
+            .unwrap();
+        }
+        assert_eq!(db.active_download_count().unwrap(), 0);
     }
 
     #[test]

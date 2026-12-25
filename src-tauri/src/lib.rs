@@ -13,6 +13,7 @@ mod ext_policy;
 mod idm_engine;
 pub mod memory;
 mod models;
+mod native_text;
 mod player;
 mod progress;
 mod renderer_memory;
@@ -32,6 +33,7 @@ use std::sync::{Arc, Mutex};
 
 use db::Db;
 use tauri::{Manager, WindowEvent};
+use tauri_plugin_dialog::DialogExt;
 
 pub type ChildHandle = Arc<Mutex<Child>>;
 
@@ -61,6 +63,8 @@ pub struct AppState {
     /// Contexts registered before a queue row exists, keyed by normalized URL.
     /// Closes the race where the scheduler wakes before the row -> id mapping.
     pub pending_contexts: Arc<Mutex<HashMap<String, crate::models::RequestContext>>>,
+    /// Prevents stacking multiple native quit-confirm dialogs.
+    pub quit_prompt_open: Arc<AtomicBool>,
 }
 
 impl AppState {
@@ -107,22 +111,124 @@ impl AppState {
             progress,
             request_contexts: Arc::new(Mutex::new(HashMap::new())),
             pending_contexts: Arc::new(Mutex::new(HashMap::new())),
+            quit_prompt_open: Arc::new(AtomicBool::new(false)),
         })
     }
 }
 
-fn tray_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CloseAction {
+    MinimizeToTray,
+    ConfirmExit,
+    Exit,
+}
+
+pub(crate) fn close_action(minimize_to_tray: bool, active_downloads: u64) -> CloseAction {
+    if minimize_to_tray {
+        CloseAction::MinimizeToTray
+    } else if active_downloads > 0 {
+        CloseAction::ConfirmExit
+    } else {
+        CloseAction::Exit
+    }
+}
+
+/// `ExitRequested` is only prevented while the app must stay alive with no
+/// windows (close-to-tray). A missing tray means we cannot keep the process
+/// reachable, so exit is allowed to avoid an orphan process.
+pub(crate) fn should_prevent_exit(
+    code_none: bool,
+    minimize_to_tray: bool,
+    tray_available: bool,
+) -> bool {
+    code_none && minimize_to_tray && tray_available
+}
+
+fn current_language(app: &tauri::AppHandle) -> String {
+    app.try_state::<AppState>()
+        .and_then(|state| state.db.get_settings().ok())
+        .map(|settings| settings.language)
+        .unwrap_or_else(|| "en".to_string())
+}
+
+fn active_download_count(app: &tauri::AppHandle) -> u64 {
+    app.try_state::<AppState>()
+        .and_then(|state| state.db.active_download_count().ok())
+        .unwrap_or(0)
+}
+
+fn quit_prompt_flag(app: &tauri::AppHandle) -> Option<Arc<AtomicBool>> {
+    app.try_state::<AppState>()
+        .map(|state| state.quit_prompt_open.clone())
+}
+
+fn request_exit_confirmation(app: &tauri::AppHandle) {
+    let Some(flag) = quit_prompt_flag(app) else {
+        app.exit(0);
+        return;
+    };
+    if flag
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+    let language = current_language(app);
+    let text = native_text::for_language(&language);
+    let count = active_download_count(app);
+    let message = native_text::active_downloads_message(&text, count);
+    let app_handle = app.clone();
+    let flag_for_cb = flag.clone();
+    // tauri-plugin-dialog v2.9: non-blocking callback form.
+    app.dialog()
+        .message(message)
+        .title(text.quit_confirm_title)
+        .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancelCustom(
+            text.quit_confirm_ok,
+            text.quit_confirm_cancel,
+        ))
+        .show(move |confirmed| {
+            flag_for_cb.store(false, Ordering::SeqCst);
+            if confirmed {
+                app_handle.exit(0);
+            }
+        });
+}
+
+fn request_quit_action(app: &tauri::AppHandle) {
+    if active_download_count(app) > 0 {
+        request_exit_confirmation(app);
+    } else {
+        app.exit(0);
+    }
+}
+
+fn tray_menu(
+    app: &tauri::AppHandle,
+    language: &str,
+) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-    let show = MenuItem::with_id(app, "show", "Show Zylra", true, None::<&str>)?;
-    let pause = MenuItem::with_id(app, "pause-all", "Pause all", true, None::<&str>)?;
-    let resume = MenuItem::with_id(app, "resume-all", "Resume all", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let text = native_text::for_language(language);
+    let show = MenuItem::with_id(app, "show", &text.show, true, None::<&str>)?;
+    let pause = MenuItem::with_id(app, "pause-all", &text.pause_all, true, None::<&str>)?;
+    let resume = MenuItem::with_id(app, "resume-all", &text.resume_all, true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", &text.quit, true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let separator_two = PredefinedMenuItem::separator(app)?;
     Menu::with_items(
         app,
         &[&show, &separator, &pause, &resume, &separator_two, &quit],
     )
+}
+
+pub(crate) fn refresh_tray_menu(app: &tauri::AppHandle, language: &str) -> Result<(), String> {
+    let Some(tray) = app.tray_by_id("main") else {
+        return Ok(());
+    };
+    let menu =
+        tray_menu(app, language).map_err(|error| format!("cannot build tray menu: {error}"))?;
+    tray.set_menu(Some(menu))
+        .map_err(|error| format!("cannot refresh tray menu: {error}"))
 }
 
 /// Shows the main window, rebuilding it when it no longer exists. A close while
@@ -274,9 +380,15 @@ pub fn run() {
                 }
             });
 
-            if let (Some(icon), Ok(menu)) =
-                (app.default_window_icon().cloned(), tray_menu(app.handle()))
-            {
+            let initial_language = state
+                .db
+                .get_settings()
+                .map(|settings| settings.language)
+                .unwrap_or_else(|_| "en".to_string());
+            if let (Some(icon), Ok(menu)) = (
+                app.default_window_icon().cloned(),
+                tray_menu(app.handle(), &initial_language),
+            ) {
                 let handle = app.handle().clone();
                 let tray = tauri::tray::TrayIconBuilder::with_id("main")
                     .icon(icon)
@@ -297,7 +409,7 @@ pub fn run() {
                                     let _ = commands::resume_all_internal(app, &state);
                                 }
                             }
-                            "quit" => app.exit(0),
+                            "quit" => request_quit_action(app),
                             _ => {}
                         }
                     })
@@ -338,22 +450,38 @@ pub fn run() {
                 if window.label() != "main" {
                     return;
                 }
-                let minimize = window
-                    .try_state::<AppState>()
-                    .and_then(|state| state.db.get_settings().ok())
+                let Some(state) = window.try_state::<AppState>() else {
+                    return;
+                };
+                let minimize = state
+                    .db
+                    .get_settings()
                     .map(|settings| settings.minimize_to_tray)
                     .unwrap_or(false);
-                if minimize {
-                    // Destroy instead of hide: a hidden window keeps its WebView
-                    // process and memory alive. Destroying releases them while the
-                    // tray, downloads and extension bridge keep running; the window
-                    // is rebuilt on demand by `focus_main_window`. `destroy` does
-                    // not emit CloseRequested, so this cannot loop back here.
-                    api.prevent_close();
-                    if let Err(error) = window.destroy() {
-                        eprintln!("could not destroy the main window for the tray: {error}");
+                let tray_available = window.app_handle().tray_by_id("main").is_some();
+                let active_downloads = state.db.active_download_count().unwrap_or(0);
+                // No tray means "minimize to tray" would orphan the process.
+                match close_action(minimize && tray_available, active_downloads) {
+                    CloseAction::MinimizeToTray => {
+                        // Destroy instead of hide: a hidden window keeps its WebView
+                        // process and memory alive. Destroying releases them while the
+                        // tray, downloads and extension bridge keep running; the window
+                        // is rebuilt on demand by `focus_main_window`. `destroy` does
+                        // not emit CloseRequested, so this cannot loop back here.
+                        api.prevent_close();
+                        if let Err(error) = window.destroy() {
+                            eprintln!("could not destroy the main window for the tray: {error}");
+                        }
+                        memory::trim_allocator();
                     }
-                    memory::trim_allocator();
+                    CloseAction::ConfirmExit => {
+                        api.prevent_close();
+                        request_exit_confirmation(window.app_handle());
+                    }
+                    CloseAction::Exit => {
+                        // Allow default close; ExitRequested will permit exit when
+                        // minimize-to-tray is off.
+                    }
                 }
             }
             WindowEvent::Resized(_) | WindowEvent::Focused(_) if window.label() == "main" => {
@@ -420,7 +548,13 @@ pub fn run() {
             // A close-to-tray destroys the main window, so the app may have no
             // windows at all: keep the bridge alive for the extension and only
             // let an explicit quit (tray menu) end the process.
-            if code.is_none() && handle.tray_by_id("main").is_some() {
+            let minimize_to_tray = handle
+                .try_state::<AppState>()
+                .and_then(|state| state.db.get_settings().ok())
+                .map(|settings| settings.minimize_to_tray)
+                .unwrap_or(false);
+            let tray_available = handle.tray_by_id("main").is_some();
+            if should_prevent_exit(code.is_none(), minimize_to_tray, tray_available) {
                 api.prevent_exit();
             }
         }
@@ -443,7 +577,7 @@ fn _assert_state_send(state: &AppState) {
 
 #[cfg(test)]
 mod download_dir_tests {
-    use super::default_download_dir;
+    use super::{close_action, default_download_dir, should_prevent_exit, CloseAction};
     use std::path::{Path, PathBuf};
 
     #[test]
@@ -459,5 +593,22 @@ mod download_dir_tests {
         let dir = default_download_dir(None, &base);
         assert!(dir.is_absolute());
         assert!(!dir.as_os_str().is_empty());
+    }
+
+    #[test]
+    fn close_action_respects_minimize_to_tray_and_active_downloads() {
+        assert_eq!(close_action(true, 0), CloseAction::MinimizeToTray);
+        assert_eq!(close_action(true, 3), CloseAction::MinimizeToTray);
+        assert_eq!(close_action(false, 0), CloseAction::Exit);
+        assert_eq!(close_action(false, 2), CloseAction::ConfirmExit);
+    }
+
+    #[test]
+    fn should_prevent_exit_only_for_tray_mode_without_explicit_code() {
+        assert!(should_prevent_exit(true, true, true));
+        assert!(!should_prevent_exit(false, true, true));
+        assert!(!should_prevent_exit(true, false, true));
+        assert!(!should_prevent_exit(true, true, false));
+        assert!(!should_prevent_exit(false, false, false));
     }
 }

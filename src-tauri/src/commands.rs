@@ -415,7 +415,11 @@ pub fn get_settings(state: State<'_, AppState>) -> Result<Settings, String> {
     state.db.get_settings()
 }
 #[tauri::command]
-pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<Settings, String> {
+pub fn save_settings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    settings: Settings,
+) -> Result<Settings, String> {
     let normalized = normalize_settings(settings)?;
     state.db.save_settings(&normalized)?;
     if let Err(error) = crate::autostart::apply(normalized.run_in_background) {
@@ -427,6 +431,9 @@ pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<S
     state
         .rate
         .store(effective_rate(&normalized), Ordering::Relaxed);
+    if let Err(error) = crate::refresh_tray_menu(&app, &normalized.language) {
+        eprintln!("cannot refresh tray menu: {error}");
+    }
     state.scheduler.notify_one();
     Ok(normalized)
 }
@@ -2217,10 +2224,11 @@ fn notify_complete(app: &AppHandle, state: &AppState, title: &str) {
     if !settings.notify_on_complete {
         return;
     }
+    let text = crate::native_text::for_language(&settings.language);
     let body = if title.trim().is_empty() {
-        "Download complete"
+        text.download_complete
     } else {
-        title
+        title.to_string()
     };
     let _ = app
         .notification()
@@ -4065,6 +4073,7 @@ mod capture_tests {
             progress: Default::default(),
             request_contexts: Default::default(),
             pending_contexts: Default::default(),
+            quit_prompt_open: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         let url = "https://site.example/file.bin";
         state.pending_contexts.lock().unwrap().insert(
