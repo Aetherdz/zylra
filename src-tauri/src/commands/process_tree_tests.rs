@@ -1,6 +1,7 @@
 use super::*;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
+use std::time::Instant;
 
 fn alive(pid: i32) -> bool {
     if unsafe { libc::kill(pid, 0) } != 0 {

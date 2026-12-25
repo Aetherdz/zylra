@@ -5,6 +5,8 @@ use super::*;
 /// too even when the leader already exited.
 #[cfg(unix)]
 pub(super) fn terminate_process_tree(child: &mut std::process::Child) {
+    use std::time::Instant;
+
     let pid = child.id() as i32;
     if pid > 0 {
         // The child was spawned as its own process group leader.
