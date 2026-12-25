@@ -53,6 +53,24 @@ const INSTALL_COMMANDS = {
   macos: "curl -fsSL https://zylra.aether-dz.cv/extension/install-macos.sh | bash",
 } as const;
 
+const CLI_INSTALL_COMMANDS = {
+  unix: "curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash",
+  windows: "irm https://zylra.aether-dz.cv/cli/install.ps1 | iex",
+} as const;
+
+const CLI_DOCS = "https://github.com/Aetherdz/zylra/blob/main/docs/cli.md";
+
+const CLI_EXAMPLES: Array<{ command: string; hint: keyof Copy }> = [
+  { command: "zylra-cli add https://example.com/file.zip", hint: "cliEx1Hint" },
+  { command: "zylra-cli list", hint: "cliEx2Hint" },
+  { command: "zylra-cli --json list", hint: "cliEx3Hint" },
+  {
+    command: "zylra-cli --launch add https://example.com/file.zip",
+    hint: "cliEx4Hint",
+  },
+  { command: "zylra-cli status 12", hint: "cliEx5Hint" },
+];
+
 const BASE = import.meta.env.BASE_URL;
 // The live demo is built by `npm run build:site` into <site>/app/. A host that
 // only builds this package (the Vercel project) has no copy, so it falls back
@@ -79,13 +97,14 @@ const CHROMIUM_PATHS = [
 
 const FIREFOX_PATH = "about:debugging#/runtime/this-firefox";
 
-const SECTION_IDS = ["how", "app", "extension", "download", "faq"] as const;
+const SECTION_IDS = ["how", "app", "extension", "download", "cli", "faq"] as const;
 type SectionId = (typeof SECTION_IDS)[number];
 
 const NAV: Array<{ id: SectionId; key: keyof Copy }> = [
   { id: "how", key: "navHow" },
   { id: "app", key: "navApp" },
   { id: "extension", key: "navExtension" },
+  { id: "cli", key: "navCli" },
   { id: "faq", key: "navQuestions" },
 ];
 
@@ -547,12 +566,16 @@ export default function App({
   const [theme, setTheme] = useState<Theme>(() => resolveTheme(initialThemePref()));
   const [palette, setPalette] = useState<Palette>(storedPalette);
   const [copied, setCopied] = useState(false);
+  const [cliCopied, setCliCopied] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
   const langMenuRef = useRef<HTMLDivElement>(null);
   const [installOs, setInstallOs] = useState<"linux" | "windows" | "macos">(() => {
     const detected = detectPlatform();
     return detected === "windows" || detected === "macos" ? detected : "linux";
   });
+  const [cliOs, setCliOs] = useState<"unix" | "windows">(() =>
+    detectPlatform() === "windows" ? "windows" : "unix",
+  );
   const release = useRelease();
   const stars = useRepoStats();
   const platform = useMemo(detectPlatform, []);
@@ -635,6 +658,12 @@ export default function App({
     const id = window.setTimeout(() => setCopied(false), 2000);
     return () => window.clearTimeout(id);
   }, [copied]);
+
+  useEffect(() => {
+    if (!cliCopied) return;
+    const id = window.setTimeout(() => setCliCopied(false), 2000);
+    return () => window.clearTimeout(id);
+  }, [cliCopied]);
 
   const asset = pickAsset(release, platform);
   const platformLabel =
@@ -1388,6 +1417,103 @@ export default function App({
           </div>
         </section>
 
+        <section className="section" id="cli" aria-labelledby="cli-title">
+          <div className="wrap">
+            <div className="panel" data-reveal>
+              <header className="panel-head">
+                <span className="pill">
+                  <Glyph name="terminal" />
+                  {t.folioCli}
+                </span>
+                <h2 id="cli-title">{t.cliTitle}</h2>
+                <p className="panel-lead">{t.cliLead}</p>
+              </header>
+
+              <div className="cli-body">
+                <div className="cli-install">
+                  <div className="command">
+                    <div className="command-head">
+                      <span className="command-label">{t.cliInstallLabel}</span>
+                      <div className="os-tabs" role="group" aria-label={t.cliInstallLabel}>
+                        {(["unix", "windows"] as const).map((value) => (
+                          <button
+                            key={value}
+                            type="button"
+                            aria-pressed={cliOs === value}
+                            className={cliOs === value ? "active" : ""}
+                            onClick={() => {
+                              setCliOs(value);
+                              setCliCopied(false);
+                            }}
+                          >
+                            {value === "unix" ? t.cliPlatformUnix : t.platformWindows}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="command-row">
+                      <span className="prompt" aria-hidden="true">
+                        $
+                      </span>
+                      <ShellCommand command={CLI_INSTALL_COMMANDS[cliOs]} />
+                      <button
+                        type="button"
+                        className={`copy-btn${cliCopied ? " is-copied" : ""}`}
+                        onClick={() => {
+                          void navigator.clipboard
+                            ?.writeText(CLI_INSTALL_COMMANDS[cliOs])
+                            .then(() => setCliCopied(true))
+                            .catch(() => setCliCopied(false));
+                        }}
+                      >
+                        {cliCopied ? <CheckGlyph /> : <CopyGlyph />}
+                        <span>{cliCopied ? t.cliCopied : t.cliCopy}</span>
+                      </button>
+                      <span className="sr-only" aria-live="polite">
+                        {cliCopied ? t.cliCopied : ""}
+                      </span>
+                    </div>
+                  </div>
+
+                  <p className="cli-note">{t.cliNote}</p>
+                  <p className="cli-docs">
+                    <a
+                      className="text-link"
+                      href={CLI_DOCS}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {t.cliDocsLink}
+                      <ArrowGlyph />
+                    </a>
+                  </p>
+                </div>
+
+                <div className="cli-examples">
+                  <div className="command cli-plate">
+                    <div className="command-head">
+                      <span className="command-label">{t.cliExamplesTitle}</span>
+                    </div>
+                    <ul className="cli-lines">
+                      {CLI_EXAMPLES.map((item) => (
+                        <li key={item.command}>
+                          <code dir="ltr">
+                            <span className="cli-prompt" aria-hidden="true">
+                              $
+                            </span>{" "}
+                            {item.command}
+                          </code>
+                          <span className="cli-hint">{t[item.hint]}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <section className="section" id="compare" aria-labelledby="compare-title">
           <div className="wrap">
             <div className="panel" data-reveal>
@@ -1529,6 +1655,7 @@ export default function App({
               {t.footerIssues}
             </a>
             <a href={helpHref}>{t.footerHelp}</a>
+            <a href={anchor("#cli")}>{t.navCli}</a>
           </div>
 
           <div className="footer-col footer-install">

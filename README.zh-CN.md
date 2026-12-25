@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/readme/zylra-banner.svg" alt="Zylra —— 为下载而设计的桌面工作台" width="100%" />
+  <img src="docs/readme/zylra-banner.svg" alt="Zylra —— 每一处下载，皆经打磨" width="100%" />
 </div>
 
 <div align="center">
@@ -13,8 +13,8 @@
 </div>
 
 <p align="center">
-  <strong>快速、本地优先的桌面下载工作台。</strong><br />
-  面向直链文件的多连接 Rust 引擎。面向媒体页面的原生 <code>yt-dlp</code>。统一于一个安静的队列。
+  <strong>面向直链文件与媒体页面的本地优先下载工作台。</strong><br />
+  分段式 Rust 引擎。原生 <code>yt-dlp</code>。桌面上一支安静的队列。
 </p>
 
 <p align="center">
@@ -25,167 +25,145 @@
   <a href="https://github.com/Aetherdz/zylra/releases/latest"><b>下载</b></a> ·
   <a href="https://zylra.aether-dz.cv/"><b>网站</b></a> ·
   <a href="https://zylra.aether-dz.cv/#app"><b>在线演示</b></a> ·
-  <a href="#install">安装</a> ·
-  <a href="#build-from-source">构建</a>
-</p>
-
-<p align="center">
-  <a href="#why">为什么选择 Zylra</a> · <a href="#whats-new">0.6.3 更新</a> · <a href="#compare">对比</a> ·
-  <a href="#screenshots">截图</a> · <a href="#install">安装</a> ·
-  <a href="#build-from-source">构建</a> · <a href="#security-model">安全</a>
+  <a href="#compare">对比</a> ·
+  <a href="#cli">CLI</a> ·
+  <a href="#build-from-source">从源码构建</a>
 </p>
 
 <img src="docs/screenshots/zylra-downloads-dark.png" alt="Zylra 下载界面" width="100%" />
 
----
+**简要说明。** Zylra 先读懂链接：直链文件交给 Rust 引擎，拆分为最多 16 条 HTTP Range
+连接；媒体页面则交给原生 `yt-dlp` 管线。两者都向同一个 SQLite 队列汇报状态，队列旁边
+还有可搜索的历史记录、内置播放器和归档工具。基于 Tauri 2 + React 19，使用系统
+webview——没有 Electron 运行时，没有账号，没有遥测，MIT 许可。
 
-<a id="why"></a>
 ## 为什么选择 Zylra
 
-Zylra 会先读懂链接，而不是先向你提问。原生 Rust 引擎把直链文件拆分到多条
-HTTP Range 连接上；媒体页面则通过安全的参数数组交给 `yt-dlp`。两条路径都会
-把结构化进度送入由 SQLite 支撑的同一个队列，历史记录和设置也保存在该文件中。
-中断的下载会从各自的分块 `.part` 文件或 `yt-dlp -c` 断点继续，而不是从零开始；若服务器拒绝过期的续传 Range（HTTP 416），Zylra 会丢弃被拒绝的部分数据并从零重试一次。
-
-没有 Electron 外壳，没有 Python 旁路进程，也没有账号、遥测或云端往返。
-应用与扩展界面提供英语、阿拉伯语（RTL）、俄语、简体中文、法语和印地语；本文档提供英语、中文和俄语版本。
-
-<a id="whats-new"></a>
-## 0.6.3 更新内容
-
-- **降低 Linux 内存占用。** Zylra 现在默认禁用 WebKitGTK 的 DMA-BUF 渲染器并回退到软件渲染。在 Ubuntu 24.04 与 WebKitGTK 2.52.6 上的本地测试中，Zylra 及其 WebKit 进程的常驻内存合计从约 685 MiB 降至约 451 MiB（约减少三分之一），界面和本地视频播放仍然正常。如需硬件加速合成或视频，请以 `ZYLRA_ENABLE_DMABUF_RENDERER=1` 启动 Zylra；显式设置的 WebKitGTK 渲染器环境变量（例如 `WEBKIT_DISABLE_DMABUF_RENDERER` 或 `WEBKIT_DMABUF_RENDERER_FORCE_SHM`）同样会被遵循。
-
-## 0.6.2 更新内容
-
-- **重新添加扩展不再破坏已安装的副本。** Chromium 将已安装的扩展放在 `<版本>_0` 文件夹中，例如 `1.0.5_0`。`_0` 后缀之前被误判为更旧的版本，导致每次 **Add to browser** 都会删掉正在使用的文件夹并再次请求授权：浏览器已打开时只会打开扩展程序页面，重启后扩展则被禁用。现在 Zylra 在比较版本时会去掉该后缀，保留正在使用的 `1.0.5_0` 文件夹，并在 Linux 上于当前副本和匹配的策略文件都已就位时跳过重写策略：不再请求 `pkexec`，浏览器已打开时也不会多开窗口。
-- **扩展页控件对齐。** 浏览器选择框、**Add to browser** 与 **Refresh** 统一为 30 px 高度，**Refresh** 与 **Add to browser** 并排显示，不再单独换到第二行。
-
-## 0.6.1 更新内容
-
-- **修复 Windows 上“未写入”的扩展安装错误。** Zylra 0.6.0 曾尝试把浏览器策略写入 `HKCU\Software\Policies`，而 Windows 只为管理员和 SYSTEM 保留该位置，因此写入被拒绝。0.6.1 通过 UAC 请求一次管理员批准，把策略导入 `HKLM\Software\Policies\<browser>\ExtensionSettings`（固定的扩展 ID、已签名的更新地址和 `toolbar_pin: force_pinned`），并回读全部三个值后才报告写入成功。取消提示时会明确说明批准已取消，而不是只显示笼统的注册表错误。扩展仍是 1.0.5，只有桌面应用有变化。
-- **未受管理电脑上的一次性“加载已解压的扩展程序”。** 除非电脑加入 Active Directory 或 Azure AD、由 MDM 管理或注册到 Chrome Enterprise Core，否则 Chrome、Edge 和 Brave 会忽略自行托管的强制安装策略。等待后扩展仍未出现时，0.6.1 会把随应用附带的 Chromium 构建解压到 `%APPDATA%\app.zylra.desktop\extension-unpacked`，打开浏览器的扩展程序页面，并显示该文件夹以及 **复制路径**、**在文件夹中显示** 按钮，供一次性 **加载已解压的扩展程序** 使用。
-- **Windows 安装脚本改用 HKLM。** `install-windows.ps1` 现在写入计算机级策略（`HKLM\SOFTWARE\Policies\...`，覆盖 Vivaldi 和 Chromium），并要求在提升权限的 PowerShell 中运行。
-- **侧边栏和主题按钮适配窗口。** 在较矮的窗口中，侧边栏会收紧间距，而不再出现侧边滚动条，因此即使窗口高度降到 600px 的最小值，底部控件仍保持可见。浅色和深色主题按钮现在平均分配底部整行宽度，而不再只是两个小方块。
-
-## 0.6.0 更新内容
-
-- **从被拒绝的分段中恢复。** 当过期的不完整文件让服务器返回 HTTP 416 时，Zylra 会删除被拒绝的部分数据，并从零重试一次传输，而不是反复发送同一个无效 Range。若再次被拒绝，则停止并给出带代码的 `download.range_rejected` 错误，让队列清楚说明原因。
-- **从零重新开始。** 失败、已取消和已暂停的下载现在在菜单中提供 **从零重新开始** 操作。确认后会停止工作线程、删除残留的 `.part`、`.part.seg` 和分段文件、清除已保存的分段，并重新排队传输。
-- **六种界面语言。** 应用与浏览器扩展界面现已支持英语、阿拉伯语（RTL）、俄语、简体中文、法语和印地语。全新安装默认使用英语，并记住你选择的语言；扩展仍保留 **跟随浏览器**，并可针对全部六种语言检测浏览器区域设置。本说明文档仍提供英语、中文和俄语版本。
-- **更完整的内置播放器。** 已完成的音频和视频通过带认证的本地回环 Range 服务器播放，支持缓冲进度拖动、封面或海报、全屏、记住播放位置，以及扩展快捷键（播放/暂停、±5/±10 秒跳转、音量、倍速、0–9 按比例跳转）。MKV、AVI、FLV、WMV 和 TS 文件由 `ffmpeg` 重新封装到上限 512 MB 的缓存中——H.264 视频和 AAC 音频直接复制，其他编解码器转码为 MP4——并显示实时进度、支持取消。同目录的 `.srt`/`.vtt` 外挂字幕会作为可选字幕轨显示，设置中可清除播放缓存。
-- **任何系统都能清晰显示文字。** 界面内置自托管的 Noto Sans SC、天城文和西里尔文回退字体，中文、印地语和俄语标签不再依赖系统字体；Amber 配色的进度条改用其青绿色强调色以提升对比度；主题只保留浅色和深色两个选项，不再单独提供跟随系统（历史保存的 `system` 值会在加载时解析为浅色或深色）。
+| | |
+| --- | --- |
+| **最多 16 条 Range 连接** | 有界探测把直链文件拆成多个分块；当某个工作线程提前完成时，它会接手最大剩余分块的一半，因此较慢的尾部会继续被拆分，而不会拖住整个队列。起始为四条连接，并能适应拒绝请求的服务器（429/503、403、`Retry-After`）。 |
+| **会自我校验的续传** | 各分块把偏移量保存在稀疏的 `.part.seg` 文件中，只有数据同步之后才提交。续传时通过 `If-Range` 校验大小、ETag 和 Last-Modified；若没有验证器，Zylra 会比较最后 64 KiB 并告知无法验证该文件。 |
+| **原生处理媒体页面** | 集成 `yt-dlp`：4K–360p 预设，MP3/M4A/Opus/FLAC/WAV 音频，播放列表、字幕、SponsorBlock、裁剪、代理和限速。 |
+| **批量、剪贴板、校验和** | `[start-end]` URL 模式最多可展开 200 条链接。可选的剪贴板监听（默认关闭）会发现新链接并提供明确的 **Add** 按钮——绝不静默下载。可选的 MD5、SHA-1 或 SHA-256 校验会把完成项标记为已验证。 |
+| **队列、历史、播放器、归档** | 持久队列支持按主机区分的重试，可搜索的历史记录，带 remux 缓存的回环流式播放器（支持 MKV/AVI/FLV/WMV/TS），以及支持可选密码和分卷的流式 ZIP/7z/tar.gz 归档。计划任务和限速均为内置。 |
+| **浏览器与终端** | 面向 Chrome、Edge、Brave、Chromium 和 Vivaldi 的 MV3 扩展（Firefox 作为临时附加组件）可把链接发送给应用；独立的 `zylra-cli` 可在终端中控制队列。 |
+| **本地优先，属于你** | 队列、历史和设置保存在同一个本地 SQLite 文件中。六种界面语言（含阿拉伯语 RTL）、浅色与深色主题、键盘快捷键和深链接。 |
 
 <a id="compare"></a>
-## 对比
+## Zylra 对比
 
-Zylra 并不打算替代所有下载工具。它是一个桌面队列，让你无需依赖浏览器会话或
-一堆一次性脚本，就能在同一处处理直链文件和媒体页面。浏览器和命令行的行为会
-因厂商、版本和配置而异；下表描述的是常见默认情况。
-
-### Zylra、浏览器内置下载器与原生 yt-dlp 命令行
+Zylra 并不打算替代所有下载工具。它是一个桌面队列，用于处理直链文件和媒体页面——不必
+依赖浏览器会话或一堆一次性脚本。浏览器和命令行的行为会因厂商、版本和配置而异；下表
+描述的是常见默认情况。
 
 | | **Zylra** | **典型浏览器内置下载器** | **原生 `yt-dlp` 命令行** |
 | --- | --- | --- | --- |
-| 界面 | 桌面应用，含队列、历史、播放器和设置 | 浏览器内的面板或下载栏 | 终端 |
+| 界面 | 桌面应用：队列、历史、播放器、设置 | 浏览器内的面板或下载栏 | 终端 |
 | 直链文件 | 分段引擎，1–16 条 Range 连接，按分块续传 | 通常为单连接；能否续传取决于浏览器和服务器 | 并非通用文件下载器 |
-| 媒体页面 | 路由到 `yt-dlp`，支持预设、播放列表、字幕和 SponsorBlock | 保存链接或单一流；格式控制能力各异 | 原生的、细粒度的格式与提取器控制 |
-| 跨重启队列 | SQLite 持久化；中断项在启动时恢复 | 通常局限于浏览器会话 | 依赖脚本或外部工具 |
-| 浏览器交接 | 通过本地 native messaging 的 MV3 扩展 | 内置于浏览器 | 把 URL 复制到命令中 |
+| 媒体页面 | 交给 `yt-dlp`：预设、播放列表、字幕、SponsorBlock | 保存链接或单一流；格式控制能力各异 | 丰富的原生格式与提取器控制 |
+| 跨重启队列 | 基于 SQLite；已保存的分块在重启后继续 | 通常局限于浏览器会话 | 依赖脚本或外部工具 |
+| 浏览器交接 | 通过本地桥的 MV3 扩展 | 内置于浏览器 | 把 URL 复制到命令中 |
 | 隐私 | 无账号、遥测或云端往返；文件留在本地 | 取决于浏览器厂商的同步与遥测设置 | 本地运行；网络行为取决于参数和目标站点 |
-| 平台 | Linux、Windows、macOS | 浏览器支持的平台 | 任何受支持操作系统上的 Python 或独立二进制，加 `ffmpeg` |
-| 自动化 | GUI 预设、扩展、深链接 | 受限于浏览器自身行为 | 可完整脚本化 |
+| 平台 | Linux、Windows、macOS | 浏览器支持的平台 | Python 或独立二进制，加 `ffmpeg` |
+| 自动化 | GUI 预设、扩展、`zylra-cli`、深链接 | 受限于浏览器自身行为 | 可完整脚本化 |
 | 许可证 | MIT | 因厂商而异 | Unlicense |
 
-### 平台与安装包支持
+## 内存实测
 
-| 平台 | 安装包 | 应用内浏览器配置 | 说明 |
-| --- | --- | --- | --- |
-| Linux | `.deb`、`.AppImage` | 支持，仅针对所选的单个 Chromium 浏览器 | 写入策略时可能通过 `pkexec` 请求一次授权。 |
-| Windows | NSIS `.exe` | 支持，仅针对所选的单个 Chromium 浏览器 | 通过一次 UAC 提示写入 `HKLM` 策略；未受管理的电脑会准备好文件夹供“加载已解压的扩展程序”使用。 |
-| macOS | `.dmg`、`.app` | 支持，仅针对所选的单个 Chromium 浏览器 | Chrome 和 Edge 会在批准后读取配置描述文件。 |
-| Chrome、Edge、Brave、Chromium、Vivaldi | MV3 扩展 | 支持，为所选浏览器写入策略 | 默认使用 Chrome；Chrome 不存在时回退到 Brave。 |
-| Opera | MV3 扩展 | 手动安装 ZIP | Opera 不在应用内策略流程中。 |
-| Firefox | MV3 扩展 | 手动加载临时附加组件 | 永久安装需要 Mozilla 签名的 XPI。 |
+<img src="docs/readme/memory-comparison.svg" alt="内存中位数（PSS，MiB）：Zylra 0.6.3 对比 Prism 1.4.3 —— 空闲 224.4 对 273.2，隐藏到托盘 49.5 对 154.6，三个活跃下载 254.5 对 305.8" width="860" />
 
-### 引擎路由
+以下发布版本在同一台 Linux 虚拟机上测量（Xvfb，WebKitGTK 2.52.6），对比对象是
+Prism Download Manager 1.4.3——另一款基于 Tauri 2 + WebKitGTK 的应用。数值越低越好；
+测量方法、运行区间和原始数据见
+[`docs/perf/memory-baseline.md`](docs/perf/memory-baseline.md)。进度数据来自单独的
+debug 构建探测（追踪和探测仅存在于开发模式，该次运行未重新构建发布版二进制）：三个
+活跃下载时应用每秒发出 1.1 个更新批次，空闲时不发出任何批次，客户端也没有任何 IPC
+轮询调用（[`docs/perf/phase1-progress.md`](docs/perf/phase1-progress.md)）。
 
-| 输入 | 引擎 | 行为 |
-| --- | --- | --- |
-| 直链 HTTP(S) 文件 | 分段 Rust 引擎 | 通过有界 Range 探测规划分块；1–16 条连接下载，使用分块 `.part` 文件、ETag 校验和可选 SHA-256。 |
-| 媒体页面或受支持的站点 | 原生 `yt-dlp` | 检查格式，下载并合并视频与音频；支持播放列表、字幕、SponsorBlock、裁剪、代理和限速。 |
-| 显式覆盖 | 所选引擎 | 可在每个批次把 **Auto route** 替换为 **Multi-connection** 或 **yt-dlp**。 |
-
-<a id="screenshots"></a>
-## 截图
-
-应用界面与扩展弹窗一览。网站以演示模式内嵌了真实的 React 界面：
-[zylra.aether-dz.cv](https://zylra.aether-dz.cv/#app)。
-
-| 下载 — 深色，英语 | 下载 — 浅色，阿拉伯语 RTL |
-| :---: | :---: |
-| [<img src="docs/screenshots/zylra-downloads-dark.png" alt="下载界面，深色主题" />](docs/screenshots/zylra-downloads-dark.png)<br/><sub>两个引擎共用一个队列：分段 HTTP 与 yt-dlp，按分块显示进度。</sub> | [<img src="docs/screenshots/zylra-downloads-rtl.png" alt="下载界面，阿拉伯语 RTL" />](docs/screenshots/zylra-downloads-rtl.png)<br/><sub>同一个队列的阿拉伯语界面，完整的从右到左布局。</sub> |
-
-| 历史记录 | 设置 |
-| :---: | :---: |
-| [<img src="docs/screenshots/zylra-history.png" alt="下载历史" />](docs/screenshots/zylra-history.png)<br/><sub>已完成的下载可以一键播放、打开或在文件夹中显示。</sub> | [<img src="docs/screenshots/zylra-settings.png" alt="设置" />](docs/screenshots/zylra-settings.png)<br/><sub>下载目录、主题、连接数、网络限速、工具与更新。</sub> |
-
-<p align="center">
-  <a href="docs/screenshots/preview-popup-dark.webp"><img src="docs/screenshots/preview-popup-dark.webp" alt="扩展弹窗" width="360" /></a><br/>
-  <sub>扩展弹窗：探测页面、选择预设，然后把任务交给应用。</sub>
-</p>
-
-<a id="features"></a>
-## 功能
-
-| 模块 | 内容 |
-| --- | --- |
-| **下载引擎** | HTTP Range 探测、1–16 条连接、动态分块调度、可续传的 `.part` 文件、ETag 校验、可选 SHA-256、Turtle Mode 与可配置的全局速度上限。 |
-| **媒体管线** | 集成 `yt-dlp`，支持格式检查、4K–360p 预设、MP3/M4A/Opus/FLAC/WAV 音频、播放列表、字幕、SponsorBlock、裁剪、代理和限速。 |
-| **队列与历史** | SQLite 持久化队列，支持 1–6 个并行下载、取消、重试、重复检测和可搜索的历史记录。 |
-| **浏览器扩展** | Manifest V3 弹窗、右键菜单、键盘快捷键和引导页。它自身不下载任何内容：只探测页面，通过 native messaging 把任务交给 `zylra-host`，再由应用通过本地 IPC 下载。 |
-| **内置播放器** | 已完成的音频和视频通过带认证的本地回环 HTTP 206 Range 服务器在 Zylra 内播放，支持缓冲拖动、海报或封面、全屏、记住播放位置和键盘快捷键。MKV/AVI/FLV/WMV/TS 文件通过 `ffmpeg` 重新封装到上限 512 MB 的缓存并显示进度、支持取消；同目录 SRT/VTT 字幕会作为可选字幕轨加载。 |
-| **打包** | 已完成的下载可打包为 ZIP、7z 或 tar.gz，支持流式压缩、ZIP 与 7z 的可选密码保护、完整性校验和分卷归档。 |
-| **工具与更新** | 一键安装或更新 `yt-dlp`、`ffmpeg` 和 `deno`；签名更新器检查 GitHub Releases 并校验校验和。 |
-| **界面** | React 19 桌面界面，提供五套可切换配色（默认 Amber）、浅色与深色主题、六种界面语言（英语、阿拉伯语 RTL、俄语、简体中文、法语、印地语）、键盘快捷键与深链接。 |
-| **隐私与资源占用** | 无账号、遥测或云端往返。队列、历史和设置保存在本地 SQLite 文件中；应用使用系统 WebView，而不是 Electron 运行时。 |
-
-<a id="install"></a>
 ## 安装
 
 从 **[GitHub Releases](https://github.com/Aetherdz/zylra/releases/latest)**
-获取适用于你平台的安装包。
+下载适用于你平台的安装包：
 
 | 平台 | 安装包 | 安装方式 |
 | --- | --- | --- |
 | Debian / Ubuntu | `.deb` | `sudo dpkg -i Zylra_<version>_amd64.deb` |
-| 任意 Linux | `.AppImage` | `chmod +x Zylra_<version>_amd64.AppImage && ./Zylra_<version>_amd64.AppImage` |
-| Windows | NSIS `.exe` | 运行安装程序 |
+| 任意 Linux | `.AppImage` | `chmod +x Zylra_<version>_<arch>.AppImage && ./Zylra_<version>_<arch>.AppImage` |
+| Windows | NSIS `.exe` | 运行 `Zylra_<version>_x64-setup.exe` |
 | macOS | `.dmg` | 打开磁盘映像，将 Zylra 拖入“应用程序” |
 
-发行版同时发布签名的更新器元数据（`latest.json`）和 `SHA256SUMS`。网站源码位于
-[`website/`](website)，线上地址为 [zylra.aether-dz.cv](https://zylra.aether-dz.cv/)；
-同一构建的副本由 `.github/workflows/pages.yml` 部署到 GitHub Pages。
+每个发行版同时发布签名的更新器元数据（`latest.json`）和覆盖应用安装包及
+`zylra-cli` 二进制的 `SHA256SUMS`。位于 [`website/`](website) 的网站线上地址为
+[zylra.aether-dz.cv](https://zylra.aether-dz.cv/)。
 
-### 浏览器扩展
+<a id="cli"></a>
+## 命令行客户端
 
-打开 Zylra → **Extension** → **Add to browser**。应用 `0.6.3` · 扩展 `1.0.5` · 原生宿主 `1.0.4`。
+`zylra-cli` 与正在运行的应用的认证回环桥通信。它独立于桌面应用安装——有自己的安装
+脚本和目录（`~/.zylra/bin`；Windows 为 `%USERPROFILE%\.zylra\bin`），并不包含在应用安装包中。
 
-- 应用只会选择一个浏览器，也只打开这一个。即使安装了 Brave 或其他 Chromium 浏览器，默认仍是 Chrome；仅当 Chrome 不存在时才使用 Brave。可用 Chromium 浏览器多于一个时，应用会显示可选的选择器。
-- **Install bridge** 会为检测到的每个浏览器注册 `zylra-host`，无需管理员权限。**Add to browser** 写入 `ExtensionSettings` 策略，强制安装并固定已签名的 CRX，然后打开该浏览器：Linux 弹出一次 `pkexec` 授权提示，Windows 弹出一次 UAC 提示（写入 `HKLM\Software\Policies\...` 并回读校验），macOS 打开一份配置描述文件。不会配置、启动或保留其他浏览器进程。
-- 当浏览器忽略策略时（Chrome、Edge 和 Brave 只在受管理的 Windows 电脑上才接受自行托管的强制安装），Zylra 会把随附的 Chromium 构建解压到应用数据目录，打开浏览器的扩展程序页面，并显示该文件夹，供一次性 **加载已解压的扩展程序** 使用。
-- Zylra 可以选择随计算机启动并隐藏窗口（Settings → **Start with the computer**），这样即使窗口关闭，扩展仍可工作。
-- 扩展自身不下载任何内容。它探测页面或视频，通过 native messaging 将任务交给 `zylra-host`，应用再通过本地套接字或命名管道下载。浏览器不会写出下载文件。
+```bash
+# Linux / macOS
+curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash
+# Windows (PowerShell 5+)
+irm https://zylra.aether-dz.cv/cli/install.ps1 | iex
 
-<details>
-<summary><strong>手动安装与受管部署</strong></summary>
+zylra-cli add https://example.com/file.zip --checksum <hex>
+zylra-cli list
+zylra-cli --json status 12
+zylra-cli --launch add https://example.com/archive.tar.gz
+```
 
-**Chromium（手动）：** 解压发行包，打开 `chrome://extensions`，启用开发者模式，选择 **Load unpacked** 并选中该文件夹。然后在 Zylra 的 Extension 页面按 **Install bridge**。
+命令：`add`、`list`、`status`、`pause`、`resume`、`retry`、`remove`、`version`；全局
+选项包括 `--json`、`--launch`、`--port` 和 `--app-data`。除非传入 `--launch`，否则桌面
+应用必须正在运行。安装脚本选项、退出码和 JSON 约定见 [`docs/cli.md`](docs/cli.md)。
 
-**Firefox（手动）：** 打开 `about:debugging#/runtime/this-firefox`，选择 **Load Temporary Add-on**，再选中 `manifest.json`。Firefox 退出时会移除临时附加组件；永久安装需要 Mozilla 签名的 XPI。
+<a id="browser-extension"></a>
+## 浏览器扩展
 
-**受管机群：** [`policy/README.md`](policy/README.md) 提供策略模板和已发布的安装脚本（`install-linux.sh`、`install-windows.ps1`、`install-macos.sh`），它们会为检测到的每个 Chromium 浏览器写入策略，与应用内单浏览器流程相互独立。`install-windows.ps1` 需在提升权限的 PowerShell 中运行，它会把策略写入 `HKLM`。
+打开 Zylra → **Extension** → **Add to browser**。默认不写入任何浏览器策略：应用仅为
+选定的一个 Chromium 浏览器注册本地桥（默认 Chrome，Chrome 不存在时为 Brave），把随附
+的扩展（1.0.5，原生宿主 1.0.4）暂存到应用数据目录，并打开该浏览器的扩展程序页面，供
+一次性 **Load unpacked** 使用。如果希望应用写入系统策略，请先勾选
+**Force-install policy (advanced)**（会请求一次管理员批准）；**Remove policy** 可再次
+将其移除。默认路径不需要管理员权限。
 
-</details>
+扩展自身从不下载任何内容，也不发起 HTTP 请求：它只探测页面或视频，并通过 native
+messaging 把任务交给 `zylra-host`。捕获功能为主动开启，仅在被启用时才请求可选的下载、
+Cookie 和主机权限；Cookie 仅在任务期间保留在应用内存中，跨源重定向时会被清除，绝不
+会写入数据库或日志。
+
+手动安装、Firefox、受管机群、商店提交和卸载：
+[`extension/README.md`](extension/README.md)、[`policy/README.md`](policy/README.md)、
+[`docs/extension/store-submission.md`](docs/extension/store-submission.md)、
+[`docs/extension/uninstall.md`](docs/extension/uninstall.md)。
+
+<a id="how-it-works"></a>
+## 架构
+
+```mermaid
+flowchart LR
+  A["URL 批次<br/>粘贴 · .txt · 拖放"] --> B{"URL 路由器"}
+  E["浏览器扩展<br/>弹窗 · 右键菜单"] --> H["zylra-host<br/>native messaging"]
+  H -->|"本地套接字 / 命名管道"| I["应用命令层"]
+  B -->|"直链 HTTP 文件"| C["分段 Rust 引擎<br/>1–16 条 Range 连接"]
+  B -->|"媒体页面"| D["原生 yt-dlp<br/>视频 + 音频 · 字幕"]
+  C --> Q[("SQLite<br/>队列 · 历史 · 设置")]
+  D --> Q
+  I --> Q
+  Q --> F["React 19 界面<br/>进度 · 历史 · 播放器"]
+  R["zylra-cli"] -->|"回环 POST /rpc"| I
+```
+
+| 路径 | 职责 |
+| --- | --- |
+| `src-tauri/src/idm_engine.rs` | Range 探测、分块调度、工作线程池、续传、验证器、按服务器区分的重试 |
+| `src-tauri/src/ytdlp.rs` | `yt-dlp` 管线：格式、进度、播放列表、字幕、工具更新 |
+| `src-tauri/src/downloader.rs`, `commands.rs` | 队列编排、批量模式、校验和、并发限制、取消 |
+| `src-tauri/src/db.rs`, `progress.rs` | SQLite 结构、迁移、批量进度枢纽、历史与设置 |
+| `src-tauri/src/bridge.rs`, `ext_bridge.rs`, `ext_install.rs`, `ext_policy.rs` | 回环 RPC 与扩展 IPC；宿主注册和可选策略 |
+| `src-tauri/src/player.rs`, `archive.rs`, `validate.rs` | 播放器 Range 服务器与 remux、流式归档、输入校验 |
+| `extension/`, `native-host/`, `src/`, `website/` | MV3 扩展、`zylra-host`、React 19 界面、网站与在线演示 |
 
 <a id="build-from-source"></a>
 ## 从源码构建
@@ -194,21 +172,23 @@ Zylra 并不打算替代所有下载工具。它是一个桌面队列，让你�
 git clone https://github.com/Aetherdz/zylra.git
 cd zylra
 npm install
-npm run build            # 类型检查 + 生产前端
-npm run tauri build      # 为当前系统打包
+npm run build            # type-check + production frontend
+npm run tauri build      # bundle for the host OS
+node scripts/build-cli.mjs   # optional: build the standalone zylra-cli binary
 ```
 
-**前置条件：** Rust stable 与 Cargo（MSRV 1.77）；Node.js 20.19+ 或 22.12+ 及 npm
-（CI 使用 Node 22）；Tauri 2 系统库。在 Ubuntu 22.04+ 上：
+前置条件：Rust stable（MSRV 1.77）、Node.js 20.19+ 或 22.12+ 及 npm（CI 使用 Node 22），
+以及 Tauri 2 系统库。在 Ubuntu 22.04+ 上：
 
 ```bash
 sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
   librsvg2-dev libsoup-3.0-dev build-essential patchelf
 ```
 
-开发时使用 `npm run tauri dev` 进行热重载。`tauri.conf.json` 会在打包前执行 `npm run build && node scripts/build-sidecar.mjs`，因此每次安装都会把 native messaging 宿主与应用放在同目录。发布 CI 在 Linux 上构建 `.deb`/`.AppImage`，在 Windows 上构建 NSIS 安装包，在 macOS 上构建 `.dmg`/`.app`。
-
-营销站点和界面演示的构建方式是：先执行 `cd website && npm ci && cd ..`，再执行 `npm run build:site`（输出到 `docs/`）。
+`npm run tauri dev` 以热重载方式运行。网站和内嵌的界面演示通过
+`cd website && npm ci && cd ..`，然后 `npm run build:site` 构建。发布构建在
+`.github/workflows/release.yml` 中生成 Linux 的 `.deb`/`.AppImage`、Windows 的 NSIS
+`.exe` 和 macOS 的 `.dmg`，并同时构建和附加适用于 Linux、macOS 和 Windows 的 `zylra-cli`。
 
 <details>
 <summary><strong>更新器签名密钥</strong></summary>
@@ -221,111 +201,65 @@ export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
 npm run tauri build
 ```
 
-在 GitHub Actions 中，把完整密钥存入 `TAURI_SIGNING_PRIVATE_KEY` 仓库 Secret。`.updater-key*` 已被 git 忽略。
-
+在 GitHub Actions 中，请把私钥存入 `TAURI_SIGNING_PRIVATE_KEY` 仓库 Secret。
+`.updater-key*` 已被 git 忽略。
 </details>
 
-<a id="architecture"></a>
-## 架构
-
-| 路径 | 职责 |
-| --- | --- |
-| `src-tauri/src/router.rs` | 在分段引擎与 `yt-dlp` 之间对 URL 分类。 |
-| `src-tauri/src/idm_engine.rs` | Range 探测、分块规划、工作线程池、续传、ETag、SHA-256。 |
-| `src-tauri/src/ytdlp.rs` | 进程启动、进度解析、格式检查、工具更新。 |
-| `src-tauri/src/downloader.rs` | 队列编排、并发限制、取消。 |
-| `src-tauri/src/player.rs` | 带令牌校验的本地回环 HTTP Range 服务器与 remux 交接。 |
-| `src-tauri/src/archive.rs` | 流式 ZIP、7z 与 tar.gz 打包及校验。 |
-| `src-tauri/src/db.rs` | SQLite 结构、版本化迁移、队列与历史查询。 |
-| `src-tauri/src/validate.rs` | 所有用户输入在使用前均由 Rust 校验。 |
-| `src-tauri/src/ext_bridge.rs` | 扩展的本地 IPC：Unix 套接字/命名管道、令牌认证、队列事件。 |
-| `src-tauri/src/ext_install.rs` | 为所选浏览器注册 native messaging 宿主。 |
-| `src-tauri/src/ext_policy.rs` | 为已签名 CRX 写入单浏览器策略；Chrome 优先，Brave 回退。 |
-| `src-tauri/src/app_updater.rs` | 签名更新流程、GitHub Releases 回退、校验和检查。 |
-| `extension/` | MV3 扩展（WXT + TypeScript），界面支持英语、阿拉伯语、俄语、简体中文、法语和印地语。 |
-| `native-host/` | `zylra-host`，native messaging 桥接程序；无界面安装脚本。 |
-| `src/components/*` | 下载、历史、设置和播放器的 React 19 视图。 |
-
-```mermaid
-flowchart LR
-  A["URL 批次<br/>粘贴 · .txt · 拖放"] --> B{"URL 路由器"}
-  E["浏览器扩展<br/>弹窗 · 右键菜单"] --> H["zylra-host<br/>native messaging"]
-  H -->|"本地套接字 / 命名管道"| I["应用 IPC 与命令层"]
-  B -->|"直链 HTTP 文件"| C["分段 Rust 引擎<br/>1–16 条 Range 连接"]
-  B -->|"媒体页面"| D["原生 yt-dlp<br/>视频 + 音频 · 字幕"]
-  C --> Q[("SQLite<br/>队列 · 历史 · 设置")]
-  D --> Q
-  I --> Q
-  Q --> F["React 19 界面<br/>实时进度 · 历史 · 播放器"]
-```
-
-扩展架构、协议和安装路径详见 [`extension/README.md`](extension/README.md)。
-
-<a id="security-model"></a>
 ## 安全模型
 
-- `yt-dlp` 是外部二进制文件，绝不会以源码形式打包进本仓库。
-- 进程通过 `std::process::Command` 和参数数组启动。不拼接 shell 字符串，所有 URL 都放在 `--` 之后。
-- 拒绝 `file://` 和非 HTTP(S) URL。`zylra://add?url=…` 与 `zylra://download?url=…` 深链接在使用前会经过校验。
-- 用户输入（预设、模板、裁剪时间、代理、限速、SponsorBlock 分类、ID 和下载目录）均在 Rust 中校验。
-- 归档密码只用于当前添加请求；队列元数据不会保存密码，也不会在重启后恢复密码。
-- 浏览器扩展从不发起 HTTP 请求。它通过按用户隔离的套接字或命名管道连接应用，并使用 `0600` 权限的令牌认证；不请求 Cookie、标签页访问或 `<all_urls>` 权限。
-- 应用内扩展安装只为所选的单个 Chromium 浏览器写入受管策略并只打开该浏览器，不会配置其他浏览器配置文件。
-- 归档路径会渲染为所选下载目录内的单个净化文件名；不会覆盖已有名称。分卷归档在发布前会合并临时分卷进行校验；分卷输出会保留原始文件。
-- Tauri 能力仅授予窗口控制，以及界面实际使用的对话框、opener、通知、进程和更新器插件——没有 shell 或文件系统插件权限。文件写入仅限下载目录（使用净化文件名）和 Zylra 的应用数据目录。
+- `yt-dlp`、`ffmpeg` 和 `deno` 是由应用管理的外部工具，绝不以源码形式打包。进程以
+  参数数组启动，不使用 shell 字符串；URL 放在 `--` 之后。
+- 仅接受 HTTP(S) URL；深链接和所有用户输入均在 Rust 中校验。
+- 扩展从不发起 HTTP 请求。它通过按用户隔离的套接字或命名管道以及 `0600` 权限的令牌
+  连接应用；除非显式启用浏览器捕获，否则不请求 Cookie、标签页访问或 `<all_urls>`。
+- 归档密码仅用于当前添加请求，绝不会存入队列。已有文件绝不会被覆盖；分卷归档在发布前
+  会经过校验。
+- Tauri 能力仅授予界面实际使用的窗口、对话框、opener、通知、进程和更新器插件——没有
+  shell 或文件系统插件权限。应用更新仅来自签名的更新器；日志会隐去 Cookie、令牌和
+  签名 URL。
 
-<a id="verification"></a>
-## 验证
+## 常见问题
 
-CI 会在推送到 `main` 以及对 `main` 的拉取请求时运行。发布构建在 `v*` 标签上
-打包签名产物前，会执行格式化、lint、Rust 测试、前端与网站构建。下表命令均
-定义在仓库中。
+<details>
+<summary><b>它真的免费吗？</b></summary>
 
-| 检查项 | 命令 | 运行位置 |
-| --- | --- | --- |
-| Rust 格式化 | `cargo fmt --manifest-path src-tauri/Cargo.toml --check` | CI + 本地 |
-| Rust lint | `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` | CI + 本地 |
-| Rust 测试 | `cargo test --manifest-path src-tauri/Cargo.toml` | CI + 本地 |
-| Windows 应用测试 | `cargo test --manifest-path src-tauri/Cargo.toml --lib` | Windows CI |
-| Windows 宿主测试 | `cargo test --manifest-path native-host/Cargo.toml` | Windows CI |
-| 前端类型检查 + 构建 | `npm run typecheck && npm run build` | CI + 本地 |
-| 主题对比度 | `npm run test:contrast` | CI + 本地 |
-| i18n 回退 | `node scripts/test-i18n-fallback.mjs` | CI + 本地 |
-| 扩展发布一致性 | `node scripts/check-extension-release.mjs` | CI + 本地 |
-| 扩展构建 | `cd extension && npm ci && npm run build` | 本地 |
-| 网站 + 演示构建 | `npm run build:site` | CI + 本地 |
-| 签名安装包 | `.github/workflows/release.yml`（`v*` 标签） | 发布 CI |
+是的。MIT 许可，没有广告、试用期、账号或遥测。扩展只与你自己的电脑上的应用通信。
+</details>
 
-<a id="roadmap"></a>
-## 路线图
+<details>
+<summary><b>Windows 或 macOS 提示安装程序不安全。</b></summary>
 
-- [x] 带续传的分段多连接下载引擎
-- [x] 原生 `yt-dlp` 管线与格式检查
-- [x] 签名更新器与托管工具安装
-- [x] 内置 Range 服务器媒体播放器
-- [x] 英语、阿拉伯语（RTL）、俄语、中文、法语和印地语
-- [ ] 自动剪贴板监听
-- [x] 带原生桥接的浏览器扩展
-- [ ] 批量转换器
-- [x] 全局键盘快捷键
+安装程序未使用付费的操作系统证书签名。每个发行版都由 GitHub Actions 从本仓库构建，
+并附带 `SHA256SUMS` 用于校验文件。macOS 在首次启动时可能需要前往
+*系统设置 → 隐私与安全性 → 仍要打开*。
+</details>
 
-<a id="licensing"></a>
-## 许可与致谢
+<details>
+<summary><b>可以从哪些网站下载视频？我需要安装扩展吗？</b></summary>
 
-Zylra 以 **MIT 许可证** 发布——见 [`LICENSE`](LICENSE)。本项目为净室实现，
-未复制任何 GPL-3.0 或参考项目的源码。直接依赖的许可证列于
-[`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md)，净室决策记录在
+所有受 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 支持的网站，Zylra 会安装并持续更新
+`yt-dlp` 和 `ffmpeg`。扩展是可选的：把链接粘贴到 Zylra 中无需扩展也能工作。请仅下载
+你有权下载的内容。
+</details>
+
+## 参与贡献
+
+欢迎提交错误报告、想法和 pull request。请在 issue 中写明复现步骤、平台和 Zylra 版本；
+用户可见的字符串需覆盖全部六种界面语言。CI 在每次 push 和 pull request 时运行 Rust
+格式化、clippy 与测试，前端类型检查/构建/测试，对比度、i18n 回退和扩展发布检查。
+
+## 许可证
+
+[MIT](LICENSE)。直接依赖的许可证列于
+[`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md)；净室决策记录在
 [`docs/LICENSING.md`](docs/LICENSING.md)。
 
-使用 [Tauri 2](https://tauri.app/)、[Rust](https://www.rust-lang.org/) 和
-[React 19](https://react.dev/) 构建；MV3 扩展使用 WXT 与 TypeScript。媒体提取
-由 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 完成；`ffmpeg` 和 Deno 是由应用
-管理的外部工具。上述工具均未以源码形式打包在本仓库中。
+Zylra 是一个独立项目，与 Internet Download Manager 或任何其他下载管理器无关，也
+并非源自它们；所有名称均为其各自所有者的商标。
 
 <div align="center">
   <br />
-  <a href="https://github.com/Aetherdz/zylra"><img src="docs/readme/zylra-lockup.svg" alt="Zylra" width="260" /></a>
+  <a href="https://zylra.aether-dz.cv/"><img src="docs/readme/zylra-lockup.svg" alt="Zylra" width="240" /></a>
   <br /><br />
-  <sub><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ru.md">Русский</a></sub><br />
-  <sub>使用 Tauri 2、Rust 与 React 19 构建 · MIT</sub>
+  <sub><a href="https://zylra.aether-dz.cv/">zylra.aether-dz.cv</a> · MIT · 使用 Tauri 2、Rust 与 React 19 构建</sub>
 </div>

@@ -9,6 +9,7 @@ export const ru: Copy = {
   navExtension: "Расширение",
   navQuestions: "Вопросы",
   navDownload: "Скачать",
+  navCli: "CLI",
 
   themeLabel: "Тема",
   paletteLabel: "Палитра",
@@ -123,14 +124,32 @@ export const ru: Copy = {
   platformDeb: "Linux deb",
   platformUnknown: "вашей системы",
 
-  folioCompare: "05 · Сравнение",
+  folioCli: "05 · Командная строка",
+  cliTitle: "Та же очередь — из терминала.",
+  cliLead:
+    "zylra-cli — небольшой клиент командной строки для приложения Zylra. Он общается с запущенным приложением через тот же локальный мост, что и расширение браузера: без аккаунта и без второго загрузчика.",
+  cliInstallLabel: "Установить zylra-cli",
+  cliPlatformUnix: "Linux / macOS",
+  cliCopy: "Копировать",
+  cliCopied: "Скопировано",
+  cliNote:
+    "Устанавливается отдельно от приложения для компьютера в ~/.zylra/bin и добавляет эту папку в PATH. Приложение должно быть запущено — или передайте --launch, чтобы CLI его запустил.",
+  cliExamplesTitle: "Попробуйте",
+  cliEx1Hint: "Добавить ссылку в очередь",
+  cliEx2Hint: "Показать очередь загрузок",
+  cliEx3Hint: "Машиночитаемый вывод JSON",
+  cliEx4Hint: "Запустить приложение, если оно закрыто, и добавить ссылку",
+  cliEx5Hint: "Посмотреть одну загрузку по id",
+  cliDocsLink: "Документация CLI",
+
+  folioCompare: "06 · Сравнение",
   compareTitle: "Встроено — или сделано под задачу.",
   compareLead:
     "Браузер сохраняет ссылку. Zylra работает с файлом после клика.",
   compareFeature: "Что вы получаете",
   compareBrowser: "Загрузчик браузера",
   compareZylra: "Zylra",
-  folioFaq: "06 · Вопросы",
+  folioFaq: "07 · Вопросы",
   faqTitle: "Вопросы и прямые ответы.",
   faqLead: "Если вашего вопроса здесь нет, задайте его в Issues на GitHub.",
   faq1Q: "Сколько стоит Zylra?",

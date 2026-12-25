@@ -18,6 +18,7 @@ Zylra is a desktop download manager for Windows, Linux and macOS. It puts downlo
 - Direct files: native Rust engine with up to sixteen parallel HTTP range connections per file, per-chunk .part files, real resume.
 - Media: yt-dlp through a safe argument array; ffmpeg and Deno can be installed and updated from inside the app.
 - Browser extension: hands the current page or media link to the Zylra desktop app. It never downloads anything itself. Chromium build for Chrome, Edge, Brave, Opera and Vivaldi; separate Firefox build. Safari is not supported.
+- Command-line client: `zylra-cli` is a standalone CLI for the desktop app, installed separately into `~/.zylra/bin` (Linux/macOS: `curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash`; Windows: `irm https://zylra.aether-dz.cv/cli/install.ps1 | iex`). It uses the same local bridge and requires the desktop app to be running, or `--launch`. Docs: https://github.com/Aetherdz/zylra/blob/main/docs/cli.md
 - Interface languages: the desktop app and browser extension ship in English, Arabic (right-to-left), Russian, Simplified Chinese, French and Hindi; the extension also has a "Follow browser" mode. This website is available in English, Arabic, Russian, Simplified Chinese, French and Hindi.
 - Extras: built-in audio/video player (local loopback HTTP range server), history search, queue filters, packaging finished downloads into ZIP, 7z or tar.gz, split archives, download scheduling, speed limits, proxies, filename templates.
 - Privacy: no account, no analytics, no cloud round-trip. Links and files go from the website directly to the user's disk.
@@ -37,6 +38,7 @@ Zylra is a desktop download manager for Windows, Linux and macOS. It puts downlo
 1. Open https://github.com/Aetherdz/zylra/releases/latest and download the installer for your system (Windows .exe, macOS .dmg, Linux .AppImage or .deb).
 2. Optional browser extension: download the Chromium or Firefox zip from https://zylra.aether-dz.cv/extension/ and load it from the browser's extensions page (Developer mode → Load unpacked), or use the in-app "Add to browser" button.
 3. Firefox keeps a temporary add-on only until the browser closes; reload it after a restart.
+4. Optional command-line client: install `zylra-cli` separately with `curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash` (Linux/macOS) or `irm https://zylra.aether-dz.cv/cli/install.ps1 | iex` (Windows). It installs into `~/.zylra/bin`, controls the running desktop app over the local bridge, and supports `--launch` to start the app if needed.
 
 Linux/macOS helper: curl -fsSL https://zylra.aether-dz.cv/extension/install-linux.sh | bash
 Windows helper (run in an elevated PowerShell): irm https://zylra.aether-dz.cv/extension/install-windows.ps1 | iex

@@ -9,6 +9,7 @@ export const hi: Copy = {
   navExtension: "एक्सटेंशन",
   navQuestions: "सवाल",
   navDownload: "डाउनलोड",
+  navCli: "CLI",
 
   themeLabel: "थीम",
   paletteLabel: "रंग",
@@ -123,14 +124,32 @@ export const hi: Copy = {
   platformDeb: "Linux deb",
   platformUnknown: "आपका सिस्टम",
 
-  folioCompare: "05 · तुलना",
+  folioCli: "05 · कमांड लाइन",
+  cliTitle: "वही कतार, अब आपके टर्मिनल से।",
+  cliLead:
+    "zylra-cli, Zylra डेस्कटॉप ऐप के लिए एक छोटा कमांड-लाइन क्लाइंट है। यह ब्राउज़र एक्सटेंशन वाले उसी लोकल ब्रिज से चल रहे ऐप से बात करता है — कोई अकाउंट नहीं, कोई दूसरा डाउनलोडर नहीं।",
+  cliInstallLabel: "zylra-cli इंस्टॉल करें",
+  cliPlatformUnix: "Linux / macOS",
+  cliCopy: "कॉपी",
+  cliCopied: "कॉपी हो गया",
+  cliNote:
+    "डेस्कटॉप ऐप से अलग ~/.zylra/bin में इंस्टॉल होता है और PATH में जुड़ता है। ऐप का चल रहा होना ज़रूरी है, या --launch दें ताकि CLI उसे शुरू कर दे।",
+  cliExamplesTitle: "आज़माएँ",
+  cliEx1Hint: "लिंक को कतार में डालें",
+  cliEx2Hint: "डाउनलोड कतार देखें",
+  cliEx3Hint: "मशीन के लिए JSON आउटपुट",
+  cliEx4Hint: "ऐप बंद हो तो शुरू करें, फिर लिंक डालें",
+  cliEx5Hint: "id से एक डाउनलोड देखें",
+  cliDocsLink: "CLI दस्तावेज़",
+
+  folioCompare: "06 · तुलना",
   compareTitle: "जो पहले से है, या जो काम के लिए बना है।",
   compareLead:
     "ब्राउज़र लिंक सहेजता है। Zylra क्लिक के बाद फ़ाइल को केंद्र में रखकर बना है।",
   compareFeature: "आपको क्या मिलता है",
   compareBrowser: "ब्राउज़र डाउनलोडर",
   compareZylra: "Zylra",
-  folioFaq: "06 · सवाल",
+  folioFaq: "07 · सवाल",
   faqTitle: "सवाल, सीधे-सीधे जवाब।",
   faqLead: "आपका सवाल यहाँ न मिले तो GitHub पर इश्यूज़ खुले हैं।",
   faq1Q: "Zylra की कीमत क्या है?",

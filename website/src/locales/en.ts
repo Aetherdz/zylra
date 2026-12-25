@@ -8,6 +8,7 @@ export const en = {
   navExtension: "Extension",
   navQuestions: "Questions",
   navDownload: "Download",
+  navCli: "CLI",
 
   themeLabel: "Theme",
   paletteLabel: "Palette",
@@ -122,14 +123,32 @@ export const en = {
   platformDeb: "Linux deb",
   platformUnknown: "your system",
 
-  folioCompare: "05 · Compared",
+  folioCli: "05 · Command line",
+  cliTitle: "The same queue, from your terminal.",
+  cliLead:
+    "zylra-cli is a small command-line client for the Zylra desktop app. It talks to the running app over the same local bridge as the browser extension — no account, no second downloader.",
+  cliInstallLabel: "Install zylra-cli",
+  cliPlatformUnix: "Linux / macOS",
+  cliCopy: "Copy",
+  cliCopied: "Copied",
+  cliNote:
+    "Installs separately from the desktop app to ~/.zylra/bin and adds it to PATH. The app must be running, or pass --launch so the CLI starts it.",
+  cliExamplesTitle: "Try it",
+  cliEx1Hint: "Queue a link",
+  cliEx2Hint: "Show the download queue",
+  cliEx3Hint: "Machine-readable JSON output",
+  cliEx4Hint: "Start the app if it is closed, then queue a link",
+  cliEx5Hint: "Inspect one download by id",
+  cliDocsLink: "CLI documentation",
+
+  folioCompare: "06 · Compared",
   compareTitle: "Built in, or built for the job.",
   compareLead:
     "A browser saves a link. Zylra is built around the file after the click.",
   compareFeature: "What you get",
   compareBrowser: "Browser downloader",
   compareZylra: "Zylra",
-  folioFaq: "06 · Questions",
+  folioFaq: "07 · Questions",
   faqTitle: "Questions, answered plainly.",
   faqLead: "If yours is missing, the issues are open on GitHub.",
   faq1Q: "What does Zylra cost?",

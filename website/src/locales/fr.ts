@@ -9,6 +9,7 @@ export const fr: Copy = {
   navExtension: "Extension",
   navQuestions: "Questions",
   navDownload: "Télécharger",
+  navCli: "CLI",
 
   themeLabel: "Thème",
   paletteLabel: "Palette",
@@ -124,14 +125,32 @@ export const fr: Copy = {
   platformDeb: "Linux deb",
   platformUnknown: "votre système",
 
-  folioCompare: "05 · Comparaison",
+  folioCli: "05 · Ligne de commande",
+  cliTitle: "La même file d'attente, depuis votre terminal.",
+  cliLead:
+    "zylra-cli est un petit client en ligne de commande pour l'application de bureau Zylra. Il parle à l'application en cours d'exécution via le même pont local que l'extension de navigateur — sans compte, sans second téléchargeur.",
+  cliInstallLabel: "Installer zylra-cli",
+  cliPlatformUnix: "Linux / macOS",
+  cliCopy: "Copier",
+  cliCopied: "Copié",
+  cliNote:
+    "S'installe séparément de l'application de bureau dans ~/.zylra/bin et l'ajoute au PATH. L'application doit être ouverte, ou passez --launch pour que la CLI la démarre.",
+  cliExamplesTitle: "Essayez",
+  cliEx1Hint: "Mettre un lien en file d'attente",
+  cliEx2Hint: "Afficher la file d'attente",
+  cliEx3Hint: "Sortie JSON exploitable par une machine",
+  cliEx4Hint: "Démarrer l'application si elle est fermée, puis mettre un lien en file d'attente",
+  cliEx5Hint: "Inspecter un téléchargement par son id",
+  cliDocsLink: "Documentation de la CLI",
+
+  folioCompare: "06 · Comparaison",
   compareTitle: "Intégré au navigateur, ou conçu pour la tâche.",
   compareLead:
     "Un navigateur enregistre un lien. Zylra est pensé autour du fichier, après le clic.",
   compareFeature: "Ce que vous obtenez",
   compareBrowser: "Téléchargeur du navigateur",
   compareZylra: "Zylra",
-  folioFaq: "06 · Questions",
+  folioFaq: "07 · Questions",
   faqTitle: "Des questions, des réponses claires.",
   faqLead: "Si la vôtre manque, ouvrez une issue sur GitHub.",
   faq1Q: "Combien coûte Zylra ?",
