@@ -124,6 +124,7 @@ const DEFAULT_SETTINGS: Settings = {
   embedThumbnail: false,
   pasteStartsDownload: false,
   clipboardWatch: false,
+  memorySavingMode: true,
   cookiesFromBrowser: "",
 };
 

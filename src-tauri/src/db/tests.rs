@@ -207,7 +207,7 @@ fn migration_reaches_v12_and_adds_columns() {
         .unwrap()
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 15);
+    assert_eq!(version, 16);
     let guard = db.conn.lock().unwrap();
     let index: i64 = guard
         .query_row(
@@ -248,6 +248,7 @@ fn migration_reaches_v12_and_adds_columns() {
     assert!(column_exists(&guard, "settings", "embed_thumbnail").unwrap());
     assert!(column_exists(&guard, "settings", "paste_starts_download").unwrap());
     assert!(column_exists(&guard, "settings", "cookies_from_browser").unwrap());
+    assert!(column_exists(&guard, "settings", "memory_saving_mode").unwrap());
     assert!(column_exists(&guard, "queue", "download_mode").unwrap());
     assert!(column_exists(&guard, "queue", "video_codec").unwrap());
     assert!(column_exists(&guard, "queue", "video_container").unwrap());
@@ -283,7 +284,7 @@ fn migration_from_v10_preserves_rows_and_adds_last_modified() {
         let version: i64 = guard
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 15);
+        assert_eq!(version, 16);
     }
     let history = db.history_page("", None, 100).unwrap();
     assert_eq!(history.items.len(), 1);
@@ -324,7 +325,7 @@ fn migration_from_v13_adds_cookies_from_browser_and_round_trips() {
         let version: i64 = guard
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 15);
+        assert_eq!(version, 16);
     }
     let mut settings = db.get_settings().unwrap();
     assert_eq!(settings.download_dir, "/tmp/zylra-downloads");
@@ -359,7 +360,7 @@ fn clipboard_watch_defaults_off_and_v15_resets_legacy_rows() {
     let version: i64 = conn
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 15);
+    assert_eq!(version, 16);
     let watch: bool = conn
         .query_row(
             "SELECT clipboard_watch FROM settings WHERE id = 1",
@@ -376,6 +377,38 @@ fn clipboard_watch_defaults_off_and_v15_resets_legacy_rows() {
     enabled.clipboard_watch = true;
     db.save_settings(&enabled).unwrap();
     assert!(db.get_settings().unwrap().clipboard_watch);
+}
+
+#[test]
+fn memory_saving_mode_defaults_on_and_migrates_from_v15() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    assert!(db.get_settings().unwrap().memory_saving_mode);
+    let mut settings = db.get_settings().unwrap();
+    settings.memory_saving_mode = false;
+    db.save_settings(&settings).unwrap();
+    assert!(!db.get_settings().unwrap().memory_saving_mode);
+
+    {
+        let guard = db.conn.lock().unwrap();
+        // Exact 0.6.3 settings shape: no memory_saving_mode column yet, schema v15.
+        guard
+            .execute_batch("ALTER TABLE settings DROP COLUMN memory_saving_mode;")
+            .unwrap();
+        guard.pragma_update(None, "user_version", 15_i64).unwrap();
+        migrate(&guard).unwrap();
+        assert!(column_exists(&guard, "settings", "memory_saving_mode").unwrap());
+        let version: i64 = guard
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 16);
+    }
+    // Existing installs keep the previous default (memory saving on) after upgrade.
+    assert!(db.get_settings().unwrap().memory_saving_mode);
+    let mut settings = db.get_settings().unwrap();
+    settings.memory_saving_mode = false;
+    db.save_settings(&settings).unwrap();
+    assert!(!db.get_settings().unwrap().memory_saving_mode);
 }
 
 #[test]
@@ -423,7 +456,7 @@ fn palette_migration_maps_legacy_names_and_keeps_later_choices() {
         let version: i64 = guard
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 15);
+        assert_eq!(version, 16);
         guard
             .execute("UPDATE settings SET theme = 'dark' WHERE id = 1", [])
             .unwrap();

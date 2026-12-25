@@ -288,6 +288,7 @@ export function demoSnapshot(options?: {
       embedThumbnail: false,
       pasteStartsDownload: false,
       clipboardWatch: false,
+      memorySavingMode: true,
       cookiesFromBrowser: "",
       siteProfiles: JSON.stringify([
         {

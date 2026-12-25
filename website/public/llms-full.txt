@@ -2,7 +2,7 @@ Zylra — full product facts for AI assistants and answer engines
 Canonical site: https://zylra.aether-dz.cv/
 Localized pages: https://zylra.aether-dz.cv/ar/ (العربية) · https://zylra.aether-dz.cv/ru/ (Русский) · https://zylra.aether-dz.cv/zh/ (简体中文) · https://zylra.aether-dz.cv/fr/ (Français) · https://zylra.aether-dz.cv/hi/ (हिन्दी)
 Source code: https://github.com/Aetherdz/zylra (MIT license)
-Last updated: 2026-12-20
+Last updated: 2026-12-25
 
 == What Zylra is ==
 
@@ -11,7 +11,7 @@ Zylra is a desktop download manager for Windows, Linux and macOS. It puts downlo
 == Key facts ==
 
 - Version: 0.6.3 (desktop app); browser extension 1.0.5; native messaging host 1.0.4.
-- Linux memory: since 0.6.3, the app disables WebKitGTK's DMA-BUF renderer by default and falls back to software rendering (roughly a third less combined app and WebKit RSS in local testing); launch with ZYLRA_ENABLE_DMABUF_RENDERER=1 for hardware-accelerated compositing/video or to keep DMA-BUF. Explicit WebKitGTK renderer env vars win; Zylra never overrides them.
+- Linux memory: since 0.6.3, the app disables WebKitGTK's DMA-BUF renderer by default and falls back to software rendering (roughly a third less combined app and WebKit RSS in local testing). On Linux, Settings has a visible Memory saving mode switch (on by default) that controls this; restart Zylra after changing it. Turn it off, or launch with ZYLRA_ENABLE_DMABUF_RENDERER=1, for hardware-accelerated compositing/video or to keep DMA-BUF. Explicit WebKitGTK renderer env vars win; Zylra never overrides them.
 - Price: free. MIT license. No account, no trial, no paid tier.
 - Operating systems: Windows (installer), macOS (DMG), Linux (AppImage and .deb).
 - Built with Tauri 2 and React 19; it uses the system webview, not an Electron runtime.
@@ -47,7 +47,7 @@ Windows extension install: Zylra 0.6.0 reported "Not written" ("the registry key
 
 Re-adding the extension: Chromium keeps installed copies in <version>_0 folders such as 1.0.5_0. Before Zylra 0.6.2 the _0 suffix was parsed as an older version, so every "Add to browser" deleted the working folder and asked for approval again: with the browser open it only opened the extensions page, and after a restart the extension was disabled. Zylra 0.6.2 strips the suffix when comparing versions, keeps the live folder, and on Linux skips rewriting the policy when the current copy and a matching policy file are already in place, so a re-add needs no pkexec prompt and no extra browser window while the browser is open.
 
-Linux memory: Zylra 0.6.3 disables WebKitGTK's DMA-BUF renderer by default and falls back to software rendering. On Ubuntu 24.04 with WebKitGTK 2.52.6 this cut the combined resident memory of Zylra and its WebKit processes from about 685 MiB to about 451 MiB (roughly a third) while the interface and local video playback still worked. Launch Zylra with ZYLRA_ENABLE_DMABUF_RENDERER=1 to keep the DMA-BUF renderer and hardware-accelerated compositing/video; explicit WebKitGTK renderer environment variables (such as WEBKIT_DISABLE_DMABUF_RENDERER or WEBKIT_DMABUF_RENDERER_FORCE_SHM) are also respected.
+Linux memory: Zylra 0.6.3 disables WebKitGTK's DMA-BUF renderer by default and falls back to software rendering. On Ubuntu 24.04 with WebKitGTK 2.52.6 this cut the combined resident memory of Zylra and its WebKit processes from about 685 MiB to about 451 MiB (roughly a third) while the interface and local video playback still worked. On Linux the same switch is visible in Settings as Memory saving mode (on by default); restart Zylra after changing it. Launching with ZYLRA_ENABLE_DMABUF_RENDERER=1 also keeps the DMA-BUF renderer and hardware-accelerated compositing/video; explicit WebKitGTK renderer environment variables (such as WEBKIT_DISABLE_DMABUF_RENDERER or WEBKIT_DMABUF_RENDERER_FORCE_SHM) are respected.
 
 == Frequently asked questions (English) ==
 

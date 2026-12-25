@@ -66,6 +66,9 @@ pub struct Settings {
     /// Opt-in clipboard polling for copied links; never starts downloads silently.
     #[serde(default)]
     pub clipboard_watch: bool,
+    /// Linux memory saving mode: disable WebKitGTK's DMA-BUF renderer (default on).
+    #[serde(default = "default_true")]
+    pub memory_saving_mode: bool,
 }
 
 fn default_video_option() -> String {
@@ -220,6 +223,7 @@ impl Settings {
             paste_starts_download: false,
             cookies_from_browser: String::new(),
             clipboard_watch: false,
+            memory_saving_mode: true,
         }
     }
 }

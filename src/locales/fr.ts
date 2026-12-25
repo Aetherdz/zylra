@@ -602,6 +602,9 @@ export const fr: Record<TranslationKey, string> = {
   clipboardWatch: "Surveiller le presse-papiers",
   clipboardWatchHint:
     "Quand Zylra est au premier plan, copier un lien affiche une notification avec un bouton Ajouter. Rien ne se télécharge tant que vous ne cliquez pas.",
+  "settings.memorySavingMode": "Mode économie de mémoire",
+  "settings.memorySavingModeHint":
+    "Linux uniquement : désactive le moteur de rendu DMA-BUF de WebKit et passe au rendu logiciel, ce qui a mesuré environ un tiers de mémoire en moins lors des tests locaux. Redémarrez Zylra pour appliquer. Désactivez-le si les fenêtres sont vides ou incomplètes, ou pour la vidéo accélérée par le matériel.",
   pasteStartedToast: "Téléchargement lancé depuis le presse-papiers.",
   undo: "Annuler",
   undoneToast: "Téléchargement retiré.",

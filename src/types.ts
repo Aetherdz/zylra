@@ -148,6 +148,7 @@ export interface Settings {
   embedThumbnail: boolean;
   pasteStartsDownload: boolean;
   clipboardWatch: boolean;
+  memorySavingMode: boolean;
   cookiesFromBrowser: string;
 }
 

@@ -219,6 +219,7 @@ pub(super) fn normalize_settings_inner(settings: Settings) -> Result<Settings, S
             &settings.cookies_from_browser,
         )?,
         clipboard_watch: settings.clipboard_watch,
+        memory_saving_mode: settings.memory_saving_mode,
     })
 }
 

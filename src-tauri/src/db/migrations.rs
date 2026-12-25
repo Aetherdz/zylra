@@ -417,5 +417,19 @@ pub(super) fn migrate(conn: &Connection) -> Result<(), String> {
             .map_err(|error| format!("cannot record database schema version: {error}"))?;
     }
 
+    if current < 16 {
+        // Linux memory saving mode (disable WebKitGTK's DMA-BUF renderer).
+        // Existing 0.6.3 installs already ran with DMA-BUF disabled by default,
+        // so upgrading keeps that behavior until the user turns the switch off.
+        ensure_column(
+            conn,
+            "settings",
+            "memory_saving_mode",
+            "INTEGER NOT NULL DEFAULT 1",
+        )?;
+        conn.pragma_update(None, "user_version", 16_i64)
+            .map_err(|error| format!("cannot record database schema version: {error}"))?;
+    }
+
     Ok(())
 }

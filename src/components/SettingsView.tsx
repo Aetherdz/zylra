@@ -54,6 +54,12 @@ const ARCHIVE_MODES = [
 
 const ENGINES: Engine[] = ["auto", "idm", "ytdlp"];
 
+// The memory saving switch only affects the Linux WebKitGTK renderer. The
+// user agent reflects the webview platform in both Tauri and browsers.
+const IS_LINUX =
+  typeof navigator !== "undefined" &&
+  /Linux/i.test(navigator.userAgent || navigator.platform || "");
+
 function readProfiles(raw: string): SiteProfile[] {
   try {
     const parsed = JSON.parse(raw || "[]");
@@ -565,6 +571,19 @@ export function SettingsView({
             <input type="checkbox" checked={draft.runInBackground} onChange={(event) => patch({ runInBackground: event.target.checked })} />
           </label>
           <span className="field-hint">{t("runInBackgroundHint")}</span>
+          {IS_LINUX && (
+            <>
+              <label className="switch-row">
+                <span>{t("settings.memorySavingMode")}</span>
+                <input
+                  type="checkbox"
+                  checked={draft.memorySavingMode}
+                  onChange={(event) => patch({ memorySavingMode: event.target.checked })}
+                />
+              </label>
+              <span className="field-hint">{t("settings.memorySavingModeHint")}</span>
+            </>
+          )}
           <label className="switch-row">
             <span>{t("minimizeToTray")}</span>
             <input type="checkbox" checked={draft.minimizeToTray} onChange={(event) => patch({ minimizeToTray: event.target.checked })} />

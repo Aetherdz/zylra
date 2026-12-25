@@ -10,7 +10,8 @@ pub(super) const SETTINGS_SELECT: &str =
             archive_delete_originals, archive_name_template, archive_split_size,
             archive_verify, site_profiles, run_in_background, density,
             video_codec, video_container, template_style, embed_metadata,
-            embed_thumbnail, paste_starts_download, cookies_from_browser, clipboard_watch
+            embed_thumbnail, paste_starts_download, cookies_from_browser, clipboard_watch,
+            memory_saving_mode
      FROM settings WHERE id = 1";
 
 pub(super) const SETTINGS_WRITE: &str = "INSERT OR REPLACE INTO settings
@@ -23,10 +24,11 @@ pub(super) const SETTINGS_WRITE: &str = "INSERT OR REPLACE INTO settings
       archive_delete_originals, archive_name_template, archive_split_size,
       archive_verify, site_profiles, run_in_background, density,
       video_codec, video_container, template_style, embed_metadata,
-      embed_thumbnail, paste_starts_download, cookies_from_browser, clipboard_watch)
+      embed_thumbnail, paste_starts_download, cookies_from_browser, clipboard_watch,
+      memory_saving_mode)
      VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
              ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27,
-             ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40)";
+             ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41)";
 
 pub(super) fn read_settings(row: &Row<'_>) -> rusqlite::Result<Settings> {
     Ok(Settings {
@@ -70,10 +72,11 @@ pub(super) fn read_settings(row: &Row<'_>) -> rusqlite::Result<Settings> {
         paste_starts_download: row.get(37)?,
         cookies_from_browser: row.get(38)?,
         clipboard_watch: row.get(39)?,
+        memory_saving_mode: row.get(40)?,
     })
 }
 
-pub(super) fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSql; 40] {
+pub(super) fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSql; 41] {
     [
         &settings.download_dir,
         &settings.language,
@@ -115,6 +118,7 @@ pub(super) fn write_settings_params(settings: &Settings) -> [&dyn rusqlite::ToSq
         &settings.paste_starts_download,
         &settings.cookies_from_browser,
         &settings.clipboard_watch,
+        &settings.memory_saving_mode,
     ]
 }
 

@@ -605,6 +605,9 @@ export const en = {
   clipboardWatch: "Watch clipboard",
   clipboardWatchHint:
     "While Zylra is in front, copying a link shows a notification with an Add button. Nothing downloads until you click it.",
+  "settings.memorySavingMode": "Memory saving mode",
+  "settings.memorySavingModeHint":
+    "Linux only: turns off WebKit's DMA-BUF renderer and uses software rendering, which measured about a third less memory in local testing. Restart Zylra to apply. Turn it off if windows look blank or incomplete, or for hardware-accelerated video.",
   pasteStartedToast: "Download started from clipboard.",
   undo: "Undo",
   undoneToast: "Download removed.",
@@ -1314,6 +1317,9 @@ const ar: Record<TranslationKey, string> = {
   clipboardWatch: "مراقبة الحافظة",
   clipboardWatchHint:
     "أثناء وجود زيلرا في المقدمة، يؤدي نسخ رابط إلى إظهار إشعار بزر إضافة. لا يبدأ أي تنزيل حتى تنقر.",
+  "settings.memorySavingMode": "وضع توفير الذاكرة",
+  "settings.memorySavingModeHint":
+    "لينكس فقط: يعطّل معالج DMA-BUF في WebKit ويستخدم العرض البرمجي، وقاس نحو ثلث ذاكرة أقل في الاختبار المحلي. أعد تشغيل Zylra ليطبَّق. أوقفه إذا ظهرت النوافذ فارغة أو ناقصة، أو للفيديو بتسريع العتاد.",
   pasteStartedToast: "بدأ التنزيل من الحافظة.",
   undo: "تراجع",
   undoneToast: "أُزيل التنزيل.",

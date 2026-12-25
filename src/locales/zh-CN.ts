@@ -559,6 +559,9 @@ export const zhCN: Record<TranslationKey, string> = {
   pasteStartsDownloadHint: "当把单个有效链接粘贴到空的链接输入框时，Zylra 会立即开始下载。多个链接仍会等待你确认。",
   clipboardWatch: "监视剪贴板",
   clipboardWatchHint: "当 Zylra 位于前台时，复制链接会显示带“添加”按钮的通知。未经你点击不会开始下载。",
+  "settings.memorySavingMode": "内存节省模式",
+  "settings.memorySavingModeHint":
+    "仅限 Linux：关闭 WebKit 的 DMA-BUF 渲染器并改用软件渲染，本地测试中内存约减少三分之一。重启 Zylra 后生效。如果窗口空白或显示不完整，或需要硬件加速视频，请关闭此选项。",
   pasteStartedToast: "已从剪贴板开始下载。",
   undo: "撤销",
   undoneToast: "下载已移除。",
