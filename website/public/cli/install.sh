@@ -8,6 +8,10 @@
 # $ZYLRA_INSTALL_DIR (default: ~/.zylra/bin). It talks to the running app
 # over the local bridge, so the desktop app must be running (or the CLI can
 # start it with --launch).
+#
+# On a terminal the installer shows the Zylra wordmark and a sixteen-cell
+# transfer bar (one cell per download connection) while the binary downloads.
+# Colour is skipped when NO_COLOR is set or the output is not a terminal.
 
 set -euo pipefail
 
@@ -32,6 +36,7 @@ Options:
 
 Environment:
   ZYLRA_INSTALL_DIR        Install directory (default: $HOME/.zylra/bin).
+  NO_COLOR                 Disable colour in the installer output.
 
 The binary is installed as zylra-cli (zylra-cli.exe in Windows shells).
 The desktop app must be running, or pass --launch to start it:
@@ -103,6 +108,178 @@ if [ -n "$VERSION" ]; then
   esac
 fi
 
+# Presentation ---------------------------------------------------------------
+
+INTERACTIVE=0
+if [ -t 1 ] && [ "${TERM:-dumb}" != "dumb" ]; then
+  INTERACTIVE=1
+fi
+
+AMBER=""
+DIM=""
+BOLD=""
+RESET=""
+if [ "$INTERACTIVE" -eq 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  if [ "${COLORTERM:-}" = "truecolor" ] || [ "${COLORTERM:-}" = "24bit" ]; then
+    AMBER=$'\033[38;2;255;166;61m'
+  else
+    AMBER=$'\033[38;5;208m'
+  fi
+  DIM=$'\033[2m'
+  BOLD=$'\033[1m'
+  RESET=$'\033[0m'
+fi
+
+BAR_CELLS=16
+FAIL_CODE=""
+FAIL_CURL=0
+
+print_banner() {
+  local art
+  art='  █████ █   █ █     ████   ███
+     █  █   █ █     █   █ █   █
+    █    █ █  █     ████  █████
+   █      █   █     █  █  █   █
+  █████   █   █████ █   █ █   █'
+  printf '\n%s%s\n%s\n' "$BOLD$AMBER" "$art" "$RESET"
+  printf '  %szylra-cli installer%s  ·  %sEvery site. One downloader.%s\n\n' \
+    "$BOLD" "$RESET" "$DIM" "$RESET"
+}
+
+fmt_bytes() {
+  local b=${1:-0}
+  if [ "$b" -ge 1048576 ]; then
+    printf '%d.%d MB' $((b / 1048576)) $(((b % 1048576) * 10 / 1048576))
+  elif [ "$b" -ge 1024 ]; then
+    printf '%d.%d KB' $((b / 1024)) $(((b % 1024) * 10 / 1024))
+  else
+    printf '%d B' "$b"
+  fi
+}
+
+current_size() {
+  local s=0
+  if [ -f "$1" ]; then
+    s="$(wc -c < "$1" 2>/dev/null | tr -d '[:space:]')" || s=0
+  fi
+  case "$s" in
+    ''|*[!0-9]*) s=0 ;;
+  esac
+  printf '%s' "$s"
+}
+
+# Renders one frame of the sixteen-cell transfer bar on the current line.
+# With a known Content-Length the cells fill left to right; otherwise a
+# four-cell window sweeps across while bytes accumulate.
+draw_download_bar() {
+  local size=$1 total=$2 tick=$3 final=${4:-0}
+  local i cells="" filled=0 start=0 pct=0 info=""
+  if [ "$total" -gt 0 ]; then
+    filled=$((size * BAR_CELLS / total))
+    [ "$filled" -gt "$BAR_CELLS" ] && filled=$BAR_CELLS
+    [ "$final" -eq 1 ] && filled=$BAR_CELLS
+    pct=$((filled * 100 / BAR_CELLS))
+    for ((i = 0; i < BAR_CELLS; i++)); do
+      if [ "$i" -lt "$filled" ]; then
+        cells="${cells}${AMBER}■"
+      else
+        cells="${cells}${DIM}□"
+      fi
+    done
+    info="$(printf '%3d%%  %s / %s' "$pct" "$(fmt_bytes "$size")" "$(fmt_bytes "$total")")"
+  else
+    if [ "$final" -eq 1 ]; then
+      for ((i = 0; i < BAR_CELLS; i++)); do
+        cells="${cells}${AMBER}■"
+      done
+    else
+      start=$((tick % (BAR_CELLS + 4)))
+      for ((i = 0; i < BAR_CELLS; i++)); do
+        if ((i >= start - 3 && i <= start)); then
+          cells="${cells}${AMBER}■"
+        else
+          cells="${cells}${DIM}□"
+        fi
+      done
+    fi
+    info="$(fmt_bytes "$size")"
+  fi
+  printf '\r  %s[%s%s%s]%s  %s\033[K' "$DIM" "$RESET" "$cells" "$DIM" "$RESET" "$info"
+}
+
+download_cli() {
+  local url=$1 dest=$2 code_file=$3
+  local meta status_line total=0 status=0 size=0 tick=0 pid label
+  local curl_args=(--proto '=https' --tlsv1.2 --retry 2)
+
+  meta="$(curl -sSIL "${curl_args[@]}" --max-time 20 -D - -o /dev/null \
+    -w '\nXZY_STATUS:%{http_code}\n' "$url" 2>/dev/null || true)"
+  status_line="$(printf '%s\n' "$meta" | awk -F: '/^XZY_STATUS:/{gsub(/[^0-9]/, "", $2); v = $2} END{print v}')"
+  total="$(printf '%s\n' "$meta" | tr -d '\r' | awk 'tolower($1) == "content-length:" {v = $2} END{print v}')"
+  case "$total" in
+    ''|*[!0-9]*) total=0 ;;
+  esac
+  if [ "$status_line" = "404" ]; then
+    FAIL_CODE=404
+    FAIL_CURL=22
+    return 1
+  fi
+
+  if [ "$INTERACTIVE" -eq 1 ]; then
+    if [ -n "$VERSION" ]; then label="v$VERSION"; else label="latest"; fi
+    printf '  %sDownloading%s %s  %s%s%s\n\n' "$BOLD" "$RESET" "$ASSET" "$DIM" "$label" "$RESET"
+    curl -fsSL "${curl_args[@]}" -o "$dest" -w '%{http_code}' "$url" >"$code_file" 2>/dev/null &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+      size="$(current_size "$dest")"
+      draw_download_bar "$size" "$total" "$tick" 0
+      tick=$((tick + 1))
+      sleep 0.1
+    done
+    if wait "$pid"; then status=0; else status=$?; fi
+    size="$(current_size "$dest")"
+    if [ "$status" -eq 0 ]; then
+      draw_download_bar "$size" "$total" 0 1
+      printf '\033[K\n'
+    else
+      printf '\033[K\n'
+      FAIL_CODE="$(tr -dc '0-9' < "$code_file" 2>/dev/null || true)"
+      FAIL_CURL="$status"
+      return 1
+    fi
+  else
+    printf 'Downloading %s for zylra-cli\n' "$url"
+    if curl -fsSL "${curl_args[@]}" -o "$dest" -w '%{http_code}' "$url" >"$code_file" 2>/dev/null; then
+      status=0
+    else
+      status=$?
+      FAIL_CODE="$(tr -dc '0-9' < "$code_file" 2>/dev/null || true)"
+      FAIL_CURL="$status"
+      return 1
+    fi
+  fi
+  [ -s "$dest" ] || return 1
+  return 0
+}
+
+report_download_failure() {
+  local code="${FAIL_CODE:-}" status="${FAIL_CURL:-1}"
+  if [ "$code" = "404" ]; then
+    die "no ${ASSET} asset in this release (HTTP 404): ${URL}
+  The release may not publish CLI binaries yet, or the version tag does not exist.
+  Releases: https://github.com/${REPO}/releases
+  Try --version <version>, or install a local build with --binary <path>."
+  elif [ "$code" = "403" ]; then
+    die "GitHub returned HTTP 403 for ${URL} (rate limit or blocked request).
+  Wait a moment and retry, or install a local build with --binary <path>."
+  else
+    die "could not download ${URL} (curl exit ${status}${code:+, HTTP ${code}})
+  Check your network connection, or install a local build with --binary <path>."
+  fi
+}
+
+print_banner
+
 OS_RAW="$(uname -s 2>/dev/null || echo unknown)"
 case "$OS_RAW" in
   Linux*) OS="linux" ;;
@@ -152,19 +329,23 @@ mkdir -p "$INSTALL_DIR" || die "cannot create install directory: $INSTALL_DIR"
 [ -w "$INSTALL_DIR" ] || die "install directory is not writable: $INSTALL_DIR"
 TARGET="$INSTALL_DIR/$BIN_NAME"
 TMP="$(mktemp "$INSTALL_DIR/.zylra-cli.XXXXXX")" || die "cannot create a temporary file in $INSTALL_DIR"
+CODE_FILE="$TMP.code"
 cleanup() {
   if [ -n "${TMP:-}" ] && [ -e "$TMP" ]; then
     rm -f "$TMP"
+  fi
+  if [ -n "${CODE_FILE:-}" ] && [ -e "$CODE_FILE" ]; then
+    rm -f "$CODE_FILE"
   fi
 }
 trap cleanup EXIT
 
 if [ -n "$BINARY" ]; then
+  printf '  %sInstalling from%s %s\n\n' "$BOLD" "$RESET" "$BINARY"
   cp "$BINARY" "$TMP" || die "cannot copy $BINARY"
 else
-  printf 'Downloading %s\n' "$URL"
-  if ! curl -fsSL --proto '=https' --tlsv1.2 --retry 2 -o "$TMP" "$URL"; then
-    die "download failed: $URL"
+  if ! download_cli "$URL" "$TMP" "$CODE_FILE"; then
+    report_download_failure
   fi
   [ -s "$TMP" ] || die "downloaded file is empty: $URL"
 fi

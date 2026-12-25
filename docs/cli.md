@@ -39,6 +39,11 @@ architecture from GitHub Releases and install it as `zylra-cli`
 | macOS Apple silicon (aarch64) | `zylra-cli-macos-aarch64` |
 | Windows x86_64 | `zylra-cli-windows-x86_64.exe` |
 
+On an interactive terminal the installers print the Zylra wordmark and a
+sixteen-cell transfer bar (one cell per connection) while the CLI downloads;
+set `NO_COLOR` to turn colour off, and a plain progress line is printed when
+the output is redirected.
+
 Installer options:
 
 - `--version <version>` / `-Version <version>` — install a specific release
