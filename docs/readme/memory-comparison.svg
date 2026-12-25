@@ -2,24 +2,35 @@
   <title id="title">Median memory footprint: Zylra 0.7.0 vs Prism 1.4.3</title>
   <desc id="desc">Median proportional set size in MiB, lower is better. Window open idle: Zylra 213.9, Prism 273.2. Hidden in tray: Zylra 47.7, Prism 154.6. Three downloads active: Zylra 231.9, Prism 305.8. Zylra numbers: 0.7.0 release, single run of 20 PSS samples; Prism numbers: 1.4.3 from the Phase 0 baseline, median of three runs. Sources: docs/perf/release-0.7.0-memory.json, docs/perf/stage4-unwind.md, docs/perf/memory-baseline.md.</desc>
 
-  <rect x="0.5" y="0.5" width="859" height="329" rx="16" fill="#0B1F2A" stroke="#1C4354" />
+  <defs>
+    <!-- Bars grow up from the baseline once when the SVG loads. The static
+         geometry below is the finished chart, so readers without SMIL see it. -->
+    <clipPath id="bars-reveal">
+      <rect x="0" y="0" width="860" height="250">
+        <animate attributeName="y" values="250;0" dur="0.9s" begin="0.1s" fill="freeze" />
+        <animate attributeName="height" values="0;250" dur="0.9s" begin="0.1s" fill="freeze" />
+      </rect>
+    </clipPath>
+  </defs>
 
-  <text x="32" y="42" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="600" fill="#EFF9FA">Median memory footprint (PSS, MiB)</text>
-  <text x="32" y="64" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" fill="#9DC4CE">Lower is better · same Linux VM, WebKitGTK 2.52.6, release builds</text>
+  <rect x="0.5" y="0.5" width="859" height="329" rx="16" fill="#020E14" stroke="#152E39" />
+
+  <text x="32" y="42" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="600" fill="#EEF7FA">Median memory footprint (PSS, MiB)</text>
+  <text x="32" y="64" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" fill="#92B0BB">Lower is better · same Linux VM, WebKitGTK 2.52.6, release builds</text>
 
   <!-- legend -->
-  <rect x="640" y="34" width="10" height="10" rx="2" fill="#63C6D6" />
-  <text x="657" y="43" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" fill="#C9E4E9">Zylra 0.7.0</text>
-  <rect x="742" y="34" width="10" height="10" rx="2" fill="#3A6877" />
-  <text x="759" y="43" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" fill="#C9E4E9">Prism 1.4.3</text>
+  <rect x="640" y="34" width="10" height="10" rx="2" fill="#38BCD3" />
+  <text x="657" y="43" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" fill="#C6DBE3">Zylra 0.7.0</text>
+  <rect x="742" y="34" width="10" height="10" rx="2" fill="#2E4A58" />
+  <text x="759" y="43" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" fill="#C6DBE3">Prism 1.4.3</text>
 
   <!-- grid -->
-  <g stroke="#1E4B5C" stroke-width="1">
+  <g stroke="#152E39" stroke-width="1">
     <line x1="64" y1="101.9" x2="804" y2="101.9" />
     <line x1="64" y1="151.25" x2="804" y2="151.25" />
     <line x1="64" y1="200.6" x2="804" y2="200.6" />
   </g>
-  <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#86B0BC" text-anchor="end">
+  <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#92B0BB" text-anchor="end">
     <text x="54" y="105.5">300</text>
     <text x="54" y="154.8">200</text>
     <text x="54" y="204.2">100</text>
@@ -27,31 +38,38 @@
   </g>
 
   <!-- bars: group 1 centered at 180 -->
-  <path d="M116 250 V148.4 Q116 144.4 120 144.4 H170 Q174 144.4 174 148.4 V250 Z" fill="#63C6D6" />
-  <path d="M186 250 V119.1 Q186 115.1 190 115.1 H240 Q244 115.1 244 119.1 V250 Z" fill="#3A6877" />
-  <text x="145" y="137.4" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" fill="#EFF9FA">213.9</text>
-  <text x="215" y="108.1" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" fill="#EFF9FA">273.2</text>
+  <g clip-path="url(#bars-reveal)">
+    <path d="M116 250 V148.4 Q116 144.4 120 144.4 H170 Q174 144.4 174 148.4 V250 Z" fill="#38BCD3" />
+    <path d="M186 250 V119.1 Q186 115.1 190 115.1 H240 Q244 115.1 244 119.1 V250 Z" fill="#2E4A58" />
 
-  <!-- bars: group 2 centered at 430 -->
-  <path d="M366 250 V230.5 Q366 226.5 370 226.5 H420 Q424 226.5 424 230.5 V250 Z" fill="#63C6D6" />
-  <path d="M436 250 V177.7 Q436 173.7 440 173.7 H490 Q494 173.7 494 177.7 V250 Z" fill="#3A6877" />
-  <text x="395" y="219.5" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" fill="#EFF9FA">47.7</text>
-  <text x="465" y="166.7" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" fill="#EFF9FA">154.6</text>
+    <!-- bars: group 2 centered at 430 -->
+    <path d="M366 250 V230.5 Q366 226.5 370 226.5 H420 Q424 226.5 424 230.5 V250 Z" fill="#38BCD3" />
+    <path d="M436 250 V177.7 Q436 173.7 440 173.7 H490 Q494 173.7 494 177.7 V250 Z" fill="#2E4A58" />
 
-  <!-- bars: group 3 centered at 680 -->
-  <path d="M616 250 V139.5 Q616 135.5 620 135.5 H670 Q674 135.5 674 139.5 V250 Z" fill="#63C6D6" />
-  <path d="M686 250 V103.0 Q686 99.0 690 99.0 H740 Q744 99.0 744 103.0 V250 Z" fill="#3A6877" />
-  <text x="645" y="128.5" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" fill="#EFF9FA">231.9</text>
-  <text x="715" y="92.0" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" fill="#EFF9FA">305.8</text>
+    <!-- bars: group 3 centered at 680 -->
+    <path d="M616 250 V139.5 Q616 135.5 620 135.5 H670 Q674 135.5 674 139.5 V250 Z" fill="#38BCD3" />
+    <path d="M686 250 V103.0 Q686 99.0 690 99.0 H740 Q744 99.0 744 103.0 V250 Z" fill="#2E4A58" />
+  </g>
+
+  <!-- values fade in as the bars reach them -->
+  <g fill="#EEF7FA">
+    <animate attributeName="opacity" values="0;0;1" keyTimes="0;0.55;1" dur="1.3s" begin="0.1s" fill="freeze" />
+    <text x="145" y="137.4" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" fill="#EEF7FA">213.9</text>
+    <text x="215" y="108.1" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" fill="#EEF7FA">273.2</text>
+    <text x="395" y="219.5" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" fill="#EEF7FA">47.7</text>
+    <text x="465" y="166.7" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" fill="#EEF7FA">154.6</text>
+    <text x="645" y="128.5" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" fill="#EEF7FA">231.9</text>
+    <text x="715" y="92.0" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" fill="#EEF7FA">305.8</text>
+  </g>
 
   <!-- baseline and labels -->
-  <line x1="64" y1="250" x2="804" y2="250" stroke="#2B5F73" stroke-width="1" />
-  <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" fill="#C9E4E9" text-anchor="middle">
+  <line x1="64" y1="250" x2="804" y2="250" stroke="#234653" stroke-width="1" />
+  <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" fill="#C6DBE3" text-anchor="middle">
     <text x="180" y="272">Window open, idle</text>
     <text x="430" y="272">Hidden in tray</text>
     <text x="680" y="272">3 downloads active</text>
   </g>
 
-  <text x="32" y="304" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#86B0BC">Zylra 0.7.0: single release run, 20-sample PSS median. Prism 1.4.3: median of three Phase 0 runs.</text>
-  <text x="32" y="319" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#86B0BC">Sources: docs/perf/stage4-unwind.md, docs/perf/memory-baseline.md · lower is better</text>
+  <text x="32" y="304" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#92B0BB">Zylra 0.7.0: single release run, 20-sample PSS median. Prism 1.4.3: median of three Phase 0 runs.</text>
+  <text x="32" y="319" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#92B0BB">Sources: docs/perf/stage4-unwind.md, docs/perf/memory-baseline.md · lower is better</text>
 </svg>

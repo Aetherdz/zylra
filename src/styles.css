@@ -1,7 +1,7 @@
-/* Zylra — the navy studio palette.
-   One family: deep navy ground (#0B1F2A), teal card surface (#123A4A), coral
-   as the action signal (#F28B72) and cyan for progress and telemetry
-   (#3FA7B8). The light plane derives from the same family. Aliases live under
+/* Zylra — the dark teal studio palette.
+   One family: near-black teal ground (#020E14), card surface (#05181F),
+   coral as the action signal (#F28B72) and cyan for progress and telemetry
+   (#38BCD3). The light plane derives from the same family. Aliases live under
    :root, :root[data-accent="coral"], :root[data-theme="dark"]
    [data-accent] and the same pair for data-theme="system" inside
    prefers-color-scheme: dark. */
