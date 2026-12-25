@@ -1,16 +1,16 @@
 :root {
   color-scheme: light dark;
-  --bg: #0b1f2a;
-  --surface: #123a4a;
-  --surface-2: #164454;
-  --line: #1e4b5c;
-  --text: #eff9fa;
-  --muted: #9dc4ce;
+  --bg: #020e14;
+  --surface: #06191f;
+  --surface-2: #0d2531;
+  --line: #152e39;
+  --text: #eef7fa;
+  --muted: #92b0bb;
   --accent: #f28b72;
   --accent-2: #f8a690;
-  --on-accent: #0b1f2a;
-  --cyan: #63c6d6;
-  --cyan-2: #3fa7b8;
+  --on-accent: #0a1f29;
+  --cyan: #38bcd3;
+  --cyan-2: #249db6;
   --danger: #ff9591;
   --ok: #34d399;
   --warn: #fbbf24;
@@ -170,6 +170,29 @@ body::-webkit-scrollbar-thumb {
   50% {
     opacity: 0.35;
   }
+}
+
+.lang-select {
+  flex: none;
+  width: auto;
+  max-width: 160px;
+  height: 26px;
+  padding: 0 6px 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font: 550 11px/1 var(--font);
+  cursor: pointer;
+}
+
+html[dir="rtl"] .lang-select {
+  padding: 0 9px 0 6px;
+}
+
+.lang-select:hover {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent-2) 45%, var(--line));
 }
 
 .ghost {
@@ -650,6 +673,10 @@ html[dir="rtl"] .bar-fill {
 }
 
 .foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   padding: 0 12px 12px;
   color: var(--muted);
   font-size: 11px;

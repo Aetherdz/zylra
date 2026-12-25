@@ -2,7 +2,7 @@
 
 ## الخلاصة (عربي)
 
-- إضافة متصفح كاملة بـ WXT + TypeScript لكروم وإيدج وبرايف وأوبرا وفيفالدي وفايرفوكس، بواجهة إنجليزية وعربية (RTL).
+- إضافة متصفح كاملة بـ WXT + TypeScript لكروم وإيدج وبرايف وأوبرا وفيفالدي وفايرفوكس، بواجهة بست لغات منها العربية (RTL)، ويختار المستخدم لغتها من النافذة المنبثقة أو الإعدادات أو شاشة البداية.
 - الإضافة لا تنزّل شيئًا بنفسها: ترسل ما تشاهده إلى تطبيق زيلرا المكتبي عبر Native Messaging، ثم قناة محلية خاصة داخل الجهاز، والتطبيق ينزّل بمحركه الحالي.
 - جسر IPC داخل Tauri: سوكِت يونكس (0600) على لينكس/ماك، أنبوب مسمّى على ويندوز، ومصادقة برمز 64 حرفًا تُقارن بزمن ثابت.
 - `zylra-host` برنامج وسيط صغير يمرّر المغلفات فقط، ويشغّل التطبيق إن كان مغلقًا، ولا يبني أوامر ولا يفتح shell.
@@ -46,7 +46,7 @@ setups.
 | `extension/wxt.config.ts` | MV3 manifest for Chromium and Firefox, pinned extension key, least-privilege permissions |
 | `extension/lib/protocol.ts` | Wire types shared with the host |
 | `extension/lib/native.ts` | Port lifecycle, request/response correlation, timeouts, host-missing detection |
-| `extension/lib/i18n.ts` | English + Arabic dictionaries, RTL handling |
+| `extension/lib/i18n.ts` | English + Arabic dictionaries, shared picker, RTL handling (Russian, Chinese, French and Hindi live in `extension/lib/locales/`) |
 | `extension/lib/settings.ts` | Presets valid for the engine, playlist default, language, notifications, browser-capture settings |
 | `extension/lib/capture.ts` | Pure capture decisions: URL/type/size/exclusion filters, cookie filtering and request shaping |
 | `extension/lib/messages.ts` | Typed popup ⇄ background contract |

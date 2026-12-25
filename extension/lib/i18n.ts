@@ -332,6 +332,33 @@ export function isExtensionLanguage(value: unknown): value is ExtensionLanguage 
   return typeof value === 'string' && (EXTENSION_LANGUAGES as string[]).includes(value);
 }
 
+export interface LanguageChoice {
+  value: 'auto' | ExtensionLanguage;
+  labelKey: string;
+}
+
+/** Auto plus the six UI languages, shared by the popup, options and onboarding pickers. */
+export const LANGUAGE_CHOICES: LanguageChoice[] = [
+  { value: 'auto', labelKey: 'langAuto' },
+  { value: 'en', labelKey: 'langEn' },
+  { value: 'ar', labelKey: 'langAr' },
+  { value: 'ru', labelKey: 'langRu' },
+  { value: 'zh-CN', labelKey: 'langZhCn' },
+  { value: 'fr', labelKey: 'langFr' },
+  { value: 'hi', labelKey: 'langHi' },
+];
+
+export function fillLanguageOptions(select: HTMLSelectElement, value: string) {
+  select.replaceChildren();
+  for (const choice of LANGUAGE_CHOICES) {
+    const option = document.createElement('option');
+    option.value = choice.value;
+    option.textContent = t(choice.labelKey);
+    select.append(option);
+  }
+  select.value = LANGUAGE_CHOICES.some((choice) => choice.value === value) ? value : 'auto';
+}
+
 /** Maps a browser UI locale onto the closest supported extension language. */
 export function detectLanguage(): ExtensionLanguage {
   const raw = (browser.i18n.getUILanguage() || navigator.language || 'en')

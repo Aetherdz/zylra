@@ -1,5 +1,17 @@
 import { browser } from 'wxt/browser';
-import { applyDirection, initI18n, t } from '../../lib/i18n';
+import {
+  applyDirection,
+  fillLanguageOptions,
+  initI18n,
+  isExtensionLanguage,
+  t,
+} from '../../lib/i18n';
+import {
+  getSettings,
+  saveSettings,
+  type ExtensionLanguage,
+  type Settings,
+} from '../../lib/settings';
 import type { BackgroundResponse, StatusPayload } from '../../lib/messages';
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -7,6 +19,9 @@ function byId<T extends HTMLElement>(id: string): T {
   if (!node) throw new Error(`missing element: ${id}`);
   return node as T;
 }
+
+const language = byId<HTMLSelectElement>('language');
+let appliedLanguage: 'auto' | ExtensionLanguage = 'auto';
 
 async function status(): Promise<StatusPayload> {
   const response = (await browser.runtime.sendMessage({
@@ -48,12 +63,35 @@ function paint() {
   byId('options').textContent = t('openOptions');
   byId('download').textContent = t('downloadApp');
   byId('foot').textContent = t('onboardingFoot');
+  language.title = t('language');
+  language.setAttribute('aria-label', t('language'));
 }
 
 async function init() {
   await initI18n();
   applyDirection();
+  const settings = await getSettings();
+  appliedLanguage = settings.language;
   paint();
+  fillLanguageOptions(language, settings.language);
+  language.addEventListener('change', async () => {
+    const chosen = language.value;
+    const next = isExtensionLanguage(chosen) ? chosen : 'auto';
+    appliedLanguage = next;
+    try {
+      await saveSettings({ language: next });
+    } catch {
+      // The reload below still applies the saved language from storage.
+    }
+    window.location.reload();
+  });
+  browser.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes.settings) return;
+    const next = changes.settings.newValue as Partial<Settings> | undefined;
+    if (next?.language !== undefined && next.language !== appliedLanguage) {
+      window.location.reload();
+    }
+  });
   byId('retry').addEventListener('click', () => void retry());
   byId('options').addEventListener('click', () => {
     void browser.runtime.openOptionsPage();

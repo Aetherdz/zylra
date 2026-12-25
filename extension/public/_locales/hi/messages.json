@@ -1,0 +1,8 @@
+{
+  "appName": { "message": "Zylra" },
+  "appDesc": {
+    "message": "आप जो पेज या वीडियो देख रहे हैं, उसे Zylra डेस्कटॉप डाउनलोडर पर भेजें।"
+  },
+  "actionTitle": { "message": "इस पेज को Zylra पर भेजें" },
+  "commandAnalyze": { "message": "वर्तमान पेज Zylra पर भेजें" }
+}

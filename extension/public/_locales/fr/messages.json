@@ -1,0 +1,8 @@
+{
+  "appName": { "message": "Zylra" },
+  "appDesc": {
+    "message": "Envoyez la page ou la vidéo que vous regardez au téléchargeur Zylra pour ordinateur."
+  },
+  "actionTitle": { "message": "Envoyer cette page à Zylra" },
+  "commandAnalyze": { "message": "Envoyer la page actuelle à Zylra" }
+}

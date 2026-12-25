@@ -1,6 +1,20 @@
 import { browser } from 'wxt/browser';
-import { applyDirection, errorText, initI18n, t } from '../../lib/i18n';
-import { PRESET_OPTIONS, getSettings, isPreset, saveSettings } from '../../lib/settings';
+import {
+  applyDirection,
+  errorText,
+  fillLanguageOptions,
+  initI18n,
+  isExtensionLanguage,
+  t,
+} from '../../lib/i18n';
+import {
+  PRESET_OPTIONS,
+  getSettings,
+  isPreset,
+  saveSettings,
+  type ExtensionLanguage,
+  type Settings,
+} from '../../lib/settings';
 import { isDownloadableUrl, resolveChoice } from '../../lib/download';
 import { humanBytes, humanDuration, shortError } from '../../lib/format';
 import type {
@@ -30,6 +44,7 @@ const dom = {
   statusPill: el<HTMLElement>('status-pill'),
   statusDot: el<HTMLSpanElement>('status-dot'),
   statusLabel: el<HTMLElement>('status-label'),
+  language: el<HTMLSelectElement>('language'),
   notice: el<HTMLElement>('notice'),
   noticeTitle: el<HTMLElement>('notice-title'),
   noticeBody: el<HTMLElement>('notice-body'),
@@ -67,6 +82,7 @@ const dom = {
 let pageUrl = '';
 let pageTitle = '';
 let pageIsPlaylist = false;
+let appliedLanguage: 'auto' | ExtensionLanguage = 'auto';
 let probeResult: ProbeResult | null = null;
 let jobs = new Map<number, Job>();
 let renderQueued = false;
@@ -370,6 +386,8 @@ function applyStaticText() {
   dom.recentHeading.textContent = t('recent');
   dom.settings.title = t('settings');
   dom.openApp.title = t('openApp');
+  dom.language.title = t('language');
+  dom.language.setAttribute('aria-label', t('language'));
   dom.retry.textContent = t('retry');
   dom.download.textContent = t('download');
   dom.download.title = t('download');
@@ -848,6 +866,8 @@ async function init() {
   dom.download.textContent = t('download');
 
   const settings = await getSettings();
+  appliedLanguage = settings.language;
+  fillLanguageOptions(dom.language, settings.language);
   const playlistInput = dom.playlistField.querySelector<HTMLInputElement>(
     `input[name="playlist"][value="${settings.defaultPlaylist}"]`,
   );
@@ -855,7 +875,26 @@ async function init() {
 
   void refreshCaptureState();
   browser.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.settings) void refreshCaptureState();
+    if (area !== 'local' || !changes.settings) return;
+    const next = changes.settings.newValue as Partial<Settings> | undefined;
+    // A language chosen in another extension page lands here too; reload so
+    // every label and the text direction switch together.
+    if (next?.language !== undefined && next.language !== appliedLanguage) {
+      window.location.reload();
+      return;
+    }
+    void refreshCaptureState();
+  });
+  dom.language.addEventListener('change', async () => {
+    const chosen = dom.language.value;
+    const next = isExtensionLanguage(chosen) ? chosen : 'auto';
+    appliedLanguage = next;
+    try {
+      await saveSettings({ language: next });
+    } catch {
+      // The reload below still applies the saved language from storage.
+    }
+    window.location.reload();
   });
   window.addEventListener('online', () => void refreshCaptureState());
 

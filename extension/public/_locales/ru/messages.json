@@ -1,0 +1,8 @@
+{
+  "appName": { "message": "Zylra" },
+  "appDesc": {
+    "message": "Отправляйте страницу или видео, которое просматриваете, в настольный загрузчик Zylra."
+  },
+  "actionTitle": { "message": "Отправить эту страницу в Zylra" },
+  "commandAnalyze": { "message": "Отправить текущую страницу в Zylra" }
+}

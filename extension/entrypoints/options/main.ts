@@ -1,11 +1,12 @@
 import { browser } from 'wxt/browser';
-import { applyDirection, initI18n, t } from '../../lib/i18n';
+import { applyDirection, fillLanguageOptions, initI18n, t } from '../../lib/i18n';
 import {
   PRESET_OPTIONS,
   getSettings,
   saveSettings,
   type ExtensionLanguage,
   type Preset,
+  type Settings,
 } from '../../lib/settings';
 import { normalizeExclusions, normalizeMinSizeMb } from '../../lib/capture';
 import type { BackgroundResponse, StatusPayload } from '../../lib/messages';
@@ -67,7 +68,6 @@ function applyText() {
   byId('refresh').textContent = t('retry');
   byId('install-help').textContent = `${t('hostMissingBody')} ${t('installHint')}`;
   byId('foot').textContent = `${t('appName')} ${browser.runtime.getManifest().version}`;
-  language.options[0]!.textContent = t('langAuto');
   playlistSelect.options[0]!.textContent = t('thisVideo');
   playlistSelect.options[1]!.textContent = t('wholePlaylist');
 }
@@ -111,7 +111,7 @@ async function load() {
   presetSelect.value = settings.defaultPreset;
   playlistSelect.value = settings.defaultPlaylist;
   notify.checked = settings.notifyOnComplete;
-  language.value = settings.language;
+  fillLanguageOptions(language, settings.language);
   captureEnabled.checked = settings.captureEnabled;
   capturePaused.checked = settings.capturePaused;
   captureMinSize.value = String(settings.captureMinSizeMb);
@@ -247,7 +247,7 @@ async function save() {
   fillPresets();
   presetSelect.value = next.defaultPreset;
   playlistSelect.value = next.defaultPlaylist;
-  language.value = next.language;
+  fillLanguageOptions(language, next.language);
   captureEnabled.checked = next.captureEnabled;
   capturePaused.checked = next.capturePaused;
   captureMinSize.value = String(next.captureMinSizeMb);
@@ -273,6 +273,27 @@ byId('open-app').addEventListener('click', async () => {
   } catch (reason) {
     byId('diag-error').textContent = reason instanceof Error ? reason.message : String(reason);
   }
+});
+
+/** Follows a language chosen in the popup or onboarding without discarding
+    unsaved edits on this page. */
+async function refreshLanguage() {
+  await initI18n();
+  applyDirection();
+  applyText();
+  const settings = await getSettings();
+  fillLanguageOptions(language, settings.language);
+  const chosenPreset = presetSelect.value;
+  fillPresets();
+  presetSelect.value = chosenPreset;
+  if (lastStatus) applyStatus(lastStatus);
+}
+
+browser.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !changes.settings) return;
+  const next = changes.settings.newValue as Partial<Settings> | undefined;
+  if (next?.language === undefined || next.language === language.value) return;
+  void refreshLanguage();
 });
 
 window.addEventListener('pagehide', stopStartingPoll);

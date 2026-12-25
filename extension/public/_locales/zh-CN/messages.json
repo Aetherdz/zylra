@@ -1,0 +1,8 @@
+{
+  "appName": { "message": "Zylra" },
+  "appDesc": {
+    "message": "将你正在浏览的页面或视频发送到 Zylra 桌面下载器。"
+  },
+  "actionTitle": { "message": "将此页面发送到 Zylra" },
+  "commandAnalyze": { "message": "将当前页面发送到 Zylra" }
+}
