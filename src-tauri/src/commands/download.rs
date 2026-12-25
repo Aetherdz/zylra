@@ -123,7 +123,14 @@ pub fn start_scheduler(app: AppHandle, state: AppState) {
                 let state = state.clone();
                 emit_queue(&app);
                 tauri::async_runtime::spawn(async move {
-                    let result = run_download_task(&app, &state, id).await;
+                    // Isolate the worker: with `panic = "unwind"`, a panic is
+                    // converted to an error so cleanup still frees the running
+                    // slot and marks the row failed instead of aborting the app.
+                    let result = crate::util::isolate_async(
+                        "download task",
+                        run_download_task(&app, &state, id),
+                    )
+                    .await;
                     // Pause, completion and failure paths flush and forget the
                     // item themselves; this covers early task errors as well.
                     state.progress.finish(&state.db, id);
@@ -197,7 +204,7 @@ pub(super) async fn run_download_task(
         let state = state.clone();
         tauri::async_runtime::spawn_blocking(move || run_ytdlp(&app, &state, id))
             .await
-            .map_err(|error| format!("download task failed: {error}"))?
+            .map_err(|error| crate::util::join_error_message("download task", error))?
     }
 }
 

@@ -58,5 +58,8 @@ windows-core = "0.62"
 codegen-units = 1
 lto = true
 opt-level = "s"
-panic = "abort"
+# Unwind so a panic in one worker task is isolated and reported on its row
+# instead of aborting the whole app (Stage 4.9). Background task bodies catch
+# panics and convert them to row errors.
+panic = "unwind"
 strip = true

@@ -1,8 +1,11 @@
 //! Small shared helpers used across modules.
 
+use futures_util::FutureExt;
 use sha2::{Digest, Sha256};
+use std::any::Any;
 use std::fs::File;
 use std::io::Read;
+use std::panic::AssertUnwindSafe;
 use std::path::Path;
 
 /// Random identifier used for batches and per-source groups. Time prefix keeps
@@ -138,9 +141,109 @@ pub fn probe_key(url: &str) -> String {
     key
 }
 
+/// Text carried by a panic payload caught with `catch_unwind` or returned by
+/// a panicked `spawn_blocking` task. Panics normally carry `&str` or `String`.
+pub fn panic_message(payload: &(dyn Any + Send)) -> String {
+    if let Some(message) = payload.downcast_ref::<&str>() {
+        (*message).to_string()
+    } else if let Some(message) = payload.downcast_ref::<String>() {
+        message.clone()
+    } else {
+        "unknown panic".to_string()
+    }
+}
+
+/// Error stored on a queue or archive row when its worker panicked, so the
+/// item is reported as failed instead of staying stuck in a running state.
+pub fn panic_error(task: &str, payload: Box<dyn Any + Send>) -> String {
+    format!("{task} panicked: {}", panic_message(payload.as_ref()))
+}
+
+/// Error for a `spawn_blocking` task that returned no value. Tauri wraps the
+/// runtime's `JoinError`; panics use the same message as `panic_error`, while
+/// cancellation (runtime shutdown) is labelled separately.
+pub fn join_error_message(task: &str, error: tauri::Error) -> String {
+    match error {
+        tauri::Error::JoinError(error) => {
+            if error.is_panic() {
+                panic_error(task, error.into_panic())
+            } else if error.is_cancelled() {
+                format!("{task} was cancelled")
+            } else {
+                format!("{task} failed: {error}")
+            }
+        }
+        other => format!("{task} failed: {other}"),
+    }
+}
+
+/// Runs one async worker body and turns a panic into an ordinary error value.
+/// The caller's cleanup then still runs and the rest of the app keeps serving
+/// other tasks; `panic = "unwind"` makes this isolation possible.
+pub async fn isolate_async<T, F>(task: &str, future: F) -> Result<T, String>
+where
+    F: std::future::Future<Output = Result<T, String>>,
+{
+    match AssertUnwindSafe(future).catch_unwind().await {
+        Ok(result) => result,
+        Err(payload) => Err(panic_error(task, payload)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::probe_key;
+    use super::{isolate_async, join_error_message, panic_error, panic_message, probe_key};
+    use std::any::Any;
+
+    #[test]
+    fn panic_helpers_preserve_payload_text() {
+        let from_str = std::panic::catch_unwind(|| -> () { panic!("boom") }).unwrap_err();
+        assert_eq!(
+            panic_error("download task", from_str),
+            "download task panicked: boom"
+        );
+        let from_string =
+            std::panic::catch_unwind(|| -> () { panic!("{}", String::from("custom")) })
+                .unwrap_err();
+        assert_eq!(
+            panic_error("archive task", from_string),
+            "archive task panicked: custom"
+        );
+        let other: Box<dyn Any + Send> = Box::new(42_u32);
+        assert_eq!(panic_message(other.as_ref()), "unknown panic");
+    }
+
+    #[tokio::test]
+    async fn isolate_async_passes_results_and_catches_panics() {
+        assert_eq!(
+            isolate_async("task", async { Ok::<_, String>(7) }).await,
+            Ok(7)
+        );
+        assert_eq!(
+            isolate_async("task", async { Err::<(), _>("failed".to_string()) }).await,
+            Err("failed".to_string())
+        );
+        assert_eq!(
+            isolate_async("unit task", async {
+                panic!("worker broke");
+                #[allow(unreachable_code)]
+                Ok::<(), String>(())
+            })
+            .await,
+            Err("unit task panicked: worker broke".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn join_error_message_reports_blocking_panics() {
+        let error = tokio::task::spawn_blocking(|| -> () { panic!("blocking broke") })
+            .await
+            .unwrap_err();
+        assert_eq!(
+            join_error_message("archive task", tauri::Error::JoinError(error)),
+            "archive task panicked: blocking broke"
+        );
+    }
 
     #[test]
     fn probe_key_collapses_shared_links() {

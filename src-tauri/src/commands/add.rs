@@ -725,7 +725,21 @@ pub(super) fn spawn_playlist_expansion(app: AppHandle, state: AppState, id: i64,
     }
     tauri::async_runtime::spawn(async move {
         loop {
-            expand_playlist(&app, &state, id, url.clone()).await;
+            let outcome = crate::util::isolate_async("playlist expansion", async {
+                expand_playlist(&app, &state, id, url.clone()).await;
+                Ok::<(), String>(())
+            })
+            .await;
+            if let Err(error) = outcome {
+                crate::logging::error(&format!(
+                    "playlist expansion panicked for queue item {id}: {error}"
+                ));
+                if let Ok(Some(row)) = state.db.get_queue_row(id) {
+                    if row.status == "expanding" && row.video_id == db::PLAYLIST_PENDING_ID {
+                        let _ = state.db.mark_error(id, &error);
+                    }
+                }
+            }
             // A pause/resume can re-arm the placeholder while this probe is
             // running. Finish that request before releasing the guard so the
             // row can never be left in `expanding` with no task behind it.

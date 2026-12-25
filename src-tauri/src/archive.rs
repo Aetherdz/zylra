@@ -81,8 +81,10 @@ pub fn start_scheduler(app: AppHandle, state: AppState) {
                     crate::memory::trim_allocator();
                     outcome
                 })
-                .await;
-                if let Ok(Err(error)) = outcome {
+                .await
+                .map_err(|error| crate::util::join_error_message("archive task", error))
+                .and_then(|result| result);
+                if let Err(error) = outcome {
                     let _ = state
                         .db
                         .set_archive_job_state(job_id, "failed", "", &error, &[]);
