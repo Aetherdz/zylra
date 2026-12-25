@@ -23,6 +23,7 @@ mod thumbnails;
 mod update;
 mod util;
 mod validate;
+mod window_state;
 mod ytdlp;
 
 use std::collections::{HashMap, HashSet};
@@ -251,16 +252,112 @@ fn focus_main_window(app: &tauri::AppHandle) {
     }
 }
 
+/// Last saved geometry, clamped to the monitors that are attached right now.
+fn saved_window_bounds(app: &tauri::AppHandle) -> Option<window_state::WindowBounds> {
+    let state = app.try_state::<AppState>()?;
+    let saved = window_state::load(&state.app_data_dir.join(window_state::WINDOW_STATE_FILE))?;
+    let monitors: Vec<window_state::MonitorRect> = app
+        .available_monitors()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|monitor| {
+            let position = monitor.position();
+            let size = monitor.size();
+            window_state::MonitorRect {
+                x: position.x,
+                y: position.y,
+                width: size.width,
+                height: size.height,
+            }
+        })
+        .collect();
+    window_state::clamp_to_monitors(
+        saved,
+        &monitors,
+        window_state::MIN_WIDTH,
+        window_state::MIN_HEIGHT,
+    )
+}
+
+/// Saves one native window's current rectangle through the shared path.
+fn persist_window_bounds(
+    state: &AppState,
+    position: Result<tauri::PhysicalPosition<i32>, tauri::Error>,
+    size: Result<tauri::PhysicalSize<u32>, tauri::Error>,
+    minimized: Result<bool, tauri::Error>,
+    maximized: Result<bool, tauri::Error>,
+) {
+    if minimized.unwrap_or(false) {
+        return;
+    }
+    let (Ok(position), Ok(size), Ok(maximized)) = (position, size, maximized) else {
+        return;
+    };
+    if size.width == 0 || size.height == 0 {
+        return;
+    }
+    let current =
+        window_state::WindowBounds::new(position.x, position.y, size.width, size.height, maximized);
+    let path = state.app_data_dir.join(window_state::WINDOW_STATE_FILE);
+    let existing = window_state::load(&path);
+    let merged = window_state::merge_geometry(existing, current);
+    if let Err(error) = window_state::save(&path, &merged) {
+        eprintln!("cannot save window geometry: {error}");
+    }
+}
+
+/// Saves bounds from a window event handler (`WindowEvent` carries a `Window`).
+fn save_window_bounds<R: tauri::Runtime>(window: &tauri::Window<R>) {
+    let Some(state) = window.try_state::<AppState>() else {
+        return;
+    };
+    persist_window_bounds(
+        &state,
+        window.outer_position(),
+        window.inner_size(),
+        window.is_minimized(),
+        window.is_maximized(),
+    );
+}
+
+/// Saves bounds from the `ExitRequested` handler (`get_webview_window` returns
+/// a `WebviewWindow`; `get_window` is behind Tauri's unstable feature).
+fn save_webview_window_bounds<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    let Some(state) = window.try_state::<AppState>() else {
+        return;
+    };
+    persist_window_bounds(
+        &state,
+        window.outer_position(),
+        window.inner_size(),
+        window.is_minimized(),
+        window.is_maximized(),
+    );
+}
+
 /// The window is built on demand instead of at launch, and rebuilt after a
 /// close-to-tray destroyed it, so neither a background start nor a closed
-/// window keeps a WebView process in memory.
+/// window keeps a WebView process in memory. Saved physical bounds are
+/// restored when they still fit an attached monitor; otherwise the window is
+/// centered as before.
 fn build_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWindow> {
-    let window = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("/".into()))
-        .title("Zylra")
-        .inner_size(1180.0, 800.0)
-        .min_inner_size(820.0, 600.0)
-        .center()
-        .build()?;
+    let saved = saved_window_bounds(app);
+    let mut builder =
+        tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("/".into()))
+            .title("Zylra")
+            .inner_size(1180.0, 800.0)
+            .min_inner_size(820.0, 600.0);
+    if saved.is_none() {
+        builder = builder.center();
+    }
+    let window = builder.build()?;
+    if let Some(bounds) = saved {
+        let _ = window.set_size(tauri::PhysicalSize::<u32>::new(bounds.width, bounds.height));
+        let _ = window.set_position(tauri::PhysicalPosition::<i32>::new(bounds.x, bounds.y));
+        if bounds.maximized {
+            let _ = window.maximize();
+        }
+    }
     renderer_memory::configure(&window);
     Ok(window)
 }
@@ -450,6 +547,7 @@ pub fn run() {
                 if window.label() != "main" {
                     return;
                 }
+                save_window_bounds(window);
                 let Some(state) = window.try_state::<AppState>() else {
                     return;
                 };
@@ -546,6 +644,9 @@ pub fn run() {
         .expect("error while building Zylra");
     app.run(|handle, event| match event {
         tauri::RunEvent::ExitRequested { api, code, .. } => {
+            if let Some(window) = handle.get_webview_window("main") {
+                save_webview_window_bounds(&window);
+            }
             // A close-to-tray destroys the main window, so the app may have no
             // windows at all: keep the bridge alive for the extension and only
             // let an explicit quit (tray menu) end the process.
