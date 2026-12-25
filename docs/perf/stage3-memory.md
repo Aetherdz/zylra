@@ -1,5 +1,12 @@
 # Stage 3 — memory measurements (3.5) and `concurrent_fragments` sweep (3.4)
 
+> **Historical Stage 3 evidence.** This file records the Stage 3 run of the
+> intermediate `panic = "abort"` build (11,994,808 bytes) at 13:51–13:54 UTC.
+> The canonical 0.7.0 release numbers were re-measured on the final
+> `panic = "unwind"` binary and are in `docs/perf/stage4-unwind.md` and
+> `docs/perf/release-0.7.0-memory.json`; the DMA-BUF probe is in
+> `docs/perf/dmabuf-setting-probe.json`.
+
 Measured 2026-12-25 on Linux x86_64 (Ubuntu 24.04, 2 vCPU, 7.8 GiB RAM, no
 swap). Release app built from the working tree on top of `556721f` with
 `cargo build --release --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml --bin zylra`
@@ -129,7 +136,8 @@ expected output size/status (3 repeats per value, 9/9 passed).
   available in this VM: there is no DRI3/GPU; Xvfb uses llvmpipe and the
   benchmark sets `WEBKIT_DISABLE_DMABUF_RENDERER=1`. The Linux Memory saving
   mode switch and its persisted setting are covered by backend/unit tests and
-  a real-binary environment probe, not visual desktop testing.
+  a real-binary environment probe (`bench/dmabuf_setting_probe.py`, 6/6 cases
+  in `docs/perf/dmabuf-setting-probe.json`), not visual desktop testing.
 - Windows/macOS were not measured. CPU numbers are software-rendering CPU.
 - Prism was not re-run in this session; the comparison uses Phase 0 Prism
   numbers from the same machine.

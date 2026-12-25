@@ -1,0 +1,120 @@
+{
+  "started_at": "2026-12-25T15:07:45.454907+00:00",
+  "finished_at": "2026-12-25T15:07:49.254443+00:00",
+  "app_bin": "/var/tmp/zylra-env/target-src-tauri/release/zylra",
+  "app_size_bytes": 14270648,
+  "app_sha256": "7ff7b753ed94a2a1735293165b50a4761c1df6bad0b0a2435334896e3f86af86",
+  "cases": [
+    {
+      "id": "default_on",
+      "setting": 1,
+      "extra_env": {},
+      "expected": {
+        "WEBKIT_DISABLE_DMABUF_RENDERER": "1"
+      },
+      "actual": {
+        "WEBKIT_DISABLE_DMABUF_RENDERER": "1",
+        "WEBKIT_FORCE_DMABUF_RENDERER": null
+      },
+      "webkit_pid": 11901,
+      "webkit_cmdline": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 21",
+      "passed": true,
+      "mismatches": {}
+    },
+    {
+      "id": "setting_off",
+      "setting": 0,
+      "extra_env": {},
+      "expected": {
+        "WEBKIT_DISABLE_DMABUF_RENDERER": null
+      },
+      "actual": {
+        "WEBKIT_DISABLE_DMABUF_RENDERER": null,
+        "WEBKIT_FORCE_DMABUF_RENDERER": null
+      },
+      "webkit_pid": 11982,
+      "webkit_cmdline": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 26",
+      "passed": true,
+      "mismatches": {}
+    },
+    {
+      "id": "zylra_opt_in",
+      "setting": 1,
+      "extra_env": {
+        "ZYLRA_ENABLE_DMABUF_RENDERER": "1"
+      },
+      "expected": {
+        "WEBKIT_DISABLE_DMABUF_RENDERER": null
+      },
+      "actual": {
+        "WEBKIT_DISABLE_DMABUF_RENDERER": null,
+        "WEBKIT_FORCE_DMABUF_RENDERER": null
+      },
+      "webkit_pid": 12060,
+      "webkit_cmdline": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 26",
+      "passed": true,
+      "mismatches": {}
+    },
+    {
+      "id": "setting_off_opt_in",
+      "setting": 0,
+      "extra_env": {
+        "ZYLRA_ENABLE_DMABUF_RENDERER": "1"
+      },
+      "expected": {
+        "WEBKIT_DISABLE_DMABUF_RENDERER": null
+      },
+      "actual": {
+        "WEBKIT_DISABLE_DMABUF_RENDERER": null,
+        "WEBKIT_FORCE_DMABUF_RENDERER": null
+      },
+      "webkit_pid": 12139,
+      "webkit_cmdline": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 25",
+      "passed": true,
+      "mismatches": {}
+    },
+    {
+      "id": "explicit_webkit_zero",
+      "setting": 1,
+      "extra_env": {
+        "WEBKIT_DISABLE_DMABUF_RENDERER": "0"
+      },
+      "expected": {
+        "WEBKIT_DISABLE_DMABUF_RENDERER": "0"
+      },
+      "actual": {
+        "WEBKIT_DISABLE_DMABUF_RENDERER": "0",
+        "WEBKIT_FORCE_DMABUF_RENDERER": null
+      },
+      "webkit_pid": 12217,
+      "webkit_cmdline": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 26",
+      "passed": true,
+      "mismatches": {}
+    },
+    {
+      "id": "explicit_webkit_other",
+      "setting": 1,
+      "extra_env": {
+        "WEBKIT_FORCE_DMABUF_RENDERER": "1"
+      },
+      "expected": {
+        "WEBKIT_DISABLE_DMABUF_RENDERER": null,
+        "WEBKIT_FORCE_DMABUF_RENDERER": "1"
+      },
+      "actual": {
+        "WEBKIT_DISABLE_DMABUF_RENDERER": null,
+        "WEBKIT_FORCE_DMABUF_RENDERER": "1"
+      },
+      "webkit_pid": 12290,
+      "webkit_cmdline": "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 26",
+      "passed": true,
+      "mismatches": {}
+    }
+  ],
+  "summary": {
+    "total": 6,
+    "passed": 6,
+    "failed": 0,
+    "all_passed": true
+  }
+}

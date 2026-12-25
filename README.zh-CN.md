@@ -35,7 +35,10 @@
 **简要说明。** Zylra 先读懂链接：直链文件交给 Rust 引擎，拆分为最多 16 条 HTTP Range
 连接；媒体页面则交给原生 `yt-dlp` 管线。两者都向同一个 SQLite 队列汇报状态，队列旁边
 还有可搜索的历史记录、内置播放器和归档工具。基于 Tauri 2 + React 19，使用系统
-webview——没有 Electron 运行时，没有账号，没有遥测，MIT 许可。
+webview——没有 Electron 运行时，没有账号，没有遥测，MIT 许可。也可以在终端通过独立的
+`zylra-cli` 控制同一队列：Linux 和 macOS 运行
+`curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash`，Windows PowerShell 运行
+`irm https://zylra.aether-dz.cv/cli/install.ps1 | iex`（[详见](#cli)）。
 
 ## 为什么选择 Zylra
 
@@ -70,15 +73,24 @@ Zylra 并不打算替代所有下载工具。它是一个桌面队列，用于�
 
 ## 内存实测
 
-<img src="docs/readme/memory-comparison.svg" alt="内存中位数（PSS，MiB）：Zylra 0.6.3 对比 Prism 1.4.3 —— 空闲 224.4 对 273.2，隐藏到托盘 49.5 对 154.6，三个活跃下载 254.5 对 305.8" width="860" />
+<img src="docs/readme/memory-comparison.svg" alt="内存中位数（PSS，MiB）：Zylra 0.7.0 对比 Prism 1.4.3 —— 空闲 213.9 对 273.2，隐藏到托盘 47.7 对 154.6，三个活跃下载 231.9 对 305.8" width="860" />
 
-以下发布版本在同一台 Linux 虚拟机上测量（Xvfb，WebKitGTK 2.52.6），对比对象是
-Prism Download Manager 1.4.3——另一款基于 Tauri 2 + WebKitGTK 的应用。数值越低越好；
-测量方法、运行区间和原始数据见
-[`docs/perf/memory-baseline.md`](docs/perf/memory-baseline.md)。进度数据来自单独的
-debug 构建探测（追踪和探测仅存在于开发模式，该次运行未重新构建发布版二进制）：三个
-活跃下载时应用每秒发出 1.1 个更新批次，空闲时不发出任何批次，客户端也没有任何 IPC
-轮询调用（[`docs/perf/phase1-progress.md`](docs/perf/phase1-progress.md)）。
+Zylra 0.7.0 发布版在同一台 Linux 虚拟机上测量（Xvfb、软件渲染、WebKitGTK 2.52.6）；
+Prism Download Manager 1.4.3 的数值取自该机器上未改动的 Phase 0 基线。数值越低越好。
+0.7.0 最终发布中位数（20 个 PSS 采样，单次运行）：空闲 213.85 MiB，隐藏到托盘 47.68 MiB，
+三个活跃下载 231.88 MiB 且 UI CPU 为 21.4%（Phase 0：108.8%），10,000 条历史记录为
+216.69 MiB，空标签页为 218.44 MiB（−1.75 MiB，在单次运行波动范围内），256 MiB 文件的
+7z 压缩为 240.08 MiB（−26.7%）。路线图中空闲 −20% 和活跃下载 −30% 的内存目标未达成
+（相对 Phase 0 为 −4.7% 和 −8.9%）；软件渲染时空闲内存的 61% 来自 WebKitGTK 的渲染与
+网络进程。发布版使用 `panic = "unwind"` 隔离工作线程 panic，使 Linux 二进制增加
+2.28 MB（+19.0%），详见 [`docs/perf/stage4-unwind.md`](docs/perf/stage4-unwind.md)。
+测量方法、分项拆解和局限见
+[`docs/perf/memory-baseline.md`](docs/perf/memory-baseline.md)、
+[`docs/perf/stage4-unwind.md`](docs/perf/stage4-unwind.md) 与
+[`docs/perf/stage3-memory.md`](docs/perf/stage3-memory.md)。1 小时泄漏测试未测量。
+进度数据来自单独的 debug 构建探测（追踪和探测仅存在于开发模式，该次运行未重新构建发布版
+二进制）：三个活跃下载时应用每秒发出 1.1 个更新批次，空闲时不发出任何批次，客户端也没有
+任何 IPC 轮询调用（[`docs/perf/phase1-progress.md`](docs/perf/phase1-progress.md)）。
 
 ## 安装
 
@@ -94,7 +106,8 @@ debug 构建探测（追踪和探测仅存在于开发模式，该次运行未�
 
 每个发行版同时发布签名的更新器元数据（`latest.json`）和覆盖应用安装包及
 `zylra-cli` 二进制的 `SHA256SUMS`。位于 [`website/`](website) 的网站线上地址为
-[zylra.aether-dz.cv](https://zylra.aether-dz.cv/)。
+[zylra.aether-dz.cv](https://zylra.aether-dz.cv/)。0.7.0 的变更见
+[`CHANGELOG.md`](CHANGELOG.md)。
 
 <a id="cli"></a>
 ## 命令行客户端
@@ -203,6 +216,9 @@ npm run tauri build
 
 在 GitHub Actions 中，请把私钥存入 `TAURI_SIGNING_PRIVATE_KEY` 仓库 Secret。
 `.updater-key*` 已被 git 忽略。
+
+Windows 和 macOS 的操作系统代码签名使用可选的仓库密钥，配置后会自动启用；密钥列表、
+购买清单和验证命令见 [`docs/release-signing.md`](docs/release-signing.md)。
 </details>
 
 ## 安全模型
@@ -229,8 +245,10 @@ npm run tauri build
 <details>
 <summary><b>Windows 或 macOS 提示安装程序不安全。</b></summary>
 
-安装程序未使用付费的操作系统证书签名。每个发行版都由 GitHub Actions 从本仓库构建，
-并附带 `SHA256SUMS` 用于校验文件。macOS 在首次启动时可能需要前往
+仅当仓库中配置了代码签名密钥时，发布安装包才会使用付费的操作系统证书签名
+（见 [`docs/release-signing.md`](docs/release-signing.md)）；否则安装包未签名。
+每个发行版都由 GitHub Actions 从本仓库构建，并附带 `SHA256SUMS` 用于校验文件。
+未签名的 macOS 版本首次启动时可能需要前往
 *系统设置 → 隐私与安全性 → 仍要打开*。
 </details>
 

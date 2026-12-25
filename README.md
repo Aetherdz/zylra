@@ -36,7 +36,10 @@
 them across up to 16 HTTP Range connections, and media pages go to a native `yt-dlp` pipeline.
 Both report into one SQLite queue, with searchable history, a built-in player and archive tools
 beside it. Tauri 2 + React 19 on the system webview — no Electron runtime, no account, no
-telemetry, MIT licensed.
+telemetry, MIT licensed. A separate `zylra-cli` drives the same queue from a terminal:
+`curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash` on Linux and macOS, or
+`irm https://zylra.aether-dz.cv/cli/install.ps1 | iex` in Windows PowerShell
+([details](#cli)).
 
 ## Why Zylra
 
@@ -71,14 +74,24 @@ vendor, version and settings; the table describes typical defaults.
 
 ## Memory, measured
 
-<img src="docs/readme/memory-comparison.svg" alt="Median memory (PSS, MiB): Zylra 0.6.3 vs Prism 1.4.3 — 224.4 vs 273.2 idle, 49.5 vs 154.6 hidden in tray, 254.5 vs 305.8 with three active downloads" width="860" />
+<img src="docs/readme/memory-comparison.svg" alt="Median memory (PSS, MiB): Zylra 0.7.0 vs Prism 1.4.3 — 213.9 vs 273.2 idle, 47.7 vs 154.6 hidden in tray, 231.9 vs 305.8 with three active downloads" width="860" />
 
-Release builds measured on the same Linux VM (Xvfb, WebKitGTK 2.52.6) against Prism Download
-Manager 1.4.3, another Tauri 2 + WebKitGTK app. Lower is better; methodology, run ranges and
-raw data are in [`docs/perf/memory-baseline.md`](docs/perf/memory-baseline.md). A separate
-debug-build probe of the progress hub (the trace and probe are dev-only, so the release
-binary was not rebuilt for that run) measured 1.1 update batches per second with three active
-downloads, and no emitted batches while idle with zero client IPC polling calls
+Zylra 0.7.0 release build measured on the same Linux VM (Xvfb, software rendering, WebKitGTK
+2.52.6); Prism Download Manager 1.4.3 numbers come from the unchanged Phase 0 baseline on that
+VM. Lower is better. Final 0.7.0 release medians (20 PSS samples, single run): idle 213.85 MiB,
+hidden in tray 47.68 MiB, three active downloads 231.88 MiB at 21.4% UI CPU (Phase 0: 108.8%),
+10,000 history rows 216.69 MiB vs 218.44 MiB empty (−1.75 MiB, within run noise), 7z of a
+256 MiB file 240.08 MiB (−26.7%). The roadmap targets of −20% idle and −30% active-download
+memory were not met (−4.7% and −8.9% vs Phase 0); 61% of idle memory is WebKitGTK's renderer
+and network processes under software rendering. The release uses `panic = "unwind"` for
+per-worker panic isolation, which grows the Linux binary by 2.28 MB (+19.0%), documented in
+[`docs/perf/stage4-unwind.md`](docs/perf/stage4-unwind.md). Methodology, breakdowns and limits
+are in [`docs/perf/memory-baseline.md`](docs/perf/memory-baseline.md),
+[`docs/perf/stage4-unwind.md`](docs/perf/stage4-unwind.md) and
+[`docs/perf/stage3-memory.md`](docs/perf/stage3-memory.md). The 1-hour leak soak was not
+measured. A separate debug-build probe of the progress hub (the trace and probe are dev-only, so
+the release binary was not rebuilt for that run) measured 1.1 update batches per second with
+three active downloads, and no emitted batches while idle with zero client IPC polling calls
 ([`docs/perf/phase1-progress.md`](docs/perf/phase1-progress.md)).
 
 ## Install
@@ -96,6 +109,7 @@ Download the package for your platform from
 Every release also publishes signed updater metadata (`latest.json`) and `SHA256SUMS` covering
 the app packages and the `zylra-cli` binaries. The website in
 [`website/`](website) is served at [zylra.aether-dz.cv](https://zylra.aether-dz.cv/).
+See [`CHANGELOG.md`](CHANGELOG.md) for what changed in 0.7.0.
 
 <a id="cli"></a>
 ## Command-line client
@@ -206,6 +220,10 @@ npm run tauri build
 
 Store the private key in the `TAURI_SIGNING_PRIVATE_KEY` repository secret for GitHub Actions.
 `.updater-key*` is ignored by git.
+
+Windows and macOS OS code signing use optional repository secrets and activate
+automatically when they are present; the secret list, purchase checklist and
+verification commands are in [`docs/release-signing.md`](docs/release-signing.md).
 </details>
 
 ## Security model
@@ -234,8 +252,10 @@ app on your own computer.
 <details>
 <summary><b>Windows or macOS says the installer is unsafe.</b></summary>
 
-The installers are not signed with a paid OS certificate. Every release is built by GitHub
-Actions from this repository and ships `SHA256SUMS` to verify the file. macOS may need
+Release installers are signed with a paid OS certificate only when the repository
+code-signing secrets are configured ([`docs/release-signing.md`](docs/release-signing.md));
+otherwise they are unsigned. Every release is built by GitHub Actions from this repository
+and ships `SHA256SUMS` to verify the file. On unsigned macOS builds you may need
 *System Settings → Privacy & Security → Open Anyway* on first launch.
 </details>
 

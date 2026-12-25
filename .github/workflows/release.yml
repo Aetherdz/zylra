@@ -119,6 +119,80 @@ jobs:
       - name: Build native messaging host
         run: node scripts/build-sidecar.mjs
 
+      # Windows and macOS OS code signing are optional: they activate when the
+      # repository secrets documented in docs/release-signing.md are present.
+      # Without them the workflow still publishes unsigned bundles, as before.
+      - name: Configure Windows code signing
+        if: matrix.os == 'windows-latest'
+        id: windows_signing
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if (-not $env:WINDOWS_CERTIFICATE) {
+            Write-Host "WINDOWS_CERTIFICATE secret is not set; building unsigned Windows bundles."
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "config="
+            exit 0
+          }
+          if (-not $env:WINDOWS_CERTIFICATE_PASSWORD) {
+            throw "WINDOWS_CERTIFICATE is set but WINDOWS_CERTIFICATE_PASSWORD is missing."
+          }
+          $dir = Join-Path $PWD "certificate"
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          $pfx = Join-Path $dir "certificate.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $password = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText
+          $cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($pfx, $env:WINDOWS_CERTIFICATE_PASSWORD)
+          $thumbprint = $cert.Thumbprint
+          Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password | Out-Null
+          Remove-Item -Recurse -Force $dir
+          Write-Host "Imported Windows code signing certificate $thumbprint"
+          $config = @{
+            bundle = @{
+              windows = @{
+                certificateThumbprint = $thumbprint
+                digestAlgorithm = "sha256"
+                timestampUrl = "http://timestamp.digicert.com"
+              }
+            }
+          } | ConvertTo-Json -Depth 5
+          $configPath = Join-Path $PWD "windows-signing.conf.json"
+          [IO.File]::WriteAllText($configPath, $config, (New-Object System.Text.UTF8Encoding($false)))
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "config=windows-signing.conf.json"
+
+      - name: Configure macOS code signing
+        if: matrix.os == 'macos-latest'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$APPLE_CERTIFICATE" ]; then
+            echo "APPLE_CERTIFICATE secret is not set; building unsigned macOS bundles."
+            exit 0
+          fi
+          if [ -z "$APPLE_CERTIFICATE_PASSWORD" ]; then
+            echo "::error::APPLE_CERTIFICATE is set but APPLE_CERTIFICATE_PASSWORD is missing."
+            exit 1
+          fi
+          if [ -z "$APPLE_ID" ] || [ -z "$APPLE_PASSWORD" ] || [ -z "$APPLE_TEAM_ID" ]; then
+            echo "::warning::macOS signing certificate is set without notarization credentials; the app will be signed but not notarized."
+          fi
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            value="${!name}"
+            if [ -n "$value" ]; then
+              {
+                echo "$name<<__ZYLRA_SIGNING_EOF__"
+                printf '%s\n' "$value"
+                echo "__ZYLRA_SIGNING_EOF__"
+              } >> "$GITHUB_ENV"
+            fi
+          done
+
       - name: Build and publish signed bundles
         uses: tauri-apps/tauri-action@1ddc7b49b13c3038297360482fcb3e058764d7c9 # v0.6.2
         env:
@@ -136,7 +210,7 @@ jobs:
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
-          args: ${{ matrix.args }}
+          args: ${{ matrix.args }} ${{ matrix.os == 'windows-latest' && steps.windows_signing.outputs.config != '' && format('--config {0}', steps.windows_signing.outputs.config) || '' }}
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
