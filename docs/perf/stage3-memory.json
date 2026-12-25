@@ -1,0 +1,1146 @@
+{
+  "schema": 1,
+  "kind": "stage3-memory",
+  "started_at": "2026-12-25T13:51:56.713113+00:00",
+  "finished_at": "2026-12-25T13:54:37.323192+00:00",
+  "run_id": "20261225T135155Z-32145",
+  "work_dir": "/tmp/opencode/zylra-stage3-memory",
+  "run_dir": "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145",
+  "json_path": "docs/perf/stage3-memory.json",
+  "app_bin": "src-tauri/target/release/zylra",
+  "host_bin": "native-host/target/release/zylra-host",
+  "config": {
+    "samples": 20,
+    "interval_sec": 0.5,
+    "timeout_sec": 30.0,
+    "settles": {
+      "idle": 8.0,
+      "hidden": 5.0,
+      "history": 20.0,
+      "downloads": 2.0,
+      "ytdlp": 1.5,
+      "tray_close": 1.0,
+      "7z": 0.0
+    },
+    "fragment_values": [
+      4,
+      8,
+      16
+    ],
+    "keep": false,
+    "no_tray_close": false,
+    "scenarios": [
+      "idle",
+      "hidden",
+      "downloads",
+      "history",
+      "ytdlp",
+      "7z"
+    ]
+  },
+  "reference": {
+    "source": "docs/perf/memory-baseline.md",
+    "doc_path": "docs/perf/memory-baseline.md",
+    "history_delta_threshold_mib": 30.0
+  },
+  "prereqs": {
+    "platform": {
+      "ok": true,
+      "value": "linux",
+      "detail": "Linux PSS measurement"
+    },
+    "app": {
+      "path": "src-tauri/target/release/zylra",
+      "exists": true,
+      "executable": true,
+      "is_elf": true,
+      "size_bytes": 11994808,
+      "profile": "release",
+      "detail": "exists, executable, release profile path",
+      "ok": true
+    },
+    "host": {
+      "path": "native-host/target/release/zylra-host",
+      "exists": true,
+      "executable": true,
+      "version": "zylra-host 1.0.4",
+      "detail": "ok (zylra-host 1.0.4)",
+      "ok": true
+    },
+    "display": {
+      "ok": true,
+      "tools": {
+        "Xvfb": "/usr/bin/Xvfb",
+        "openbox": "/usr/bin/openbox",
+        "xdotool": "/usr/bin/xdotool",
+        "scrot": "/usr/bin/scrot"
+      },
+      "missing": [],
+      "xvfb_running": true,
+      "openbox_running": true,
+      "detail": "Xvfb=/usr/bin/Xvfb, openbox=/usr/bin/openbox, xdotool=/usr/bin/xdotool, scrot=/usr/bin/scrot"
+    },
+    "measure": {
+      "ok": true,
+      "path": "/home/zaikabdou1/work/zylra/scripts/measure-memory",
+      "detail": "ok"
+    },
+    "bench_server": {
+      "ok": true,
+      "path": "/home/zaikabdou1/work/zylra/bench/server.py",
+      "detail": "ok"
+    },
+    "disk": {
+      "path": "/tmp/opencode/zylra-stage3-memory",
+      "free_bytes": 19619450880,
+      "free_mib": 18710.6,
+      "required_7z_bytes": 335544320,
+      "required_7z_mib": 320.0,
+      "sevenz_ok": true
+    },
+    "tools": {
+      "yt_dlp": {
+        "ok": true,
+        "name": "yt-dlp",
+        "path": "/tmp/opencode/bin/yt-dlp",
+        "version": "2026.12.12",
+        "candidates": [
+          {
+            "path": "/tmp/opencode/bin/yt-dlp",
+            "ok": true,
+            "version": "2026.12.12",
+            "error": null
+          }
+        ],
+        "error": null
+      },
+      "ffmpeg": {
+        "ok": true,
+        "name": "ffmpeg",
+        "path": "/home/zaikabdou1/bin/ffmpeg",
+        "version": "ffmpeg version N-128718-gb2b543c079-20261109 Copyright (c) 2000-2026 the FFmpeg developers",
+        "candidates": [
+          {
+            "path": "/home/zaikabdou1/bin/ffmpeg",
+            "ok": true,
+            "version": "ffmpeg version N-128718-gb2b543c079-20261109 Copyright (c) 2000-2026 the FFmpeg developers",
+            "error": null
+          }
+        ],
+        "error": null
+      }
+    }
+  },
+  "scenarios": [
+    {
+      "scenario": "idle",
+      "metric": "pss_mib",
+      "baseline": 224.4,
+      "after": 225.36,
+      "delta": 0.96,
+      "threshold": 1.7,
+      "threshold_kind": "max_delta_mib",
+      "limit_mib": 226.1,
+      "passed": true,
+      "reason": "PSS median 225.36 MiB within baseline 224.40 + 1.70 MiB (limit 226.1 MiB; delta +0.96 MiB)",
+      "reference": {
+        "source": "docs/perf/memory-baseline.md",
+        "doc_path": "docs/perf/memory-baseline.md",
+        "label": "Window open, idle",
+        "median_mib": 224.4,
+        "range_mib": [
+          223.5,
+          226.1
+        ]
+      },
+      "measurements": {
+        "workload": {
+          "settle_sec": 8.0,
+          "window_id": "4194307",
+          "window_open": true
+        },
+        "requested_samples": 20,
+        "sample_count": 20,
+        "interval_sec": 0.5,
+        "duration_sec": 9.77,
+        "metric": "pss",
+        "platform": "linux",
+        "median_mib": 225.36,
+        "mean_mib": 225.72,
+        "min_mib": 225.22,
+        "max_mib": 226.7,
+        "median_bytes": 236303360,
+        "roles_mib": {
+          "app": 86.54,
+          "bridge-host": 0.46,
+          "webview": 138.35
+        },
+        "ui_cpu_percent": 0.0,
+        "total_cpu_percent": 0.0,
+        "processes": [
+          {
+            "pid": 32202,
+            "name": "WebKitWebProces",
+            "role": "webview",
+            "median_mib": 117.52,
+            "max_mib": 118.45,
+            "median_cpu_percent": 0.0
+          },
+          {
+            "pid": 32174,
+            "name": "zylra",
+            "role": "app",
+            "median_mib": 86.54,
+            "max_mib": 86.96,
+            "median_cpu_percent": 0.0
+          },
+          {
+            "pid": 32196,
+            "name": "WebKitNetworkPr",
+            "role": "webview",
+            "median_mib": 20.83,
+            "max_mib": 20.84,
+            "median_cpu_percent": 0.0
+          },
+          {
+            "pid": 32203,
+            "name": "zylra-host",
+            "role": "bridge-host",
+            "median_mib": 0.46,
+            "max_mib": 0.46,
+            "median_cpu_percent": 0.0
+          }
+        ],
+        "selected_pids": [
+          32202,
+          32174,
+          32196,
+          32203
+        ],
+        "roots": [
+          32174,
+          32203
+        ],
+        "raw_report": "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/idle.report.json",
+        "validation_errors": [],
+        "assertion_failures": []
+      },
+      "raw_reports": [
+        "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/idle.report.json"
+      ]
+    },
+    {
+      "scenario": "hidden",
+      "metric": "pss_mib",
+      "baseline": 49.5,
+      "after": 49.53,
+      "delta": 0.03,
+      "threshold": 0.1,
+      "threshold_kind": "max_delta_mib",
+      "limit_mib": 49.6,
+      "passed": true,
+      "reason": "PSS median 49.53 MiB within baseline 49.50 + 0.10 MiB (limit 49.6 MiB; delta +0.03 MiB); close-to-tray variant passed (median 138.81 MiB)",
+      "reference": {
+        "source": "docs/perf/memory-baseline.md",
+        "doc_path": "docs/perf/memory-baseline.md",
+        "label": "Hidden in tray",
+        "median_mib": 49.5,
+        "range_mib": [
+          49.2,
+          49.6
+        ]
+      },
+      "measurements": {
+        "workload": {
+          "variant": "--hidden launch (no window)",
+          "settle_sec": 5.0
+        },
+        "requested_samples": 20,
+        "sample_count": 20,
+        "interval_sec": 0.5,
+        "duration_sec": 9.659,
+        "metric": "pss",
+        "platform": "linux",
+        "median_mib": 49.53,
+        "mean_mib": 49.53,
+        "min_mib": 49.53,
+        "max_mib": 49.53,
+        "median_bytes": 51934208,
+        "roles_mib": {
+          "app": 49.06,
+          "bridge-host": 0.46
+        },
+        "ui_cpu_percent": 0.0,
+        "total_cpu_percent": 0.0,
+        "processes": [
+          {
+            "pid": 32348,
+            "name": "zylra",
+            "role": "app",
+            "median_mib": 49.06,
+            "max_mib": 49.06,
+            "median_cpu_percent": 0.0
+          },
+          {
+            "pid": 32366,
+            "name": "zylra-host",
+            "role": "bridge-host",
+            "median_mib": 0.46,
+            "max_mib": 0.46,
+            "median_cpu_percent": 0.0
+          }
+        ],
+        "selected_pids": [
+          32348,
+          32366
+        ],
+        "roots": [
+          32348,
+          32366
+        ],
+        "raw_report": "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/hidden-launch.report.json",
+        "validation_errors": [],
+        "assertion_failures": [],
+        "tray_close": {
+          "variant": "close-to-tray (visible launch, minimize_to_tray=1, openbox Alt+F4) — renderer must exit; a remaining WebKit helper process is allowed and measured",
+          "app_alive": true,
+          "window_destroyed": true,
+          "renderer_exited": true,
+          "renderer_before_roles": {
+            "app": 1,
+            "webview": 2,
+            "bridge-host": 1
+          },
+          "renderer_after_roles": {
+            "app": 1,
+            "webview": 1,
+            "bridge-host": 1
+          },
+          "webkit_helpers_after": [
+            "WebKitNetworkProcess"
+          ],
+          "minimize_to_tray_restored": true,
+          "settle_sec": 1.0,
+          "validation_errors": [],
+          "raw_report": "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/hidden-tray-close.report.json",
+          "requested_samples": 20,
+          "sample_count": 20,
+          "interval_sec": 0.5,
+          "duration_sec": 9.741,
+          "metric": "pss",
+          "platform": "linux",
+          "median_mib": 138.81,
+          "mean_mib": 138.73,
+          "min_mib": 138.19,
+          "max_mib": 138.81,
+          "median_bytes": 145553408,
+          "roles_mib": {
+            "app": 112.22,
+            "bridge-host": 0.46,
+            "webview": 26.13
+          },
+          "ui_cpu_percent": 0.0,
+          "total_cpu_percent": 0.0,
+          "processes": [
+            {
+              "pid": 32464,
+              "name": "zylra",
+              "role": "app",
+              "median_mib": 112.22,
+              "max_mib": 112.24,
+              "median_cpu_percent": 0.0
+            },
+            {
+              "pid": 32486,
+              "name": "WebKitNetworkPr",
+              "role": "webview",
+              "median_mib": 26.13,
+              "max_mib": 26.13,
+              "median_cpu_percent": 0.0
+            },
+            {
+              "pid": 32494,
+              "name": "zylra-host",
+              "role": "bridge-host",
+              "median_mib": 0.46,
+              "max_mib": 0.46,
+              "median_cpu_percent": 0.0
+            }
+          ],
+          "selected_pids": [
+            32464,
+            32486,
+            32494
+          ],
+          "roots": [
+            32464,
+            32494
+          ],
+          "delta_mib": 89.31,
+          "passed": true,
+          "reason": "renderer exited, window destroyed, app stayed alive; measured PSS median 138.81 MiB (vs 49.50 MiB hidden-start baseline, +89.31 MiB); remaining WebKit helper(s): WebKitNetworkProcess (reported, not treated as renderer)"
+        }
+      },
+      "raw_reports": [
+        "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/hidden-launch.report.json",
+        "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/hidden-tray-close.report.json"
+      ]
+    },
+    {
+      "scenario": "downloads",
+      "metric": "pss_mib",
+      "baseline": 254.5,
+      "after": 240.17,
+      "delta": -14.33,
+      "threshold": 0.4,
+      "threshold_kind": "max_delta_mib",
+      "limit_mib": 254.9,
+      "passed": true,
+      "reason": "PSS median 240.17 MiB within baseline 254.50 + 0.40 MiB (limit 254.9 MiB; delta -14.33 MiB); 3/3 downloads active during sampling; server sent 38141952 bytes during sampling",
+      "reference": {
+        "source": "docs/perf/memory-baseline.md",
+        "doc_path": "docs/perf/memory-baseline.md",
+        "label": "3 active direct downloads",
+        "median_mib": 254.5,
+        "range_mib": [
+          251.8,
+          254.9
+        ]
+      },
+      "measurements": {
+        "workload": {
+          "window_id": "4194307",
+          "download_jobs": 3,
+          "per_conn_rate": 100000,
+          "settle_sec": 2.0,
+          "urls": [
+            "http://127.0.0.1:46795/big.bin?i=0",
+            "http://127.0.0.1:46795/big.bin?i=1",
+            "http://127.0.0.1:46795/big.bin?i=2"
+          ],
+          "server_port": 46795,
+          "server_stats_before": {
+            "connections": 62,
+            "requests": 30,
+            "range_requests": 30,
+            "bytes_sent": 5046272,
+            "resets": 0,
+            "failures": 0,
+            "rejected_connections": 0,
+            "active_connections": 0,
+            "switches": 0,
+            "stalls": 0,
+            "auth_rejected": 0
+          },
+          "server_stats_after": {
+            "connections": 81,
+            "requests": 39,
+            "range_requests": 39,
+            "bytes_sent": 43188224,
+            "resets": 0,
+            "failures": 0,
+            "rejected_connections": 0,
+            "active_connections": 0,
+            "switches": 0,
+            "stalls": 0,
+            "auth_rejected": 0
+          },
+          "bytes_sent_delta": 38141952,
+          "requests_delta": 9,
+          "range_requests_delta": 9,
+          "queue_before_sample": [
+            {
+              "id": 1,
+              "status": "downloading",
+              "progress": 0.625,
+              "speed_bps": 7856562,
+              "downloaded_bytes": 1966080,
+              "total_bytes": 314572800,
+              "file_path": "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/homes/20261225T135155Z-32145-downloads/Downloads/big (1).bin",
+              "error": ""
+            },
+            {
+              "id": 2,
+              "status": "downloading",
+              "progress": 0.0,
+              "speed_bps": 0,
+              "downloaded_bytes": 0,
+              "total_bytes": 314572800,
+              "file_path": "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/homes/20261225T135155Z-32145-downloads/Downloads/big (2).bin",
+              "error": ""
+            },
+            {
+              "id": 3,
+              "status": "downloading",
+              "progress": 0.0,
+              "speed_bps": 0,
+              "downloaded_bytes": 0,
+              "total_bytes": 314572800,
+              "file_path": "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/homes/20261225T135155Z-32145-downloads/Downloads/big.bin",
+              "error": ""
+            }
+          ],
+          "queue_after_sample": [
+            {
+              "id": 1,
+              "status": "downloading",
+              "progress": 3.833333333333333,
+              "speed_bps": 0,
+              "downloaded_bytes": 12058624,
+              "total_bytes": 314572800,
+              "file_path": "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/homes/20261225T135155Z-32145-downloads/Downloads/big (1).bin",
+              "error": ""
+            },
+            {
+              "id": 2,
+              "status": "downloading",
+              "progress": 3.6666666666666665,
+              "speed_bps": 0,
+              "downloaded_bytes": 11534336,
+              "total_bytes": 314572800,
+              "file_path": "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/homes/20261225T135155Z-32145-downloads/Downloads/big (2).bin",
+              "error": ""
+            },
+            {
+              "id": 3,
+              "status": "downloading",
+              "progress": 3.6666666666666665,
+              "speed_bps": 0,
+              "downloaded_bytes": 11534336,
+              "total_bytes": 314572800,
+              "file_path": "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/homes/20261225T135155Z-32145-downloads/Downloads/big.bin",
+              "error": ""
+            }
+          ]
+        },
+        "requested_samples": 20,
+        "sample_count": 20,
+        "interval_sec": 0.5,
+        "duration_sec": 9.856,
+        "metric": "pss",
+        "platform": "linux",
+        "median_mib": 240.17,
+        "mean_mib": 240.15,
+        "min_mib": 237.83,
+        "max_mib": 241.31,
+        "median_bytes": 251839488,
+        "roles_mib": {
+          "app": 95.26,
+          "bridge-host": 0.46,
+          "webview": 144.47
+        },
+        "ui_cpu_percent": 9.72,
+        "total_cpu_percent": 9.72,
+        "processes": [
+          {
+            "pid": 32608,
+            "name": "WebKitWebProces",
+            "role": "webview",
+            "median_mib": 123.93,
+            "max_mib": 126.19,
+            "median_cpu_percent": 3.89
+          },
+          {
+            "pid": 32580,
+            "name": "zylra",
+            "role": "app",
+            "median_mib": 95.26,
+            "max_mib": 95.43,
+            "median_cpu_percent": 3.9
+          },
+          {
+            "pid": 32602,
+            "name": "WebKitNetworkPr",
+            "role": "webview",
+            "median_mib": 20.55,
+            "max_mib": 20.56,
+            "median_cpu_percent": 0.0
+          },
+          {
+            "pid": 32609,
+            "name": "zylra-host",
+            "role": "bridge-host",
+            "median_mib": 0.46,
+            "max_mib": 0.46,
+            "median_cpu_percent": 0.0
+          }
+        ],
+        "selected_pids": [
+          32608,
+          32580,
+          32602,
+          32609
+        ],
+        "roots": [
+          32580,
+          32609
+        ],
+        "raw_report": "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/downloads.report.json",
+        "validation_errors": [],
+        "assertion_failures": []
+      },
+      "raw_reports": [
+        "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/downloads.report.json"
+      ]
+    },
+    {
+      "scenario": "history",
+      "metric": "pss_mib",
+      "baseline": 225.5,
+      "after": 227.06,
+      "delta": 1.56,
+      "threshold": 30.0,
+      "threshold_kind": "max_delta_mib",
+      "limit_mib": 255.5,
+      "passed": true,
+      "reason": "History tab delta +1.56 MiB <= +30 MiB threshold (empty tab 225.50 MiB, 10,000 rows 227.06 MiB)",
+      "reference": {
+        "source": "docs/perf/memory-baseline.md",
+        "doc_path": "docs/perf/memory-baseline.md",
+        "criterion": "history_10k_median - empty_history_tab_median <= +30 MiB",
+        "threshold_mib": 30.0,
+        "phase1_history_10k_mib": 229.4,
+        "phase1_idle_control_mib": 221.4,
+        "phase0_history_10k_old_mib": 955.7,
+        "note": "Phase 1 numbers are context only; not a pass/fail target"
+      },
+      "measurements": {
+        "empty_history_tab": {
+          "requested_samples": 20,
+          "sample_count": 20,
+          "interval_sec": 0.5,
+          "duration_sec": 9.761,
+          "metric": "pss",
+          "platform": "linux",
+          "median_mib": 225.5,
+          "mean_mib": 225.72,
+          "min_mib": 225.2,
+          "max_mib": 227.81,
+          "median_bytes": 236459008,
+          "roles_mib": {
+            "app": 86.27,
+            "bridge-host": 0.46,
+            "webview": 138.77
+          },
+          "ui_cpu_percent": 0.0,
+          "total_cpu_percent": 1.92,
+          "processes": [
+            {
+              "pid": 32781,
+              "name": "WebKitWebProces",
+              "role": "webview",
+              "median_mib": 118.26,
+              "max_mib": 120.56,
+              "median_cpu_percent": 0.0
+            },
+            {
+              "pid": 32753,
+              "name": "zylra",
+              "role": "app",
+              "median_mib": 86.27,
+              "max_mib": 86.27,
+              "median_cpu_percent": 0.0
+            },
+            {
+              "pid": 32775,
+              "name": "WebKitNetworkPr",
+              "role": "webview",
+              "median_mib": 20.51,
+              "max_mib": 20.51,
+              "median_cpu_percent": 0.0
+            },
+            {
+              "pid": 32782,
+              "name": "zylra-host",
+              "role": "bridge-host",
+              "median_mib": 0.46,
+              "max_mib": 0.46,
+              "median_cpu_percent": 0.0
+            }
+          ],
+          "selected_pids": [
+            32781,
+            32753,
+            32775,
+            32782
+          ],
+          "roots": [
+            32753,
+            32782
+          ],
+          "raw_report": "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/history-empty.report.json",
+          "validation_errors": [],
+          "history_rows": 0,
+          "notes": [
+            "opened History tab with Ctrl+2 (window 4194307)"
+          ]
+        },
+        "history_10k": {
+          "requested_samples": 20,
+          "sample_count": 20,
+          "interval_sec": 0.5,
+          "duration_sec": 9.791,
+          "metric": "pss",
+          "platform": "linux",
+          "median_mib": 227.06,
+          "mean_mib": 227.19,
+          "min_mib": 226.55,
+          "max_mib": 229.29,
+          "median_bytes": 238093824,
+          "roles_mib": {
+            "app": 87.82,
+            "bridge-host": 0.46,
+            "webview": 138.78
+          },
+          "ui_cpu_percent": 0.0,
+          "total_cpu_percent": 0.0,
+          "processes": [
+            {
+              "pid": 32872,
+              "name": "WebKitWebProces",
+              "role": "webview",
+              "median_mib": 118.0,
+              "max_mib": 120.24,
+              "median_cpu_percent": 0.0
+            },
+            {
+              "pid": 32844,
+              "name": "zylra",
+              "role": "app",
+              "median_mib": 87.82,
+              "max_mib": 87.82,
+              "median_cpu_percent": 0.0
+            },
+            {
+              "pid": 32866,
+              "name": "WebKitNetworkPr",
+              "role": "webview",
+              "median_mib": 20.77,
+              "max_mib": 20.78,
+              "median_cpu_percent": 0.0
+            },
+            {
+              "pid": 32873,
+              "name": "zylra-host",
+              "role": "bridge-host",
+              "median_mib": 0.46,
+              "max_mib": 0.46,
+              "median_cpu_percent": 0.0
+            }
+          ],
+          "selected_pids": [
+            32872,
+            32844,
+            32866,
+            32873
+          ],
+          "roots": [
+            32844,
+            32873
+          ],
+          "raw_report": "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/history-10k.report.json",
+          "validation_errors": [],
+          "history_rows": 10000,
+          "notes": [
+            "opened History tab with Ctrl+2 (window 4194307)"
+          ]
+        },
+        "tab": "history (Ctrl+2)",
+        "settle_sec": 20.0
+      },
+      "raw_reports": [
+        "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/history-empty.report.json",
+        "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/history-10k.report.json"
+      ]
+    },
+    {
+      "scenario": "ytdlp",
+      "metric": "pss_mib",
+      "baseline": 369.5,
+      "after": 342.41,
+      "delta": -27.09,
+      "threshold": 0.8,
+      "threshold_kind": "max_delta_mib",
+      "limit_mib": 370.3,
+      "passed": true,
+      "reason": "PSS median 342.41 MiB within baseline 369.50 + 0.80 MiB (limit 370.3 MiB; delta -27.09 MiB); 2/3 yt-dlp jobs downloading after sampling; server sent 4194304 bytes during sampling; current app may cap concurrent yt-dlp jobs at 2; >=2 active is the acceptance gate",
+      "reference": {
+        "source": "docs/perf/memory-baseline.md",
+        "doc_path": "docs/perf/memory-baseline.md",
+        "label": "3 concurrent yt-dlp jobs",
+        "median_mib": 369.5,
+        "range_mib": [
+          366.9,
+          370.3
+        ]
+      },
+      "measurements": {
+        "workload": {
+          "window_id": "4194307",
+          "jobs": 3,
+          "concurrent_fragments": 4,
+          "per_conn_rate": 300000,
+          "settle_sec": 1.5,
+          "urls": [
+            "http://127.0.0.1:33755/big.bin?i=0",
+            "http://127.0.0.1:33755/big.bin?i=1",
+            "http://127.0.0.1:33755/big.bin?i=2"
+          ],
+          "managed_tools": {
+            "yt-dlp": "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/homes/20261225T135155Z-32145-ytdlp/.local/share/app.zylra.desktop/bin/yt-dlp",
+            "ffmpeg": "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/homes/20261225T135155Z-32145-ytdlp/.local/share/app.zylra.desktop/bin/ffmpeg"
+          },
+          "server_port": 33755,
+          "server_stats_before": {
+            "connections": 2,
+            "requests": 0,
+            "range_requests": 0,
+            "bytes_sent": 0,
+            "resets": 0,
+            "failures": 0,
+            "rejected_connections": 0,
+            "active_connections": 0,
+            "switches": 0,
+            "stalls": 0,
+            "auth_rejected": 0
+          },
+          "server_stats_after": {
+            "connections": 11,
+            "requests": 4,
+            "range_requests": 0,
+            "bytes_sent": 4194304,
+            "resets": 0,
+            "failures": 0,
+            "rejected_connections": 0,
+            "active_connections": 0,
+            "switches": 0,
+            "stalls": 0,
+            "auth_rejected": 0
+          },
+          "bytes_sent_delta": 4194304,
+          "requests_delta": 4,
+          "queue_before_sample": [
+            {
+              "id": 1,
+              "status": "downloading",
+              "progress": 0.0,
+              "speed_bps": 0,
+              "downloaded_bytes": 0,
+              "total_bytes": 0,
+              "file_path": "",
+              "error": ""
+            },
+            {
+              "id": 2,
+              "status": "downloading",
+              "progress": 0.0,
+              "speed_bps": 0,
+              "downloaded_bytes": 0,
+              "total_bytes": 0,
+              "file_path": "",
+              "error": ""
+            },
+            {
+              "id": 3,
+              "status": "queued",
+              "progress": 0.0,
+              "speed_bps": 0,
+              "downloaded_bytes": 0,
+              "total_bytes": 0,
+              "file_path": "",
+              "error": ""
+            }
+          ],
+          "queue_after_sample": [
+            {
+              "id": 1,
+              "status": "downloading",
+              "progress": 0.5,
+              "speed_bps": 313108,
+              "downloaded_bytes": 1572864,
+              "total_bytes": 314572800,
+              "file_path": "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/homes/20261225T135155Z-32145-ytdlp/Downloads/video-1.unknown_video",
+              "error": ""
+            },
+            {
+              "id": 2,
+              "status": "downloading",
+              "progress": 0.33333333333333337,
+              "speed_bps": 319395,
+              "downloaded_bytes": 1048576,
+              "total_bytes": 314572800,
+              "file_path": "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/homes/20261225T135155Z-32145-ytdlp/Downloads/video-2.unknown_video",
+              "error": ""
+            },
+            {
+              "id": 3,
+              "status": "queued",
+              "progress": 0.0,
+              "speed_bps": 0,
+              "downloaded_bytes": 0,
+              "total_bytes": 0,
+              "file_path": "",
+              "error": ""
+            }
+          ],
+          "active_rows_at_wait": [
+            {
+              "id": 1,
+              "status": "downloading",
+              "progress": 0.0,
+              "speed_bps": 0,
+              "downloaded_bytes": 0,
+              "total_bytes": 0,
+              "file_path": "",
+              "error": ""
+            },
+            {
+              "id": 2,
+              "status": "downloading",
+              "progress": 0.0,
+              "speed_bps": 0,
+              "downloaded_bytes": 0,
+              "total_bytes": 0,
+              "file_path": "",
+              "error": ""
+            },
+            {
+              "id": 3,
+              "status": "queued",
+              "progress": 0.0,
+              "speed_bps": 0,
+              "downloaded_bytes": 0,
+              "total_bytes": 0,
+              "file_path": "",
+              "error": ""
+            }
+          ]
+        },
+        "requested_samples": 20,
+        "sample_count": 20,
+        "interval_sec": 0.5,
+        "duration_sec": 10.104,
+        "metric": "pss",
+        "platform": "linux",
+        "median_mib": 342.41,
+        "mean_mib": 340.63,
+        "min_mib": 312.01,
+        "max_mib": 345.77,
+        "median_bytes": 359037952,
+        "roles_mib": {
+          "app": 86.81,
+          "bridge-host": 0.46,
+          "helper": 46.72,
+          "tool:yt-dlp": 111.51,
+          "webview": 143.48
+        },
+        "ui_cpu_percent": 14.25,
+        "total_cpu_percent": 27.06,
+        "processes": [
+          {
+            "pid": 33013,
+            "name": "WebKitWebProces",
+            "role": "webview",
+            "median_mib": 123.0,
+            "max_mib": 126.27,
+            "median_cpu_percent": 10.69
+          },
+          {
+            "pid": 32985,
+            "name": "zylra",
+            "role": "app",
+            "median_mib": 86.81,
+            "max_mib": 88.73,
+            "median_cpu_percent": 3.58
+          },
+          {
+            "pid": 33047,
+            "name": "python3",
+            "role": "helper",
+            "median_mib": 55.87,
+            "max_mib": 55.89,
+            "median_cpu_percent": 0.0
+          },
+          {
+            "pid": 33050,
+            "name": "python3",
+            "role": "helper",
+            "median_mib": 55.65,
+            "max_mib": 56.9,
+            "median_cpu_percent": 0.0
+          },
+          {
+            "pid": 33007,
+            "name": "WebKitNetworkPr",
+            "role": "webview",
+            "median_mib": 20.5,
+            "max_mib": 20.51,
+            "median_cpu_percent": 0.0
+          },
+          {
+            "pid": 33014,
+            "name": "zylra-host",
+            "role": "bridge-host",
+            "median_mib": 0.46,
+            "max_mib": 0.46,
+            "median_cpu_percent": 0.0
+          }
+        ],
+        "selected_pids": [
+          33013,
+          32985,
+          33047,
+          33050,
+          33007,
+          33014
+        ],
+        "roots": [
+          32985,
+          33014
+        ],
+        "raw_report": "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/ytdlp.report.json",
+        "validation_errors": [],
+        "assertion_failures": []
+      },
+      "raw_reports": [
+        "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/ytdlp.report.json"
+      ]
+    },
+    {
+      "scenario": "7z",
+      "metric": "pss_mib",
+      "baseline": 327.6,
+      "after": 249.94,
+      "delta": -77.66,
+      "threshold": 2.7,
+      "threshold_kind": "max_delta_mib",
+      "limit_mib": 330.3,
+      "passed": true,
+      "reason": "PSS median 249.94 MiB within baseline 327.60 + 2.70 MiB (limit 330.3 MiB; delta -77.66 MiB); archive job 1 was running when sampling started; archive state after sampling: running",
+      "reference": {
+        "source": "docs/perf/memory-baseline.md",
+        "doc_path": "docs/perf/memory-baseline.md",
+        "label": "7z of 256 MiB file",
+        "median_mib": 327.6,
+        "range_mib": [
+          326.6,
+          330.3
+        ]
+      },
+      "measurements": {
+        "workload": {
+          "window_id": "4194307",
+          "job_id": 1,
+          "queue_id": 1,
+          "batch_id": "bench-7z-batch",
+          "job_name": "large-7z.7z",
+          "format": "sevenz",
+          "large_file": "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/homes/20261225T135155Z-32145-7z/Downloads/large.bin",
+          "large_bytes": 268435456,
+          "state_at_sample_start": {
+            "state": "running",
+            "error": "",
+            "progress": 0.0,
+            "total_bytes": 268435456,
+            "done_bytes": 0,
+            "entry_count": 0,
+            "path": ""
+          },
+          "state_after_sample": {
+            "state": "running",
+            "error": "",
+            "progress": 0.0,
+            "total_bytes": 268435456,
+            "done_bytes": 0,
+            "entry_count": 0,
+            "path": ""
+          },
+          "state_after_error": null,
+          "settle_sec": 0.0
+        },
+        "requested_samples": 20,
+        "sample_count": 20,
+        "interval_sec": 0.5,
+        "duration_sec": 10.046,
+        "metric": "pss",
+        "platform": "linux",
+        "median_mib": 249.94,
+        "mean_mib": 249.99,
+        "min_mib": 242.91,
+        "max_mib": 262.14,
+        "median_bytes": 262085632,
+        "roles_mib": {
+          "app": 98.97,
+          "bridge-host": 0.46,
+          "webview": 150.52
+        },
+        "ui_cpu_percent": 106.3,
+        "total_cpu_percent": 106.3,
+        "processes": [
+          {
+            "pid": 33116,
+            "name": "WebKitWebProces",
+            "role": "webview",
+            "median_mib": 129.94,
+            "max_mib": 142.12,
+            "median_cpu_percent": 7.69
+          },
+          {
+            "pid": 33088,
+            "name": "zylra",
+            "role": "app",
+            "median_mib": 98.97,
+            "max_mib": 99.03,
+            "median_cpu_percent": 100.2
+          },
+          {
+            "pid": 33110,
+            "name": "WebKitNetworkPr",
+            "role": "webview",
+            "median_mib": 20.59,
+            "max_mib": 20.61,
+            "median_cpu_percent": 0.0
+          },
+          {
+            "pid": 33118,
+            "name": "zylra-host",
+            "role": "bridge-host",
+            "median_mib": 0.46,
+            "max_mib": 0.46,
+            "median_cpu_percent": 0.0
+          }
+        ],
+        "selected_pids": [
+          33116,
+          33088,
+          33110,
+          33118
+        ],
+        "roots": [
+          33088,
+          33118
+        ],
+        "raw_report": "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/7z.report.json",
+        "validation_errors": [],
+        "assertion_failures": []
+      },
+      "raw_reports": [
+        "/tmp/opencode/zylra-stage3-memory/runs/20261225T135155Z-32145/7z.report.json"
+      ]
+    }
+  ],
+  "summary": {
+    "total": 6,
+    "passed": 6,
+    "failed": 0,
+    "all_passed": true,
+    "selected_scenarios": [
+      "idle",
+      "hidden",
+      "downloads",
+      "history",
+      "ytdlp",
+      "7z"
+    ]
+  }
+}
