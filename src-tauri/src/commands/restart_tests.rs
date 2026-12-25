@@ -106,8 +106,12 @@ fn free_space_check_rejects_impossible_reservations() {
     std::fs::create_dir_all(&dir).unwrap();
     let available = fs2::available_space(&dir).unwrap();
     ensure_free_space(&dir, 0).unwrap();
-    ensure_free_space(&dir, available).unwrap();
-    let error = ensure_free_space(&dir, available.saturating_add(1)).unwrap_err();
+    // Free space can change between the measurement and the check while other
+    // tests and runner processes write to the same disk, so leave a margin.
+    let comfortable = available.saturating_sub(64 * 1024 * 1024);
+    ensure_free_space(&dir, comfortable).unwrap();
+    let impossible = available.saturating_add(1024 * 1024 * 1024);
+    let error = ensure_free_space(&dir, impossible).unwrap_err();
     assert!(error.starts_with("disk.full:"), "unexpected error: {error}");
     assert!(error.contains("not enough free space"));
     let _ = std::fs::remove_dir_all(dir);
