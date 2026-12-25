@@ -1,20 +1,96 @@
 //! Dev-only headless driver for the real Zylra IDM engine.
 //!
 //! Compiles `src-tauri/src/idm_engine.rs` verbatim through `#[path]` with tiny
-//! shims for the four crate items it references (errors, models, util,
-//! validate), so the benchmark runs the same code the app runs without Tauri.
+//! shims for the crate items it references (errors, checksum, models, validate),
+//! so the benchmark runs the same code the app runs without Tauri.
+
+#[path = "../../../src-tauri/src/errors.rs"]
+mod errors;
 
 #[path = "../../../src-tauri/src/idm_engine.rs"]
 mod idm_engine;
 
-mod errors {
-    pub fn raise(code: &str, detail: impl AsRef<str>) -> String {
-        format!("{code}: {}", detail.as_ref().trim())
+mod checksum {
+    use std::fs::File;
+    use std::io::Read;
+    use std::path::Path;
+
+    use sha2::{Digest, Sha256};
+
+    use crate::errors::raise;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum ChecksumAlgorithm {
+        Sha256,
+        Sha1,
+        Md5,
+    }
+
+    impl ChecksumAlgorithm {
+        pub fn label(self) -> &'static str {
+            match self {
+                Self::Sha256 => "SHA-256",
+                Self::Sha1 => "SHA-1",
+                Self::Md5 => "MD5",
+            }
+        }
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct ExpectedChecksum {
+        pub algorithm: ChecksumAlgorithm,
+        pub digest: String,
+    }
+
+    /// Bench-only shim: the benchmark never passes an expected checksum, so
+    /// SHA-256 is enough to keep the engine's verification path compiling.
+    pub fn verify_file(path: &Path, expected: &ExpectedChecksum) -> Result<String, String> {
+        if expected.algorithm != ChecksumAlgorithm::Sha256 {
+            return Err("engine-bench shim only verifies SHA-256".to_string());
+        }
+        let mut file =
+            File::open(path).map_err(|error| format!("cannot read file for checksum: {error}"))?;
+        let mut hasher = Sha256::new();
+        let mut buffer = [0u8; 64 * 1024];
+        loop {
+            let read = file
+                .read(&mut buffer)
+                .map_err(|error| format!("cannot read file for checksum: {error}"))?;
+            if read == 0 {
+                break;
+            }
+            hasher.update(&buffer[..read]);
+        }
+        let actual: String = hasher
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        if actual.eq_ignore_ascii_case(expected.digest.trim()) {
+            Ok(actual)
+        } else {
+            Err(raise(
+                "checksum.mismatch",
+                format!(
+                    "expected {} {}, got {}",
+                    expected.algorithm.label(),
+                    expected.digest,
+                    actual
+                ),
+            ))
+        }
     }
 }
 
 mod models {
     use serde::{Deserialize, Serialize};
+
+    #[derive(Clone)]
+    pub struct RequestContext {
+        pub referrer: String,
+        pub user_agent: String,
+        pub cookie: String,
+    }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -173,10 +249,11 @@ async fn run_one(
         connections,
         rate: idm_engine::rate_handle(if rate_bps == 0 { None } else { Some(rate_bps) }),
         proxy: String::new(),
-        expected_sha256: None,
+        expected_checksum: None,
         resume,
         cancel,
         warn: None,
+        context: None,
     };
     let stats_cb = stats.clone();
     let state_cb = state_path.map(Path::to_path_buf);
