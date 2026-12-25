@@ -233,9 +233,6 @@ function SidebarTelemetry({ t, seed }: { t: TFunction; seed: number[] | null }) 
         seed={seed}
         label={t("speedSparkLabel")}
       />
-      <span className="telemetry-active">
-        {t("activeDownloads")} · {totals.activeCount}
-      </span>
     </div>
   );
 }
@@ -247,7 +244,7 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
     viewBox: "0 0 24 24",
     fill: "none",
     stroke: "currentColor",
-    strokeWidth: 1.7,
+    strokeWidth: 1.9,
     strokeLinecap: "round" as const,
     strokeLinejoin: "round" as const,
     "aria-hidden": true,
@@ -264,17 +261,14 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
     case "extension":
       return (
         <svg {...common}>
-          <path d="M9 3v4M15 3v4" />
-          <path d="M6 7h12v4a6 6 0 0 1-12 0V7Z" />
-          <path d="M12 17v4" />
+          <path d="M19.44 7.85c-.05.32.06.65.29.88l1.57 1.57c.47.47.7 1.08.7 1.7s-.23 1.23-.7 1.7l-1.61 1.61a.98.98 0 0 1-.84.28c-.47-.07-.8-.48-.97-.93a2.5 2.5 0 1 0-3.21 3.21c.45.17.86.5.93.97a.98.98 0 0 1-.28.84l-1.61 1.61a2.4 2.4 0 0 1-1.7.7 2.4 2.4 0 0 1-1.71-.7l-1.57-1.57a1.03 1.03 0 0 0-.87-.29c-.5.07-.85.5-1.02.97a2.5 2.5 0 1 1-3.24-3.24c.46-.18.9-.53.97-1.02a1.03 1.03 0 0 0-.29-.88L2 12c0-.62.24-1.23.71-1.7L4.23 8.77c.24-.24.58-.35.92-.3.51.08.88.53 1.07 1.01a2.5 2.5 0 1 0 3.26-3.26c-.48-.2-.93-.56-1.01-1.07-.05-.34.06-.68.3-.92l1.53-1.52A2.4 2.4 0 0 1 12 2c.62 0 1.23.24 1.7.7l1.57 1.57c.23.23.56.34.88.29.49-.07.84-.5 1.02-.97a2.5 2.5 0 1 1 3.24 3.24c-.47.18-.9.53-.97 1.02Z" fill="currentColor" stroke="none" />
         </svg>
       );
     case "history":
       return (
         <svg {...common}>
-          <path d="M3 12a9 9 0 1 0 3-6.7" />
-          <path d="M3 4v5h5" />
-          <path d="M12 8v5l3 2" />
+          <circle cx="12" cy="12" r="9.3" />
+          <path d="M12 6.9V12l3.3 2" />
         </svg>
       );
     case "settings":
@@ -329,9 +323,60 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
     case "more":
       return (
         <svg {...common}>
-          <circle cx="5" cy="12" r="1.2" fill="currentColor" />
-          <circle cx="12" cy="12" r="1.2" fill="currentColor" />
-          <circle cx="19" cy="12" r="1.2" fill="currentColor" />
+          <circle cx="12" cy="3.2" r="2.5" fill="currentColor" stroke="none" />
+          <circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none" />
+          <circle cx="12" cy="20.8" r="2.5" fill="currentColor" stroke="none" />
+        </svg>
+      );
+    case "search":
+      return (
+        <svg {...common} strokeWidth={2.1}>
+          <circle cx="11" cy="11" r="7" />
+          <path d="m20 20-3.6-3.6" />
+        </svg>
+      );
+    case "eye":
+      return (
+        <svg {...common}>
+          <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+      );
+    case "gauge":
+      return (
+        <svg {...common}>
+          <path d="M4.4 18.4a8.9 8.9 0 1 1 15.2 0" strokeWidth="2.6" />
+          <path
+            d="M11.6 15.6 16.8 8c.4-.6 1.4-.4 1.6.3.6 2.6-.5 5.3-2.9 6.6l-3.9.7Z"
+            fill="currentColor"
+            stroke="none"
+          />
+        </svg>
+      );
+    case "external":
+      return (
+        <svg {...common}>
+          <path d="M18.5 13.5V18a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 18V8.5A2.5 2.5 0 0 1 6 6h4.5" />
+          <path d="M14 4.5h5.5V10" />
+          <path d="M10 14 19.5 4.5" />
+        </svg>
+      );
+    case "sliders":
+      return (
+        <svg {...common}>
+          <path d="M4 7h9" />
+          <path d="M18 7h2" />
+          <circle cx="15.5" cy="7" r="2.5" />
+          <path d="M4 17h2" />
+          <path d="M11 17h9" />
+          <circle cx="8.5" cy="17" r="2.5" />
+        </svg>
+      );
+    case "pen":
+      return (
+        <svg {...common}>
+          <path d="m4 20 4.2-1 10.3-10.3a2.1 2.1 0 0 0-3-3L5.2 16 4 20Z" />
+          <path d="m13.6 7.6 2.9 2.9" />
         </svg>
       );
     case "check":
@@ -389,13 +434,20 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
     case "play":
       return (
         <svg {...common}>
-          <path d="M8 5.5v13l11-6.5Z" />
+          <path
+            d="M8 5.4v13.2c0 .9.9 1.4 1.7.9l10-6.6c.7-.5.7-1.4 0-1.9l-10-6.6C8.9 4 8 4.5 8 5.4Z"
+            fill="currentColor"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+          />
         </svg>
       );
     case "pause":
       return (
         <svg {...common}>
-          <path d="M9 5v14M15 5v14" />
+          <rect x="6.5" y="5" width="4" height="14" rx="1.6" fill="currentColor" stroke="none" />
+          <rect x="13.5" y="5" width="4" height="14" rx="1.6" fill="currentColor" stroke="none" />
         </svg>
       );
     case "plus":
@@ -446,6 +498,13 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
         <svg {...common}>
           <path d="m12 3 8 4.2v9.6L12 21l-8-4.2V7.2Z" />
           <path d="m4 7.2 8 4.3 8-4.3M12 11.5V21" />
+        </svg>
+      );
+    case "disc":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="9" />
+          <circle cx="12" cy="12" r="2.6" />
         </svg>
       );
     case "info":
@@ -512,6 +571,7 @@ export default function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
   const [queueFilter, setQueueFilter] = useState<QueueFilter>("all");
+  const [queueQuery, setQueueQuery] = useState("");
   const [speedSeed, setSpeedSeed] = useState<number[] | null>(null);
 
   const t = useMemo(() => makeT(language), [language, localeTick]);
@@ -1047,12 +1107,15 @@ export default function App() {
   const queuedCount = queue.filter(
     (item) => item.status === "queued" || item.status === "expanding",
   ).length;
-  const doneCount = queue.filter((item) => item.status === "completed").length;
-  const chooseFilter = useCallback((next: QueueFilter) => {
-    setTab("downloads");
-    setQueueFilter((current) => (current === next ? "all" : next));
-    setNavOpen(false);
-  }, []);
+  const openDownloadsFolder = useCallback(() => {
+    if (!isTauri) {
+      notify("info", `${t("openDownloadsFolder")} · ${settings.downloadDir}`);
+      return;
+    }
+    void api.revealPath(settings.downloadDir).catch((error) => {
+      notify("error", errorMessage(t, error));
+    });
+  }, [notify, settings.downloadDir, t]);
 
   const navItems: { key: Tab; label: string; icon: string }[] = [
     { key: "downloads", label: t("navDownloads"), icon: "download" },
@@ -1064,11 +1127,7 @@ export default function App() {
   const tabMeta: Record<Tab, { title: string; subtitle: string }> = {
     downloads: {
       title: t("navDownloads"),
-      subtitle: t("queueSummary", {
-        queued: queue.filter((item) => item.status === "queued").length,
-        active: activeCount,
-        done: queue.filter((item) => item.status === "completed").length,
-      }),
+      subtitle: t("downloadsSubtitle"),
     },
     history: { title: t("navHistory"), subtitle: t("historySubtitle") },
     extension: { title: t("extensionTitle"), subtitle: t("extensionSubtitle") },
@@ -1170,7 +1229,7 @@ export default function App() {
         <SidebarWaves />
         <div className="brand">
           <span className="brand-mark">
-            <BrandMark size={38} />
+            <BrandMark size={58} />
           </span>
           <div className="brand-text">
             <strong>{t("appName")}</strong>
@@ -1191,58 +1250,12 @@ export default function App() {
             >
               <Icon name={item.icon} />
               <span>{item.label}</span>
-              {item.key === "downloads" && activeCount > 0 && (
-                <em className="nav-badge">{activeCount}</em>
+              {item.key === "downloads" && activeCount + queuedCount > 0 && (
+                <em className="nav-badge">{activeCount + queuedCount}</em>
               )}
             </button>
           ))}
         </nav>
-
-        <div
-          className="sidebar-chips"
-          role="group"
-          aria-label={t("statusChipsLabel")}
-        >
-          <button
-            type="button"
-            className={`status-chip${queueFilter === "queued" ? " selected" : ""}`}
-            onClick={() => chooseFilter("queued")}
-            aria-pressed={queueFilter === "queued"}
-            title={`${t("filterQueued")} · ${t("chipQueuedHint")}`}
-          >
-            <span className="chip-icon" aria-hidden="true">
-              <Icon name="clock" size={14} />
-            </span>
-            <span className="chip-count">{queuedCount}</span>
-            <span className="chip-caption">{t("filterQueued")}</span>
-          </button>
-          <button
-            type="button"
-            className={`status-chip accent${queueFilter === "active" ? " selected" : ""}`}
-            onClick={() => chooseFilter("active")}
-            aria-pressed={queueFilter === "active"}
-            title={`${t("filterActive")} · ${t("chipActiveHint")}`}
-          >
-            <span className="chip-icon" aria-hidden="true">
-              <Icon name="download" size={14} />
-            </span>
-            <span className="chip-count">{activeCount}</span>
-            <span className="chip-caption">{t("filterActive")}</span>
-          </button>
-          <button
-            type="button"
-            className={`status-chip${queueFilter === "done" ? " selected" : ""}`}
-            onClick={() => chooseFilter("done")}
-            aria-pressed={queueFilter === "done"}
-            title={`${t("filterDone")} · ${t("chipDoneHint")}`}
-          >
-            <span className="chip-icon" aria-hidden="true">
-              <Icon name="check" size={14} />
-            </span>
-            <span className="chip-count">{doneCount}</span>
-            <span className="chip-caption">{t("filterDone")}</span>
-          </button>
-        </div>
 
         <div className="sidebar-spacer" />
 
@@ -1254,9 +1267,9 @@ export default function App() {
             className={settings.turtleMode ? "limit-button on" : "limit-button"}
             onClick={() => void toggleTurtle()}
             title={t("turtleHint")}
-            aria-pressed={settings.turtleMode}
+            role="switch"
+            aria-checked={settings.turtleMode}
           >
-            <Icon name="turtle" size={15} />
             <span>{t("turtleMode")}</span>
             <span className="limit-track" aria-hidden="true">
               <span />
@@ -1264,42 +1277,43 @@ export default function App() {
           </button>
 
           <div className="sidebar-controls">
-            <div
-              className="segmented-mini"
-              role="group"
-              aria-label={t("themeLabel")}
+            <button
+              type="button"
+              className="side-control"
+              onClick={() =>
+                void saveSettings({
+                  ...settings,
+                  theme: theme === "dark" ? "light" : "dark",
+                })
+              }
+              aria-label={t(theme === "dark" ? "themeLight" : "themeDark")}
+              title={t(theme === "dark" ? "themeLight" : "themeDark")}
             >
-              {(["light", "dark"] as Theme[]).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={theme === value ? "active" : ""}
-                  onClick={() => void saveSettings({ ...settings, theme: value })}
-                  aria-pressed={theme === value}
-                  aria-label={t(value === "dark" ? "themeDark" : "themeLight")}
-                  title={t(value === "dark" ? "themeDark" : "themeLight")}
-                >
-                  <Icon name={value === "dark" ? "moon" : "sun"} size={16} />
-                </button>
-              ))}
-            </div>
-
+              <Icon name={theme === "dark" ? "sun" : "moon"} size={18} />
+            </button>
+            <button
+              type="button"
+              className="side-control"
+              onClick={() => setLangOpen((open) => !open)}
+              aria-haspopup="listbox"
+              aria-expanded={langOpen}
+              aria-label={`${t("languageLabel")}: ${LANGUAGE_NATIVE[language]}`}
+              title={t("languageLabel")}
+            >
+              <Icon name="globe" size={18} />
+            </button>
             <div className="lang-picker">
               <button
                 type="button"
-                className="lang-trigger"
+                className="lang-select"
                 onClick={() => setLangOpen((open) => !open)}
                 aria-haspopup="listbox"
                 aria-expanded={langOpen}
                 aria-label={`${t("languageLabel")}: ${LANGUAGE_NATIVE[language]}`}
                 title={t("languageLabel")}
               >
-                <Icon name="globe" size={15} />
-                <span className="lang-trigger-name">{LANGUAGE_NATIVE[language]}</span>
-                <span className="lang-trigger-code" dir="ltr">
-                  {LANGUAGE_SHORT[language]}
-                </span>
-                <Icon name="chevron" size={13} />
+                <span dir="ltr">{LANGUAGE_SHORT[language]}</span>
+                <Icon name="chevron" size={14} />
               </button>
               {langOpen && (
                 <>
@@ -1359,23 +1373,61 @@ export default function App() {
               <path d="M4 17h16" />
             </svg>
           </button>
-          <div>
+          <div className="topbar-title">
             <h1>
-              <span className="title-slash" aria-hidden="true">//</span>
+              <span className="title-pen" aria-hidden="true">
+                <svg
+                  viewBox="0 0 28 36"
+                  width="28"
+                  height="36"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                >
+                  <path d="M5 33 23 3" />
+                </svg>
+              </span>
               {tabMeta[tab].title}
             </h1>
             <p className="muted small">{tabMeta[tab].subtitle}</p>
           </div>
           <div className="topbar-actions">
-            <button
-              type="button"
-              className="icon-button"
-              onClick={() => setShortcutsOpen(true)}
-              title={t("shortcutsButton")}
-              aria-label={t("shortcutsButton")}
-            >
-              <Icon name="keyboard" size={17} />
-            </button>
+            {tab === "downloads" && (
+              <label className="search-box">
+                <Icon name="search" size={18} />
+                <input
+                  type="search"
+                  value={queueQuery}
+                  onChange={(event) => setQueueQuery(event.target.value)}
+                  placeholder={t("searchPlaceholder")}
+                  aria-label={t("searchPlaceholder")}
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+              </label>
+            )}
+            {tab === "downloads" ? (
+              <button
+                type="button"
+                className="icon-button"
+                onClick={openDownloadsFolder}
+                title={t("openDownloadsFolder")}
+                aria-label={t("openDownloadsFolder")}
+              >
+                <Icon name="external" size={18} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => setShortcutsOpen(true)}
+                title={t("shortcutsButton")}
+                aria-label={t("shortcutsButton")}
+              >
+                <Icon name="keyboard" size={17} />
+              </button>
+            )}
             <button
               type="button"
               className="icon-button"
@@ -1383,7 +1435,7 @@ export default function App() {
               title={t("refresh")}
               aria-label={t("refresh")}
             >
-              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round">
                 <path d="M3 12a9 9 0 0 1 15.5-6.2L21 8" />
                 <path d="M21 4v4h-4" />
                 <path d="M21 12a9 9 0 0 1-15.5 6.2L3 16" />
@@ -1408,6 +1460,7 @@ export default function App() {
                 onSaveSettings={saveSettings}
                 queueFilter={queueFilter}
                 onQueueFilterChange={setQueueFilter}
+                query={queueQuery}
                 notify={notify}
               />
             ) : tab === "history" ? (

@@ -1,9 +1,10 @@
 import { useId } from "react";
 
 /**
- * Zylra's application mark: two blue ribbons fold into the Z, the lower ribbon
- * opens into a coral download arrow, and a faint cyan sheen sits in the navy
- * tile. Rendered inline so it stays crisp at any size.
+ * Zylra's studio mark: a folded Z with cut top-left and bottom-left facets
+ * and a cyan download arrow tucked beside the lower bar, drawn without a tile
+ * so it sits directly on the sidebar plane. Traced against the reference logo
+ * at 1536x1024 (viewBox 0 0 80 68 maps to x72..152, y40..108).
  */
 export function BrandMark({
   size = 38,
@@ -16,17 +17,14 @@ export function BrandMark({
 }) {
   const raw = useId();
   const id = raw.replace(/[:]/g, "");
-  const tile = `zl-tile-${id}`;
-  const glow = `zl-glow-${id}`;
-  const edge = `zl-edge-${id}`;
-  const upper = `zl-upper-${id}`;
-  const lower = `zl-lower-${id}`;
+  const body = `zl-z-${id}`;
+  const fold = `zl-fold-${id}`;
   const arrow = `zl-arrow-${id}`;
 
   return (
     <svg
       className={className || undefined}
-      viewBox="0 0 512 512"
+      viewBox="0 0 80 68"
       width={size}
       height={size}
       role={title ? "img" : undefined}
@@ -34,52 +32,39 @@ export function BrandMark({
       aria-hidden={title ? undefined : true}
     >
       <defs>
-        <linearGradient id={tile} x1="60" y1="24" x2="452" y2="496" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#123a4a" />
-          <stop offset="0.55" stopColor="#0b1f2a" />
-          <stop offset="1" stopColor="#081822" />
+        <linearGradient id={body} x1="2" y1="64" x2="72" y2="4" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#0077a3" />
+          <stop offset="0.42" stopColor="#118ab8" />
+          <stop offset="0.78" stopColor="#1f9fcd" />
+          <stop offset="1" stopColor="#2baad5" />
         </linearGradient>
-        <radialGradient id={glow} cx="0.78" cy="0.08" r="0.82">
-          <stop offset="0" stopColor="#3fa7b8" stopOpacity="0.3" />
-          <stop offset="0.55" stopColor="#3fa7b8" stopOpacity="0.06" />
-          <stop offset="1" stopColor="#3fa7b8" stopOpacity="0" />
-        </radialGradient>
-        <linearGradient id={edge} x1="256" y1="16" x2="256" y2="496" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#FFFFFF" stopOpacity="0.22" />
-          <stop offset="0.4" stopColor="#FFFFFF" stopOpacity="0.05" />
-          <stop offset="1" stopColor="#FFFFFF" stopOpacity="0.015" />
+        <linearGradient id={fold} x1="2" y1="2" x2="20" y2="14" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#003a59" />
+          <stop offset="1" stopColor="#00658f" />
         </linearGradient>
-        <linearGradient id={upper} x1="368" y1="116" x2="150" y2="352" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#63c6d6" />
-          <stop offset="0.55" stopColor="#3fa7b8" />
-          <stop offset="1" stopColor="#1b6b80" />
-        </linearGradient>
-        <linearGradient id={lower} x1="150" y1="394" x2="360" y2="170" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#93dde8" />
-          <stop offset="0.55" stopColor="#3fa7b8" />
-          <stop offset="1" stopColor="#1b6b80" />
-        </linearGradient>
-        <linearGradient id={arrow} x1="358" y1="250" x2="358" y2="394" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#f8a28d" />
-          <stop offset="0.55" stopColor="#f28b72" />
-          <stop offset="1" stopColor="#d9684f" />
+        <linearGradient id={arrow} x1="66" y1="34" x2="66" y2="67" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#17aadd" />
+          <stop offset="1" stopColor="#25b9e6" />
         </linearGradient>
       </defs>
-      <rect x="16" y="16" width="480" height="480" rx="112" fill={`url(#${tile})`} />
-      <rect x="16" y="16" width="480" height="480" rx="112" fill={`url(#${glow})`} />
-      <rect
-        x="17"
-        y="17"
-        width="478"
-        height="478"
-        rx="111"
-        fill="none"
-        stroke={`url(#${edge})`}
+      {/* Top bar, diagonal leg and lower bar share one gradient so their
+          overlaps blend into a single folded ribbon. */}
+      <g fill={`url(#${body})`}>
+        <path d="M0 2H72V14H10Z" />
+        <path d="M36 14H64L34 52H10Z" />
+        <path d="M20 54H56V66H16Z" />
+      </g>
+      {/* Dark facets: top-left cut fold and the corner under the diagonal. */}
+      <path d="M0 2H4L22 14H10Z" fill={`url(#${fold})`} />
+      <path d="M14 56 18 68H0V64Z" fill="#003a5c" />
+      <rect x="61.5" y="34" width="9" height="20" rx="2" fill={`url(#${arrow})`} />
+      <path
+        d="M54 52H78L67.4 65.7a1.8 1.8 0 0 1-2.8 0Z"
+        fill={`url(#${arrow})`}
+        stroke={`url(#${arrow})`}
         strokeWidth="2"
+        strokeLinejoin="round"
       />
-      <path d="M108 116H376L144 360L250 188Z" fill={`url(#${upper})`} />
-      <path d="M372 156L246 330L340 394H144Z" fill={`url(#${lower})`} />
-      <path d="M372 250V332H408L358 394L308 334H344V286Z" fill={`url(#${arrow})`} />
     </svg>
   );
 }

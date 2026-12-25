@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { formatSpeed } from "../format";
+import { smoothPath } from "../curve";
 
-const SAMPLES = 60;
-const WIDTH = 132;
-const HEIGHT = 34;
+const SAMPLES = 40;
+const WIDTH = 190;
+const HEIGHT = 62;
 
 function padded(seed: number[] | null | undefined): number[] {
   if (!seed || seed.length === 0) return new Array(SAMPLES).fill(0);
@@ -69,15 +70,16 @@ export function SpeedSparkline({
     };
   }, []);
 
+  const gradientId = useId();
   const peak = Math.max(1, ...series, latest.current);
   const step = WIDTH / (SAMPLES - 1);
-  const points = series
-    .map((sample, index) => {
-      const x = index * step;
-      const y = HEIGHT - 3 - (Math.min(sample, peak) / peak) * (HEIGHT - 8);
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
+  const coords = series.map((sample, index): [number, number] => {
+    const x = index * step;
+    const y = 50 - (Math.min(sample, peak) / peak) * 49;
+    return [x, y];
+  });
+  const line = smoothPath(coords);
+  const area = `${line} L ${WIDTH} ${HEIGHT} L 0 ${HEIGHT} Z`;
 
   return (
     <div className="speed-spark">
@@ -87,12 +89,19 @@ export function SpeedSparkline({
         role="img"
         aria-label={`${label}: ${formatSpeed(value)}`}
       >
-        <polyline
+        <defs>
+          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="currentColor" stopOpacity="0.3" />
+            <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <path d={area} fill={`url(#${gradientId})`} stroke="none" />
+        <path
           className="speed-spark-line"
-          points={points}
+          d={line}
           fill="none"
           stroke="currentColor"
-          strokeWidth="1.6"
+          strokeWidth="2.4"
           strokeLinecap="round"
           strokeLinejoin="round"
           vectorEffect="non-scaling-stroke"

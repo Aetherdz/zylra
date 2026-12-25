@@ -30,7 +30,6 @@ import type {
   DownloadItem,
   DownloadMode,
   DownloadOptions,
-  DiskUsage,
   Engine,
   Preset,
   Settings,
@@ -50,7 +49,6 @@ import {
   ARCHIVE_LEVELS,
   ARCHIVE_MODES,
   CHECKSUM_ALGORITHMS,
-  DEMO_DISK,
   DEMO_URLS,
   MODES,
   PRESETS,
@@ -71,7 +69,6 @@ import {
 import {
   DownloadRow,
   QueueSpeedTotal,
-  RailConnections,
   StatusPill,
 } from "./downloads/DownloadRow";
 
@@ -101,6 +98,7 @@ export function DownloadsView({
   onSaveSettings,
   queueFilter,
   onQueueFilterChange,
+  query,
   notify,
 }: {
   t: TFunction;
@@ -112,10 +110,10 @@ export function DownloadsView({
   onSaveSettings: (next: Settings) => void | Promise<void>;
   queueFilter: QueueFilter;
   onQueueFilterChange: (next: QueueFilter) => void;
+  query: string;
   notify: Notify;
 }) {
   const [urls, setUrls] = useState(() => (demoPreview() ? DEMO_URLS : ""));
-  const [disk, setDisk] = useState<DiskUsage | null>(() => (demoPreview() ? DEMO_DISK : null));
   const [mode, setMode] = useState<DownloadMode>("auto");
   const [engine, setEngine] = useState<Engine>("auto");
   const [preset, setPreset] = useState<Preset>(settings.preset);
@@ -125,6 +123,7 @@ export function DownloadsView({
   const [allowPlaylist, setAllowPlaylist] = useState(false);
   const [downloadSubtitles, setDownloadSubtitles] = useState(false);
   const [subtitleLangs, setSubtitleLangs] = useState("en");
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [template, setTemplate] = useState(settings.template);
   const [templateStyle, setTemplateStyle] = useState<TemplateStyle>(
@@ -209,24 +208,6 @@ export function DownloadsView({
   useEffect(() => {
     itemsRef.current = items;
   }, [items]);
-
-  useEffect(() => {
-    if (demoPreview()) {
-      setDisk(DEMO_DISK);
-      return;
-    }
-    if (!isTauri || !settings.downloadDir) return;
-    let cancelled = false;
-    void api
-      .diskUsage(settings.downloadDir)
-      .then((info) => {
-        if (!cancelled) setDisk(info);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [settings.downloadDir]);
 
   useEffect(() => {
     // Never leave an encryption secret resident after submission or when the
@@ -701,15 +682,27 @@ export function DownloadsView({
     [notify, onChanged, t],
   );
 
-  const filtered = useMemo(
-    () => filterQueue(items, queueFilter),
-    [items, queueFilter],
-  );
+  const needle = query.trim().toLowerCase();
+  const filtered = useMemo(() => {
+    const base = filterQueue(items, queueFilter);
+    if (!needle) return base;
+    return base.filter((item) =>
+      [
+        item.title,
+        item.url,
+        item.extractor,
+        hostOf(item.url),
+        item.category,
+        item.filePath,
+      ].some((field) => field.toLowerCase().includes(needle)),
+    );
+  }, [items, queueFilter, needle]);
 
-  const pendingRows = useMemo(
-    () => visiblePendingRows(items, pending, queueFilter),
-    [items, pending, queueFilter],
-  );
+  const pendingRows = useMemo(() => {
+    const rows = visiblePendingRows(items, pending, queueFilter);
+    if (!needle) return rows;
+    return rows.filter((row) => row.url.toLowerCase().includes(needle));
+  }, [items, pending, queueFilter, needle]);
 
   const totalRows = pendingRows.length + filtered.length;
   const totalRowsRef = useRef(totalRows);
@@ -731,7 +724,7 @@ export function DownloadsView({
     }
     return indices;
   }, []);
-  const rowGap = settings.density === "compact" ? 5 : 8;
+  const rowGap = settings.density === "compact" ? 6 : 12;
   const virtualizer = useVirtualizer({
     count: totalRows,
     getScrollElement: () => scroller,
@@ -949,92 +942,31 @@ export function DownloadsView({
     ],
   );
   const activeMode = MODES.find((entry) => entry.value === mode) ?? MODES[0];
-  const diskUsed = disk ? Math.max(0, disk.totalBytes - disk.availableBytes) : 0;
-  const diskPercent =
-    disk && disk.totalBytes > 0
-      ? Math.min(100, Math.round((diskUsed / disk.totalBytes) * 100))
-      : 0;
-  const ringRadius = 24;
-  const ringCircumference = 2 * Math.PI * ringRadius;
-  const ringOffset = ringCircumference * (1 - diskPercent / 100);
-
-  const focusComposer = useCallback(() => {
-    const input = document.getElementById("composer-urls");
-    if (!input) return;
-    input.scrollIntoView({ behavior: "smooth", block: "center" });
-    input.focus({ preventScroll: true });
-  }, []);
 
   return (
     <div className="view downloads-view">
-      <div className="downloads-layout">
-        <div className="downloads-main">
       <section className="composer card">
         <div className="composer-head">
+          <span className="composer-badge" aria-hidden="true">
+            <Icon name="link" size={22} />
+          </span>
           <div className="composer-heading">
             <div className="composer-title">
               <h2>{t("sectionAdd")}</h2>
-              {linkCount > 0 && (
-                <span className="link-count ready">
-                  {t("linksReady", { count: linkCount })}
-                </span>
-              )}
-              {batch.hasPattern && !batch.invalid && (
-                <span className="link-count">
-                  {t("batchPatternHint", { count: batch.expanded })}
-                </span>
-              )}
-              {batch.invalid && (
-                <span className="field-hint field-hint-error">
-                  {t("batchPatternInvalid")}
-                </span>
-              )}
             </div>
             <p className="composer-hint">{t("composerLead")}</p>
           </div>
-          <div className="composer-tools">
-            <button
-              type="button"
-              className="btn ghost small"
-              onClick={() => void pasteFromClipboard()}
-              title={`${t("quickPasteTitle")} · Ctrl+Shift+V`}
-            >
-              <Icon name="clipboard" size={15} />
-              <span>{t("paste")}</span>
-            </button>
-            {linkCount > 0 && (
-              <button
-                type="button"
-                className="btn subtle small icon"
-                onClick={() => {
-                  setUrls("");
-                  setPreview(null);
-                }}
-                title={t("clearLinks")}
-                aria-label={t("clearLinks")}
-              >
-                <Icon name="trash" size={15} />
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn ghost small"
-              onClick={() => fileInput.current?.click()}
-            >
-              <Icon name="upload" size={15} />
-              <span>{t("importTxt")}</span>
-            </button>
-            <input
-              ref={fileInput}
-              type="file"
-              accept=".txt,text/plain"
-              hidden
-              onChange={(event) => {
-                void importFile(event.target.files?.[0]);
-                event.target.value = "";
-              }}
-            />
-          </div>
+          <button
+            type="button"
+            className="composer-options-toggle"
+            aria-expanded={optionsOpen}
+            aria-controls="composer-options"
+            aria-label={t("advancedOptions")}
+            title={t("advancedOptions")}
+            onClick={() => setOptionsOpen((open) => !open)}
+          >
+            <Icon name="sliders" size={18} />
+          </button>
         </div>
 
         <div className="composer-main">
@@ -1065,82 +997,129 @@ export function DownloadsView({
                 }
               }}
             />
+            {urls.trim() !== "" && (
+              <button
+                type="button"
+                className="composer-clear"
+                onClick={() => {
+                  setUrls("");
+                  setPreview(null);
+                }}
+                title={t("clearLinks")}
+                aria-label={t("clearLinks")}
+              >
+                <Icon name="x" size={14} />
+              </button>
+            )}
             <div className="link-bench-foot">
               <span className="field-hint">
                 {t("addHint")}
                 {mode !== "auto" ? ` · ${t(labelKey(activeMode.hintKey))}` : ""}
+                {batch.hasPattern && !batch.invalid
+                  ? ` · ${t("batchPatternHint", { count: batch.expanded })}`
+                  : ""}
               </span>
               <span className="link-bench-keys" title={t("quickPasteTitle")}>
                 <kbd className="kbd">Ctrl V</kbd>
-                <span className="kbd-sep">/</span>
                 <kbd className="kbd">Ctrl Shift V</kbd>
               </span>
             </div>
+            {batch.invalid && (
+              <span className="field-hint field-hint-error" role="alert">
+                {t("batchPatternInvalid")}
+              </span>
+            )}
+            {linkCount > 0 && (
+              <span className="composer-ready">
+                {t("linksReady", { count: linkCount })}
+              </span>
+            )}
           </div>
 
           <div className="composer-side">
-            <div className="hero-actions">
+            <div className="composer-actions">
               <button
                 type="button"
-                className="btn primary hero-download"
+                className="btn primary composer-download"
                 onClick={() => void add()}
                 disabled={busy || !urls.trim()}
               >
-                <Icon name="download" size={17} />
+                <Icon name="download" size={19} />
                 {busy ? t("adding") : t("addButton")}
               </button>
+              <div className="composer-action-row">
+                <button
+                  type="button"
+                  className="btn ghost composer-action"
+                  onClick={() => void pasteFromClipboard()}
+                  title={`${t("quickPasteTitle")} · Ctrl+Shift+V`}
+                >
+                  <Icon name="clipboard" size={16} />
+                  <span>{t("paste")}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost composer-action"
+                  onClick={() => fileInput.current?.click()}
+                >
+                  <Icon name="upload" size={16} />
+                  <span>{t("importTxt")}</span>
+                </button>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept=".txt,text/plain"
+                  hidden
+                  onChange={(event) => {
+                    void importFile(event.target.files?.[0]);
+                    event.target.value = "";
+                  }}
+                />
+              </div>
               <button
                 type="button"
-                className="btn subtle small"
+                className="btn ghost composer-action composer-preview-btn"
                 onClick={() => void inspect()}
                 disabled={!firstUrl || previewing}
                 title={t("inspectHint")}
               >
-                <Icon name="link" size={14} />
-                {previewing ? t("probing") : t("probeButton")}
+                <Icon name="eye" size={17} />
+                <span>{previewing ? t("probing") : t("previewTitle")}</span>
               </button>
             </div>
 
-            <div className="preview">
-              {preview ? (
-                <>
-                  <div className="preview-head">
-                    <span
-                      className="preview-file"
-                      title={preview.fileName || preview.url}
-                    >
-                      {preview.fileName || hostOf(preview.url)}
-                    </span>
-                  </div>
-                  <strong className="preview-title">
-                    {preview.title || preview.fileName || firstUrl}
-                  </strong>
-                  <dl className="preview-grid">
-                    <div>
-                      <dt>{t("previewSize")}</dt>
-                      <dd dir="ltr">
-                        {preview.sizeBytes ? formatBytes(preview.sizeBytes) : "—"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>{t("previewDuration")}</dt>
-                      <dd dir="ltr">{preview.duration || "—"}</dd>
-                    </div>
-                  </dl>
-                </>
-              ) : (
-                <div className="preview-empty">
-                  <span className="preview-icon">
-                    <Icon name="link" size={18} />
+            {preview && (
+              <div className="preview">
+                <div className="preview-head">
+                  <span
+                    className="preview-file"
+                    title={preview.fileName || preview.url}
+                  >
+                    {preview.fileName || hostOf(preview.url)}
                   </span>
-                  <span>{previewing ? t("probing") : t("previewTitle")}</span>
                 </div>
-              )}
-            </div>
+                <strong className="preview-title">
+                  {preview.title || preview.fileName || firstUrl}
+                </strong>
+                <dl className="preview-grid">
+                  <div>
+                    <dt>{t("previewSize")}</dt>
+                    <dd dir="ltr">
+                      {preview.sizeBytes ? formatBytes(preview.sizeBytes) : "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{t("previewDuration")}</dt>
+                    <dd dir="ltr">{preview.duration || "—"}</dd>
+                  </div>
+                </dl>
+              </div>
+            )}
           </div>
         </div>
 
-        <div className="options-row">
+        {optionsOpen && (
+        <div className="options-row" id="composer-options">
           <div className="mode-picker">
             <span className="mode-picker-label">{t("modeLabel")}</span>
             <div
@@ -1237,8 +1216,9 @@ export function DownloadsView({
             <small>{t("advancedSummaryHint")}</small>
           </button>
         </div>
+        )}
 
-        {advanced && (
+        {optionsOpen && advanced && (
           <>
             <div className="advanced-controls" id="composer-advanced">
               <div className="advanced-field">
@@ -1614,7 +1594,7 @@ export function DownloadsView({
       <section className="queue">
         <header className="queue-head">
           <div className="filter-tabs" role="group" aria-label={t("sectionQueue")}>
-            {(["all", "queued", "active", "done"] as QueueFilter[]).map((value) => (
+            {(["all", "active", "done"] as QueueFilter[]).map((value) => (
               <button
                 key={value}
                 type="button"
@@ -1624,23 +1604,40 @@ export function DownloadsView({
               >
                 {value === "all"
                   ? t("filterAll")
-                  : value === "queued"
-                    ? t("filterQueued")
-                    : value === "active"
-                      ? t("filterActive")
-                      : t("filterDone")}
+                  : value === "active"
+                    ? t("filterActive")
+                    : t("filterDone")}
               </button>
             ))}
           </div>
           <div className="queue-summary">
-            <QueueSpeedTotal />
-            <button type="button" className="btn subtle small" onClick={() => void act(api.pauseAll)}>
+            <span className="queue-speed">
+              <Icon name="gauge" size={21} />
+              <QueueSpeedTotal />
+            </span>
+            <span className="queue-divider" aria-hidden="true" />
+            <button
+              type="button"
+              className="queue-action"
+              onClick={() => void act(api.pauseAll)}
+            >
+              <Icon name="pause" size={14} />
               {t("pauseAll")}
             </button>
-            <button type="button" className="btn subtle small" onClick={() => void act(api.resumeAll)}>
+            <button
+              type="button"
+              className="queue-action"
+              onClick={() => void act(api.resumeAll)}
+            >
+              <Icon name="play" size={14} />
               {t("resumeAll")}
             </button>
-            <button type="button" className="btn subtle small" onClick={() => setConfirmClearFinished(true)}>
+            <button
+              type="button"
+              className="queue-action"
+              onClick={() => setConfirmClearFinished(true)}
+            >
+              <Icon name="trash" size={14} />
               {t("clearFinished")}
             </button>
           </div>
@@ -1650,13 +1647,15 @@ export function DownloadsView({
           <div className="empty card">
             <Icon name="download" size={26} />
             <p>
-              {queueFilter === "done"
-                ? t("queueDoneEmpty")
-                : queueFilter === "queued"
-                  ? t("queueQueuedEmpty")
-                  : queueFilter === "active"
-                    ? t("queueActiveEmpty")
-                    : t("queueEmpty")}
+              {needle
+                ? t("searchEmpty")
+                : queueFilter === "done"
+                  ? t("queueDoneEmpty")
+                  : queueFilter === "queued"
+                    ? t("queueQueuedEmpty")
+                    : queueFilter === "active"
+                      ? t("queueActiveEmpty")
+                      : t("queueEmpty")}
             </p>
           </div>
         ) : (
@@ -1685,28 +1684,28 @@ export function DownloadsView({
                   >
                     <div className="download-thumb">
                       <span className="thumb-fallback cat-other">
-                        <Icon name="link" size={20} />
+                        <Icon name="link" size={24} />
                       </span>
                     </div>
                     <div className="download-body">
-                      <div className="download-top">
-                        <div className="download-titles">
-                          <strong className="mono" dir="ltr" title={row.url}>
-                            {row.url}
-                          </strong>
-                          <span className="muted small">{hostOf(row.url)}</span>
-                        </div>
-                        <div className="download-meta">
-                          <span className="row-category">{t("categoryFile")}</span>
-                          <StatusPill t={t} status="queued" />
-                        </div>
+                      <div className="download-titles">
+                        <strong className="mono" dir="ltr" title={row.url}>
+                          {row.url}
+                        </strong>
+                        <span className="download-host">{hostOf(row.url)}</span>
                       </div>
                       <div className="progress-row">
                         <div className="preparing-bar" aria-hidden="true" />
-                        <span className="progress-value" aria-hidden="true" />
                       </div>
                       <div className="download-stats">
                         <span>{t("statusPreparingLink")}</span>
+                      </div>
+                    </div>
+                    <div className="download-side">
+                      <div className="download-side-live">
+                        <div className="download-side-info">
+                          <StatusPill t={t} status="queued" />
+                        </div>
                       </div>
                     </div>
                   </li>
@@ -1764,102 +1763,6 @@ export function DownloadsView({
           <Icon name="info" size={14} />
         </span>
         <span>{t("dlpNote")}</span>
-      </div>
-        </div>
-
-        <aside className="downloads-rail" aria-label={t("railOverview")}>
-          {disk && (
-            <section className="rail-card card rail-storage">
-              <div className="rail-storage-row">
-                <div className="rail-storage-copy">
-                  <span className="rail-label">{t("railStorageLabel")}</span>
-                  <strong className="rail-storage-value" dir="ltr">
-                    {formatBytes(diskUsed)} / {formatBytes(disk.totalBytes)}
-                  </strong>
-                </div>
-                <div
-                  className="storage-ring"
-                  role="img"
-                  aria-label={`${t("railStorageLabel")}: ${diskPercent}%`}
-                >
-                  <svg viewBox="0 0 64 64" aria-hidden="true">
-                    <circle
-                      className="storage-ring-track"
-                      cx="32"
-                      cy="32"
-                      r={ringRadius}
-                    />
-                    <circle
-                      className="storage-ring-fill"
-                      cx="32"
-                      cy="32"
-                      r={ringRadius}
-                      strokeDasharray={ringCircumference}
-                      strokeDashoffset={ringOffset}
-                    />
-                  </svg>
-                  <span className="storage-ring-value" dir="ltr">
-                    {diskPercent}%
-                  </span>
-                </div>
-              </div>
-              <div className="storage-meter" aria-hidden="true">
-                <span style={{ width: `${diskPercent}%` }} />
-              </div>
-              <button
-                type="button"
-                className="rail-manage"
-                onClick={() => {
-                  if (demoPreview()) {
-                    notify(
-                      "info",
-                      `${t("railManageStorage")} · ${settings.downloadDir}`,
-                    );
-                    return;
-                  }
-                  void act(() => api.revealPath(settings.downloadDir));
-                }}
-              >
-                <Icon name="folder" size={13} />
-                <span>{t("railManageStorage")}</span>
-                <svg
-                  className="rail-manage-arrow"
-                  viewBox="0 0 12 12"
-                  width="11"
-                  height="11"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M2 6h8M6.5 2.5 10 6l-3.5 3.5" />
-                </svg>
-              </button>
-            </section>
-          )}
-
-          <section className="rail-card card rail-cta">
-            <span className="rail-cta-mark" aria-hidden="true">
-              &ldquo;
-            </span>
-            <div>
-              <p className="rail-cta-title">{t("railCtaTitle")}</p>
-              <p className="rail-cta-body">{t("railCtaBody")}</p>
-            </div>
-            <button
-              type="button"
-              className="btn primary small"
-              onClick={focusComposer}
-            >
-              <Icon name="plus" size={14} />
-              {t("addButton")}
-            </button>
-          </section>
-
-          <RailConnections t={t} />
-        </aside>
       </div>
 
       {editLinksFor && (
