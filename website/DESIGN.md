@@ -4,8 +4,10 @@ The live site is a neutral product page: white in light, pure black in dark. Fou
 palettes (Hum, Folio, Tenth, Argot) change only the accent signals — primary
 signal, download action, and extension/violet accent — while the ground, ink and
 lines stay neutral. Hero washes, the progress rail, pills, chips and buttons pull
-from those accents. Instrument Sans for Latin, Alexandria for Arabic, JetBrains
-Mono for data.
+from those accents. Fraunces for Latin display, Aref Ruqaa for Arabic display,
+Instrument Sans and Alexandria for body text, JetBrains Mono for data. Ornament
+is spent only on the opening hero — a faint girih field behind the washes and a
+single arabesque rule under the lead — so the rest of the page stays quiet.
 
 ## Palette
 
@@ -60,16 +62,22 @@ reuse the ramp primitives.
 
 ## Type
 
-- Display and body: **Instrument Sans** 400–700, variable Latin, fallback
-  **Alexandria** 100–900 for Arabic. `--font-sans` and `--font-display` share
-  the same stack.
+- Display: **Fraunces** 400–700 (variable, normal + italic) for Latin headings;
+  **Aref Ruqaa** 700 for Arabic headings and the Arabic footer wordmark
+  (`زيلرا` instead of `Zylra`). `--font-display` stacks
+  `"Fraunces", "Aref Ruqaa", "Instrument Sans", "Alexandria", ...`, so Arabic
+  glyphs fall through to Aref Ruqaa while Latin stays Fraunces.
+- Body: **Instrument Sans** 400–700 for Latin, **Alexandria** 100–900 for Arabic;
+  `--font-sans` is unchanged.
 - Data: **JetBrains Mono** 400 for versions, paths, sizes, counters.
-- Arabic: Alexandria for every Arabic glyph; RTL swaps `--font-sans` glyphs
-  naturally. Arabic gets looser line-height (1.78 body, 1.28 hero, 1.34
-  headings), `letter-spacing: 0`, no uppercase.
-- All fonts are self-hosted in `src/fonts/` and fingerprinted by Vite under both
-  `/` and `/zylra/`.
-- Headings use tight tracking (`-0.02em` to `-0.05em`) and weights 600–700.
+- Fraunces ignores the italic-only axis in RTL: the hero accent line stays
+  upright in Arabic and italic in Latin. Display headings set Fraunces'
+  `opsz 144, SOFT 100, WONK 1` for the soft, slightly wonky editorial cut.
+- Arabic: body stays Alexandria; headings and the wordmark use Aref Ruqaa 700
+  with looser line-height (1.3 hero, 1.34 headings) and `letter-spacing: 0`.
+- All fonts are self-hosted in `src/fonts/` and fingerprinted by Vite; the
+  standalone `public/404.html` loads the same files from `/fonts/`.
+- Headings use tight tracking (`-0.02em` to `-0.045em`) and weights 600–700.
 
 ## Layout
 
@@ -81,10 +89,12 @@ reuse the ramp primitives.
   shadow after scroll. Contains brand, section nav (hidden ≤1024px), GitHub
   chip, palette toggle (four swatches), theme toggle (light/dark/system),
   language toggle (EN/AR), and download CTA.
-- Hero: two columns, copy + dark release plate. Behind it: DotField canvas plus
-  three blurred accent washes (`--accent`, `--accent-2`, `--accent-3`) and a
-  soft radial overlay. Copy: announce pill, display headline with second line
-  in `--accent`, lead, segmented primary download button, secondary button,
+- Hero: two columns, copy + dark release plate. Behind it: palette-tinted wave
+  sheets (`src/Waves.tsx`), a faint girih star lattice (`GirihField`), DotField
+  canvas plus three blurred accent washes (`--accent`, `--accent-2`,
+  `--accent-3`) and a soft radial overlay. Copy: announce pill, display
+  headline with italic second line in `--accent`, lead, one arabesque rule
+  (`ArabesqueRule`), segmented primary download button, secondary button,
   trust row, platform note, three-column stat strip. Plate: dark gradient,
   shimmer sheen, label + state chip, title, two queue rows with accent bars,
   key/value list, source/license footer.
@@ -119,6 +129,10 @@ reuse the ramp primitives.
   carry `dir="ltr"`.
 - Live previews are real app screenshots in `public/` with `alt`; decorative
   hero ornaments are `aria-hidden`.
+- Ornament lives in the hero only (girih field + one arabesque rule); section
+  headers, panels, help and footer stay free of motifs. The standalone 404 page
+  is the one exception: its error card carries its own rosette, rule and corner
+  flourishes.
 - Theme and palette persist in `localStorage` and are applied by an inline
   pre-paint script (`zylra-theme`, `zylra-palette`, `?theme=`, `?palette=`) to
   avoid a flash of the wrong theme.

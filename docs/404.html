@@ -5,80 +5,989 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex, follow" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
     <title>Page not found — Zylra</title>
-    <style>
-      :root {
-        color-scheme: light dark;
-        --bg: #ffffff;
-        --ink: #0a0b0b;
-        --muted: #5b6060;
-        --accent: #077b5b;
-        --rule: #e4e6e6;
-      }
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --bg: #080604;
-          --ink: #f4f1ec;
-          --muted: #a9a59d;
-          --accent: #4ecf9f;
-          --rule: #26231f;
+    <script>
+      (() => {
+        const root = document.documentElement;
+        const params = new URLSearchParams(location.search);
+        const langs = ["en", "ar", "ru", "zh-CN", "fr", "hi"];
+        const segs = location.pathname
+          .split("/")
+          .filter(Boolean)
+          .slice(0, 2)
+          .map((s) => s.toLowerCase());
+        const byPath = { ar: "ar", ru: "ru", zh: "zh-CN", "zh-cn": "zh-CN", fr: "fr", hi: "hi", en: "en" };
+        const query = (params.get("lang") || "").trim();
+        let lang = byPath[query.toLowerCase()] || null;
+        if (!lang && query && langs.includes(query)) lang = query;
+        if (!lang) {
+          for (const seg of segs) {
+            if (byPath[seg]) {
+              lang = byPath[seg];
+              break;
+            }
+          }
         }
+        if (!lang) lang = "en";
+        root.lang = lang;
+        root.dir = lang === "ar" ? "rtl" : "ltr";
+        let theme = params.get("theme");
+        if (theme !== "light" && theme !== "dark" && theme !== "system") {
+          try {
+            theme = localStorage.getItem("zylra-theme");
+          } catch {
+            theme = null;
+          }
+        }
+        if (theme !== "light" && theme !== "dark" && theme !== "system") theme = "system";
+        root.dataset.theme =
+          theme === "system"
+            ? matchMedia("(prefers-color-scheme: dark)").matches
+              ? "dark"
+              : "light"
+            : theme;
+        let palette = params.get("palette");
+        if (palette !== "hum" && palette !== "folio" && palette !== "tenth" && palette !== "argot") {
+          try {
+            palette = localStorage.getItem("zylra-palette");
+          } catch {
+            palette = null;
+          }
+        }
+        root.dataset.accent =
+          palette === "folio" || palette === "tenth" || palette === "argot" ? palette : "hum";
+        window.__ZYLRA_404__ = { lang };
+      })();
+    </script>
+    <style>
+      @font-face {
+        font-family: "Instrument Sans";
+        font-style: normal;
+        font-weight: 400 700;
+        font-display: swap;
+        src: url("/fonts/instrument-sans-latin.woff2") format("woff2");
       }
-      * { box-sizing: border-box; }
-      html, body { height: 100%; }
+      @font-face {
+        font-family: "Alexandria";
+        font-style: normal;
+        font-weight: 100 900;
+        font-display: swap;
+        src: url("/fonts/alexandria-arabic.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "Fraunces";
+        font-style: normal;
+        font-weight: 400 700;
+        font-display: swap;
+        src: url("/fonts/fraunces-normal-latin.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "Fraunces";
+        font-style: italic;
+        font-weight: 400 700;
+        font-display: swap;
+        src: url("/fonts/fraunces-italic-latin.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "Aref Ruqaa";
+        font-style: normal;
+        font-weight: 700;
+        font-display: swap;
+        src: url("/fonts/aref-ruqaa-arabic-700.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "Noto Sans";
+        font-style: normal;
+        font-weight: 400 700;
+        font-display: swap;
+        src: url("/fonts/noto-sans-cyrillic.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "Noto Sans SC";
+        font-style: normal;
+        font-weight: 400 700;
+        font-display: swap;
+        src: url("/fonts/noto-sans-sc.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "Noto Sans Devanagari";
+        font-style: normal;
+        font-weight: 400 700;
+        font-display: swap;
+        src: url("/fonts/noto-sans-devanagari.woff2") format("woff2");
+      }
+
+      :root {
+        --bg: #ffffff;
+        --bg-soft: #f5f5f5;
+        --surface: #ffffff;
+        --surface-2: #fafafa;
+        --ink: #0a0b0b;
+        --ink-2: #414544;
+        --ink-3: #6b706e;
+        --line: #e8e9e8;
+        --line-strong: #d6d9d7;
+        --accent: #077b5b;
+        --accent-hover: #055f46;
+        --accent-ink: #ffffff;
+        --accent-soft: #eaf7f1;
+        --accent-bright: #0b9e72;
+        --accent-2: #d92d20;
+        --accent-3: #6d4aff;
+        --shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 30px 70px -38px rgba(0, 0, 0, 0.4);
+        --sans: "Instrument Sans", "Alexandria", "Noto Sans", "Noto Sans SC",
+          "Noto Sans Devanagari", "PingFang SC", "Microsoft YaHei", "Nirmala UI",
+          system-ui, -apple-system, "Segoe UI", sans-serif;
+        --display: "Fraunces", "Aref Ruqaa", "Instrument Sans", "Alexandria",
+          "Noto Sans", "Noto Sans SC", "Noto Sans Devanagari", system-ui, sans-serif;
+        color-scheme: light;
+      }
+      :root[data-accent="folio"] {
+        --accent: #0f7a54;
+        --accent-hover: #0a5c3f;
+        --accent-bright: #0f9b6c;
+        --accent-soft: #e9f6f0;
+        --accent-2: #a16207;
+        --accent-3: #6d4aff;
+      }
+      :root[data-accent="tenth"] {
+        --accent: #5c2c73;
+        --accent-hover: #401d52;
+        --accent-bright: #8b4aa8;
+        --accent-soft: #f4edf7;
+        --accent-2: #a16207;
+        --accent-3: #c2478f;
+      }
+      :root[data-accent="argot"] {
+        --accent: #101113;
+        --accent-hover: #000000;
+        --accent-bright: #101113;
+        --accent-soft: #f0f0ee;
+        --accent-2: #0d7854;
+        --accent-3: #6d4aff;
+      }
+      :root[data-theme="dark"] {
+        --bg: #000000;
+        --bg-soft: #0a0b0b;
+        --surface: #0b0c0c;
+        --surface-2: #131514;
+        --ink: #fafafa;
+        --ink-2: #c9cdcb;
+        --ink-3: #919694;
+        --line: #232625;
+        --line-strong: #353938;
+        --accent: #3ddc97;
+        --accent-hover: #7ce9bc;
+        --accent-ink: #04150e;
+        --accent-soft: #0f2a1f;
+        --accent-bright: #3ddc97;
+        --accent-2: #ff6b6b;
+        --accent-3: #a78bfa;
+        --shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 40px 90px -46px rgba(0, 0, 0, 0.95);
+        color-scheme: dark;
+      }
+      :root[data-theme="dark"][data-accent="folio"] {
+        --accent: #4ade9f;
+        --accent-hover: #86efc2;
+        --accent-ink: #04150e;
+        --accent-soft: #0f2a20;
+        --accent-bright: #4ade9f;
+        --accent-2: #e0b25c;
+        --accent-3: #a78bfa;
+      }
+      :root[data-theme="dark"][data-accent="tenth"] {
+        --accent: #d8a6f0;
+        --accent-hover: #ecc9ff;
+        --accent-ink: #1c0d24;
+        --accent-soft: #2a1a33;
+        --accent-bright: #d8a6f0;
+        --accent-2: #e0b25c;
+        --accent-3: #f0a6cf;
+      }
+      :root[data-theme="dark"][data-accent="argot"] {
+        --accent: #f5f5f2;
+        --accent-hover: #ffffff;
+        --accent-ink: #000000;
+        --accent-soft: #1d1e20;
+        --accent-bright: #f5f5f2;
+        --accent-2: #34d399;
+        --accent-3: #a78bfa;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        min-height: 100%;
+      }
       body {
         margin: 0;
+        min-height: 100vh;
+        min-height: 100dvh;
         display: grid;
         place-items: center;
-        padding: 32px;
+        padding: clamp(18px, 4vw, 56px);
         background: var(--bg);
         color: var(--ink);
-        font-family: "Instrument Sans", "Noto Sans SC", "Noto Sans Devanagari", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+        font-family: var(--sans);
         line-height: 1.5;
+        overflow-x: clip;
       }
-      main { max-width: 440px; width: 100%; text-align: left; }
-      .code {
-        font-family: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, monospace;
-        font-size: 13px;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        color: var(--accent);
-        margin: 0 0 12px;
-      }
-      h1 { font-size: clamp(30px, 6vw, 44px); line-height: 1.05; margin: 0 0 14px; letter-spacing: -0.02em; }
-      p { color: var(--muted); margin: 0 0 24px; }
-      .actions { display: flex; flex-wrap: wrap; gap: 10px; }
       a {
+        color: inherit;
+      }
+
+      /* Backdrop: wave sheets, girih lattice, dot field and a soft palette wash. */
+      .backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 0;
+        overflow: hidden;
+        pointer-events: none;
+      }
+      .backdrop::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background:
+          radial-gradient(46% 58% at 82% 2%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 72%),
+          radial-gradient(36% 46% at 12% 88%, color-mix(in srgb, var(--accent-3) 10%, transparent), transparent 74%),
+          radial-gradient(30% 38% at 70% 96%, color-mix(in srgb, var(--accent-2) 7%, transparent), transparent 72%);
+      }
+      .backdrop::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background-image: radial-gradient(
+          color-mix(in srgb, var(--ink) 12%, transparent) 1px,
+          transparent 1px
+        );
+        background-size: 24px 24px;
+        opacity: 0.5;
+        -webkit-mask-image: radial-gradient(72% 72% at 50% 46%, #000 10%, transparent 78%);
+        mask-image: radial-gradient(72% 72% at 50% 46%, #000 10%, transparent 78%);
+      }
+      .backdrop .waves {
+        position: absolute;
+        top: 0;
+        inset-inline-end: 0;
+        width: min(94vw, 1180px);
+        aspect-ratio: 900 / 340;
+        opacity: 0.75;
+        -webkit-mask-image:
+          linear-gradient(to left, #000 45%, transparent 100%),
+          linear-gradient(to bottom, #000 50%, transparent 100%);
+        -webkit-mask-composite: source-in;
+        mask-image:
+          linear-gradient(to left, #000 45%, transparent 100%),
+          linear-gradient(to bottom, #000 50%, transparent 100%);
+        mask-composite: intersect;
+        animation: wave-drift 18s ease-in-out infinite alternate;
+      }
+      [dir="rtl"] .backdrop .waves {
+        -webkit-mask-image:
+          linear-gradient(to right, #000 45%, transparent 100%),
+          linear-gradient(to bottom, #000 50%, transparent 100%);
+        mask-image:
+          linear-gradient(to right, #000 45%, transparent 100%),
+          linear-gradient(to bottom, #000 50%, transparent 100%);
+        transform: scaleX(-1);
+      }
+      :root[data-theme="dark"] .backdrop .waves {
+        opacity: 0.9;
+      }
+      .backdrop .girih {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        color: var(--accent);
+        opacity: 0.12;
+        -webkit-mask-image: radial-gradient(58% 66% at 18% 18%, #000 0%, transparent 78%);
+        mask-image: radial-gradient(58% 66% at 18% 18%, #000 0%, transparent 78%);
+      }
+      [dir="rtl"] .backdrop .girih {
+        -webkit-mask-image: radial-gradient(58% 66% at 82% 18%, #000 0%, transparent 78%);
+        mask-image: radial-gradient(58% 66% at 82% 18%, #000 0%, transparent 78%);
+      }
+      :root[data-theme="dark"] .backdrop .girih {
+        opacity: 0.2;
+      }
+
+      .s-accent { stop-color: var(--accent); }
+      .s-bright { stop-color: var(--accent-bright); }
+      .s-third { stop-color: var(--accent-3); }
+      .s-second { stop-color: var(--accent-2); }
+
+      /* Card */
+      .card {
+        position: relative;
+        z-index: 1;
+        width: min(780px, 100%);
+        padding: clamp(26px, 5vw, 54px) clamp(20px, 4.4vw, 52px) clamp(20px, 3.4vw, 34px);
+        border: 1px solid var(--line);
+        border-radius: 28px;
+        background:
+          radial-gradient(52% 46% at 0% 0%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 70%),
+          radial-gradient(46% 44% at 100% 100%, color-mix(in srgb, var(--accent-3) 10%, transparent), transparent 72%),
+          color-mix(in srgb, var(--surface) 92%, transparent);
+        box-shadow: var(--shadow);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        text-align: center;
+        overflow: hidden;
+      }
+      .card::before {
+        content: "";
+        position: absolute;
+        inset: 0 0 auto;
+        height: 3px;
+        background: linear-gradient(
+          90deg,
+          transparent,
+          var(--accent-bright) 22%,
+          var(--accent-3) 50%,
+          var(--accent-2) 78%,
+          transparent
+        );
+        opacity: 0.7;
+      }
+      .corner {
+        position: absolute;
+        width: clamp(42px, 6vw, 62px);
+        height: clamp(42px, 6vw, 62px);
+        color: var(--accent);
+        opacity: 0.5;
+        pointer-events: none;
+      }
+      .corner--top {
+        top: 14px;
+        inset-inline-end: 14px;
+      }
+      .corner--bottom {
+        bottom: 14px;
+        inset-inline-start: 14px;
+        transform: rotate(180deg);
+      }
+      [dir="rtl"] .corner--top {
+        transform: scaleX(-1);
+      }
+      [dir="rtl"] .corner--bottom {
+        transform: rotate(180deg) scaleX(-1);
+      }
+
+      .brand-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        text-align: start;
+      }
+      .brand {
         display: inline-flex;
         align-items: center;
-        min-height: 42px;
-        padding: 0 18px;
-        border-radius: 999px;
+        gap: 10px;
         text-decoration: none;
+        font-family: var(--display);
         font-weight: 600;
-        font-size: 14px;
+        font-size: 19px;
+        letter-spacing: -0.02em;
+        color: var(--ink);
       }
-      a.primary { background: var(--ink); color: var(--bg); }
-      a.ghost { border: 1px solid var(--rule); color: var(--ink); }
-      a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-      footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 13px; }
+      .brand svg {
+        width: 32px;
+        height: 32px;
+        border-radius: 9px;
+        box-shadow: 0 8px 18px -12px rgba(0, 0, 0, 0.55);
+      }
+      .code {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        margin: 0;
+        padding: 6px 13px;
+        border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+        color: var(--accent-hover);
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        white-space: nowrap;
+      }
+      .code::before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--accent-bright);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-bright) 22%, transparent);
+      }
+      [dir="rtl"] .code {
+        letter-spacing: 0;
+        text-transform: none;
+      }
+
+      .error-art {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: clamp(8px, 1.8vw, 22px);
+        margin: clamp(22px, 3.6vw, 38px) 0 clamp(10px, 2vw, 20px);
+        direction: ltr;
+        user-select: none;
+      }
+      .digit {
+        font-family: "Fraunces", var(--display);
+        font-weight: 600;
+        font-style: italic;
+        font-variation-settings: "opsz" 144, "SOFT" 100, "WONK" 1;
+        font-size: clamp(108px, 21vw, 196px);
+        line-height: 0.76;
+        letter-spacing: -0.04em;
+        color: transparent;
+        background: linear-gradient(180deg, var(--ink) 18%, color-mix(in srgb, var(--ink) 42%, var(--accent)) 96%);
+        -webkit-background-clip: text;
+        background-clip: text;
+      }
+      .rosette {
+        width: clamp(84px, 16vw, 152px);
+        height: auto;
+        flex: none;
+        filter: drop-shadow(0 0 22px color-mix(in srgb, var(--accent) 28%, transparent));
+      }
+      .rosette .spin {
+        transform-origin: 100px 100px;
+        animation: rosette-spin 46s linear infinite;
+      }
+      .rosette .pulse {
+        transform-origin: 100px 100px;
+        animation: rosette-pulse 6s ease-in-out infinite;
+      }
+
+      h1 {
+        margin: 0 auto;
+        max-width: 15ch;
+        font-family: var(--display);
+        font-weight: 600;
+        font-variation-settings: "opsz" 144, "SOFT" 100, "WONK" 1;
+        font-size: clamp(29px, 4.4vw, 46px);
+        line-height: 1.1;
+        letter-spacing: -0.02em;
+        text-wrap: balance;
+      }
+      [lang="ar"] h1 {
+        font-family: "Aref Ruqaa", var(--display);
+        font-weight: 700;
+        font-size: clamp(27px, 4.1vw, 43px);
+        line-height: 1.42;
+        letter-spacing: 0;
+        font-variation-settings: normal;
+      }
+      .lead {
+        margin: 14px auto 0;
+        max-width: 50ch;
+        color: var(--ink-2);
+        font-size: clamp(14.5px, 1.3vw, 16.5px);
+        line-height: 1.68;
+        text-wrap: pretty;
+      }
+      [lang="ar"] .lead {
+        line-height: 1.85;
+      }
+      .rule {
+        display: block;
+        width: min(250px, 74%);
+        height: auto;
+        margin: clamp(16px, 2.4vw, 24px) auto clamp(18px, 2.8vw, 28px);
+        color: var(--accent);
+        opacity: 0.85;
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 10px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 9px;
+        min-height: 48px;
+        padding: 0 20px;
+        border: 1px solid transparent;
+        border-radius: 14px;
+        text-decoration: none;
+        font-family: var(--sans);
+        font-size: 14.5px;
+        font-weight: 600;
+        letter-spacing: -0.005em;
+        transition: transform 0.18s ease, border-color 0.18s ease, background-color 0.18s ease, color 0.18s ease;
+      }
+      .btn svg {
+        flex: none;
+      }
+      [dir="rtl"] .btn .btn-arrow {
+        transform: scaleX(-1);
+      }
+      .btn-primary {
+        background: var(--ink);
+        color: var(--bg);
+      }
+      .btn-primary:hover {
+        transform: translateY(-1px);
+      }
+      .btn-ghost {
+        border-color: var(--line-strong);
+        background: color-mix(in srgb, var(--surface) 70%, transparent);
+        color: var(--ink);
+      }
+      .btn-ghost:hover {
+        border-color: color-mix(in srgb, var(--accent) 45%, var(--line-strong));
+        color: var(--accent-hover);
+        transform: translateY(-1px);
+      }
+
+      .languages {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+        margin-top: clamp(22px, 3.2vw, 32px);
+      }
+      .languages a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 34px;
+        padding: 0 13px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--surface) 72%, transparent);
+        color: var(--ink-2);
+        text-decoration: none;
+        font-family: var(--sans);
+        font-size: 12.5px;
+        font-weight: 600;
+        transition: border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease;
+      }
+      .languages a:hover {
+        border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+        color: var(--ink);
+      }
+      .languages a[aria-current="true"] {
+        border-color: color-mix(in srgb, var(--accent) 46%, var(--line));
+        background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+        color: var(--accent-hover);
+      }
+      .languages a[lang="ar"] {
+        font-family: "Alexandria", var(--sans);
+      }
+      .languages a[lang="ru"] {
+        font-family: "Noto Sans", var(--sans);
+      }
+      .languages a[lang="zh-CN"] {
+        font-family: "Noto Sans SC", var(--sans);
+      }
+      .languages a[lang="hi"] {
+        font-family: "Noto Sans Devanagari", var(--sans);
+      }
+
+      .foot {
+        margin: clamp(18px, 2.6vw, 26px) 0 0;
+        padding-top: 16px;
+        border-top: 1px solid var(--line);
+        color: var(--ink-3);
+        font-size: 12.5px;
+        line-height: 1.6;
+      }
+      a:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+      }
+
+      @keyframes rosette-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @keyframes rosette-pulse {
+        0%,
+        100% {
+          transform: scale(0.94);
+          opacity: 0.75;
+        }
+        50% {
+          transform: scale(1.04);
+          opacity: 1;
+        }
+      }
+      @keyframes wave-drift {
+        from {
+          translate: 0 0;
+        }
+        to {
+          translate: 0 10px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .rosette .spin,
+        .rosette .pulse,
+        .backdrop .waves {
+          animation: none;
+        }
+      }
+      @media (max-width: 520px) {
+        .card {
+          border-radius: 22px;
+        }
+        .brand-row {
+          flex-wrap: wrap;
+        }
+        .btn {
+          flex: 1 1 100%;
+        }
+        .languages {
+          gap: 6px;
+        }
+        .languages a {
+          min-height: 32px;
+          padding: 0 10px;
+          font-size: 12px;
+        }
+      }
     </style>
   </head>
   <body>
-    <main>
-      <p class="code">Error 404</p>
-      <h1>This page took a wrong turn.</h1>
-      <p>The link may be old or mistyped. Zylra itself is still right where you left it.</p>
-      <div class="actions">
-        <a class="primary" href="https://zylra.aether-dz.cv/">Back to Zylra</a>
-        <a class="ghost" href="https://zylra.aether-dz.cv/ar/" lang="ar" dir="rtl">الصفحة الرئيسية</a>
-        <a class="ghost" href="https://zylra.aether-dz.cv/ru/" lang="ru">Главная</a>
-        <a class="ghost" href="https://zylra.aether-dz.cv/zh/" lang="zh-CN">首页</a>
-        <a class="ghost" href="https://zylra.aether-dz.cv/fr/" lang="fr">Accueil</a>
-        <a class="ghost" href="https://zylra.aether-dz.cv/hi/" lang="hi">होम</a>
-        <a class="ghost" href="https://github.com/Aetherdz/zylra/releases/latest" rel="noreferrer">Download</a>
+    <div class="backdrop" aria-hidden="true">
+      <svg class="waves" viewBox="0 0 900 340" preserveAspectRatio="xMaxYMin slice" focusable="false">
+        <defs>
+          <linearGradient id="e-glow" x1="1" y1="0" x2="0" y2="1">
+            <stop offset="0" class="s-accent" stop-opacity="0.2" />
+            <stop offset="0.55" class="s-accent" stop-opacity="0.05" />
+            <stop offset="1" class="s-accent" stop-opacity="0" />
+          </linearGradient>
+          <linearGradient id="e-a" x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0" class="s-third" stop-opacity="0" />
+            <stop offset="0.5" class="s-third" stop-opacity="0.16" />
+            <stop offset="0.86" class="s-bright" stop-opacity="0.22" />
+            <stop offset="1" class="s-bright" stop-opacity="0.04" />
+          </linearGradient>
+          <linearGradient id="e-b" x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0" class="s-accent" stop-opacity="0" />
+            <stop offset="0.42" class="s-accent" stop-opacity="0.2" />
+            <stop offset="0.82" class="s-bright" stop-opacity="0.3" />
+            <stop offset="1" class="s-bright" stop-opacity="0.05" />
+          </linearGradient>
+          <linearGradient id="e-c" x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0" class="s-third" stop-opacity="0" />
+            <stop offset="0.5" class="s-third" stop-opacity="0.16" />
+            <stop offset="0.88" class="s-second" stop-opacity="0.2" />
+            <stop offset="1" class="s-second" stop-opacity="0.03" />
+          </linearGradient>
+          <linearGradient id="e-d" x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0" class="s-third" stop-opacity="0" />
+            <stop offset="0.55" class="s-accent" stop-opacity="0.22" />
+            <stop offset="1" class="s-bright" stop-opacity="0.05" />
+          </linearGradient>
+          <linearGradient id="e-streak" x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0" class="s-bright" stop-opacity="0" />
+            <stop offset="0.5" class="s-accent" stop-opacity="0.5" />
+            <stop offset="1" class="s-accent" stop-opacity="0" />
+          </linearGradient>
+        </defs>
+        <rect width="900" height="340" fill="url(#e-glow)" />
+        <polygon points="20,340 285,0 415,0 150,340" fill="url(#e-a)" />
+        <polygon points="200,340 465,0 625,0 360,340" fill="url(#e-b)" />
+        <polygon points="430,340 695,0 865,0 600,340" fill="url(#e-c)" />
+        <polygon points="700,340 900,83 900,263 840,340" fill="url(#e-d)" opacity="0.7" />
+        <polygon points="300,340 570,0 578,0 308,340" fill="url(#e-streak)" />
+        <g fill="none" stroke="var(--accent-bright)" stroke-width="1">
+          <circle cx="742" cy="52" r="86" opacity="0.12" />
+          <circle cx="742" cy="52" r="132" opacity="0.09" />
+          <circle cx="742" cy="52" r="184" opacity="0.06" />
+          <circle cx="742" cy="52" r="244" opacity="0.04" />
+        </g>
+      </svg>
+      <svg class="girih" focusable="false">
+        <defs>
+          <pattern id="e-girih" width="96" height="96" patternUnits="userSpaceOnUse">
+            <g fill="none" stroke="currentColor" stroke-width="1">
+              <rect x="26" y="26" width="44" height="44" rx="2" opacity="0.8" />
+              <rect x="26" y="26" width="44" height="44" rx="2" transform="rotate(45 48 48)" opacity="0.8" />
+              <circle cx="48" cy="48" r="5" opacity="0.7" />
+              <path d="M48 0v22M48 74v22M0 48h22M74 48h22" opacity="0.45" />
+              <path d="M6 6l14 14M90 6L76 20M6 90l14-14M90 90L76 76" opacity="0.4" />
+              <path d="M48 72l7 7-7 7-7-7zM48 10l7 7-7 7-7-7zM10 48l7-7 7 7-7 7zM90 48l7-7 7 7-7 7z" opacity="0.55" />
+            </g>
+          </pattern>
+        </defs>
+        <rect width="100%" height="100%" fill="url(#e-girih)" />
+      </svg>
+    </div>
+
+    <main class="card">
+      <svg class="corner corner--top" viewBox="0 0 64 64" fill="none" aria-hidden="true" focusable="false">
+        <g stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+          <path d="M60 4C45 4 32 9 25 20c-5 9-1 18 8 18 8 0 11-8 5-12-5-3-11 0-10 6" />
+          <path d="M53 4c-3 9-9 15-18 18" stroke-width="1.3" opacity="0.8" />
+          <path d="M60 12c-9 0-17 4-22 10" stroke-width="1.1" opacity="0.65" />
+        </g>
+        <g fill="currentColor">
+          <path d="M42 4l3.2 3.2L42 10.4 38.8 7.2z" />
+          <circle cx="60" cy="4" r="2.2" />
+        </g>
+      </svg>
+      <svg class="corner corner--bottom" viewBox="0 0 64 64" fill="none" aria-hidden="true" focusable="false">
+        <g stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+          <path d="M60 4C45 4 32 9 25 20c-5 9-1 18 8 18 8 0 11-8 5-12-5-3-11 0-10 6" />
+          <path d="M53 4c-3 9-9 15-18 18" stroke-width="1.3" opacity="0.8" />
+          <path d="M60 12c-9 0-17 4-22 10" stroke-width="1.1" opacity="0.65" />
+        </g>
+        <g fill="currentColor">
+          <path d="M42 4l3.2 3.2L42 10.4 38.8 7.2z" />
+          <circle cx="60" cy="4" r="2.2" />
+        </g>
+      </svg>
+
+      <div class="brand-row">
+        <a class="brand" href="/" data-home>
+          <svg viewBox="0 0 512 512" aria-hidden="true" focusable="false">
+            <defs>
+              <linearGradient id="e-tile" x1="60" y1="24" x2="452" y2="496" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stop-color="#123a4a" />
+                <stop offset="0.55" stop-color="#0b1f2a" />
+                <stop offset="1" stop-color="#081822" />
+              </linearGradient>
+              <radialGradient id="e-tile-glow" cx="0.78" cy="0.08" r="0.82">
+                <stop offset="0" stop-color="#3fa7b8" stop-opacity="0.3" />
+                <stop offset="0.55" stop-color="#3fa7b8" stop-opacity="0.06" />
+                <stop offset="1" stop-color="#3fa7b8" stop-opacity="0" />
+              </radialGradient>
+              <linearGradient id="e-tile-edge" x1="256" y1="16" x2="256" y2="496" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22" />
+                <stop offset="0.4" stop-color="#FFFFFF" stop-opacity="0.05" />
+                <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.015" />
+              </linearGradient>
+              <linearGradient id="e-upper" x1="368" y1="116" x2="150" y2="352" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stop-color="#63c6d6" />
+                <stop offset="0.55" stop-color="#3fa7b8" />
+                <stop offset="1" stop-color="#1b6b80" />
+              </linearGradient>
+              <linearGradient id="e-lower" x1="150" y1="394" x2="360" y2="170" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stop-color="#93dde8" />
+                <stop offset="0.55" stop-color="#3fa7b8" />
+                <stop offset="1" stop-color="#1b6b80" />
+              </linearGradient>
+              <linearGradient id="e-arrow" x1="358" y1="250" x2="358" y2="394" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stop-color="#f8a28d" />
+                <stop offset="0.55" stop-color="#f28b72" />
+                <stop offset="1" stop-color="#d9684f" />
+              </linearGradient>
+            </defs>
+            <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#e-tile)" />
+            <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#e-tile-glow)" />
+            <rect x="17" y="17" width="478" height="478" rx="111" fill="none" stroke="url(#e-tile-edge)" stroke-width="2" />
+            <path d="M108 116H376L144 360L250 188Z" fill="url(#e-upper)" />
+            <path d="M372 156L246 330L340 394H144Z" fill="url(#e-lower)" />
+            <path d="M372 250V332H408L358 394L308 334H344V286Z" fill="url(#e-arrow)" />
+          </svg>
+          <span data-brand>Zylra</span>
+        </a>
+        <p class="code" data-i18n="code">Error 404</p>
       </div>
-      <footer>Zylra — a fast, private download manager. Free and open source.</footer>
+
+      <div class="error-art" role="img" aria-label="404">
+        <span class="digit">4</span>
+        <svg class="rosette" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+          <defs>
+            <linearGradient id="e-ro" x1="14" y1="12" x2="188" y2="190" gradientUnits="userSpaceOnUse">
+              <stop offset="0" class="s-bright" />
+              <stop offset="0.52" class="s-third" />
+              <stop offset="1" class="s-second" />
+            </linearGradient>
+            <radialGradient id="e-ro-fill" cx="0.5" cy="0.5" r="0.5">
+              <stop offset="0" class="s-accent" stop-opacity="0.24" />
+              <stop offset="1" class="s-accent" stop-opacity="0" />
+            </radialGradient>
+          </defs>
+          <circle cx="100" cy="100" r="97" fill="url(#e-ro-fill)" />
+          <g class="spin" fill="none" stroke="url(#e-ro)" stroke-linejoin="round">
+            <circle cx="100" cy="100" r="92" stroke-width="1.8" opacity="0.5" />
+            <rect x="40" y="40" width="120" height="120" rx="6" stroke-width="3" />
+            <rect x="40" y="40" width="120" height="120" rx="6" stroke-width="3" transform="rotate(45 100 100)" />
+            <path
+              d="M100 12l7 17-7 17-7-17zM100 154l7 17-7 17-7-17zM12 100l17-7 17 7-17 7zM154 100l17-7 17 7-17 7z"
+              fill="url(#e-ro)"
+              stroke="none"
+            />
+          </g>
+          <g class="pulse" fill="none" stroke="url(#e-ro)" stroke-width="2.4">
+            <rect x="74" y="74" width="52" height="52" rx="4" transform="rotate(45 100 100)" />
+            <rect x="74" y="74" width="52" height="52" rx="4" />
+          </g>
+          <circle cx="100" cy="100" r="10" fill="url(#e-ro)" />
+        </svg>
+        <span class="digit">4</span>
+      </div>
+
+      <h1 data-i18n="title">This page took a wrong turn.</h1>
+      <p class="lead" data-i18n="body">
+        The link may be old or mistyped. Zylra itself is still right where you left it.
+      </p>
+
+      <svg class="rule" viewBox="0 0 320 28" fill="none" aria-hidden="true" focusable="false">
+        <g stroke="currentColor" stroke-width="1.1" stroke-linecap="round" fill="none">
+          <path d="M112 14c-9 0-12-7-21-7-7 0-10 5-6 8 4 2.5 9-1 7-5" opacity="0.85" />
+          <path d="M93 7c-2-6-9-7-12-3" opacity="0.7" />
+          <path d="M122 14c-5-5-10-7-16-7" opacity="0.5" />
+          <path d="M108 14H34" opacity="0.4" />
+        </g>
+        <g transform="translate(320 0) scale(-1 1)" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" fill="none">
+          <path d="M112 14c-9 0-12-7-21-7-7 0-10 5-6 8 4 2.5 9-1 7-5" opacity="0.85" />
+          <path d="M93 7c-2-6-9-7-12-3" opacity="0.7" />
+          <path d="M122 14c-5-5-10-7-16-7" opacity="0.5" />
+          <path d="M108 14H34" opacity="0.4" />
+        </g>
+        <g fill="currentColor">
+          <path d="M10 14l4-4 4 4-4 4zM302 14l4-4 4 4-4 4z" opacity="0.6" />
+        </g>
+        <g transform="translate(160 14)">
+          <circle r="13" stroke="currentColor" stroke-width="0.9" opacity="0.35" />
+          <rect x="-8.5" y="-8.5" width="17" height="17" rx="2" stroke="currentColor" stroke-width="1.2" />
+          <rect x="-8.5" y="-8.5" width="17" height="17" rx="2" stroke="currentColor" stroke-width="1.2" transform="rotate(45)" />
+          <circle r="2.3" fill="currentColor" />
+        </g>
+      </svg>
+
+      <div class="actions">
+        <a class="btn btn-primary" href="/" data-home>
+          <svg class="btn-arrow" width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+            <path d="M19 12H5m6-6-6 6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span data-i18n="home">Back to Zylra</span>
+        </a>
+        <a class="btn btn-ghost" href="https://github.com/Aetherdz/zylra/releases/latest" rel="noreferrer">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+            <path d="M12 3v11m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span data-i18n="download">Download</span>
+        </a>
+      </div>
+
+      <nav class="languages" aria-label="Languages">
+        <a href="/" lang="en" hreflang="en" data-lang="en">English</a>
+        <a href="/ar/" lang="ar" hreflang="ar" dir="rtl" data-lang="ar">العربية</a>
+        <a href="/ru/" lang="ru" hreflang="ru" data-lang="ru">Русский</a>
+        <a href="/zh/" lang="zh-CN" hreflang="zh-CN" data-lang="zh-CN">简体中文</a>
+        <a href="/fr/" lang="fr" hreflang="fr" data-lang="fr">Français</a>
+        <a href="/hi/" lang="hi" hreflang="hi" data-lang="hi">हिन्दी</a>
+      </nav>
+
+      <p class="foot" data-i18n="foot">
+        Zylra — a fast, private download manager. Free and open source.
+      </p>
     </main>
+
+    <script>
+      (() => {
+        const COPY = {
+          en: {
+            docTitle: "Page not found — Zylra",
+            code: "Error 404",
+            title: "This page took a wrong turn.",
+            body: "The link may be old or mistyped. Zylra itself is still right where you left it.",
+            home: "Back to Zylra",
+            download: "Download",
+            foot: "Zylra — a fast, private download manager. Free and open source.",
+            homeHref: "/",
+            brand: "Zylra",
+          },
+          ar: {
+            docTitle: "الصفحة غير موجودة — زيلرا",
+            code: "خطأ ٤٠٤",
+            title: "هذه الصفحة ضلّت الطريق.",
+            body: "قد يكون الرابط قديمًا أو فيه خطأ إملائي. زيلرا ما زال في مكانه، جاهزًا لتنزيلاتك.",
+            home: "العودة إلى زيلرا",
+            download: "تحميل",
+            foot: "زيلرا — مدير تنزيلات سريع وخاص. مجاني ومفتوح المصدر.",
+            homeHref: "/ar/",
+            brand: "زيلرا",
+          },
+          ru: {
+            docTitle: "Страница не найдена — Zylra",
+            code: "Ошибка 404",
+            title: "Эта страница свернула не туда.",
+            body: "Возможно, ссылка устарела или в ней опечатка. Zylra по-прежнему на месте.",
+            home: "На главную Zylra",
+            download: "Скачать",
+            foot: "Zylra — быстрый приватный менеджер загрузок. Бесплатно и с открытым кодом.",
+            homeHref: "/ru/",
+            brand: "Zylra",
+          },
+          "zh-CN": {
+            docTitle: "页面未找到 — Zylra",
+            code: "错误 404",
+            title: "这个页面走错路了。",
+            body: "链接可能已过期或拼写有误。Zylra 仍在原地等你。",
+            home: "返回 Zylra",
+            download: "下载",
+            foot: "Zylra — 快速、私密的下载管理器。免费且开源。",
+            homeHref: "/zh/",
+            brand: "Zylra",
+          },
+          fr: {
+            docTitle: "Page introuvable — Zylra",
+            code: "Erreur 404",
+            title: "Cette page a pris le mauvais virage.",
+            body: "Le lien est peut-être ancien ou mal saisi. Zylra est toujours là où vous l’avez laissé.",
+            home: "Retour à Zylra",
+            download: "Télécharger",
+            foot: "Zylra — un gestionnaire de téléchargements rapide et privé. Gratuit et open source.",
+            homeHref: "/fr/",
+            brand: "Zylra",
+          },
+          hi: {
+            docTitle: "पृष्ठ नहीं मिला — Zylra",
+            code: "त्रुटि 404",
+            title: "यह पृष्ठ गलत मोड़ पर चला गया।",
+            body: "हो सकता है लिंक पुराना या गलत हो। Zylra अभी भी वहीं है जहाँ आपने उसे छोड़ा था।",
+            home: "Zylra पर वापस जाएँ",
+            download: "डाउनलोड",
+            foot: "Zylra — तेज़, निजी डाउनलोड प्रबंधक। मुफ़्त और ओपन सोर्स।",
+            homeHref: "/hi/",
+            brand: "Zylra",
+          },
+        };
+        const lang = (window.__ZYLRA_404__ && window.__ZYLRA_404__.lang) || "en";
+        const strings = COPY[lang] || COPY.en;
+        document.title = strings.docTitle;
+        document.querySelectorAll("[data-i18n]").forEach((node) => {
+          const key = node.getAttribute("data-i18n");
+          if (key && strings[key]) node.textContent = strings[key];
+        });
+        document.querySelectorAll("[data-home]").forEach((link) => {
+          link.setAttribute("href", strings.homeHref);
+        });
+        document.querySelectorAll("[data-brand]").forEach((node) => {
+          node.textContent = strings.brand;
+        });
+        const active = document.querySelector(`.languages a[data-lang="${lang}"]`);
+        if (active) {
+          active.setAttribute("aria-current", "true");
+          active.setAttribute("href", strings.homeHref);
+        }
+        document.querySelectorAll(".languages a").forEach((link) => {
+          if (link !== active && link.getAttribute("data-lang") === "en") {
+            link.setAttribute("href", "/");
+          }
+        });
+      })();
+    </script>
   </body>
 </html>

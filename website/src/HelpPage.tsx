@@ -1,5 +1,6 @@
 import { HELP_COPY, LANGUAGE_PATH, type Lang } from "./i18n";
 import { ArrowGlyph, DownloadGlyph, Glyph, ShellCommand } from "./ui";
+import { SiteWaves } from "./Waves";
 
 const BASE = import.meta.env.BASE_URL;
 
@@ -32,6 +33,7 @@ export default function HelpPage({ lang }: { lang: Lang }) {
 
   return (
     <article className="help">
+      <SiteWaves />
       <div className="wrap">
         <nav className="help-crumbs" aria-label={h.eyebrow}>
           <a href={homeHref}>{h.crumbHome}</a>

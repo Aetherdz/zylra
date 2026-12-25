@@ -121,14 +121,17 @@ if [ -t 1 ] && [ "${TERM:-dumb}" != "dumb" ]; then
 fi
 
 ACCENT=""
+BAR=""
 DIM=""
 BOLD=""
 RESET=""
 if [ "$INTERACTIVE" -eq 1 ] && [ -z "${NO_COLOR:-}" ]; then
   if [ "${COLORTERM:-}" = "truecolor" ] || [ "${COLORTERM:-}" = "24bit" ]; then
-    ACCENT=$'\033[38;2;61;220;151m'
+    ACCENT=$'\033[38;2;242;139;114m'
+    BAR=$'\033[38;2;99;198;214m'
   else
-    ACCENT=$'\033[38;5;79m'
+    ACCENT=$'\033[38;5;209m'
+    BAR=$'\033[38;5;80m'
   fi
   DIM=$'\033[2m'
   BOLD=$'\033[1m'
@@ -190,7 +193,7 @@ draw_download_bar() {
     pct=$((filled * 100 / BAR_CELLS))
     for ((i = 0; i < BAR_CELLS; i++)); do
       if [ "$i" -lt "$filled" ]; then
-        cells="${cells}${ACCENT}■"
+        cells="${cells}${BAR}■"
       else
         cells="${cells}${DIM}□"
       fi
@@ -199,13 +202,13 @@ draw_download_bar() {
   else
     if [ "$final" -eq 1 ]; then
       for ((i = 0; i < BAR_CELLS; i++)); do
-        cells="${cells}${ACCENT}■"
+        cells="${cells}${BAR}■"
       done
     else
       start=$((tick % (BAR_CELLS + 4)))
       for ((i = 0; i < BAR_CELLS; i++)); do
         if ((i >= start - 3 && i <= start)); then
-          cells="${cells}${ACCENT}■"
+          cells="${cells}${BAR}■"
         else
           cells="${cells}${DIM}□"
         fi

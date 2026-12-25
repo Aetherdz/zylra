@@ -1,6 +1,8 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import DotField from "./DotField";
 import { BrandMark } from "./BrandMark";
+import { FooterWaves, SiteWaves } from "./Waves";
+import { ArabesqueRule, GirihField } from "./Ornaments";
 import { CountUp, SpotlightCard, TiltedPreview } from "./Motion";
 import HelpPage from "./HelpPage";
 import { applyDocumentSeo } from "./seo";
@@ -113,26 +115,23 @@ const NAV: Array<{ id: SectionId; key: keyof Copy }> = [
   { id: "faq", key: "navQuestions" },
 ];
 
-/* Real captures of the desktop app and the extension popup. Each screen has a
-   light and a dark capture taken from the live demo and the built extension. */
+/* Real captures of the desktop app and the extension popup, taken from the
+   live demo and the built extension on the dark studio identity. */
 const SURFACE_PREVIEWS = [
   {
-    light: "screenshots/preview-queue-light.webp",
-    dark: "screenshots/preview-queue-dark.webp",
+    src: "screenshots/preview-queue.webp",
     width: 1600,
     height: 1000,
     popup: false,
   },
   {
-    light: "screenshots/preview-popup-light.webp",
-    dark: "screenshots/preview-popup-dark.webp",
+    src: "screenshots/preview-popup.webp",
     width: 768,
     height: 1160,
     popup: true,
   },
   {
-    light: "screenshots/preview-history-light.webp",
-    dark: "screenshots/preview-history-dark.webp",
+    src: "screenshots/preview-history.webp",
     width: 1600,
     height: 1000,
     popup: false,
@@ -551,21 +550,13 @@ function ThemeGlyph({ pref }: { pref: ThemePref }) {
   );
 }
 
-function SurfacePreview({
-  index,
-  theme,
-  alt,
-}: {
-  index: number;
-  theme: Theme;
-  alt: string;
-}) {
+function SurfacePreview({ index, alt }: { index: number; alt: string }) {
   const shot = SURFACE_PREVIEWS[index];
   return (
     <figure className={`preview-stage${shot.popup ? " preview-stage--popup" : ""}`}>
       <img
         className="preview-shot"
-        src={`${BASE}${theme === "dark" ? shot.dark : shot.light}`}
+        src={`${BASE}${shot.src}`}
         width={shot.width}
         height={shot.height}
         alt={alt}
@@ -962,6 +953,33 @@ export default function App({
                 <DownloadGlyph size={15} />
                 <span>{t.navDownload}</span>
               </a>
+              <div className="mobile-nav-tools">
+                <div className="palette-toggle" role="group" aria-label={t.paletteLabel}>
+                  {PALETTES.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={palette === item.id ? "active" : ""}
+                      data-palette={item.id}
+                      onClick={() => setPalette(item.id)}
+                      aria-label={`${t.paletteLabel}: ${item.name}`}
+                      aria-pressed={palette === item.id}
+                      title={item.name}
+                    >
+                      <span />
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={cycleTheme}
+                  aria-label={`${t.themeLabel}: ${themeLabel}`}
+                  title={`${t.themeLabel}: ${themeLabel}`}
+                >
+                  <ThemeGlyph pref={themePref} />
+                </button>
+              </div>
             </div>
           </nav>
         ) : null}
@@ -974,9 +992,8 @@ export default function App({
           <>
         <section className="hero" id="top">
           <div className="hero-bg" aria-hidden="true">
-            <span className="hero-blob hero-blob--a" />
-            <span className="hero-blob hero-blob--b" />
-            <span className="hero-blob hero-blob--c" />
+            <SiteWaves />
+            <GirihField />
             <DotField />
           </div>
 
@@ -997,6 +1014,8 @@ export default function App({
               </h1>
 
               <p className="hero-lead">{t.heroLead}</p>
+
+              <ArabesqueRule className="hero-flourish" />
 
               <div className="hero-actions">
                 <a
@@ -1251,7 +1270,7 @@ export default function App({
                         baseRotateY={index % 2 === 1 ? 5 : -5}
                         baseRotateX={2}
                       >
-                        <SurfacePreview index={index} theme={theme} alt={title} />
+                        <SurfacePreview index={index} alt={title} />
                       </TiltedPreview>
                     </div>
                   </article>
@@ -1768,6 +1787,7 @@ export default function App({
       </main>
 
       <footer className="site-footer">
+        <FooterWaves />
         <div className="wrap footer-grid">
           <div className="footer-brand">
             <BrandMark size={36} className="brand-mark" title={null} />
@@ -1849,7 +1869,7 @@ export default function App({
         </div>
 
         <div className="footer-wordmark" aria-hidden="true">
-          Zylra
+          {lang === "ar" ? "زيلرا" : "Zylra"}
         </div>
       </footer>
     </div>
