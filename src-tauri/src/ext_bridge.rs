@@ -346,7 +346,17 @@ fn sanitize_capture_cookie(raw: &str) -> Result<String, String> {
 
 pub(crate) fn sanitize_capture_filename(raw: &str) -> String {
     let base = raw.rsplit(['/', '\\']).next().unwrap_or("");
-    let cleaned: String = base.chars().filter(|ch| !ch.is_control()).collect();
+    // On Windows a name such as `C:report.pdf` parses as a drive-prefixed
+    // path instead of a single normal component, and the other replaced
+    // characters are illegal there too. Keep the result one portable name.
+    let cleaned: String = base
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .map(|ch| match ch {
+            '<' | '>' | ':' | '"' | '|' | '?' | '*' => '_',
+            _ => ch,
+        })
+        .collect();
     let cleaned = truncate_utf8_bytes(cleaned.trim(), MAX_CAPTURE_FILENAME_BYTES);
     if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
         String::new()
@@ -940,6 +950,14 @@ mod tests {
             sanitize_capture_filename("bad\u{0007}name.bin"),
             "badname.bin"
         );
+        // Colons would turn the name into a Windows drive prefix; the other
+        // characters are invalid file-name characters on Windows.
+        assert_eq!(sanitize_capture_filename("C:report.pdf"), "C_report.pdf");
+        assert_eq!(
+            sanitize_capture_filename("a:report<1>|?.txt"),
+            "a_report_1___.txt"
+        );
+        assert_eq!(sanitize_capture_filename("\"quoted\".txt"), "_quoted_.txt");
         let long = format!("{}.bin", "a".repeat(300));
         assert_eq!(sanitize_capture_filename(&long).len(), 255);
     }
