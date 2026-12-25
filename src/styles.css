@@ -1,8 +1,8 @@
-/* Zylra — one default palette.
-   Mint is the only palette: a green signal on the shared neutral white light
-   plane and the shared neutral black dark plane. Semantic tokens alias the
-   shared 50–950 shade ramps in light mode and remap to lighter steps in dark
-   mode. The aliases live under :root[data-accent], :root[data-theme="dark"]
+/* Zylra — the navy studio palette.
+   One family: deep navy ground (#0B1F2A), teal card surface (#123A4A), coral
+   as the action signal (#F28B72) and cyan for progress and telemetry
+   (#3FA7B8). The light plane derives from the same family. Aliases live under
+   :root, :root[data-accent="coral"], :root[data-theme="dark"]
    [data-accent] and the same pair for data-theme="system" inside
    prefers-color-scheme: dark. */
 
@@ -22,13 +22,18 @@
   --sidebar: 236px;
 
   /* Primitive shade scales — OKLCH lightness steps (50 lightest → 950 deepest),
-     anchored to the shipped palette tokens. Success-600 is nudged one hair
-     darker than the old token so small success text clears 4.5:1 on its tint. */
+     anchored to the shipped palette tokens. Coral is the action signal; cyan
+     carries progress and telemetry. */
 
-  /* Mint — green signal. */
-  --mint-50: #eaf7f1; --mint-100: #c9f3e0; --mint-200: #7ce9bc; --mint-300: #3ddc97;
-  --mint-400: #0b9e72; --mint-500: #077b5b; --mint-600: #055f46; --mint-700: #17543f;
-  --mint-800: #103c2c; --mint-900: #0f2a1f; --mint-950: #04150e;
+  /* Coral — the action signal. */
+  --coral-50: #fff1ec; --coral-100: #ffddd2; --coral-200: #fbc4b4; --coral-300: #f8a690;
+  --coral-400: #f28b72; --coral-500: #d9674e; --coral-600: #bf4b33; --coral-700: #9c3a27;
+  --coral-800: #772b1c; --coral-900: #511c11; --coral-950: #2b0d07;
+
+  /* Cyan — progress, telemetry and status. */
+  --cyan-50: #e6f7fa; --cyan-100: #c2edf3; --cyan-200: #93dde8; --cyan-300: #63c6d6;
+  --cyan-400: #3fa7b8; --cyan-500: #2a8898; --cyan-600: #1f6e7d; --cyan-700: #1b5663;
+  --cyan-800: #184450; --cyan-900: #143540; --cyan-950: #0a2028;
 
   /* Shared semantic ramps — success, warning, danger and info. */
   --success-50: #dcffed; --success-100: #bcf8da; --success-200: #9ce7c4; --success-300: #5ed1a0;
@@ -47,124 +52,130 @@
   --info-400: #60a5fa; --info-500: #2563eb; --info-600: #1d4ed8; --info-700: #072fba;
   --info-800: #011794; --info-900: #01006c; --info-950: #00003b;
 
-  /* Shared light plane — neutral base; palettes may warm it further. */
-  --bg: #f7f7f8;
-  --bg-deep: #f0f0f2;
-  --sidebar-bg: #f4f4f6;
+  /* Shared light plane — the same family, washed out for daylight. */
+  --bg: #eff9fa;
+  --bg-deep: #e3f1f4;
+  --sidebar-bg: #e8f4f6;
   --surface: #ffffff;
-  --surface-2: #f7f7f8;
-  --surface-3: #ededf0;
+  --surface-2: #f5fbfc;
+  --surface-3: #e6f2f5;
   --input-bg: #ffffff;
-  --border: #e5e5e9;
-  --border-strong: #d3d3da;
-  --text: #0d0d10;
-  --text-soft: #34343a;
-  --muted: #5c5d65;
-  --muted-2: #73747d;
+  --border: #cfe3e8;
+  --border-strong: #a9ccd5;
+  --text: #0b1f2a;
+  --text-soft: #234553;
+  --muted: #3f6270;
+  --muted-2: #527580;
   /* Semantic colours — aliases into the shared 50–950 ramps. */
   --danger: var(--danger-600);
   --warning: var(--warning-600);
   --success: var(--success-600);
   --info: var(--info-600);
 
-  /* Mint — green signal. */
-  --accent: var(--mint-500);
-  --accent-strong: var(--mint-600);
+  /* Cyan — progress, telemetry and status. */
+  --cyan: var(--cyan-600);
+
+  /* Coral — the action signal. */
+  --accent: var(--coral-600);
+  --accent-strong: var(--coral-700);
   --accent-contrast: #ffffff;
 
   /* Derived tokens follow --accent and --text. */
   --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
   --accent-ink: color-mix(in srgb, var(--accent) 74%, var(--text));
   --hairline: color-mix(in srgb, var(--border) 76%, transparent);
+  --wave-opacity: 0.5;
 
-  --shadow: 0 1px 2px rgba(15, 15, 20, 0.04), 0 14px 30px -26px rgba(15, 15, 20, 0.28);
-  --shadow-float: 0 22px 46px -24px rgba(15, 15, 20, 0.32);
-  --shadow-control: 0 1px 2px rgba(15, 15, 20, 0.06), 0 3px 8px -6px rgba(15, 15, 20, 0.18);
+  --shadow: 0 1px 2px rgba(11, 31, 42, 0.05), 0 14px 30px -26px rgba(11, 31, 42, 0.3);
+  --shadow-float: 0 22px 46px -26px rgba(11, 31, 42, 0.34);
+  --shadow-control: 0 1px 2px rgba(11, 31, 42, 0.06), 0 3px 8px -6px rgba(11, 31, 42, 0.18);
   --page-bg: var(--bg);
   color-scheme: light;
 }
 
-/* Mint light — green signal on the shared neutral white plane. */
-:root[data-accent="mint"] {
-  --accent: var(--mint-500);
-  --accent-strong: var(--mint-600);
+/* Coral light — the action signal on the washed navy plane. */
+:root[data-accent="coral"] {
+  --accent: var(--coral-600);
+  --accent-strong: var(--coral-700);
   --accent-contrast: #ffffff;
 }
 
-/* Dark planes — graphite base, brighter palette accents. -------------------- */
+/* Dark planes — deep navy, teal cards, coral signal, cyan telemetry. ------- */
 
 :root[data-theme="dark"] {
-  /* Shared dark plane — deep black, crisp edges, no grey wash. */
-  --bg: #050506;
-  --bg-deep: #0a0a0c;
-  --sidebar-bg: #09090b;
-  --surface: #0f0f12;
-  --surface-2: #17171b;
-  --surface-3: #24242a;
-  --input-bg: #0b0b0e;
-  --border: #2a2a31;
-  --border-strong: #474752;
-  --text: #fafafb;
-  --text-soft: #dedee5;
-  --muted: #a6a6b2;
-  --muted-2: #9494a0;
+  --bg: #0b1f2a;
+  --bg-deep: #081822;
+  --sidebar-bg: #0a1c27;
+  --surface: #123a4a;
+  --surface-2: #164454;
+  --surface-3: #1e4f62;
+  --input-bg: #0c2532;
+  --border: #1e4b5c;
+  --border-strong: #2c6377;
+  --text: #eff9fa;
+  --text-soft: #c9e4e9;
+  --muted: #9dc4ce;
+  --muted-2: #86b0bc;
   /* Dark remap — semantic tokens move to lighter, less dense scale steps. */
-  --danger: var(--danger-400);
+  --danger: var(--danger-300);
   --warning: var(--warning-300);
   --success: var(--success-400);
-  --info: var(--info-400);
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.6), 0 16px 36px -26px rgba(0, 0, 0, 0.95);
-  --shadow-float: 0 24px 52px -24px rgba(0, 0, 0, 0.96);
-  --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.55), 0 3px 8px -6px rgba(0, 0, 0, 0.6);
+  --info: var(--info-300);
+  --shadow: 0 1px 2px rgba(4, 12, 16, 0.55), 0 18px 40px -26px rgba(4, 12, 16, 0.9);
+  --shadow-float: 0 26px 60px -24px rgba(4, 12, 16, 0.92);
+  --shadow-control: 0 1px 2px rgba(4, 12, 16, 0.5), 0 3px 8px -6px rgba(4, 12, 16, 0.55);
   --page-bg: var(--bg);
-  /* Mint — bright green signal (the only palette). */
-  --accent: var(--mint-300);
-  --accent-strong: var(--mint-200);
-  --accent-contrast: var(--mint-950);
+  --cyan: var(--cyan-300);
+  /* Coral — bright signal on the navy plane (the only palette). */
+  --accent: var(--coral-400);
+  --accent-strong: var(--coral-300);
+  --accent-contrast: #0b1f2a;
+  --wave-opacity: 1;
   color-scheme: dark;
 }
 
-/* Mint dark — green signal on the shared neutral black plane. Only the
-   accent changes here; blacks stay black. */
-:root[data-theme="dark"][data-accent="mint"] {
-  --accent: var(--mint-300);
-  --accent-strong: var(--mint-200);
-  --accent-contrast: var(--mint-950);
+/* Coral dark — the action signal on the deep navy plane. */
+:root[data-theme="dark"][data-accent="coral"] {
+  --accent: var(--coral-400);
+  --accent-strong: var(--coral-300);
+  --accent-contrast: #0b1f2a;
 }
 
-/* System theme: the light planes above apply unless the OS asks for dark. */
+/* System theme: the light plane applies unless the OS asks for dark. */
 @media (prefers-color-scheme: dark) {
   :root[data-theme="system"] {
-    --bg: #050506;
-    --bg-deep: #0a0a0c;
-    --sidebar-bg: #09090b;
-    --surface: #0f0f12;
-    --surface-2: #17171b;
-    --surface-3: #24242a;
-    --input-bg: #0b0b0e;
-    --border: #2a2a31;
-    --border-strong: #474752;
-    --text: #fafafb;
-    --text-soft: #dedee5;
-    --muted: #a6a6b2;
-    --muted-2: #9494a0;
-    --danger: var(--danger-400);
+    --bg: #0b1f2a;
+    --bg-deep: #081822;
+    --sidebar-bg: #0a1c27;
+    --surface: #123a4a;
+    --surface-2: #164454;
+    --surface-3: #1e4f62;
+    --input-bg: #0c2532;
+    --border: #1e4b5c;
+    --border-strong: #2c6377;
+    --text: #eff9fa;
+    --text-soft: #c9e4e9;
+    --muted: #9dc4ce;
+    --muted-2: #86b0bc;
+    --danger: var(--danger-300);
     --warning: var(--warning-300);
     --success: var(--success-400);
-    --info: var(--info-400);
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.6), 0 16px 36px -26px rgba(0, 0, 0, 0.95);
-    --shadow-float: 0 24px 52px -24px rgba(0, 0, 0, 0.96);
-    --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.55), 0 3px 8px -6px rgba(0, 0, 0, 0.6);
+    --info: var(--info-300);
+    --shadow: 0 1px 2px rgba(4, 12, 16, 0.55), 0 18px 40px -26px rgba(4, 12, 16, 0.9);
+    --shadow-float: 0 26px 60px -24px rgba(4, 12, 16, 0.92);
+    --shadow-control: 0 1px 2px rgba(4, 12, 16, 0.5), 0 3px 8px -6px rgba(4, 12, 16, 0.55);
     --page-bg: var(--bg);
-    --accent: var(--mint-300);
-    --accent-strong: var(--mint-200);
-    --accent-contrast: var(--mint-950);
+    --cyan: var(--cyan-300);
+    --accent: var(--coral-400);
+    --accent-strong: var(--coral-300);
+    --accent-contrast: #0b1f2a;
+    --wave-opacity: 1;
     color-scheme: dark;
   }
-  :root[data-theme="system"][data-accent="mint"] {
-    --accent: var(--mint-300);
-    --accent-strong: var(--mint-200);
-    --accent-contrast: var(--mint-950);
+  :root[data-theme="system"][data-accent="coral"] {
+    --accent: var(--coral-400);
+    --accent-strong: var(--coral-300);
+    --accent-contrast: #0b1f2a;
   }
 }
 
@@ -235,6 +246,8 @@ button {
 /* ---------- Sidebar ---------- */
 
 .sidebar {
+  position: relative;
+  z-index: 0;
   display: flex;
   flex-direction: column;
   gap: 24px;
@@ -244,6 +257,34 @@ button {
   overflow-y: auto;
   scrollbar-width: none;
   -ms-overflow-style: none;
+}
+
+/* ---------- Background waves ---------- */
+
+.app-waves,
+.sidebar-waves {
+  position: fixed;
+  z-index: -1;
+  pointer-events: none;
+  opacity: var(--wave-opacity, 1);
+}
+.app-waves {
+  top: 0;
+  inset-inline-end: 0;
+  width: min(64vw, 880px);
+  height: min(30vw, 340px);
+}
+.sidebar-waves {
+  bottom: 0;
+  inset-inline-start: 0;
+  width: var(--sidebar);
+  height: min(52vh, 520px);
+}
+.app-waves svg,
+.sidebar-waves svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 .sidebar::-webkit-scrollbar {
   display: none;
@@ -295,6 +336,7 @@ button {
 }
 
 .nav-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 11px;
@@ -312,12 +354,27 @@ button {
   color: var(--text);
 }
 .nav-item.active {
-  background: var(--accent);
-  color: var(--accent-contrast);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border);
 }
 .nav-item.active:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+/* Coral rail + coral icon mark the active view; the label stays light. */
+.nav-item.active::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: var(--radius-pill);
   background: var(--accent);
-  color: var(--accent-contrast);
+}
+.nav-item.active svg {
+  color: var(--accent);
 }
 .nav-item:focus-visible {
   outline: 2px solid var(--accent);
@@ -335,7 +392,7 @@ button {
   font-variant-numeric: tabular-nums;
 }
 .nav-item.active .nav-badge {
-  background: color-mix(in srgb, var(--accent-contrast) 22%, transparent);
+  background: var(--cyan);
   color: var(--accent-contrast);
 }
 
@@ -425,7 +482,7 @@ button {
 .status-chip.selected .chip-caption {
   color: var(--accent-contrast);
 }
-/* The Active chip is a regular selected chip now that only mint ships. */
+/* The Active chip is a regular selected chip — coral is the only signal. */
 
 .sidebar-telemetry {
   position: relative;
@@ -459,7 +516,7 @@ button {
 .speed-spark {
   position: relative;
   height: 36px;
-  color: var(--accent);
+  color: var(--cyan);
   margin-top: 2px;
 }
 .speed-spark svg {
@@ -481,7 +538,7 @@ button {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--cyan);
 }
 
 .limit-button {
@@ -802,6 +859,8 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
 /* ---------- Main ---------- */
 
 .app-main {
+  position: relative;
+  z-index: 0;
   min-width: 0;
   height: 100vh;
   overflow-y: auto;
@@ -818,7 +877,9 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   justify-content: space-between;
   gap: 16px;
   padding: 22px 0 16px;
-  background: var(--bg);
+  background: color-mix(in srgb, var(--bg) 48%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
   margin-bottom: 22px;
 }
@@ -829,7 +890,7 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   letter-spacing: -0.03em;
 }
 .title-slash {
-  color: var(--muted-2);
+  color: var(--cyan);
   font-family: var(--font-mono);
   font-size: 0.68em;
   font-weight: 600;
@@ -1747,7 +1808,7 @@ input[type="range"] {
 .archive-track span {
   display: block;
   height: 100%;
-  background: var(--accent);
+  background: var(--cyan);
   transition: width 240ms ease;
 }
 
@@ -2003,28 +2064,30 @@ html[dir="rtl"] .rail-manage:hover .rail-manage-arrow {
 }
 .filter-tabs {
   display: inline-flex;
-  gap: 2px;
-  padding: 3px;
+  gap: 6px;
+  padding: 0;
   border-radius: var(--radius-pill);
-  background: var(--surface-3);
+  background: transparent;
 }
 .filter-tabs button {
-  border: 0;
-  background: transparent;
+  border: 1px solid transparent;
+  background: var(--surface-2);
   color: var(--muted);
   font-size: 12px;
   font-weight: 650;
-  padding: 5px 12px;
+  padding: 5px 14px;
   border-radius: var(--radius-pill);
-  transition: background 150ms ease, color 150ms ease;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
 }
 .filter-tabs button:hover {
   color: var(--text);
-  background: color-mix(in srgb, var(--surface) 56%, transparent);
+  background: var(--surface-3);
 }
 .filter-tabs button.active {
-  background: var(--accent);
-  color: var(--accent-contrast);
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--cyan);
 }
 .queue-summary {
   display: flex;
@@ -2176,7 +2239,8 @@ html[dir="rtl"] .rail-manage:hover .rail-manage-arrow {
   background: var(--surface-2);
 }
 .status-pill.downloading {
-  color: var(--accent-ink);
+  color: var(--cyan);
+  background: color-mix(in srgb, var(--cyan) 14%, transparent);
 }
 .status-pill.paused {
   color: var(--warning);
@@ -2205,7 +2269,7 @@ html[dir="rtl"] .rail-manage:hover .rail-manage-arrow {
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: var(--accent);
+  background: var(--cyan);
   transition: width 400ms cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 .progress-value {
@@ -2297,7 +2361,7 @@ html.app-hidden *::after {
 .sparkline {
   width: 120px;
   height: 30px;
-  color: var(--accent);
+  color: var(--cyan);
   opacity: 1;
   flex: none;
 }
@@ -3633,7 +3697,7 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   border-radius: 999px;
   background: linear-gradient(
     to right,
-    var(--accent) 0 var(--progress),
+    var(--cyan) 0 var(--progress),
     var(--surface-3) var(--progress) 100%
   );
 }
@@ -3663,7 +3727,7 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
 .player-range::-moz-range-progress {
   height: 6px;
   border-radius: 999px;
-  background: var(--accent);
+  background: var(--cyan);
 }
 
 .player-range::-moz-range-thumb {
@@ -3902,7 +3966,7 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: -0.02em;
-  color: var(--accent-ink);
+  color: var(--cyan);
   font-variant-numeric: tabular-nums;
 }
 
@@ -3920,7 +3984,7 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--accent);
+  background: var(--cyan);
   transition: width 180ms ease;
 }
 

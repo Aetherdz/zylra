@@ -92,8 +92,8 @@ pub(super) const QUEUE_COLUMNS_V2: &[(&str, &str)] = &[
 ];
 
 pub(super) const SETTINGS_COLUMNS_V2: &[(&str, &str)] = &[
-    ("theme", "TEXT NOT NULL DEFAULT 'light'"),
-    ("accent", "TEXT NOT NULL DEFAULT 'mint'"),
+    ("theme", "TEXT NOT NULL DEFAULT 'dark'"),
+    ("accent", "TEXT NOT NULL DEFAULT 'coral'"),
     ("max_concurrent_downloads", "INTEGER NOT NULL DEFAULT 3"),
     ("idm_connections", "INTEGER NOT NULL DEFAULT 8"),
     ("smart_categories", "INTEGER NOT NULL DEFAULT 1"),
@@ -432,13 +432,15 @@ pub(super) fn migrate(conn: &Connection) -> Result<(), String> {
     }
 
     if current < 17 {
-        // Palette v3: Mint replaces Amber as the single shipped palette.
-        // Every stored palette name maps to mint once.
+        // Palette v3: the navy studio identity replaces the old palette
+        // picker. Every stored accent maps to coral and the one-time theme
+        // reset moves existing installs onto the dark navy plane; both stay
+        // user-changeable afterwards.
         conn.execute(
-            "UPDATE settings SET accent = 'mint' WHERE id = 1 AND accent <> 'mint'",
+            "UPDATE settings SET accent = 'coral', theme = 'dark' WHERE id = 1",
             [],
         )
-        .map_err(|error| format!("cannot apply mint palette migration: {error}"))?;
+        .map_err(|error| format!("cannot apply coral palette migration: {error}"))?;
         conn.pragma_update(None, "user_version", 17_i64)
             .map_err(|error| format!("cannot record database schema version: {error}"))?;
     }

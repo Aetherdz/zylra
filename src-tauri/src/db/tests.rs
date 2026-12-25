@@ -182,17 +182,18 @@ fn settings_round_trip() {
     db.init("/tmp/zylra-downloads").unwrap();
     let mut settings = db.get_settings().unwrap();
     assert_eq!(settings.download_dir, "/tmp/zylra-downloads");
-    assert_eq!(settings.accent, "mint");
+    assert_eq!(settings.theme, "dark");
+    assert_eq!(settings.accent, "coral");
     settings.language = "ar".to_string();
     settings.concurrent_fragments = 8;
-    settings.accent = "mint".to_string();
+    settings.accent = "coral".to_string();
     settings.max_concurrent_downloads = 5;
     settings.turtle_mode = true;
     db.save_settings(&settings).unwrap();
     let loaded = db.get_settings().unwrap();
     assert_eq!(loaded.language, "ar");
     assert_eq!(loaded.concurrent_fragments, 8);
-    assert_eq!(loaded.accent, "mint");
+    assert_eq!(loaded.accent, "coral");
     assert_eq!(loaded.max_concurrent_downloads, 5);
     assert!(loaded.turtle_mode);
 }
@@ -438,7 +439,7 @@ fn palette_migration_maps_legacy_names_and_keeps_later_choices() {
         let guard = db.conn.lock().unwrap();
         guard
             .execute(
-                "UPDATE settings SET theme = 'dark', accent = 'emerald' WHERE id = 1",
+                "UPDATE settings SET theme = 'light', accent = 'emerald' WHERE id = 1",
                 [],
             )
             .unwrap();
@@ -451,37 +452,58 @@ fn palette_migration_maps_legacy_names_and_keeps_later_choices() {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .unwrap();
-        assert_eq!(theme, "light");
-        assert_eq!(accent, "mint");
+        assert_eq!(theme, "dark");
+        assert_eq!(accent, "coral");
         let version: i64 = guard
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
         assert_eq!(version, 17);
         guard
-            .execute("UPDATE settings SET theme = 'dark' WHERE id = 1", [])
+            .execute("UPDATE settings SET theme = 'light' WHERE id = 1", [])
             .unwrap();
         migrate(&guard).unwrap();
     }
-    assert_eq!(db.get_settings().unwrap().theme, "dark");
+    assert_eq!(db.get_settings().unwrap().theme, "light");
 }
 
 #[test]
-fn mint_palette_migration_replaces_every_stored_accent() {
+fn coral_palette_migration_maps_every_stored_accent_and_theme() {
     let db = Db::in_memory().unwrap();
     db.init("/tmp/zylra-downloads").unwrap();
-    for stored in ["amber", "hum", "folio", "tenth", "argot"] {
+    for stored in [
+        "mint",
+        "amber",
+        "hum",
+        "brass",
+        "cobalt",
+        "folio",
+        "emerald",
+        "tenth",
+        "vermilion",
+        "argot",
+        "sky",
+    ] {
         let guard = db.conn.lock().unwrap();
         guard
-            .execute("UPDATE settings SET accent = ?1 WHERE id = 1", [stored])
+            .execute(
+                "UPDATE settings SET theme = 'light', accent = ?1 WHERE id = 1",
+                [stored],
+            )
             .unwrap();
         guard.pragma_update(None, "user_version", 16_i64).unwrap();
         migrate(&guard).unwrap();
-        let accent: String = guard
-            .query_row("SELECT accent FROM settings WHERE id = 1", [], |row| {
-                row.get(0)
-            })
+        let (theme, accent): (String, String) = guard
+            .query_row(
+                "SELECT theme, accent FROM settings WHERE id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
             .unwrap();
-        assert_eq!(accent, "mint", "stored accent {stored} should map to mint");
+        assert_eq!(
+            accent, "coral",
+            "stored accent {stored} should map to coral"
+        );
+        assert_eq!(theme, "dark", "stored theme should move to dark once");
         let version: i64 = guard
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();

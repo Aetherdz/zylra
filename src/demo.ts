@@ -260,8 +260,8 @@ export function demoSnapshot(options?: {
       sponsorblockCategories: "sponsor,selfpromo,interaction",
       proxy: "",
       rateLimit: "",
-      theme: options?.theme ?? "light",
-      accent: options?.accent ?? "mint",
+      theme: options?.theme ?? "dark",
+      accent: options?.accent ?? "coral",
       density: "comfortable",
       maxConcurrentDownloads: 3,
       idmConnections: 12,
@@ -370,7 +370,7 @@ export function demoSnapshot(options?: {
       },
     ],
     language: options?.language ?? "en",
-    theme: options?.theme ?? "light",
-    accent: options?.accent ?? "mint",
+    theme: options?.theme ?? "dark",
+    accent: options?.accent ?? "coral",
   };
 }

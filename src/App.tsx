@@ -24,6 +24,7 @@ import { BrandMark } from "./components/BrandMark";
 import { Modal } from "./components/Dialog";
 import { DownloadsView, type QueueFilter } from "./components/DownloadsView";
 import { SpeedSparkline } from "./components/SpeedSparkline";
+import { AppWaves, SidebarWaves } from "./components/Waves";
 import { Toast, type ToastAction, type ToastState } from "./components/Toast";
 import { UpdateModal } from "./components/UpdateModal";
 import { errorMessage } from "./errors";
@@ -95,8 +96,8 @@ const DEFAULT_SETTINGS: Settings = {
   sponsorblockCategories: "sponsor,selfpromo,interaction",
   proxy: "",
   rateLimit: "",
-  theme: "light",
-  accent: "mint",
+  theme: "dark",
+  accent: "coral",
   density: "comfortable",
   maxConcurrentDownloads: 3,
   idmConnections: 12,
@@ -133,9 +134,9 @@ const storedLanguage: Language =
     ? parseLanguage(window.localStorage.getItem("zylra-language"))
     : "en";
 
-/** Only the mint palette ships; any stored, URL or legacy value maps to it. */
+/** Only the coral palette ships; any stored, URL or legacy value maps to it. */
 function normalizeAccent(_value?: string | null): Accent {
-  return "mint";
+  return "coral";
 }
 
 const storedAccent = (): Accent =>
@@ -150,7 +151,7 @@ const prefersDarkScheme = (): boolean =>
 const normalizeTheme = (value: string | null | undefined): Theme => {
   if (value === "dark" || value === "light") return value;
   if (value === "system") return prefersDarkScheme() ? "dark" : "light";
-  return "light";
+  return "dark";
 };
 
 const storedTheme = (): Theme =>
@@ -672,7 +673,7 @@ export default function App() {
         const params = new URLSearchParams(window.location.search);
         if (params.has("demo")) {
           const languageParam = parseLanguage(params.get("lang"));
-          const themeParam = params.get("theme") === "dark" ? "dark" : "light";
+          const themeParam = params.get("theme") === "light" ? "light" : "dark";
           const accentValue = normalizeAccent(params.get("accent"));
           const snapshot = demoSnapshot({
             language: languageParam,
@@ -891,8 +892,8 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    document.documentElement.dataset.accent = "mint";
-    window.localStorage.setItem("zylra-accent", "mint");
+    document.documentElement.dataset.accent = "coral";
+    window.localStorage.setItem("zylra-accent", "coral");
   }, [accent]);
 
   useEffect(() => {
@@ -1166,6 +1167,7 @@ export default function App() {
         />
       )}
       <aside className={navOpen ? "sidebar open" : "sidebar"}>
+        <SidebarWaves />
         <div className="brand">
           <span className="brand-mark">
             <BrandMark size={38} />
@@ -1342,6 +1344,7 @@ export default function App() {
       </aside>
 
       <main className="app-main">
+        <AppWaves />
         <header className="topbar">
           <button
             type="button"

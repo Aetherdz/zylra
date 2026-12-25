@@ -170,7 +170,7 @@ function contrast(a, b) {
 const base = declarationsFor(rules, (selector) => selector === ":root");
 const siteRules = parseRootRules(siteCss);
 const siteBase = declarationsFor(siteRules, (selector) => selector === ":root");
-const appAccents = ["mint"];
+const appAccents = ["coral"];
 const siteAccents = ["hum", "folio", "tenth", "argot"];
 const failures = [];
 
@@ -279,6 +279,8 @@ for (const theme of ["dark", "light"]) {
       ["text-soft/surface-2", resolve("var(--text-soft)", vars), surface2, 4.5],
       ["muted/surface", resolve("var(--muted)", vars), surface, 4.5],
       ["muted/bg", resolve("var(--muted)", vars), bg, 4.5],
+      ["cyan/surface", resolve("var(--cyan)", vars), surface, 4.5],
+      ["cyan/bg", resolve("var(--cyan)", vars), bg, 4.5],
       ["accent-contrast/accent", accentContrast, accentColor, 4.5],
       ["accent-ink/surface", accentInk, surface, 4.5],
       ["accent-ink/accent-soft", accentInk, accentSoft, 4.5],

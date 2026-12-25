@@ -155,8 +155,8 @@ pub fn validate_max_concurrent(value: u32) -> Result<u32, String> {
 
 pub fn validate_theme(raw: &str) -> Result<String, String> {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "" | "light" => Ok("light".to_string()),
-        "dark" => Ok("dark".to_string()),
+        "" | "dark" => Ok("dark".to_string()),
+        "light" => Ok("light".to_string()),
         "system" => Ok("system".to_string()),
         _ => Err("theme must be light, dark or system".to_string()),
     }
@@ -172,9 +172,9 @@ pub fn validate_density(raw: &str) -> Result<String, String> {
 
 pub fn validate_accent(raw: &str) -> Result<String, String> {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "" | "mint" | "amber" | "hum" | "brass" | "cobalt" | "folio" | "emerald" | "tenth"
-        | "vermilion" | "argot" | "sky" => Ok("mint".to_string()),
-        _ => Err("palette must be mint".to_string()),
+        "" | "coral" | "mint" | "amber" | "hum" | "brass" | "cobalt" | "folio" | "emerald"
+        | "tenth" | "vermilion" | "argot" | "sky" => Ok("coral".to_string()),
+        _ => Err("palette must be coral".to_string()),
     }
 }
 
@@ -742,11 +742,12 @@ mod tests {
     }
 
     #[test]
-    fn accent_validation_ships_only_mint() {
+    fn accent_validation_ships_only_coral() {
         for raw in [
             "",
+            "coral",
+            " Coral ",
             "mint",
-            " Mint ",
             "amber",
             "hum",
             "brass",
@@ -758,11 +759,23 @@ mod tests {
             "argot",
             "sky",
         ] {
-            assert_eq!(validate_accent(raw).unwrap(), "mint");
+            assert_eq!(validate_accent(raw).unwrap(), "coral");
         }
         assert_eq!(
             validate_accent("rainbow").unwrap_err(),
-            "palette must be mint"
+            "palette must be coral"
+        );
+    }
+
+    #[test]
+    fn theme_validation_defaults_to_dark() {
+        assert_eq!(validate_theme("").unwrap(), "dark");
+        assert_eq!(validate_theme(" DARK ").unwrap(), "dark");
+        assert_eq!(validate_theme("light").unwrap(), "light");
+        assert_eq!(validate_theme("system").unwrap(), "system");
+        assert_eq!(
+            validate_theme("sepia").unwrap_err(),
+            "theme must be light, dark or system"
         );
     }
 

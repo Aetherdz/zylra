@@ -6,10 +6,9 @@ import "./fonts.css";
 import "./styles.css";
 
 const storedTheme = window.localStorage.getItem("zylra-theme");
-if (storedTheme) {
-  document.documentElement.dataset.theme = storedTheme;
-}
-document.documentElement.dataset.accent = "mint";
+document.documentElement.dataset.theme =
+  storedTheme === "light" || storedTheme === "system" ? storedTheme : "dark";
+document.documentElement.dataset.accent = "coral";
 const storedLanguage = parseLanguage(window.localStorage.getItem("zylra-language"));
 document.documentElement.lang = storedLanguage;
 document.documentElement.dir = directionFor(storedLanguage);
