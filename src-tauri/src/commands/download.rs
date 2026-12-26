@@ -443,6 +443,9 @@ pub(super) fn mirror_probe_compatible(
 }
 
 /// HTTP statuses that usually mean an expiring or revoked link went stale.
+/// Matches both `HTTP status 403` (probe/probe-style errors) and
+/// `HTTP 403 Forbidden` (segment/chunk `Refused` responses) so a 403 during a
+/// segmented transfer switches to the next mirror instead of failing.
 pub(super) fn is_link_expired_error(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
     [
@@ -454,6 +457,15 @@ pub(super) fn is_link_expired_error(message: &str) -> bool {
     ]
     .iter()
     .any(|needle| lower.contains(needle))
+        || [
+            "with http 401",
+            "with http 403",
+            "with http 404",
+            "with http 410",
+            "with http 451",
+        ]
+        .iter()
+        .any(|needle| lower.contains(needle))
 }
 
 pub(super) async fn run_idm(
@@ -501,65 +513,68 @@ pub(super) async fn run_idm(
     // consuming the `Range: bytes=0-` opening response as segment zero. When a
     // saved plan or mirrors exist, metadata probes decide which source matches
     // the saved file so a dead primary link never blocks or corrupts progress.
-    let (mut probe, authoritative, mut opening, mut next_candidate) =
-        if !has_saved && candidates.len() == 1 {
-            // Context jobs never touch the global probe cache.
-            let (probe, opening) = if ctx.is_some() {
-                match idm_engine::open_probe(&client, &row.url).await {
-                    Ok(result) => result,
-                    Err(_) => (idm_engine::minimal_probe(&row.url), None),
-                }
-            } else {
-                idm_engine::open_or_start(&client, &row.url).await
-            };
-            (probe, true, opening, candidates.len())
+    let (mut probe, authoritative, mut opening, mut next_candidate) = if !has_saved
+        && candidates.len() == 1
+    {
+        // Context jobs never touch the global probe cache.
+        let (probe, opening) = if ctx.is_some() {
+            match idm_engine::open_probe_with_context(&client, &row.url, ctx.as_ref()).await {
+                Ok(result) => result,
+                Err(_) => (idm_engine::minimal_probe(&row.url), None),
+            }
         } else {
-            let mut chosen: Option<(usize, idm_engine::ProbeResult)> = None;
-            for (index, candidate) in candidates.iter().enumerate() {
-                let mut attempt = 0_u32;
-                let probed = loop {
-                    match idm_engine::probe_direct_url(&client, candidate).await {
-                        Ok(probe) => break Ok(probe),
-                        Err(_) if attempt == 0 => {
-                            attempt = 1;
-                            tokio::time::sleep(Duration::from_millis(250)).await;
-                        }
-                        Err(error) => break Err(error),
-                    }
-                };
-                let Ok(candidate_probe) = probed else {
-                    continue;
-                };
-                let is_primary = candidate.trim() == primary;
-                if !is_primary
-                    && has_progress
-                    && !mirror_probe_compatible(
-                        row.total_bytes,
-                        &row.etag,
-                        &row.last_modified,
-                        &candidate_probe,
-                    )
-                {
-                    continue;
-                }
-                if ctx.is_none() {
-                    idm_engine::remember_probe(&candidate_probe);
-                }
-                chosen = Some((index, candidate_probe));
-                break;
-            }
-            match chosen {
-                Some((index, probe)) => (probe, true, None, index + 1),
-                None => {
-                    let probe = if has_saved {
-                        stored_probe(&row)
-                    } else {
-                        idm_engine::minimal_probe(&row.url)
-                    };
-                    (probe, false, None, candidates.len())
-                }
-            }
+            idm_engine::open_or_start(&client, &row.url).await
         };
+        (probe, true, opening, candidates.len())
+    } else {
+        let mut chosen: Option<(usize, idm_engine::ProbeResult)> = None;
+        for (index, candidate) in candidates.iter().enumerate() {
+            let mut attempt = 0_u32;
+            let probed = loop {
+                match idm_engine::probe_direct_url_with_context(&client, candidate, ctx.as_ref())
+                    .await
+                {
+                    Ok(probe) => break Ok(probe),
+                    Err(_) if attempt == 0 => {
+                        attempt = 1;
+                        tokio::time::sleep(Duration::from_millis(250)).await;
+                    }
+                    Err(error) => break Err(error),
+                }
+            };
+            let Ok(candidate_probe) = probed else {
+                continue;
+            };
+            let is_primary = candidate.trim() == primary;
+            if !is_primary
+                && has_progress
+                && !mirror_probe_compatible(
+                    row.total_bytes,
+                    &row.etag,
+                    &row.last_modified,
+                    &candidate_probe,
+                )
+            {
+                continue;
+            }
+            if ctx.is_none() {
+                idm_engine::remember_probe(&candidate_probe);
+            }
+            chosen = Some((index, candidate_probe));
+            break;
+        }
+        match chosen {
+            Some((index, probe)) => (probe, true, None, index + 1),
+            None => {
+                let probe = if has_saved {
+                    stored_probe(&row)
+                } else {
+                    idm_engine::minimal_probe(&row.url)
+                };
+                (probe, false, None, candidates.len())
+            }
+        }
+    };
 
     // A captured browser download must never turn a login/HTML page into a
     // saved file. Reject before reserving a destination on disk.
@@ -737,7 +752,13 @@ pub(super) async fn run_idm(
                     {
                         continue;
                     }
-                    let next_probe = match idm_engine::probe_direct_url(&client, candidate).await {
+                    let next_probe = match idm_engine::probe_direct_url_with_context(
+                        &client,
+                        candidate,
+                        ctx.as_ref(),
+                    )
+                    .await
+                    {
                         Ok(probe)
                             if !(ctx.is_some()
                                 && idm_engine::is_html_content_type(&probe.content_type)) =>

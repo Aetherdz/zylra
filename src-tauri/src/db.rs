@@ -33,6 +33,13 @@ pub fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
+/// Completed downloads only count as duplicates while the file is still on
+/// disk; a deleted file must be downloadable again.
+fn stored_file_exists(file_path: &str) -> bool {
+    let trimmed = file_path.trim();
+    !trimmed.is_empty() && Path::new(trimmed).is_file()
+}
+
 pub fn resume_target(status: &str) -> Option<&'static str> {
     match status {
         "paused" | "error" | "canceled" => Some("queued"),
@@ -711,26 +718,55 @@ impl Db {
 
     pub fn find_duplicate_url(&self, url: &str) -> Result<Option<String>, String> {
         let conn = self.lock()?;
-        let queue = conn
-            .query_row(
-                "SELECT title FROM queue
+        let mut statement = conn
+            .prepare(
+                "SELECT title, status, file_path FROM queue
                  WHERE url = ?1 AND status <> 'canceled'
-                 LIMIT 1",
-                params![url],
-                |row| row.get::<_, String>(0),
+                 ORDER BY id DESC",
             )
-            .optional()
+            .map_err(|error| format!("cannot prepare queue duplicate check: {error}"))?;
+        let queue_rows = statement
+            .query_map(params![url], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
             .map_err(|error| format!("cannot check queue duplicates: {error}"))?;
-        if queue.is_some() {
-            return Ok(queue);
+        let mut completed_match: Option<String> = None;
+        for row in queue_rows {
+            let (title, status, file_path) =
+                row.map_err(|error| format!("cannot check queue duplicates: {error}"))?;
+            // An unfinished row always represents work the app already has.
+            if status != "completed" {
+                return Ok(Some(title));
+            }
+            // A completed row whose file was deleted is stale: the browser
+            // download must not be cancelled for a file that is gone.
+            if completed_match.is_none() && stored_file_exists(&file_path) {
+                completed_match = Some(title);
+            }
         }
-        conn.query_row(
-            "SELECT title FROM history WHERE url = ?1 LIMIT 1",
-            params![url],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .map_err(|error| format!("cannot check history duplicates: {error}"))
+        if completed_match.is_some() {
+            return Ok(completed_match);
+        }
+        let mut statement = conn
+            .prepare("SELECT title, file_path FROM history WHERE url = ?1 ORDER BY id DESC")
+            .map_err(|error| format!("cannot prepare history duplicate check: {error}"))?;
+        let history_rows = statement
+            .query_map(params![url], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|error| format!("cannot check history duplicates: {error}"))?;
+        for row in history_rows {
+            let (title, file_path) =
+                row.map_err(|error| format!("cannot check history duplicates: {error}"))?;
+            if stored_file_exists(&file_path) {
+                return Ok(Some(title));
+            }
+        }
+        Ok(None)
     }
 
     pub fn mark_downloading(&self, id: i64) -> Result<(), String> {
@@ -742,6 +778,40 @@ impl Db {
             params![id, now_secs()],
         )
         .map_err(|error| format!("cannot mark item downloading: {error}"))?;
+        Ok(())
+    }
+
+    pub fn save_request_context(&self, queue_id: i64, payload: &[u8]) -> Result<(), String> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO request_contexts (queue_id, payload, updated_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(queue_id) DO UPDATE SET
+                payload = excluded.payload, updated_at = excluded.updated_at",
+            params![queue_id, payload, now_secs()],
+        )
+        .map_err(|error| format!("cannot save request context: {error}"))?;
+        Ok(())
+    }
+
+    pub fn load_request_context(&self, queue_id: i64) -> Result<Option<Vec<u8>>, String> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT payload FROM request_contexts WHERE queue_id = ?1",
+            params![queue_id],
+            |row| row.get::<_, Vec<u8>>(0),
+        )
+        .optional()
+        .map_err(|error| format!("cannot read request context: {error}"))
+    }
+
+    pub fn delete_request_context(&self, queue_id: i64) -> Result<(), String> {
+        let conn = self.lock()?;
+        conn.execute(
+            "DELETE FROM request_contexts WHERE queue_id = ?1",
+            params![queue_id],
+        )
+        .map_err(|error| format!("cannot delete request context: {error}"))?;
         Ok(())
     }
 
@@ -804,6 +874,12 @@ impl Db {
             params![id],
         )
         .map_err(|error| format!("cannot clear completed segments: {error}"))?;
+        // The completed file no longer needs its captured cookies.
+        conn.execute(
+            "DELETE FROM request_contexts WHERE queue_id = ?1",
+            params![id],
+        )
+        .map_err(|error| format!("cannot clear completed request context: {error}"))?;
         Ok(())
     }
 
@@ -1127,6 +1203,11 @@ impl Db {
             .map_err(|error| format!("cannot read queue thumbnail: {error}"))?;
         conn.execute("DELETE FROM queue WHERE id = ?1", params![id])
             .map_err(|error| format!("cannot remove queue item: {error}"))?;
+        conn.execute(
+            "DELETE FROM request_contexts WHERE queue_id = ?1",
+            params![id],
+        )
+        .map_err(|error| format!("cannot remove request context: {error}"))?;
         if let Some(thumbnail) = thumbnail {
             cleanup_thumbnail_file(&conn, self.data_dir.as_deref(), &thumbnail);
         }
@@ -1157,6 +1238,11 @@ impl Db {
                 [],
             )
             .map_err(|error| format!("cannot clear finished items: {error}"))?;
+        conn.execute(
+            "DELETE FROM request_contexts WHERE queue_id NOT IN (SELECT id FROM queue)",
+            [],
+        )
+        .map_err(|error| format!("cannot clear finished request contexts: {error}"))?;
         for thumbnail in thumbnails {
             cleanup_thumbnail_file(&conn, self.data_dir.as_deref(), &thumbnail);
         }
@@ -1187,6 +1273,11 @@ impl Db {
                 [],
             )
             .map_err(|error| format!("cannot clear queued items: {error}"))?;
+        conn.execute(
+            "DELETE FROM request_contexts WHERE queue_id NOT IN (SELECT id FROM queue)",
+            [],
+        )
+        .map_err(|error| format!("cannot clear queued request contexts: {error}"))?;
         for thumbnail in thumbnails {
             cleanup_thumbnail_file(&conn, self.data_dir.as_deref(), &thumbnail);
         }

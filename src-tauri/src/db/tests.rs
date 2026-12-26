@@ -146,6 +146,52 @@ fn retry_resets_progress_and_keeps_destination() {
 }
 
 #[test]
+fn retry_requeues_without_discarding_saved_progress() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    let id = db
+        .insert_queue(&sample_item("https://example.com/retry-keep"))
+        .unwrap();
+    db.mark_downloading(id).unwrap();
+    db.set_file_path(id, "/tmp/zylra-downloads/keep.mp4")
+        .unwrap();
+    db.write_progress_batch(&[ProgressWrite {
+        id,
+        downloaded_bytes: 640,
+        total_bytes: 1000,
+        percent: 64.0,
+        speed_bps: 2048,
+        speed_label: String::new(),
+        eta: String::new(),
+        fragment_index: None,
+        fragment_count: None,
+        connections: Some(4),
+        segments: Some(vec![SegmentRecord {
+            index: 0,
+            start: 0,
+            end: 999,
+            downloaded: 640,
+        }]),
+        final_write: false,
+    }])
+    .unwrap();
+    db.mark_error(id, "segment failed with HTTP 503").unwrap();
+
+    let row = db.get_queue_row(id).unwrap().unwrap();
+    crate::commands::requeue_for_retry(&db, &row).unwrap();
+    let row = db.get_queue_row(id).unwrap().unwrap();
+    assert_eq!(row.status, "queued");
+    assert_eq!(row.progress, 64.0);
+    assert_eq!(row.downloaded_bytes, 640);
+    assert_eq!(row.total_bytes, 1000);
+    assert_eq!(row.file_path, "/tmp/zylra-downloads/keep.mp4");
+    assert!(row.error.is_empty());
+    let segments = db.load_segments(id).unwrap();
+    assert_eq!(segments.len(), 1);
+    assert_eq!(segments[0].downloaded, 640);
+}
+
+#[test]
 fn interrupted_downloads_become_paused() {
     assert_eq!(recover_interrupted_status("downloading"), "paused");
     assert_eq!(recover_interrupted_status("queued"), "queued");
@@ -208,7 +254,7 @@ fn migration_reaches_v12_and_adds_columns() {
         .unwrap()
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 17);
+    assert_eq!(version, 18);
     let guard = db.conn.lock().unwrap();
     let index: i64 = guard
         .query_row(
@@ -285,7 +331,7 @@ fn migration_from_v10_preserves_rows_and_adds_last_modified() {
         let version: i64 = guard
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 17);
+        assert_eq!(version, 18);
     }
     let history = db.history_page("", None, 100).unwrap();
     assert_eq!(history.items.len(), 1);
@@ -326,7 +372,7 @@ fn migration_from_v13_adds_cookies_from_browser_and_round_trips() {
         let version: i64 = guard
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 17);
+        assert_eq!(version, 18);
     }
     let mut settings = db.get_settings().unwrap();
     assert_eq!(settings.download_dir, "/tmp/zylra-downloads");
@@ -361,7 +407,7 @@ fn clipboard_watch_defaults_off_and_v15_resets_legacy_rows() {
     let version: i64 = conn
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 17);
+    assert_eq!(version, 18);
     let watch: bool = conn
         .query_row(
             "SELECT clipboard_watch FROM settings WHERE id = 1",
@@ -402,7 +448,7 @@ fn memory_saving_mode_defaults_on_and_migrates_from_v15() {
         let version: i64 = guard
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 17);
+        assert_eq!(version, 18);
     }
     // Existing installs keep the previous default (memory saving on) after upgrade.
     assert!(db.get_settings().unwrap().memory_saving_mode);
@@ -457,7 +503,7 @@ fn palette_migration_maps_legacy_names_and_keeps_later_choices() {
         let version: i64 = guard
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 17);
+        assert_eq!(version, 18);
         guard
             .execute("UPDATE settings SET theme = 'light' WHERE id = 1", [])
             .unwrap();
@@ -507,7 +553,7 @@ fn coral_palette_migration_maps_every_stored_accent_and_theme() {
         let version: i64 = guard
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 17);
+        assert_eq!(version, 18);
     }
 }
 
@@ -554,6 +600,50 @@ fn duplicate_metadata_is_detected_in_queue_and_history() {
         .unwrap()
         .items
         .is_empty());
+}
+
+#[test]
+fn duplicate_history_requires_the_downloaded_file_to_exist() {
+    let dir = temp_dir("duplicate-history-file");
+    let db = Db::open(&dir.0.join("test.db")).unwrap();
+    db.init(&dir.0.to_string_lossy()).unwrap();
+    let url = "https://example.com/gone.bin";
+    let id = db.insert_queue(&sample_item(url)).unwrap();
+    let file = dir.0.join("gone.bin");
+    std::fs::write(&file, b"downloaded bytes").unwrap();
+    db.mark_completed(id, &file.to_string_lossy()).unwrap();
+    let row = db.get_queue_row(id).unwrap().unwrap();
+    db.insert_history(id, &row).unwrap();
+    db.delete_queue(id).unwrap();
+
+    assert_eq!(
+        db.find_duplicate_url(url).unwrap().as_deref(),
+        Some("Example"),
+        "history entry with its file still on disk is a real duplicate"
+    );
+    std::fs::remove_file(&file).unwrap();
+    assert!(
+        db.find_duplicate_url(url).unwrap().is_none(),
+        "deleted history file must not block a new download"
+    );
+}
+
+#[test]
+fn completed_queue_row_with_deleted_file_is_not_duplicate() {
+    let dir = temp_dir("deleted-completed-queue");
+    let db = Db::open(&dir.0.join("test.db")).unwrap();
+    db.init(&dir.0.to_string_lossy()).unwrap();
+    let url = "https://example.com/removed.bin";
+    let id = db.insert_queue(&sample_item(url)).unwrap();
+    let file = dir.0.join("removed.bin");
+    std::fs::write(&file, b"bytes").unwrap();
+    db.mark_completed(id, &file.to_string_lossy()).unwrap();
+    assert_eq!(
+        db.find_duplicate_url(url).unwrap().as_deref(),
+        Some("Example")
+    );
+    std::fs::remove_file(&file).unwrap();
+    assert!(db.find_duplicate_url(url).unwrap().is_none());
 }
 
 #[test]

@@ -198,6 +198,12 @@ pub(super) const SCHEMA_V4_ARCHIVES: &str = "CREATE TABLE IF NOT EXISTS archive_
     );
     CREATE INDEX IF NOT EXISTS archive_job_items_queue_idx ON archive_job_items(queue_id);";
 
+pub(super) const SCHEMA_V18_REQUEST_CONTEXTS: &str = "CREATE TABLE IF NOT EXISTS request_contexts (
+        queue_id INTEGER PRIMARY KEY,
+        payload BLOB NOT NULL,
+        updated_at INTEGER NOT NULL
+    );";
+
 pub(super) fn column_exists(conn: &Connection, table: &str, column: &str) -> Result<bool, String> {
     let mut statement = conn
         .prepare(&format!("PRAGMA table_info({table})"))
@@ -442,6 +448,15 @@ pub(super) fn migrate(conn: &Connection) -> Result<(), String> {
         )
         .map_err(|error| format!("cannot apply coral palette migration: {error}"))?;
         conn.pragma_update(None, "user_version", 17_i64)
+            .map_err(|error| format!("cannot record database schema version: {error}"))?;
+    }
+
+    if current < 18 {
+        // Browser-captured cookies survive restarts and failed attempts in
+        // encrypted form; removed on completion or removal of the queue row.
+        conn.execute_batch(SCHEMA_V18_REQUEST_CONTEXTS)
+            .map_err(|error| format!("cannot create request contexts table: {error}"))?;
+        conn.pragma_update(None, "user_version", 18_i64)
             .map_err(|error| format!("cannot record database schema version: {error}"))?;
     }
 

@@ -84,7 +84,7 @@ fn download_options_from_settings_uses_expected_defaults() {
 }
 
 #[test]
-fn request_context_moves_from_pending_to_queue_and_clears() {
+fn request_context_moves_from_pending_to_queue_and_survives_cache_clear() {
     let dir = std::env::temp_dir().join(format!("zylra-ctx-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -120,6 +120,7 @@ fn request_context_moves_from_pending_to_queue_and_clears() {
             referrer: "https://site.example/".to_string(),
             user_agent: "UA".to_string(),
             cookie: "a=b".to_string(),
+            captured_url: url.to_string(),
         },
     );
     let context = lookup_request_context(&state, 42, url).unwrap();
@@ -129,7 +130,25 @@ fn request_context_moves_from_pending_to_queue_and_clears() {
         lookup_request_context(&state, 42, url).unwrap().cookie,
         "a=b"
     );
+    // Evicting the memory cache (scheduler after a failure/exit) must not lose
+    // the captured context before the user can retry or restart the app.
     clear_request_context(&state, 42);
+    let blob = state
+        .db
+        .load_request_context(42)
+        .unwrap()
+        .expect("encrypted context row");
+    assert!(
+        !blob.windows(b"a=b".len()).any(|window| window == b"a=b"),
+        "cookie must never be stored in plaintext"
+    );
+    assert_eq!(
+        lookup_request_context(&state, 42, url).unwrap().cookie,
+        "a=b"
+    );
+    // Permanent cleanup happens with the queue row (completion/removal).
+    clear_request_context(&state, 42);
+    state.db.delete_request_context(42).unwrap();
     assert!(lookup_request_context(&state, 42, url).is_none());
     let _ = std::fs::remove_dir_all(dir);
 }

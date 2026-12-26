@@ -7,14 +7,14 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use reqwest::header::{
-    CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG, LAST_MODIFIED, RANGE,
-    REFERER, USER_AGENT,
+    CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, COOKIE, ETAG, LAST_MODIFIED,
+    RANGE, REFERER, USER_AGENT,
 };
 use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
@@ -203,10 +203,11 @@ fn build_pooled_client(
     Ok(client)
 }
 
-/// Builds a dedicated, NON-pooled client that attaches the captured Referer,
-/// User-Agent and Cookie to every request. Never log the values. Redirects
-/// follow reqwest's default sensitive-header stripping: on a cross-host
-/// redirect, Cookie and Authorization are removed.
+/// Builds a dedicated, NON-pooled client for captured browser contexts.
+/// No cookie, Referer or UA is installed as a default header: every request
+/// must go through [`apply_request_context`] so headers are attached only when
+/// the target origin matches the URL the context was captured for. A
+/// cross-origin redirect still strips Cookie and Authorization in reqwest.
 pub fn build_context_client(
     proxy: Option<&str>,
     context: &crate::models::RequestContext,
@@ -225,20 +226,6 @@ pub fn build_context_client(
             return Err(format!("captured {name} contains control characters"));
         }
     }
-    let mut headers = reqwest::header::HeaderMap::new();
-    let entries = [
-        (REFERER, context.referrer.trim()),
-        (USER_AGENT, context.user_agent.trim()),
-        (reqwest::header::COOKIE, context.cookie.trim()),
-    ];
-    for (name, value) in entries {
-        if value.is_empty() {
-            continue;
-        }
-        let parsed = reqwest::header::HeaderValue::from_str(value)
-            .map_err(|_| "captured request context contains an invalid header".to_string())?;
-        headers.insert(name, parsed);
-    }
     let mut builder = Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .read_timeout(Duration::from_secs(30))
@@ -246,8 +233,7 @@ pub fn build_context_client(
         .pool_max_idle_per_host(idle_pool_budget(connections))
         .pool_idle_timeout(Duration::from_secs(90))
         .tcp_nodelay(true)
-        .redirect(reqwest::redirect::Policy::limited(10))
-        .default_headers(headers);
+        .redirect(reqwest::redirect::Policy::limited(10));
     if let Some(raw) = proxy.map(str::trim).filter(|value| !value.is_empty()) {
         let parsed = reqwest::Proxy::all(raw)
             .map_err(|error| format!("proxy configuration is not valid: {error}"))?;
@@ -256,6 +242,52 @@ pub fn build_context_client(
     builder
         .build()
         .map_err(|error| format!("cannot build HTTP client: {error}"))
+}
+
+fn origin_of(url: &str) -> Option<String> {
+    let parsed = url::Url::parse(url).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    Some(parsed.origin().ascii_serialization())
+}
+
+/// True when both URLs are HTTP(S) and share scheme, host and effective port.
+pub(crate) fn same_origin(left: &str, right: &str) -> bool {
+    match (origin_of(left), origin_of(right)) {
+        (Some(left), Some(right)) => left == right,
+        _ => false,
+    }
+}
+
+/// Attaches captured Referer/User-Agent/Cookie only when `url` is on the same
+/// origin as the captured URL. Mirrors, replacement links and cross-domain
+/// redirect targets on another origin therefore never receive the cookies.
+pub(crate) fn apply_request_context(
+    builder: reqwest::RequestBuilder,
+    context: Option<&crate::models::RequestContext>,
+    url: &str,
+) -> reqwest::RequestBuilder {
+    let Some(context) = context else {
+        return builder;
+    };
+    if !same_origin(&context.captured_url, url) {
+        return builder;
+    }
+    let mut builder = builder;
+    for (name, value) in [
+        (REFERER, context.referrer.trim()),
+        (USER_AGENT, context.user_agent.trim()),
+        (COOKIE, context.cookie.trim()),
+    ] {
+        if value.is_empty() {
+            continue;
+        }
+        if let Ok(parsed) = reqwest::header::HeaderValue::from_str(value) {
+            builder = builder.header(name, parsed);
+        }
+    }
+    builder
 }
 
 /// True for HTML document MIME types, which must never be saved as a file.
@@ -537,13 +569,22 @@ fn probe_from_response(
 /// the server answers with the same headers a HEAD would send, and a host that
 /// mishandles HEAD still works.
 pub async fn probe_direct_url(client: &Client, url: &str) -> Result<ProbeResult, String> {
+    probe_direct_url_with_context(client, url, None).await
+}
+
+/// Like [`probe_direct_url`], attaching captured context headers only when the
+/// probed URL is on the context's captured origin.
+pub(crate) async fn probe_direct_url_with_context(
+    client: &Client,
+    url: &str,
+    context: Option<&crate::models::RequestContext>,
+) -> Result<ProbeResult, String> {
     let parsed = url::Url::parse(url).map_err(|_| "download URL is not valid".to_string())?;
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err("download URL must use HTTP or HTTPS".to_string());
     }
 
-    let response = client
-        .get(url)
+    let response = apply_request_context(client.get(url), context, url)
         .header(RANGE, "bytes=0-0")
         .timeout(PROBE_TIMEOUT)
         .send()
@@ -588,6 +629,15 @@ pub async fn open_probe(
     client: &Client,
     url: &str,
 ) -> Result<(ProbeResult, Option<OpeningResponse>), String> {
+    open_probe_with_context(client, url, None).await
+}
+
+/// Like [`open_probe`], attaching captured headers only on the captured origin.
+pub(crate) async fn open_probe_with_context(
+    client: &Client,
+    url: &str,
+    context: Option<&crate::models::RequestContext>,
+) -> Result<(ProbeResult, Option<OpeningResponse>), String> {
     let parsed = url::Url::parse(url).map_err(|_| "download URL is not valid".to_string())?;
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err("download URL must use HTTP or HTTPS".to_string());
@@ -597,8 +647,7 @@ pub async fn open_probe(
     // probe. A host that takes a few seconds to answer would otherwise abort
     // and force the transfer to start over from byte zero. The client's
     // connect/read timeouts guard a stalled socket instead.
-    let response = client
-        .get(url)
+    let response = apply_request_context(client.get(url), context, url)
         .header(RANGE, "bytes=0-")
         .send()
         .await
@@ -800,6 +849,9 @@ struct LiveSegment {
     start: u64,
     bounds: std::sync::Mutex<SegmentBounds>,
     active: AtomicBool,
+    /// Consecutive failed attempts without progress, shared across workers so
+    /// re-queuing a segment never resets the backoff escalation.
+    attempts: AtomicU32,
 }
 
 impl LiveSegment {
@@ -815,6 +867,7 @@ impl LiveSegment {
                 reserved: downloaded,
             }),
             active: AtomicBool::new(false),
+            attempts: AtomicU32::new(0),
         }
     }
 
@@ -937,6 +990,10 @@ struct Shared {
     /// Durable (synced) bytes across all segments. Progress callbacks and
     /// resume records only ever observe this counter.
     downloaded: AtomicU64,
+    /// Bytes handed to the OS writer, updated as soon as data arrives instead
+    /// of once per checkpoint. Used only for throughput reporting so the
+    /// 250 ms reporter never shows zero then bursts after a 2 s sync.
+    transferred: AtomicU64,
     active: AtomicU64,
     segments: std::sync::Mutex<Vec<Arc<LiveSegment>>>,
     cancel: Arc<AtomicBool>,
@@ -1026,10 +1083,29 @@ impl Shared {
         self.writer_error.lock().ok().and_then(|slot| slot.clone())
     }
 
+    fn reset_segment_attempts(&self, index: usize) {
+        if let Ok(segments) = self.segments.lock() {
+            if let Some(segment) = segments.get(index) {
+                segment.attempts.store(0, Ordering::Relaxed);
+            }
+        }
+    }
+
+    fn bump_segment_attempt(&self, index: usize) -> u32 {
+        let Ok(segments) = self.segments.lock() else {
+            return 1;
+        };
+        segments
+            .get(index)
+            .map(|segment| segment.attempts.fetch_add(1, Ordering::Relaxed) + 1)
+            .unwrap_or(1)
+    }
+
     fn mark_written(&self, index: usize, bytes: u64) {
         if let Ok(segments) = self.segments.lock() {
             if let Some(segment) = segments.get(index) {
                 segment.mark_written(bytes);
+                self.transferred.fetch_add(bytes, Ordering::Relaxed);
             }
         }
     }
@@ -1129,6 +1205,10 @@ enum ChunkError {
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 const WHOLE_JOB_RETRIES: u32 = 5;
+/// Per-segment failures without progress before handing the error to the
+/// whole-job retry loop; prevents an endless tight retry of a stalled server.
+const MAX_SEGMENT_TRANSIENT_ATTEMPTS: u32 = 3;
+const MAX_SEGMENT_OVERLOAD_ATTEMPTS: u32 = 6;
 const HOST_LIMIT_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 const HOST_LIMIT_CAP: usize = 256;
 const START_CONNECTIONS: usize = 4;
@@ -1802,12 +1882,12 @@ async fn fetch_resume_tail(
     end: u64,
     total: u64,
     cancel: &AtomicBool,
+    context: Option<&crate::models::RequestContext>,
 ) -> Result<Option<Vec<u8>>, ChunkError> {
     if cancel.load(Ordering::Relaxed) {
         return Err(ChunkError::Cancelled);
     }
-    let response = client
-        .get(url)
+    let response = apply_request_context(client.get(url), context, url)
         .header(RANGE, format!("bytes={start}-{end}"))
         .send()
         .await
@@ -1889,6 +1969,7 @@ async fn verify_segment_tails(
     records: &[SegmentRecord],
     total: u64,
     cancel: &AtomicBool,
+    context: Option<&crate::models::RequestContext>,
 ) -> Result<bool, ChunkError> {
     for record in records {
         let length = record.end.saturating_sub(record.start) + 1;
@@ -1899,7 +1980,7 @@ async fn verify_segment_tails(
         let compare = existing.min(RESUME_TAIL_BYTES);
         let start = record.start + existing - compare;
         let end = record.start + existing - 1;
-        match fetch_resume_tail(client, url, start, end, total, cancel).await? {
+        match fetch_resume_tail(client, url, start, end, total, cancel, context).await? {
             Some(bytes) => {
                 if !verify_local_tail(store.to_path_buf(), start, compare, &bytes).await? {
                     return Ok(false);
@@ -1918,11 +1999,12 @@ async fn verify_single_tail(
     existing: u64,
     total: u64,
     cancel: &AtomicBool,
+    context: Option<&crate::models::RequestContext>,
 ) -> Result<bool, ChunkError> {
     let compare = existing.min(RESUME_TAIL_BYTES);
     let start = existing - compare;
     let end = existing - 1;
-    match fetch_resume_tail(client, url, start, end, total, cancel).await? {
+    match fetch_resume_tail(client, url, start, end, total, cancel, context).await? {
         Some(bytes) => verify_local_tail(part.to_path_buf(), start, compare, &bytes).await,
         None => Ok(false),
     }
@@ -1943,6 +2025,18 @@ struct ChunkSource<'a> {
     etag: &'a str,
     last_modified: &'a str,
     html_guard: bool,
+    context: Option<&'a crate::models::RequestContext>,
+}
+
+/// Connect errors and other transport failures are transient network
+/// conditions; they must never be mistaken for server overload and lower or
+/// persist a host connection limit. Call sites pass connect failures through
+/// this constructor instead of `ChunkError::Overloaded`.
+fn transport_failure(message: String) -> ChunkError {
+    ChunkError::Transient {
+        message,
+        retry_after: None,
+    }
 }
 
 async fn download_chunk(
@@ -1958,6 +2052,7 @@ async fn download_chunk(
         etag,
         last_modified,
         html_guard,
+        context,
     } = *source;
     let segment = {
         let segments = shared.segments.lock().unwrap();
@@ -1984,8 +2079,7 @@ async fn download_chunk(
     }
 
     let start = segment.start + existing;
-    let mut request = client
-        .get(url)
+    let mut request = apply_request_context(client.get(url), context, url)
         .header(RANGE, format!("bytes={start}-{end}"));
     // If-Range goes on every request, including the first request of a
     // segment, so a changed remote file is never stitched onto old parts.
@@ -1996,16 +2090,7 @@ async fn download_chunk(
         Ok(response) => response,
         Err(error) => {
             let message = format!("segment request failed: {error}");
-            if error.is_connect() {
-                return Err(ChunkError::Overloaded {
-                    message,
-                    retry_after: None,
-                });
-            }
-            return Err(ChunkError::Transient {
-                message,
-                retry_after: None,
-            });
+            return Err(transport_failure(message));
         }
     };
 
@@ -2165,51 +2250,120 @@ async fn pump_response(
     Ok(())
 }
 
-async fn publish_no_clobber(part: &Path, dest: &Path) -> Result<PathBuf, String> {
-    match tokio::fs::hard_link(part, dest).await {
-        Ok(()) => {
-            tokio::fs::remove_file(part)
-                .await
-                .map_err(|error| format!("cannot remove scratch file after linking: {error}"))?;
-            Ok(dest.to_path_buf())
-        }
+enum CopyPublishError {
+    Exists,
+    Other(String),
+}
+
+fn numbered_candidate(dest: &Path, number: u32) -> PathBuf {
+    let parent = dest.parent().unwrap_or_else(|| Path::new("."));
+    let stem = dest
+        .file_stem()
+        .map(|value| value.to_os_string())
+        .unwrap_or_else(|| std::ffi::OsString::from("download"));
+    let ext = dest.extension().map(|value| value.to_os_string());
+    let mut name = stem;
+    name.push(format!(" ({number})"));
+    if let Some(ext) = &ext {
+        name.push(".");
+        name.push(ext);
+    }
+    parent.join(name)
+}
+
+async fn finish_publish(part: &Path, published: PathBuf, action: &str) -> Result<PathBuf, String> {
+    tokio::fs::remove_file(part)
+        .await
+        .map_err(|error| format!("cannot remove scratch file after {action}: {error}"))?;
+    Ok(published)
+}
+
+/// Copies `part` into `candidate` only if the latter does not exist yet.
+/// `create_new` makes the existence check atomic, so a concurrent writer can
+/// never be overwritten. A partially copied destination is removed on failure.
+async fn copy_publish_exclusive(part: &Path, candidate: &Path) -> Result<(), CopyPublishError> {
+    let mut target = match tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(candidate)
+        .await
+    {
+        Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            let parent = dest.parent().unwrap_or_else(|| Path::new("."));
-            let stem = dest
-                .file_stem()
-                .map(|value| value.to_os_string())
-                .unwrap_or_else(|| std::ffi::OsString::from("download"));
-            let ext = dest.extension().map(|value| value.to_os_string());
-            for number in 1..=1000_u32 {
-                let mut name = stem.clone();
-                name.push(format!(" ({number})"));
-                if let Some(ext) = &ext {
-                    name.push(".");
-                    name.push(ext);
-                }
-                let candidate = parent.join(name);
+            return Err(CopyPublishError::Exists)
+        }
+        Err(error) => {
+            return Err(CopyPublishError::Other(format!(
+                "cannot publish download at {} without overwriting existing files: {error}",
+                candidate.display()
+            )))
+        }
+    };
+    let copied = async {
+        let mut source = tokio::fs::File::open(part)
+            .await
+            .map_err(|error| format!("cannot read scratch file while publishing: {error}"))?;
+        tokio::io::copy(&mut source, &mut target)
+            .await
+            .map_err(|error| format!("cannot copy download to {}: {error}", candidate.display()))?;
+        target
+            .sync_all()
+            .await
+            .map_err(|error| format!("cannot sync download at {}: {error}", candidate.display()))
+    }
+    .await;
+    drop(target);
+    if let Err(message) = copied {
+        let _ = tokio::fs::remove_file(candidate).await;
+        return Err(CopyPublishError::Other(message));
+    }
+    Ok(())
+}
+
+async fn publish_no_clobber(part: &Path, dest: &Path) -> Result<PathBuf, String> {
+    publish_no_clobber_using(part, dest, true).await
+}
+
+/// Publishes `part` at `dest` without overwriting an existing file. Hard links
+/// are preferred because they are atomic and free, but exFAT/FAT32 volumes
+/// reject them; there we fall back to an exclusive copy (`create_new`) so a
+/// download still completes instead of failing finalization.
+async fn publish_no_clobber_using(
+    part: &Path,
+    dest: &Path,
+    allow_hard_link: bool,
+) -> Result<PathBuf, String> {
+    let mut hard_link = allow_hard_link;
+    let mut number: u32 = 0;
+    loop {
+        let candidate = if number == 0 {
+            dest.to_path_buf()
+        } else {
+            numbered_candidate(dest, number)
+        };
+        loop {
+            if hard_link {
                 match tokio::fs::hard_link(part, &candidate).await {
-                    Ok(()) => {
-                        tokio::fs::remove_file(part).await.map_err(|error| {
-                            format!("cannot remove scratch file after linking: {error}")
-                        })?;
-                        return Ok(candidate);
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                    Err(error) => {
-                        return Err(format!(
-                            "cannot publish download at {}: {error}",
-                            candidate.display()
-                        ));
+                    Ok(()) => return finish_publish(part, candidate, "linking").await,
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => break,
+                    Err(_) => {
+                        // Hard links are unavailable on this filesystem; retry
+                        // the same candidate through the exclusive-copy path.
+                        hard_link = false;
+                        continue;
                     }
                 }
             }
-            Err("cannot choose a free file name: too many existing copies".to_string())
+            match copy_publish_exclusive(part, &candidate).await {
+                Ok(()) => return finish_publish(part, candidate, "copying").await,
+                Err(CopyPublishError::Exists) => break,
+                Err(CopyPublishError::Other(message)) => return Err(message),
+            }
         }
-        Err(error) => Err(format!(
-            "cannot publish download at {} without overwriting existing files: {error}",
-            dest.display()
-        )),
+        number += 1;
+        if number > 1000 {
+            return Err("cannot choose a free file name: too many existing copies".to_string());
+        }
     }
 }
 
@@ -2254,7 +2408,9 @@ async fn open_single_stream_response(
         if req.cancel.load(Ordering::Relaxed) {
             return Err(ChunkError::Cancelled);
         }
-        let mut request = client.get(&req.probe.final_url);
+        let target_url = req.probe.final_url.as_str();
+        let mut request =
+            apply_request_context(client.get(target_url), req.context.as_ref(), target_url);
         if *existing > 0 {
             request = request.header(RANGE, format!("bytes={existing}-"));
             if let Some(validator) = if_range_value(&req.probe.etag, &req.probe.last_modified) {
@@ -2263,17 +2419,7 @@ async fn open_single_stream_response(
         }
         let response = request.send().await.map_err(|error| {
             let message = format!("download request failed: {error}");
-            if error.is_connect() {
-                ChunkError::Overloaded {
-                    message,
-                    retry_after: None,
-                }
-            } else {
-                ChunkError::Transient {
-                    message,
-                    retry_after: None,
-                }
-            }
+            transport_failure(message)
         })?;
         let status = response.status();
         if !status.is_success() {
@@ -2369,6 +2515,7 @@ async fn single_stream_attempt(
             existing,
             known_total,
             &req.cancel,
+            req.context.as_ref(),
         )
         .await
         {
@@ -2513,6 +2660,7 @@ async fn single_stream_attempt(
     let shared_arc = Arc::new(Shared {
         total: AtomicU64::new(total),
         downloaded: AtomicU64::new(downloaded),
+        transferred: AtomicU64::new(downloaded),
         active: AtomicU64::new(1),
         segments: std::sync::Mutex::new(vec![segment.clone()]),
         cancel: req.cancel.clone(),
@@ -2754,7 +2902,7 @@ fn spawn_reporter(
             connections_active: shared.active.load(Ordering::Relaxed) as u32,
             segments: shared.telemetry(),
         });
-        let mut last_bytes = shared.downloaded.load(Ordering::Relaxed);
+        let mut last_transferred = shared.transferred.load(Ordering::Relaxed);
         let mut last_at = Instant::now();
         loop {
             // Waking on completion removes the up-to-250 ms reporter tail
@@ -2764,9 +2912,10 @@ fn spawn_reporter(
                 _ = shared.done_notify.notified() => break,
             }
             let downloaded = shared.downloaded.load(Ordering::Relaxed);
+            let transferred = shared.transferred.load(Ordering::Relaxed);
             let elapsed = last_at.elapsed().as_secs_f64().max(0.001);
-            let speed = (((downloaded.saturating_sub(last_bytes)) as f64) / elapsed) as u64;
-            last_bytes = downloaded;
+            let speed = (((transferred.saturating_sub(last_transferred)) as f64) / elapsed) as u64;
+            last_transferred = transferred;
             last_at = Instant::now();
             progress(IdmProgress {
                 downloaded_bytes: downloaded,
@@ -2932,6 +3081,7 @@ where
                     &check_records,
                     total,
                     &req.cancel,
+                    req.context.as_ref(),
                 )
                 .await
                 {
@@ -3004,6 +3154,7 @@ where
         let shared = Arc::new(Shared {
             total: AtomicU64::new(total),
             downloaded: AtomicU64::new(initial_downloaded),
+            transferred: AtomicU64::new(initial_downloaded),
             active: AtomicU64::new(0),
             segments: std::sync::Mutex::new(live),
             cancel: req.cancel.clone(),
@@ -3090,6 +3241,7 @@ where
             let url = req.probe.final_url.clone();
             let etag = req.probe.etag.clone();
             let last_modified = req.probe.last_modified.clone();
+            let context = req.context.clone();
             let shared = shared.clone();
             let writer = writer.clone();
             let queue = queue.clone();
@@ -3101,6 +3253,7 @@ where
                     etag: &etag,
                     last_modified: &last_modified,
                     html_guard,
+                    context: context.as_ref(),
                 };
                 'worker: loop {
                     // Wait for the ramp before taking work; a lowered limit
@@ -3137,7 +3290,6 @@ where
                             }
                         },
                     };
-                    let mut attempt = 0_u32;
                     loop {
                         if shared.abort.load(Ordering::Relaxed)
                             || shared.cancel.load(Ordering::Relaxed)
@@ -3200,10 +3352,10 @@ where
                                 }) => {
                                     let after = segment_downloaded(&shared, index);
                                     if after > before {
-                                        attempt = 0;
+                                        shared.reset_segment_attempts(index);
                                     }
-                                    attempt += 1;
-                                    if attempt >= 3
+                                    let attempts = shared.bump_segment_attempt(index);
+                                    if attempts >= MAX_SEGMENT_TRANSIENT_ATTEMPTS
                                         || shared.cancel.load(Ordering::Relaxed)
                                         || shared.abort.load(Ordering::Relaxed)
                                     {
@@ -3216,7 +3368,7 @@ where
                                     let delay = match retry_after {
                                         Some(delay) => delay.min(MAX_RETRY_AFTER),
                                         None => jittered_backoff(
-                                            attempt.saturating_sub(1),
+                                            attempts.saturating_sub(1),
                                             400,
                                             MAX_BACKOFF,
                                         ),
@@ -3233,20 +3385,35 @@ where
                                     continue;
                                 }
                             };
-                        if let Some((retry_after, _message)) = overload_retry {
+                        if let Some((retry_after, message)) = overload_retry {
                             let after = segment_downloaded(&shared, index);
                             if after > before {
-                                attempt = 0;
+                                shared.reset_segment_attempts(index);
                             }
+                            let attempts = shared.bump_segment_attempt(index);
                             if let Some(new_limit) = shared.note_overload(epoch) {
                                 remember_host_limit(&url, new_limit);
                             }
+                            if attempts >= MAX_SEGMENT_OVERLOAD_ATTEMPTS
+                                || shared.cancel.load(Ordering::Relaxed)
+                                || shared.abort.load(Ordering::Relaxed)
+                            {
+                                if shared.cancel.load(Ordering::Relaxed)
+                                    || shared.abort.load(Ordering::Relaxed)
+                                {
+                                    return Ok(());
+                                }
+                                shared.abort.store(true, Ordering::Relaxed);
+                                return Err(ChunkError::Overloaded {
+                                    message,
+                                    retry_after,
+                                });
+                            }
                             queue.lock().await.push_front(index);
-                            attempt += 1;
                             let delay = match retry_after {
                                 Some(delay) => delay.min(MAX_RETRY_AFTER),
                                 None => {
-                                    jittered_backoff(attempt.saturating_sub(1), 400, MAX_BACKOFF)
+                                    jittered_backoff(attempts.saturating_sub(1), 400, MAX_BACKOFF)
                                 }
                             };
                             if !sleep_cancel_aware(&shared.cancel, Some(&shared.abort), delay).await
@@ -3262,7 +3429,7 @@ where
         }
 
         let mut fatal_message: Option<String> = None;
-        let mut transient_error: Option<String> = None;
+        let mut transient_error: Option<(String, Option<Duration>)> = None;
         let mut validator_change: Option<(String, String)> = None;
         let mut range_rejected = false;
         let mut range_unsupported = false;
@@ -3288,10 +3455,16 @@ where
                         fatal_message = Some(message);
                     }
                 }
-                Ok(Err(ChunkError::Transient { message, .. }))
-                | Ok(Err(ChunkError::Overloaded { message, .. })) => {
+                Ok(Err(ChunkError::Transient {
+                    message,
+                    retry_after,
+                }))
+                | Ok(Err(ChunkError::Overloaded {
+                    message,
+                    retry_after,
+                })) => {
                     if transient_error.is_none() {
-                        transient_error = Some(message);
+                        transient_error = Some((message, retry_after));
                     }
                 }
                 Ok(Err(ChunkError::Refused { message })) => {
@@ -3369,11 +3542,14 @@ where
         if let Some(message) = fatal_message {
             return Err(message);
         }
-        if let Some(message) = transient_error {
+        if let Some((message, retry_after)) = transient_error {
             if whole_attempt >= WHOLE_JOB_RETRIES {
                 return Err(message);
             }
-            let delay = jittered_backoff(whole_attempt, 1000, MAX_BACKOFF);
+            let delay = match retry_after {
+                Some(delay) => delay.min(MAX_RETRY_AFTER),
+                None => jittered_backoff(whole_attempt, 1000, MAX_BACKOFF),
+            };
             // Keep the durable scratch file and the current in-memory progress
             // so the next attempt resumes where this one stopped.
             resume_cursor = shared.records();
@@ -3572,10 +3748,15 @@ mod tests {
     }
 
     fn context_for_test() -> crate::models::RequestContext {
+        context_for_url("https://site.example/file.bin")
+    }
+
+    fn context_for_url(url: &str) -> crate::models::RequestContext {
         crate::models::RequestContext {
             referrer: "https://site.example/page?x=1".to_string(),
             user_agent: "ZylraCaptureTest/1.0".to_string(),
             cookie: "session=abc123; theme=dark".to_string(),
+            captured_url: url.to_string(),
         }
     }
 
@@ -3634,13 +3815,58 @@ mod tests {
     #[tokio::test]
     async fn context_client_sends_referrer_user_agent_and_cookie() {
         let (url, handle) = serve_once_echo_headers("127.0.0.1");
-        let client = build_context_client(None, &context_for_test(), 4).unwrap();
-        let body = client.get(&url).send().await.unwrap().text().await.unwrap();
+        let context = context_for_url(&url);
+        let client = build_context_client(None, &context, 4).unwrap();
+        let body = apply_request_context(client.get(&url), Some(&context), &url)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
         let echoed = handle.join().unwrap();
         assert_eq!(body, echoed);
         assert!(echoed.contains("referer: https://site.example/page?x=1"));
         assert!(echoed.contains("user-agent: zylracapturetest/1.0"));
         assert!(echoed.contains("cookie: session=abc123; theme=dark"));
+    }
+
+    #[tokio::test]
+    async fn captured_context_headers_never_reach_another_origin() {
+        let (origin_a, handle_a) = serve_once_echo_headers("127.0.0.1");
+        let (origin_b, handle_b) = serve_once_echo_headers("127.0.0.1");
+        let context = context_for_url(&origin_a);
+        let client = build_context_client(None, &context, 4).unwrap();
+
+        let first = apply_request_context(client.get(&origin_a), Some(&context), &origin_a)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        let second = apply_request_context(client.get(&origin_b), Some(&context), &origin_b)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        handle_a.join().unwrap();
+        handle_b.join().unwrap();
+        assert!(first.contains("cookie: session=abc123; theme=dark"));
+        assert!(
+            !second.contains("cookie:"),
+            "cookie leaked to a second origin: {second}"
+        );
+        assert!(
+            !second.contains("zylracapturetest/1.0"),
+            "captured user agent leaked to a second origin: {second}"
+        );
+        assert!(
+            !second.contains("site.example/page"),
+            "captured referrer leaked to a second origin: {second}"
+        );
     }
 
     #[tokio::test]
@@ -3676,9 +3902,10 @@ mod tests {
             let _ = stream.write_all(response.as_bytes());
             request_headers(&String::from_utf8_lossy(&request))
         });
-        let client = build_context_client(None, &context_for_test(), 4).unwrap();
-        let body = client
-            .get(format!("http://127.0.0.1:{first_port}/start"))
+        let initial_url = format!("http://127.0.0.1:{first_port}/start");
+        let context = context_for_url(&initial_url);
+        let client = build_context_client(None, &context, 4).unwrap();
+        let body = apply_request_context(client.get(&initial_url), Some(&context), &initial_url)
             .header(reqwest::header::AUTHORIZATION, "Bearer secret-token")
             .send()
             .await
@@ -3734,9 +3961,10 @@ mod tests {
             let _ = stream.write_all(response.as_bytes());
             headers
         });
-        let client = build_context_client(None, &context_for_test(), 4).unwrap();
-        let body = client
-            .get(format!("http://127.0.0.1:{port}/start"))
+        let same_url = format!("http://127.0.0.1:{port}/start");
+        let context = context_for_url(&same_url);
+        let client = build_context_client(None, &context, 4).unwrap();
+        let body = apply_request_context(client.get(&same_url), Some(&context), &same_url)
             .header(reqwest::header::AUTHORIZATION, "Bearer same-host")
             .send()
             .await
@@ -4968,6 +5196,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn publish_falls_back_to_exclusive_copy_without_hard_links() {
+        let dir =
+            std::env::temp_dir().join(format!("zylra-idm-copy-publish-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let part = dir.join("payload.part");
+        let dest = dir.join("payload.bin");
+        std::fs::write(&part, b"fresh payload").unwrap();
+        let published = publish_no_clobber_using(&part, &dest, false).await.unwrap();
+        assert_eq!(published, dest);
+        assert_eq!(std::fs::read(&dest).unwrap(), b"fresh payload");
+        assert!(!part.exists(), "scratch file must be removed after copying");
+
+        std::fs::write(&part, b"second payload").unwrap();
+        let published = publish_no_clobber_using(&part, &dest, false).await.unwrap();
+        assert_eq!(published, dir.join("payload (1).bin"));
+        assert_eq!(std::fs::read(&dest).unwrap(), b"fresh payload");
+        assert_eq!(std::fs::read(&published).unwrap(), b"second payload");
+        assert!(!part.exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
     async fn client_read_timeout_allows_slow_drip_and_rejects_stall() {
         let drip_listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let drip_addr = drip_listener.local_addr().unwrap();
@@ -5910,6 +6161,7 @@ mod tests {
         let shared = Shared {
             total: AtomicU64::new(1024),
             downloaded: AtomicU64::new(0),
+            transferred: AtomicU64::new(0),
             active: AtomicU64::new(0),
             segments: std::sync::Mutex::new(vec![segment.clone()]),
             cancel: Arc::new(AtomicBool::new(false)),
@@ -5960,6 +6212,7 @@ mod tests {
         let shared = Arc::new(Shared {
             total: AtomicU64::new(file.metadata().unwrap().len()),
             downloaded: AtomicU64::new(0),
+            transferred: AtomicU64::new(0),
             active: AtomicU64::new(0),
             segments: std::sync::Mutex::new(vec![segment]),
             cancel: Arc::new(AtomicBool::new(false)),
@@ -6001,6 +6254,7 @@ mod tests {
         let shared = Arc::new(Shared {
             total: AtomicU64::new(1024),
             downloaded: AtomicU64::new(0),
+            transferred: AtomicU64::new(0),
             active: AtomicU64::new(0),
             segments: std::sync::Mutex::new(vec![segment]),
             cancel: Arc::new(AtomicBool::new(false)),
@@ -6821,6 +7075,286 @@ mod tests {
             hits.load(Ordering::SeqCst),
             1,
             "a no-ranges server must serve the whole download from the opening response"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn html_mid_transfer_keeps_loaded_partial_and_never_publishes() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(16).flatten() {
+                let mut stream = stream;
+                let text = read_request(&mut stream);
+                let (start, end) = request_range(&text).unwrap_or((0, 4095));
+                let end = end.min(4095);
+                let body = "<html><body>login</body></html>";
+                let header = format!(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Type: text/html; charset=utf-8\r\nContent-Range: bytes {start}-{end}/4096\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(header.as_bytes());
+                let _ = stream.write_all(body.as_bytes());
+            }
+        });
+        let total = 4096_u64;
+        let loaded = 1024_usize;
+        let dir =
+            std::env::temp_dir().join(format!("zylra-idm-html-partial-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("protected.bin");
+        let store = segment_store_path(&dest);
+        let mut partial = vec![0_u8; total as usize];
+        for (index, byte) in partial[..loaded].iter_mut().enumerate() {
+            *byte = (index % 251) as u8;
+        }
+        std::fs::write(&store, &partial).unwrap();
+        let url = format!("http://{address}/protected.bin");
+        let mut probe = manual_probe(&url, total);
+        probe.content_type = "application/octet-stream".to_string();
+        probe.etag = "\"v1\"".to_string();
+        let context = context_for_url(&url);
+        let error = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe,
+                connections: 4,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_checksum: None,
+                resume: vec![SegmentRecord {
+                    index: 0,
+                    start: 0,
+                    end: total - 1,
+                    downloaded: loaded as u64,
+                }],
+                cancel: Arc::new(AtomicBool::new(false)),
+                context: Some(context),
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .expect_err("an HTML reply mid-transfer must fail the download");
+        assert!(
+            error.starts_with("download.html_page:"),
+            "unexpected error: {error}"
+        );
+        assert!(!dest.exists(), "the login page must never be published");
+        let kept = std::fs::read(&store).expect("partial scratch must be preserved");
+        assert_eq!(kept.len(), total as usize);
+        assert_eq!(&kept[..loaded], &partial[..loaded]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn chunk_requests_only_carry_captured_headers_on_the_captured_origin() {
+        let body: Arc<Vec<u8>> = Arc::new((0..4096).map(|index| (index % 191) as u8).collect());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let seen = Arc::new(StdMutex::new(Vec::<String>::new()));
+        let seen_log = seen.clone();
+        let payload = body.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(16).flatten() {
+                let data = payload.clone();
+                let log = seen_log.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let text = read_request(&mut stream);
+                    log.lock().unwrap().push(text.clone());
+                    send_body_response(&mut stream, &data, &text, None, None);
+                });
+            }
+        });
+        let url = format!("http://{address}/protected.bin");
+        let run = |context: crate::models::RequestContext, name: &str| {
+            let dest = std::env::temp_dir()
+                .join(format!("zylra-idm-origin-{name}-{}", std::process::id()))
+                .join("file.bin");
+            let _ = std::fs::remove_dir_all(dest.parent().unwrap());
+            std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+            let probe = manual_probe(&url, body.len() as u64);
+            let context = Some(context);
+            async move {
+                let outcome = download(
+                    IdmRequest {
+                        dest: dest.clone(),
+                        probe,
+                        connections: 4,
+                        rate: rate_handle(None),
+                        proxy: String::new(),
+                        expected_checksum: None,
+                        resume: Vec::new(),
+                        cancel: Arc::new(AtomicBool::new(false)),
+                        context,
+                        warn: None,
+                    },
+                    |_| {},
+                )
+                .await
+                .unwrap();
+                assert!(matches!(outcome, IdmOutcome::Completed { .. }));
+                let _ = std::fs::remove_dir_all(dest.parent().unwrap());
+            }
+        };
+
+        run(context_for_url(&url), "same").await;
+        let same = seen.lock().unwrap().clone();
+        assert!(!same.is_empty());
+        for request in &same {
+            let lower = request.to_ascii_lowercase();
+            assert!(
+                lower.contains("cookie: session=abc123; theme=dark"),
+                "captured cookie missing on captured origin: {request}"
+            );
+            assert!(lower.contains("referer: https://site.example/page?x=1"));
+            assert!(lower.contains("user-agent: zylracapturetest/1.0"));
+        }
+
+        seen.lock().unwrap().clear();
+        let mut other = context_for_url("https://other.example/file.bin");
+        other.cookie = "session=abc123; theme=dark".to_string();
+        run(other, "other").await;
+        let second = seen.lock().unwrap().clone();
+        assert!(!second.is_empty());
+        for request in &second {
+            let lower = request.to_ascii_lowercase();
+            assert!(
+                !lower.contains("cookie:"),
+                "cookie leaked to another origin: {request}"
+            );
+            assert!(
+                !lower.contains("zylracapturetest/1.0"),
+                "captured user agent leaked to another origin: {request}"
+            );
+            assert!(
+                !lower.contains("site.example/page"),
+                "captured referrer leaked to another origin: {request}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn reporter_speed_uses_arrived_bytes_without_inflating_durable_progress() {
+        let segment = Arc::new(LiveSegment::new(0, 0, 999_999, 0));
+        segment.active.store(true, Ordering::Relaxed);
+        let shared = Arc::new(Shared {
+            total: AtomicU64::new(1_000_000),
+            downloaded: AtomicU64::new(0),
+            transferred: AtomicU64::new(0),
+            active: AtomicU64::new(1),
+            segments: std::sync::Mutex::new(vec![segment]),
+            cancel: Arc::new(AtomicBool::new(false)),
+            done: AtomicBool::new(false),
+            done_notify: Notify::new(),
+            abort: AtomicBool::new(false),
+            worker_limit: AtomicUsize::new(1),
+            ceiling: AtomicUsize::new(1),
+            limit_notify: Notify::new(),
+            overload_seq: AtomicU64::new(0),
+            writer_error: StdMutex::new(None),
+        });
+        let samples: Arc<StdMutex<Vec<IdmProgress>>> = Arc::new(StdMutex::new(Vec::new()));
+        let collected = samples.clone();
+        let reporter = spawn_reporter(
+            shared.clone(),
+            Arc::new(move |progress| collected.lock().unwrap().push(progress)),
+        );
+        for _ in 0..6 {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            shared.mark_written(0, 4096);
+        }
+        tokio::time::sleep(Duration::from_millis(350)).await;
+        shared.done.store(true, Ordering::Relaxed);
+        shared.done_notify.notify_one();
+        reporter.await.unwrap();
+        let samples = samples.lock().unwrap().clone();
+        assert!(
+            samples.iter().any(|sample| sample.speed_bps > 0),
+            "reporter must report throughput before a durable checkpoint: {samples:?}"
+        );
+        assert!(
+            samples.iter().all(|sample| sample.downloaded_bytes == 0),
+            "speed must come from the arrival counter, not fabricated durable progress"
+        );
+    }
+
+    #[tokio::test]
+    async fn connect_error_is_transient_not_overloaded() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+        let client = build_client().unwrap();
+        let error = client
+            .get(format!("http://{address}/gone.bin"))
+            .send()
+            .await
+            .expect_err("connecting to a closed port must fail");
+        assert!(error.is_connect(), "expected connect error, got {error}");
+        let classified = transport_failure(format!("download request failed: {error}"));
+        assert!(
+            matches!(classified, ChunkError::Transient { .. }),
+            "connect errors must stay transient"
+        );
+        assert!(!matches!(classified, ChunkError::Overloaded { .. }));
+    }
+
+    #[tokio::test]
+    async fn stalled_server_overload_retries_are_bounded() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let hits = Arc::new(AtomicU32::new(0));
+        let hits_log = hits.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(512).flatten() {
+                let mut stream = stream;
+                let _ = read_request(&mut stream);
+                hits_log.fetch_add(1, Ordering::Relaxed);
+                let header = "HTTP/1.1 503 Service Unavailable\r\nRetry-After: 0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                let _ = stream.write_all(header.as_bytes());
+            }
+        });
+        let dir =
+            std::env::temp_dir().join(format!("zylra-idm-bounded-503-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("stalled.bin");
+        let url = format!("http://{address}/stalled.bin");
+        let body = vec![0_u8; 3 * 1024 * 1024];
+        let probe = manual_probe(&url, body.len() as u64);
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(5),
+            download(
+                IdmRequest {
+                    dest: dest.clone(),
+                    probe,
+                    connections: 4,
+                    rate: rate_handle(None),
+                    proxy: String::new(),
+                    expected_checksum: None,
+                    resume: Vec::new(),
+                    cancel: Arc::new(AtomicBool::new(false)),
+                    context: None,
+                    warn: None,
+                },
+                |_| {},
+            ),
+        )
+        .await
+        .expect("an endlessly overloaded server must fail instead of retrying forever");
+        let error = outcome.expect_err("503 responses must eventually fail");
+        assert!(
+            error.contains("503") || error.contains("overloaded"),
+            "unexpected error: {error}"
+        );
+        assert!(!dest.exists());
+        assert!(
+            hits.load(Ordering::Relaxed) > 0 && hits.load(Ordering::Relaxed) <= 400,
+            "retry count must be bounded, got {}",
+            hits.load(Ordering::Relaxed)
         );
         let _ = std::fs::remove_dir_all(dir);
     }

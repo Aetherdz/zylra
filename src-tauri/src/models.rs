@@ -229,12 +229,16 @@ impl Settings {
 }
 
 /// Browser request context captured with a download from the extension.
-/// Kept in memory only: never serialized, stored in SQLite, or written to logs.
+/// Never logged or serialized; only stored encrypted at rest (see
+/// `request_context_store`) so retries and restarts keep working.
 #[derive(Clone)]
 pub struct RequestContext {
     pub referrer: String,
     pub user_agent: String,
     pub cookie: String,
+    /// Normalized URL the context was captured for. Headers are only attached
+    /// to requests whose origin matches this URL.
+    pub captured_url: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

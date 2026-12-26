@@ -482,6 +482,7 @@ async fn dispatch(app: AppHandle, state: AppState, envelope: Value, negotiated: 
                     .map(sanitize_capture_user_agent)
                     .unwrap_or_default(),
                 cookie,
+                captured_url: url_text.clone(),
             };
             let filename = payload
                 .get("filename")
