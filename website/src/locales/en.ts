@@ -9,6 +9,7 @@ export const en = {
   navQuestions: "Questions",
   navDownload: "Download",
   navCli: "CLI",
+  navBench: "Benchmarks",
   menuOpen: "Open menu",
   menuClose: "Close menu",
 
@@ -22,10 +23,9 @@ export const en = {
 
   heroEyebrow: "Desktop app · Linux, Windows, macOS",
   heroBadge: "Free",
-  heroTitle1: "Every site.",
-  heroTitle2: "One downloader.",
-  heroLead:
-    "Zylra is a download manager for your computer. It brings downloads from any site into one list, grabs big files in several pieces at once, and picks up where it stopped. No account, no cloud.",
+  heroTitle1: "Fast downloads.",
+  heroTitle2: "Kept on your own disk.",
+  heroLead: "Zylra is a download manager for your computer. It keeps direct downloads in one queue, fetches large files over up to sixteen connections, and picks up where it stopped. No account, no cloud.",
   downloadFor: "Download for",
   addToBrowser: "Add to browser",
   heroPlatformNote: "Grab the installer from GitHub Releases and you are ready to go.",
@@ -40,9 +40,8 @@ export const en = {
   repoAria: "Open Zylra on GitHub",
   repoStarsLabel: "GitHub stars",
 
-  folioHow: "01 · How it works",
-  benefitsTitle: "What it does, without the pitch.",
-  benefitsLead: "Four things you will notice on the first large file.",
+  folioHow: "01 · How it works",  benefitsTitle: "What changes on a large file.",
+  benefitsLead: "Four things you will notice the first time a big download runs.",
   benefit1Title: "Big files stop crawling.",
   benefit1Body:
     "A direct file is fetched over up to sixteen connections at once, so a slow server no longer means a slow afternoon.",
@@ -52,13 +51,12 @@ export const en = {
   benefit3Title: "Resume is real.",
   benefit3Body:
     "Each part of a file keeps its place on disk. Close the app mid-transfer and it continues from the last byte it wrote, not zero.",
-  benefit4Title: "Your disk is the cloud.",
-  benefit4Body:
-    "The list, history and settings live in one folder on your computer. No account, no sync, no tracking.",
+  benefit4Title: "Everything stays in one local folder.",
+  benefit4Body: "The queue, history and settings live in a single folder on your computer. No account, no sync, no tracking.",
 
   folioApp: "02 · The app",
-  surfacesTitle: "Three screens. Nothing to learn.",
-  surfacesLead: "The first download is the tutorial.",
+  surfacesTitle: "Three views of one queue.",
+  surfacesLead: "The queue, the browser button and the history.",
   surface1Title: "Fig. 1 — The queue",
   surface1Body:
     "Every download in one list, in order. Each row shows the name, where it is going, how far along it is and how fast it is moving. Finished rows stay put, with open, reveal and play.",
@@ -71,7 +69,7 @@ export const en = {
   surfaceLiveLink: "Open the real interface in your browser",
 
   folioExtension: "03 · Extension",
-  extTitle: "A button, not a second downloader.",
+  extTitle: "The extension only hands over a link.",
   extLead:
     "The extension finds the link and hands it to Zylra on your computer. It never downloads anything itself.",
   matrixBrowser: "Browser",
@@ -147,14 +145,39 @@ export const en = {
   cliEx5Hint: "Inspect one download by id",
   cliDocsLink: "CLI documentation",
 
-  folioCompare: "06 · Compared",
-  compareTitle: "Built in, or built for the job.",
-  compareLead:
-    "A browser saves a link. Zylra is built around the file after the click.",
+  folioPerf: "06 · Benchmarks",
+  perfTitle: "Measured, then written down.",
+  perfLead:
+    "Real runs on the 0.7.0 release build. Every number links to its evidence file, caveats included.",
+  perfMemoryTitle: "Memory: Zylra 0.7.0 vs Prism 1.4.3",
+  perfMemoryLead:
+    "Median proportional set size (PSS), MiB — lower is better. Same Linux VM, software rendering.",
+  perfIdle: "Idle, window open",
+  perfHidden: "Hidden in tray",
+  perfDownloads: "Three downloads active",
+  perfMemoryNote:
+    "Zylra 0.7.0: single run, 20 PSS samples. Prism 1.4.3: median of three runs from the Phase 0 baseline. 61% of Zylra's idle memory is WebKitGTK's renderer and network processes.",
+  perfSweepTitle: "Media fragments: 4 → 8 → 16 connections",
+  perfSweepLead:
+    "40 s HLS fixture, 40 segments, 300 KB/s cap per connection. Median of three runs; taller bars mean more throughput.",
+  perfConn: "conn",
+  perfSweepNote:
+    "16 connections finished the same fixture in 2.06 s instead of 6.30 s at 4 (3.1× faster). Loopback fixture: the 300 KB/s cap is the only limit.",
+  perfDeltaTitle: "0.6.3 → 0.7.0 memory, all six scenarios",
+  perfHistory: "10,000 history rows",
+  perfYtdlp: "yt-dlp job",
+  perf7z: "7z archive, 256 MiB",
+  perfEvidence: "Evidence",
+  perfCaveat:
+    "One Linux VM (Ubuntu 24.04, 2 vCPU, 7.8 GiB, no swap), Xvfb 1920×1080 + openbox, `WEBKIT_DISABLE_DMABUF_RENDERER=1` software rendering, WebKitGTK 2.52.6. Zylra 0.7.0: one run, 20 PSS samples; Prism: three runs that spread ±~60 MiB on this shared VM. History: 10,000 rows measures 216.69 MiB against 218.44 MiB empty (−1.75 MiB, within noise). Windows and macOS were not measured.",
+
+  folioCompare: "07 · Compared",
+  compareTitle: "Where Zylra differs from the browser.",
+  compareLead: "The browser saves the link. Zylra is built around what happens to the file after that.",
   compareFeature: "What you get",
   compareBrowser: "Browser downloader",
   compareZylra: "Zylra",
-  folioFaq: "07 · Questions",
+  folioFaq: "08 · Questions",
   faqTitle: "Questions, answered plainly.",
   faqLead: "If yours is missing, the issues are open on GitHub.",
   faq1Q: "What does Zylra cost?",
@@ -181,7 +204,6 @@ export const en = {
   faq8Q: "Does it work in Safari?",
   faq8A:
     "No. The extension is built for Chromium and Firefox. The desktop app still runs on macOS, so you can paste a link into it.",
-
   footerTagline:
     "A download manager that runs on your computer. Available in six languages.",
   footerProduct: "Product",
@@ -193,7 +215,7 @@ export const en = {
   footerIssues: "Issues",
   footerHelp: "Windows install help",
   footerOpenSource: "Free and open source",
-  footerRights: "Made for Linux, Windows and macOS.",
+  footerRights: "Zylra contributors",
 } as const;
 
 export type Copy = Record<keyof typeof en, string>;
@@ -214,7 +236,7 @@ export const enCompare: Array<[string, string, string]> = [
     ["One queue for everything", "No", "Yes"],
     ["Grabs video on a page", "Link only", "Finds the media"],
     ["Paste a list of links", "No", "Yes"],
-    ["Source code", "Closed", "MIT"],
+    ["Source code", "Bundled with the browser", "MIT"],
   ];
 
 export const enMeta: LocaleMeta = {

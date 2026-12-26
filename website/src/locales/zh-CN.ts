@@ -10,6 +10,7 @@ export const zhCN: Copy = {
   navQuestions: "常见问题",
   navDownload: "下载",
   navCli: "CLI",
+  navBench: "实测",
   menuOpen: "打开菜单",
   menuClose: "关闭菜单",
 
@@ -23,10 +24,9 @@ export const zhCN: Copy = {
 
   heroEyebrow: "桌面应用 · Linux、Windows、macOS",
   heroBadge: "免费",
-  heroTitle1: "所有网站。",
-  heroTitle2: "一个下载器。",
-  heroLead:
-    "Zylra 是你电脑上的下载管理器。它把来自任何网站的下载汇集到一个列表，用多个连接同时抓取大文件，并从中断处接着下载。无需账号，不依赖云端。",
+  heroTitle1: "下载更快。",
+  heroTitle2: "文件留在你的磁盘上。",
+  heroLead: "Zylra 是你电脑上的下载管理器。它把直链下载放进同一个队列，用最多十六个连接抓取大文件，并从中断处继续。无需账号，不经过云端。",
   downloadFor: "下载适用于",
   addToBrowser: "添加到浏览器",
   heroPlatformNote: "从 GitHub Releases 获取安装包即可开始。",
@@ -41,8 +41,7 @@ export const zhCN: Copy = {
   repoAria: "在 GitHub 上打开 Zylra",
   repoStarsLabel: "GitHub 星标",
 
-  folioHow: "01 · 工作原理",
-  benefitsTitle: "它能做什么，实话实说。",
+  folioHow: "01 · 工作原理",  benefitsTitle: "大文件下载时会发生什么变化。",
   benefitsLead: "第一次下载大文件时，你会注意到这四点。",
   benefit1Title: "大文件不再龟速。",
   benefit1Body:
@@ -53,13 +52,12 @@ export const zhCN: Copy = {
   benefit3Title: "真正能断点续传。",
   benefit3Body:
     "文件的每个分块都会在磁盘上记录位置。传输中途关掉应用，下次会从最后写入的字节继续，而不是从零开始。",
-  benefit4Title: "你的磁盘就是云端。",
-  benefit4Body:
-    "列表、历史和设置都放在你电脑上的一个文件夹里。无需账号，没有同步，也不做追踪。",
+  benefit4Title: "一切都在一个本地文件夹里。",
+  benefit4Body: "队列、历史和设置都保存在电脑上的同一个文件夹里。无需账号，没有同步，不做追踪。",
 
   folioApp: "02 · 应用界面",
-  surfacesTitle: "三个界面，无需学习。",
-  surfacesLead: "第一次下载就是教程。",
+  surfacesTitle: "同一个队列的三种视图。",
+  surfacesLead: "下载队列、浏览器按钮和历史记录。",
   surface1Title: "图 1 — 下载队列",
   surface1Body:
     "所有下载按顺序排在一个列表里。每一行显示文件名、保存位置、进度和速度。已完成的下载会留在原地，可打开、在文件夹中显示或播放。",
@@ -72,7 +70,7 @@ export const zhCN: Copy = {
   surfaceLiveLink: "在浏览器中打开真实界面",
 
   folioExtension: "03 · 浏览器扩展",
-  extTitle: "一个按钮，而不是第二个下载器。",
+  extTitle: "扩展只负责把链接交出去。",
   extLead:
     "扩展负责找到链接，并交给你电脑上的 Zylra。它本身从不下载任何东西。",
   matrixBrowser: "浏览器",
@@ -147,13 +145,39 @@ export const zhCN: Copy = {
   cliEx5Hint: "按 id 查看单个下载",
   cliDocsLink: "CLI 文档",
 
-  folioCompare: "06 · 对比",
-  compareTitle: "浏览器自带的，还是为任务打造的。",
-  compareLead: "浏览器保存的是一个链接。Zylra 围绕点击之后的文件而设计。",
+  folioPerf: "06 · 实测",
+  perfTitle: "先实测，再写下来。",
+  perfLead:
+    "在 0.7.0 发行版上真实运行。每个数字都链接到证据文件，包括局限说明。",
+  perfMemoryTitle: "内存：Zylra 0.7.0 对比 Prism 1.4.3",
+  perfMemoryLead:
+    "比例集大小（PSS）中位数，单位 MiB——越低越好。同一台 Linux 虚拟机，软件渲染。",
+  perfIdle: "空闲，窗口打开",
+  perfHidden: "隐藏到托盘",
+  perfDownloads: "三个下载进行中",
+  perfMemoryNote:
+    "Zylra 0.7.0：单次运行，20 个 PSS 采样。Prism 1.4.3：来自第 0 阶段基线的三次运行中位数。Zylra 空闲内存的 61% 来自 WebKitGTK 的渲染与网络进程。",
+  perfSweepTitle: "媒体分片：4 → 8 → 16 个连接",
+  perfSweepLead:
+    "40 秒 HLS 测试文件，40 个分段，每个连接限速 300 KB/s。三次运行的中位数；柱子越高吞吐越高。",
+  perfConn: "连接",
+  perfSweepNote:
+    "16 个连接用 2.06 秒完成同一文件，4 个连接需 6.30 秒（快 3.1 倍）。回环测试文件：唯一的限制是每连接 300 KB/s。",
+  perfDeltaTitle: "0.6.3 → 0.7.0 内存，全部六个场景",
+  perfHistory: "10,000 条历史记录",
+  perfYtdlp: "yt-dlp 任务",
+  perf7z: "7z 压缩包，256 MiB",
+  perfEvidence: "证据",
+  perfCaveat:
+    "同一台 Linux 虚拟机（Ubuntu 24.04，2 vCPU，7.8 GiB，无 swap），Xvfb 1920×1080 + openbox，`WEBKIT_DISABLE_DMABUF_RENDERER=1` 软件渲染，WebKitGTK 2.52.6。Zylra 0.7.0：单次运行，20 个 PSS 采样；Prism：三次运行在这台共享虚拟机上波动约 ±60 MiB。历史记录：10,000 行为 216.69 MiB，空白标签页为 218.44 MiB（−1.75 MiB，在噪声范围内）。Windows 与 macOS 未测量。",
+
+  folioCompare: "07 · 对比",
+  compareTitle: "Zylra 与浏览器下载的区别。",
+  compareLead: "浏览器保存链接。Zylra 关注点击之后文件本身如何下载。",
   compareFeature: "功能",
   compareBrowser: "浏览器下载器",
   compareZylra: "Zylra",
-  folioFaq: "07 · 常见问题",
+  folioFaq: "08 · 常见问题",
   faqTitle: "常见问题，直截了当。",
   faqLead: "如果没有找到你的问题，可以到 GitHub 提交 issue。",
   faq1Q: "Zylra 收费吗？",
@@ -179,7 +203,6 @@ export const zhCN: Copy = {
   faq8Q: "支持 Safari 吗？",
   faq8A:
     "不支持。扩展只针对 Chromium 和 Firefox 构建。桌面应用仍可在 macOS 上运行，你可以把链接粘贴进去。",
-
   footerTagline: "在你的电脑上运行的下载管理器。提供六种语言版本。",
   footerProduct: "产品",
   footerResources: "资源",
@@ -190,7 +213,7 @@ export const zhCN: Copy = {
   footerIssues: "问题反馈",
   footerHelp: "Windows 安装帮助",
   footerOpenSource: "免费且开源",
-  footerRights: "为 Linux、Windows 和 macOS 打造。",
+  footerRights: "Zylra 贡献者",
 };
 
 export const zhCNTicker: string[] = [
@@ -209,8 +232,8 @@ export const zhCNCompare: Array<[string, string, string]> = [
   ["所有下载统一排队", "否", "是"],
   ["抓取页面视频", "仅链接", "自动找到媒体"],
   ["粘贴链接列表", "否", "是"],
-  ["源代码", "闭源", "MIT"],
-];
+    ["源代码", "随浏览器提供", "MIT"],
+  ];
 
 export const zhCNMeta: LocaleMeta = {
   title: "Zylra — 快速、私密的 Windows、Linux 与 macOS 下载管理器",

@@ -10,6 +10,7 @@ export const fr: Copy = {
   navQuestions: "Questions",
   navDownload: "Télécharger",
   navCli: "CLI",
+  navBench: "Mesures",
   menuOpen: "Ouvrir le menu",
   menuClose: "Fermer le menu",
 
@@ -23,10 +24,9 @@ export const fr: Copy = {
 
   heroEyebrow: "Application de bureau · Linux, Windows, macOS",
   heroBadge: "Gratuit",
-  heroTitle1: "Tous les sites.",
-  heroTitle2: "Un seul téléchargeur.",
-  heroLead:
-    "Zylra est un gestionnaire de téléchargements pour votre ordinateur. Il réunit les téléchargements de tous les sites dans une seule liste, récupère les gros fichiers en plusieurs parties à la fois et reprend là où il s'est arrêté. Sans compte, sans cloud.",
+  heroTitle1: "Des téléchargements rapides.",
+  heroTitle2: "Qui restent sur votre disque.",
+  heroLead: "Zylra est un gestionnaire de téléchargements pour votre ordinateur. Il réunit les téléchargements directs dans une seule file, récupère les gros fichiers sur jusqu'à seize connexions et reprend là où il s'est arrêté. Sans compte, sans cloud.",
   downloadFor: "Télécharger pour",
   addToBrowser: "Ajouter au navigateur",
   heroPlatformNote:
@@ -42,9 +42,8 @@ export const fr: Copy = {
   repoAria: "Ouvrir Zylra sur GitHub",
   repoStarsLabel: "Étoiles GitHub",
 
-  folioHow: "01 · Fonctionnement",
-  benefitsTitle: "Ce qu'il fait, sans argumentaire.",
-  benefitsLead: "Quatre choses que vous remarquerez dès le premier gros fichier.",
+  folioHow: "01 · Fonctionnement",  benefitsTitle: "Ce qui change sur un gros fichier.",
+  benefitsLead: "Quatre choses visibles dès le premier gros téléchargement.",
   benefit1Title: "Les gros fichiers ne traînent plus.",
   benefit1Body:
     "Un fichier en lien direct se télécharge en parallèle sur seize connexions au plus : un serveur lent ne condamne plus à un après-midi perdu.",
@@ -54,13 +53,12 @@ export const fr: Copy = {
   benefit3Title: "La reprise, pour de vrai.",
   benefit3Body:
     "Chaque partie d'un fichier garde sa place sur le disque. Fermez l'application en plein transfert : elle reprend au dernier octet écrit, pas à zéro.",
-  benefit4Title: "Le cloud, c'est votre disque.",
-  benefit4Body:
-    "La liste, l'historique et les réglages vivent dans un seul dossier sur votre ordinateur. Sans compte, sans synchronisation, sans traçage.",
+  benefit4Title: "Tout reste dans un dossier local.",
+  benefit4Body: "La file, l'historique et les réglages vivent dans un seul dossier sur votre ordinateur. Sans compte, sans synchronisation, sans traçage.",
 
   folioApp: "02 · L'application",
-  surfacesTitle: "Trois écrans. Rien à apprendre.",
-  surfacesLead: "Le premier téléchargement fait office de tutoriel.",
+  surfacesTitle: "Trois vues d'une même file.",
+  surfacesLead: "La file d'attente, le bouton du navigateur et l'historique.",
   surface1Title: "Fig. 1 — La file d'attente",
   surface1Body:
     "Tous les téléchargements dans une seule liste, dans l'ordre. Chaque ligne affiche le nom, la destination, la progression et la vitesse. Les lignes terminées restent en place, avec les actions ouvrir, afficher dans le dossier et lire.",
@@ -73,7 +71,7 @@ export const fr: Copy = {
   surfaceLiveLink: "Ouvrir la vraie interface dans votre navigateur",
 
   folioExtension: "03 · Extension",
-  extTitle: "Un bouton, pas un deuxième téléchargeur.",
+  extTitle: "L'extension transmet le lien, rien de plus.",
   extLead:
     "L'extension trouve le lien et le confie à Zylra sur votre ordinateur. Elle ne télécharge jamais rien elle-même.",
   matrixBrowser: "Navigateur",
@@ -149,14 +147,39 @@ export const fr: Copy = {
   cliEx5Hint: "Inspecter un téléchargement par son id",
   cliDocsLink: "Documentation de la CLI",
 
-  folioCompare: "06 · Comparaison",
-  compareTitle: "Intégré au navigateur, ou conçu pour la tâche.",
-  compareLead:
-    "Un navigateur enregistre un lien. Zylra est pensé autour du fichier, après le clic.",
+  folioPerf: "06 · Mesures",
+  perfTitle: "Mesuré, puis écrit.",
+  perfLead:
+    "Des exécutions réelles sur la version 0.7.0. Chaque chiffre renvoie à son fichier de preuve, réserves comprises.",
+  perfMemoryTitle: "Mémoire : Zylra 0.7.0 face à Prism 1.4.3",
+  perfMemoryLead:
+    "Taille proportionnelle médiane (PSS), en MiB — plus bas, mieux. Même VM Linux, rendu logiciel.",
+  perfIdle: "Inactif, fenêtre ouverte",
+  perfHidden: "Réduit dans la barre système",
+  perfDownloads: "Trois téléchargements actifs",
+  perfMemoryNote:
+    "Zylra 0.7.0 : une exécution, 20 échantillons PSS. Prism 1.4.3 : médiane de trois exécutions de la référence Phase 0. 61 % de la mémoire inactive de Zylra revient aux processus de rendu et réseau de WebKitGTK.",
+  perfSweepTitle: "Fragments média : 4 → 8 → 16 connexions",
+  perfSweepLead:
+    "Fichier HLS de 40 s, 40 segments, plafond de 300 Ko/s par connexion. Médiane de trois exécutions ; plus la barre est haute, plus le débit est élevé.",
+  perfConn: "conn.",
+  perfSweepNote:
+    "16 connexions ont terminé le même fichier en 2,06 s au lieu de 6,30 s avec 4 (3,1× plus vite). Fichier en loopback : le plafond de 300 Ko/s est la seule limite.",
+  perfDeltaTitle: "Mémoire 0.6.3 → 0.7.0, les six scénarios",
+  perfHistory: "10 000 lignes d’historique",
+  perfYtdlp: "Tâche yt-dlp",
+  perf7z: "Archive 7z, 256 MiB",
+  perfEvidence: "Preuves",
+  perfCaveat:
+    "Une seule VM Linux (Ubuntu 24.04, 2 vCPU, 7,8 Gio, sans swap), Xvfb 1920×1080 + openbox, rendu logiciel `WEBKIT_DISABLE_DMABUF_RENDERER=1`, WebKitGTK 2.52.6. Zylra 0.7.0 : une exécution, 20 relevés PSS ; Prism : trois exécutions qui s’écartent de ±~60 Mio sur cette VM partagée. Historique : 10 000 lignes mesurent 216,69 Mio contre 218,44 Mio à vide (−1,75 Mio, dans le bruit). Windows et macOS n’ont pas été mesurés.",
+
+  folioCompare: "07 · Comparaison",
+  compareTitle: "Ce qui distingue Zylra du navigateur.",
+  compareLead: "Le navigateur enregistre le lien. Zylra est pensé autour de ce qui arrive au fichier ensuite.",
   compareFeature: "Ce que vous obtenez",
   compareBrowser: "Téléchargeur du navigateur",
   compareZylra: "Zylra",
-  folioFaq: "07 · Questions",
+  folioFaq: "08 · Questions",
   faqTitle: "Des questions, des réponses claires.",
   faqLead: "Si la vôtre manque, ouvrez une issue sur GitHub.",
   faq1Q: "Combien coûte Zylra ?",
@@ -183,7 +206,6 @@ export const fr: Copy = {
   faq8Q: "Est-elle compatible avec Safari ?",
   faq8A:
     "Non. L'extension est conçue pour Chromium et Firefox. L'application de bureau fonctionne toujours sur macOS : vous pouvez y coller un lien.",
-
   footerTagline:
     "Un gestionnaire de téléchargements qui fonctionne sur votre ordinateur. Disponible en six langues.",
   footerProduct: "Produit",
@@ -195,7 +217,7 @@ export const fr: Copy = {
   footerIssues: "Issues",
   footerHelp: "Aide d’installation Windows",
   footerOpenSource: "Gratuit et open source",
-  footerRights: "Conçu pour Linux, Windows et macOS.",
+  footerRights: "Les contributeurs de Zylra",
 };
 
 export const frTicker: string[] = [
@@ -214,8 +236,8 @@ export const frCompare: Array<[string, string, string]> = [
   ["Une file d'attente pour tout", "Non", "Oui"],
   ["Récupère la vidéo d'une page", "Lien uniquement", "Trouve le média"],
   ["Coller une liste de liens", "Non", "Oui"],
-  ["Code source", "Fermé", "MIT"],
-];
+    ["Code source", "Fourni avec le navigateur", "MIT"],
+  ];
 
 export const frMeta: LocaleMeta = {
   title:

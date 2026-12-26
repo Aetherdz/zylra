@@ -197,4 +197,136 @@ describe("Tauri event bridge", () => {
       hidden: true,
     });
   });
+
+  it("maps media preparation and mpv command wrappers to IPC payloads", async () => {
+    const api = await loadApi(true);
+
+    bridge.invoke.mockResolvedValueOnce({} as never);
+    await api.api.prepareMediaPlayback("queue", 7);
+    expect(bridge.invoke).toHaveBeenLastCalledWith("prepare_media_playback", {
+      kind: "queue",
+      id: 7,
+    });
+
+    bridge.invoke.mockResolvedValueOnce({} as never);
+    await api.api.prepareMediaPlayback("history", 3, "auto");
+    expect(bridge.invoke).toHaveBeenLastCalledWith("prepare_media_playback", {
+      kind: "history",
+      id: 3,
+    });
+
+    bridge.invoke.mockResolvedValueOnce({} as never);
+    await api.api.prepareMediaPlayback("queue", 7, "html5");
+    expect(bridge.invoke).toHaveBeenLastCalledWith("prepare_media_playback", {
+      kind: "queue",
+      id: 7,
+      backend: "html5",
+    });
+
+    const request = {
+      sessionId: "s-1",
+      source: { kind: "queue" as const, id: 7 },
+      options: {
+        startSeconds: 12,
+        volume: 80,
+        muted: false,
+        speed: 1,
+        loop: false,
+      },
+    };
+    bridge.invoke.mockResolvedValueOnce({ sessionId: "s-1" } as never);
+    const started = await api.api.startMpvPlayback(request);
+    expect(bridge.invoke).toHaveBeenLastCalledWith("start_mpv_playback", {
+      ...request,
+    });
+    expect(started).toEqual({ sessionId: "s-1" });
+
+    bridge.invoke.mockResolvedValueOnce(undefined);
+    await api.api.mpvControl("s-1", { type: "setPaused", paused: true });
+    expect(bridge.invoke).toHaveBeenLastCalledWith("mpv_control", {
+      sessionId: "s-1",
+      action: { type: "setPaused", paused: true },
+    });
+
+    bridge.invoke.mockResolvedValueOnce(undefined);
+    await api.api.stopMpvPlayback("s-1");
+    expect(bridge.invoke).toHaveBeenLastCalledWith("stop_mpv_playback", {
+      sessionId: "s-1",
+    });
+
+    bridge.invoke.mockResolvedValueOnce({
+      available: true,
+      path: "/usr/bin/mpv",
+      version: "0.38.0",
+      session: null,
+    });
+    const status = await api.api.mpvStatus();
+    expect(bridge.invoke).toHaveBeenLastCalledWith("mpv_status", undefined);
+    expect(status.available).toBe(true);
+    expect(status.path).toBe("/usr/bin/mpv");
+
+    bridge.invoke.mockResolvedValueOnce(undefined);
+    await api.api.setPlayerFullscreen(true);
+    expect(bridge.invoke).toHaveBeenLastCalledWith("set_player_fullscreen", {
+      fullscreen: true,
+    });
+  });
+});
+
+describe("mpv event listeners", () => {
+  it("subscribes to mpv-state and mpv-exit and forwards exact payloads", async () => {
+    const api = await loadApi(true);
+    const stateHandler = vi.fn();
+    const exitHandler = vi.fn();
+
+    const unState = await api.listenMpvState(stateHandler);
+    const unExit = await api.listenMpvExit(exitHandler);
+    expect(bridge.listenNames).toEqual(["mpv-state", "mpv-exit"]);
+    expect(unState).toBe(bridge.unlisten);
+    expect(unExit).toBe(bridge.unlisten);
+
+    const state = {
+      sessionId: "s-1",
+      source: { kind: "queue", id: 7 },
+      isAudio: false,
+      hasWindow: true,
+      status: "playing",
+      position: 10,
+      duration: 100,
+      volume: 80,
+      muted: false,
+      speed: 1,
+      loop: false,
+      fullscreen: false,
+      buffering: false,
+      error: null,
+    };
+    emit("mpv-state", state);
+    expect(stateHandler).toHaveBeenCalledTimes(1);
+    expect(stateHandler.mock.calls[0][0]).toBe(state);
+
+    const exit = {
+      sessionId: "s-1",
+      reason: "quit",
+      position: 12,
+      duration: 100,
+      error: null,
+    };
+    emit("mpv-exit", exit);
+    expect(exitHandler).toHaveBeenCalledTimes(1);
+    expect(exitHandler.mock.calls[0][0]).toBe(exit);
+  });
+
+  it("returns no-op unlisteners for mpv events outside Tauri", async () => {
+    const api = await loadApi(false);
+    const handler = vi.fn();
+
+    const unState = await api.listenMpvState(handler);
+    const unExit = await api.listenMpvExit(handler);
+    expect(bridge.listenNames).toEqual([]);
+    expect(typeof unState).toBe("function");
+    expect(() => unState()).not.toThrow();
+    expect(() => unExit()).not.toThrow();
+    expect(handler).not.toHaveBeenCalled();
+  });
 });

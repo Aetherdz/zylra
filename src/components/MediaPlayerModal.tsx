@@ -7,7 +7,7 @@ import {
   type CSSProperties,
   type SyntheticEvent,
 } from "react";
-import { api, thumbnailSource } from "../api";
+import { api, isTauri, thumbnailSource } from "../api";
 import { errorMessage } from "../errors";
 import type { TFunction } from "../i18n";
 import type { MediaStreamInfo } from "../types";
@@ -370,6 +370,8 @@ export function MediaPlayerModal({
   const [volume, setVolume] = useState(initial.volume);
   const [muted, setMuted] = useState(initial.muted);
   const [errored, setErrored] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const fullscreenRef = useRef(false);
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
@@ -417,14 +419,68 @@ export function MediaPlayerModal({
     releaseMediaElement(el);
   }, [persistPosition]);
 
+  const applyFullscreen = useCallback(
+    (active: boolean) => {
+      const previous = fullscreenRef.current;
+      fullscreenRef.current = active;
+      setFullscreen(active);
+      const rollback = () => {
+        if (fullscreenRef.current !== active) return;
+        fullscreenRef.current = previous;
+        setFullscreen(previous);
+      };
+      if (active && typeof document !== "undefined" && document.pictureInPictureElement) {
+        void document.exitPictureInPicture().catch(() => undefined);
+      }
+      if (isTauri) {
+        void api.setPlayerFullscreen(active).catch((error) => {
+          if (fullscreenRef.current !== active) return;
+          fullscreenRef.current = previous;
+          setFullscreen(previous);
+          notify("error", errorMessage(t, error));
+        });
+      } else if (typeof document !== "undefined") {
+        if (active) {
+          if (!document.fullscreenElement) {
+            const request = document.documentElement.requestFullscreen;
+            if (typeof request === "function") {
+              try {
+                void Promise.resolve(
+                  request.call(document.documentElement),
+                ).catch(rollback);
+              } catch {
+                rollback();
+              }
+            } else {
+              rollback();
+            }
+          }
+        } else if (document.fullscreenElement) {
+          const exit = document.exitFullscreen;
+          if (typeof exit === "function") {
+            try {
+              void Promise.resolve(exit.call(document)).catch(rollback);
+            } catch {
+              rollback();
+            }
+          } else {
+            rollback();
+          }
+        }
+      }
+    },
+    [notify, t],
+  );
+
   const closePlayer = useCallback(() => {
     releaseCurrentMedia();
-    const shell = shellRef.current;
-    if (shell && typeof document !== "undefined" && document.fullscreenElement === shell) {
+    if (fullscreenRef.current) {
+      applyFullscreen(false);
+    } else if (typeof document !== "undefined" && document.fullscreenElement) {
       void document.exitFullscreen().catch(() => undefined);
     }
     onClose();
-  }, [onClose, releaseCurrentMedia]);
+  }, [applyFullscreen, onClose, releaseCurrentMedia]);
 
   // A new file starts from a clean slate even if the modal is reused.
   const previousUrlRef = useRef(media.url);
@@ -433,6 +489,7 @@ export function MediaPlayerModal({
     previousUrlRef.current = media.url;
     restoredRef.current = false;
     lastPersistRef.current = 0;
+    if (fullscreenRef.current) applyFullscreen(false);
     setRestoredFrom(0);
     setErrored(false);
     setLoading(true);
@@ -441,7 +498,7 @@ export function MediaPlayerModal({
     setDuration(0);
     setBuffered(0);
     lastPlaybackRef.current = { time: 0, duration: 0 };
-  }, [media.url]);
+  }, [applyFullscreen, media.url]);
 
   // Persist the current position when the modal closes, the page is hidden or
   // the app is closed. Position writes are throttled in onTimeUpdate.
@@ -579,11 +636,33 @@ export function MediaPlayerModal({
 
   const toggleFullscreen = useCallback(() => {
     if (media.isAudio) return;
-    const shell = shellRef.current ?? mediaRef.current;
-    if (!shell) return;
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void shell.requestFullscreen?.().catch(() => undefined);
-  }, [media.isAudio]);
+    applyFullscreen(!fullscreenRef.current);
+  }, [applyFullscreen, media.isAudio]);
+
+  useEffect(() => {
+    if (isTauri || typeof document === "undefined") return;
+    const onFullscreenChange = () => {
+      if (!document.fullscreenElement && fullscreenRef.current) {
+        fullscreenRef.current = false;
+        setFullscreen(false);
+      }
+    };
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    return () => document.removeEventListener("fullscreenchange", onFullscreenChange);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (!fullscreenRef.current) return;
+      fullscreenRef.current = false;
+      if (isTauri) {
+        void api.setPlayerFullscreen(false).catch(() => undefined);
+      } else if (typeof document !== "undefined" && document.fullscreenElement) {
+        void document.exitFullscreen().catch(() => undefined);
+      }
+    },
+    [],
+  );
 
   const togglePip = useCallback(() => {
     const el = mediaRef.current;
@@ -591,13 +670,21 @@ export function MediaPlayerModal({
     if (document.pictureInPictureElement) {
       void document.exitPictureInPicture();
     } else if (document.pictureInPictureEnabled) {
+      if (fullscreenRef.current || document.fullscreenElement) {
+        applyFullscreen(false);
+      }
       void el.requestPictureInPicture().catch(() => undefined);
     }
-  }, []);
+  }, [applyFullscreen]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       if (event.key === "Escape") {
+        if (fullscreenRef.current) {
+          applyFullscreen(false);
+          return;
+        }
         if (document.fullscreenElement) {
           void document.exitFullscreen().catch(() => undefined);
           return;
@@ -676,6 +763,7 @@ export function MediaPlayerModal({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    applyFullscreen,
     closePlayer,
     cycleSpeed,
     muted,
@@ -782,157 +870,7 @@ export function MediaPlayerModal({
   const fileName = baseName(media.filePath);
   const heading = media.title || fileName || t("playerTitle");
 
-  return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label={heading}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) closePlayer();
-      }}
-    >
-      <div
-        className="modal player-modal"
-        ref={shellRef}
-        onPointerUp={(event) => {
-          // A mouse click would leave the control focused, so the next Space
-          // would press that button again instead of toggling playback.
-          // Keyboard activation does not fire pointerup and keeps its focus.
-          const target = event.target as Element | null;
-          target?.closest("button")?.blur();
-        }}
-      >
-        <header className="player-head">
-          <div className="player-heading">
-            <span className="player-type-icon" aria-hidden="true">
-              <PlayerIcon name={media.isAudio ? "audio" : "video"} size={20} />
-            </span>
-            <div className="player-meta">
-              <h2 className="player-title" title={heading}>
-                {heading}
-              </h2>
-              <div className="player-sub">
-                <span className="player-chip">
-                  {media.isAudio ? t("playerAudio") : t("playerVideo")}
-                </span>
-                {media.transcoded && (
-                  <span className="engine-badge">{t("playerRemuxed")}</span>
-                )}
-                {restoredFrom > 0 && (
-                  <span
-                    className="player-chip"
-                    title={t("playerResumed", { time: formatTime(restoredFrom) })}
-                  >
-                    {t("playerResumed", { time: formatTime(restoredFrom) })}
-                  </span>
-                )}
-                {fileName && (
-                  <span className="player-file mono" dir="ltr" title={media.filePath}>
-                    {fileName}
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-          <div className="player-head-actions">
-            {canPip && (
-              <button
-                type="button"
-                className="icon-button"
-                onClick={togglePip}
-                aria-label={t("playerPip")}
-                title={t("playerPip")}
-              >
-                <PlayerIcon name="pip" size={17} />
-              </button>
-            )}
-            {!media.isAudio && (
-              <button
-                type="button"
-                className="icon-button"
-                onClick={toggleFullscreen}
-                aria-label={t("playerFullscreen")}
-                title={t("playerFullscreen")}
-              >
-                <PlayerIcon name="fullscreen" size={17} />
-              </button>
-            )}
-            <Picker
-              value={speed}
-              options={SPEEDS}
-              onChange={setSpeed}
-              ariaLabel={t("playerSpeed")}
-              align="end"
-            />
-            <button
-              type="button"
-              className="btn ghost small"
-              onClick={() => void openExternal()}
-            >
-              {t("openExternal")}
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              onClick={closePlayer}
-              aria-label={t("close")}
-            >
-              ×
-            </button>
-          </div>
-        </header>
-
-        <div className="player-stage">
-          {errored ? (
-            <div className="player-fallback">
-              <p>{t("cannotPlay")}</p>
-              <button
-                type="button"
-                className="btn primary small"
-                onClick={() => void openExternal()}
-              >
-                {t("openExternal")}
-              </button>
-            </div>
-          ) : media.isAudio ? (
-            <div className="audio-stage">
-              <div
-                className={
-                  playing && documentVisible ? "audio-art playing" : "audio-art"
-                }
-                aria-hidden="true"
-              >
-                {coverSource ? (
-                  <img
-                    className="audio-cover"
-                    src={coverSource}
-                    alt=""
-                    decoding="async"
-                  />
-                ) : (
-                  <PlayerIcon name="audio" size={48} />
-                )}
-              </div>
-              <div className="audio-caption">
-                <strong className="audio-title" title={heading}>
-                  {heading}
-                </strong>
-                <span className="audio-file mono" dir="ltr" title={media.filePath}>
-                  {fileName}
-                </span>
-              </div>
-              <audio
-                key={media.url}
-                ref={(node) => {
-                  mediaRef.current = node;
-                }}
-                src={media.url}
-                autoPlay
-                preload="metadata"
-                className="player-media-hidden"
-                {...mediaEvents}
-              />
+  const transportControls = (
               <div className="player-controls">
                 <div className="player-seek">
                   <span className="player-time player-time-current mono" dir="ltr">
@@ -1042,32 +980,191 @@ export function MediaPlayerModal({
                   </div>
                 </div>
               </div>
+  );
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={heading}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) closePlayer();
+      }}
+    >
+      <div
+        className={
+          fullscreen ? "modal player-modal is-fullscreen" : "modal player-modal"
+        }
+        ref={shellRef}
+        onPointerUp={(event) => {
+          // A mouse click would leave the control focused, so the next Space
+          // would press that button again instead of toggling playback.
+          // Keyboard activation does not fire pointerup and keeps its focus.
+          const target = event.target as Element | null;
+          target?.closest("button")?.blur();
+        }}
+      >
+        <header className="player-head">
+          <div className="player-heading">
+            <span className="player-type-icon" aria-hidden="true">
+              <PlayerIcon name={media.isAudio ? "audio" : "video"} size={20} />
+            </span>
+            <div className="player-meta">
+              <h2 className="player-title" title={heading}>
+                {heading}
+              </h2>
+              <div className="player-sub">
+                <span className="player-chip">
+                  {media.isAudio ? t("playerAudio") : t("playerVideo")}
+                </span>
+                {media.transcoded && (
+                  <span className="engine-badge">{t("playerRemuxed")}</span>
+                )}
+                {restoredFrom > 0 && (
+                  <span
+                    className="player-chip"
+                    title={t("playerResumed", { time: formatTime(restoredFrom) })}
+                  >
+                    {t("playerResumed", { time: formatTime(restoredFrom) })}
+                  </span>
+                )}
+                {fileName && (
+                  <span className="player-file mono" dir="ltr" title={media.filePath}>
+                    {fileName}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="player-head-actions">
+            {canPip && (
+              <button
+                type="button"
+                className="icon-button"
+                onClick={togglePip}
+                aria-label={t("playerPip")}
+                title={t("playerPip")}
+              >
+                <PlayerIcon name="pip" size={17} />
+              </button>
+            )}
+            {!media.isAudio && (
+              <button
+                type="button"
+                className="icon-button"
+                onClick={toggleFullscreen}
+                aria-label={t("playerFullscreen")}
+                aria-pressed={fullscreen}
+                title={t("playerFullscreen")}
+              >
+                <PlayerIcon name="fullscreen" size={17} />
+              </button>
+            )}
+            <Picker
+              value={speed}
+              options={SPEEDS}
+              onChange={setSpeed}
+              ariaLabel={t("playerSpeed")}
+              align="end"
+            />
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={() => void openExternal()}
+            >
+              {t("openExternal")}
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              onClick={closePlayer}
+              aria-label={t("close")}
+            >
+              ×
+            </button>
+          </div>
+        </header>
+
+        <div className="player-stage">
+          {errored ? (
+            <div className="player-fallback">
+              <p>{t("cannotPlay")}</p>
+              <button
+                type="button"
+                className="btn primary small"
+                onClick={() => void openExternal()}
+              >
+                {t("openExternal")}
+              </button>
+            </div>
+          ) : media.isAudio ? (
+            <div className="audio-stage">
+              <div
+                className={
+                  playing && documentVisible ? "audio-art playing" : "audio-art"
+                }
+                aria-hidden="true"
+              >
+                {coverSource ? (
+                  <img
+                    className="audio-cover"
+                    src={coverSource}
+                    alt=""
+                    decoding="async"
+                  />
+                ) : (
+                  <PlayerIcon name="audio" size={48} />
+                )}
+              </div>
+              <div className="audio-caption">
+                <strong className="audio-title" title={heading}>
+                  {heading}
+                </strong>
+                <span className="audio-file mono" dir="ltr" title={media.filePath}>
+                  {fileName}
+                </span>
+              </div>
+              <audio
+                key={media.url}
+                ref={(node) => {
+                  mediaRef.current = node;
+                }}
+                src={media.url}
+                autoPlay
+                preload="metadata"
+                className="player-media-hidden"
+                {...mediaEvents}
+              />
+              {transportControls}
             </div>
           ) : (
-            <video
-              key={media.url}
-              ref={(node) => {
-                mediaRef.current = node;
-              }}
-              src={media.url}
-              poster={coverSource || undefined}
-              controls
-              autoPlay
-              playsInline
-              className="video-element"
-              {...mediaEvents}
-            >
-              {subtitleTracks.map((track, index) => (
-                <track
-                  key={track.url}
-                  kind="subtitles"
-                  src={track.url}
-                  label={track.label}
-                  srcLang={track.language}
-                  default={index === 0}
-                />
-              ))}
-            </video>
+            <div className="video-frame">
+              <video
+                key={media.url}
+                ref={(node) => {
+                  mediaRef.current = node;
+                }}
+                src={media.url}
+                poster={coverSource || undefined}
+                autoPlay
+                playsInline
+                className="video-element"
+                onClick={togglePlay}
+                {...mediaEvents}
+              >
+                {subtitleTracks.map((track, index) => (
+                  <track
+                    key={track.url}
+                    kind="subtitles"
+                    src={track.url}
+                    label={track.label}
+                    srcLang={track.language}
+                    default={index === 0}
+                  />
+                ))}
+              </video>
+            </div>
           )}
           {!errored && loading && (
             <div className="player-loading" role="status">
@@ -1076,6 +1173,10 @@ export function MediaPlayerModal({
             </div>
           )}
         </div>
+
+        {!errored && !media.isAudio && (
+          <div className="video-controls">{transportControls}</div>
+        )}
 
         <div className="player-hint" role="note">
           {t("playerKeysHint")

@@ -178,8 +178,8 @@ pub(crate) fn download_options_from_settings(settings: &Settings) -> DownloadOpt
         sponsorblock_categories: settings.sponsorblock_categories.clone(),
         trim_start: String::new(),
         trim_end: String::new(),
-        proxy: String::new(),
-        rate_limit: String::new(),
+        proxy: settings.proxy.clone(),
+        rate_limit: settings.rate_limit.clone(),
         engine: "auto".to_string(),
         allow_playlist: false,
         download_subtitles: false,
@@ -448,8 +448,16 @@ pub(super) fn add_urls_inner(
     urls: Vec<String>,
     options: DownloadOptions,
 ) -> Result<AddSummary, String> {
-    let normalized = normalize_options(options)?;
     let settings = state.db.get_settings().ok();
+    let options = match (options.connections, settings.as_ref()) {
+        (0, Some(settings)) => {
+            let mut options = options;
+            options.connections = settings.idm_connections;
+            options
+        }
+        _ => options,
+    };
+    let normalized = normalize_options(options)?;
 
     let mut summary = AddSummary {
         added: 0,

@@ -1,0 +1,170 @@
+/* External mpv player modal. Complements the global .player-* and .audio-*
+   classes in styles.css; only modal-specific additions live here. */
+
+.mpv-modal .player-stage {
+  min-height: 340px;
+}
+
+.mpv-modal .player-sub {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.mpv-modal .engine-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--cyan) 36%, var(--border));
+  background: color-mix(in srgb, var(--cyan) 12%, transparent);
+  color: var(--cyan);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+
+.mpv-modal .player-controls button:disabled {
+  opacity: 0.5;
+  cursor: default;
+  pointer-events: none;
+}
+
+.mpv-video-stage {
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 28px 24px 24px;
+  text-align: center;
+}
+
+.mpv-poster {
+  width: clamp(180px, 34vw, 320px);
+  max-width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  overflow: hidden;
+  background: var(--surface-2);
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  box-shadow: var(--shadow);
+}
+
+.mpv-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.mpv-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 18px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.mpv-status-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted-2);
+}
+
+.mpv-status.playing {
+  color: var(--text-soft);
+}
+
+.mpv-status.playing .mpv-status-dot {
+  background: var(--cyan);
+  animation: mpv-status-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes mpv-status-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.78);
+  }
+}
+
+.mpv-state-panel {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 44px 24px;
+  text-align: center;
+}
+
+.mpv-state-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+}
+
+.mpv-state-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.mpv-state-panel .btn {
+  margin-top: 4px;
+}
+
+.mpv-fallback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mpv-status.playing .mpv-status-dot {
+    animation: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .mpv-modal .player-stage {
+    min-height: 300px;
+  }
+  .mpv-video-stage {
+    padding: 22px 14px 18px;
+    gap: 12px;
+  }
+  .mpv-poster {
+    width: clamp(180px, 62vw, 240px);
+    border-radius: 14px;
+  }
+  .mpv-state-panel {
+    padding: 36px 16px;
+  }
+}

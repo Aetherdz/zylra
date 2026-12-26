@@ -4,6 +4,7 @@ import { BrandMark } from "./BrandMark";
 import { FooterWaves, SiteWaves } from "./Waves";
 import { ArabesqueRule, GirihField } from "./Ornaments";
 import { CountUp, SpotlightCard, TiltedPreview } from "./Motion";
+import { PerfSection } from "./Perf";
 import HelpPage from "./HelpPage";
 import { applyDocumentSeo } from "./seo";
 import { ArrowGlyph, DownloadGlyph, Glyph, ShellCommand, type GlyphName } from "./ui";
@@ -1701,6 +1702,8 @@ export default function App({
             </div>
           </div>
         </section>
+
+        <PerfSection t={t} />
 
         <section className="section" id="compare" aria-labelledby="compare-title">
           <div className="wrap">

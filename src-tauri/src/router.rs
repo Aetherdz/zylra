@@ -70,13 +70,20 @@ pub fn url_extension(url: &str) -> Option<String> {
     }
 }
 
+/// Streaming manifests that yt-dlp understands and a plain file download
+/// would only save as a playlist. Media hosts and these manifests stay on
+/// yt-dlp; every other URL is tried with the multi-connection engine first,
+/// because bot/CDN file links often have no extension or put it in a query.
+const STREAM_EXTENSIONS: &[&str] = &["m3u8", "m3u", "mpd", "f4m", "ism", "isml"];
+
 pub fn classify(url: &str) -> EngineKind {
     if is_media_host(url) {
         return EngineKind::Ytdlp;
     }
     match url_extension(url) {
         Some(extension) if DIRECT_EXTENSIONS.contains(&extension.as_str()) => EngineKind::Idm,
-        _ => EngineKind::Ytdlp,
+        Some(extension) if STREAM_EXTENSIONS.contains(&extension.as_str()) => EngineKind::Ytdlp,
+        _ => EngineKind::Idm,
     }
 }
 
@@ -165,7 +172,10 @@ mod tests {
         );
         assert_eq!(classify("https://youtu.be/abc"), EngineKind::Ytdlp);
         assert_eq!(classify("https://vm.tiktok.com/abc"), EngineKind::Ytdlp);
-        assert_eq!(classify("https://notyoutube.com/x"), EngineKind::Ytdlp);
+        assert_eq!(
+            classify("https://notyoutube.com/clip.m3u8"),
+            EngineKind::Ytdlp
+        );
     }
 
     #[test]
@@ -176,6 +186,39 @@ mod tests {
             EngineKind::Idm
         );
         assert_eq!(classify("https://example.com/app.deb"), EngineKind::Idm);
+    }
+
+    #[test]
+    fn extensionless_and_query_links_try_idm_first() {
+        // Bot/CDN links usually have no file extension or carry it in the query.
+        assert_eq!(
+            classify("https://cdn.example.com/file/abc123"),
+            EngineKind::Idm
+        );
+        assert_eq!(
+            classify("https://cdn.example.com/download?id=42"),
+            EngineKind::Idm
+        );
+        assert_eq!(
+            classify("https://api.telegram.org/file/bot123/document"),
+            EngineKind::Idm
+        );
+        assert_eq!(
+            classify("https://example.com/not-youtube/page"),
+            EngineKind::Idm
+        );
+    }
+
+    #[test]
+    fn stream_manifests_stay_on_ytdlp() {
+        assert_eq!(
+            classify("https://cdn.example.com/live/master.m3u8?token=x"),
+            EngineKind::Ytdlp
+        );
+        assert_eq!(
+            classify("https://cdn.example.com/video/manifest.mpd"),
+            EngineKind::Ytdlp
+        );
     }
 
     #[test]

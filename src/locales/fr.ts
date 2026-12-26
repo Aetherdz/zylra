@@ -342,6 +342,16 @@ export const fr: Record<TranslationKey, string> = {
   playerCacheCleared: "{size} de fichiers de lecture en cache supprimés",
   playerKeysHint:
     "Espace/K lit ou met en pause · J/L avance de 10 s · ← → avance de 5 s (Maj : 10 s) · 0–9 position · [ ] vitesse · ↑ ↓ volume · M couper le son · F plein écran",
+  playerMpv: "mpv",
+  playerMpvStarting: "Démarrage de mpv…",
+  playerMpvWindowPlaying: "Lecture dans la fenêtre mpv",
+  playerMpvWindowPaused: "Lecture en pause dans la fenêtre mpv",
+  playerMpvShowWindow: "Afficher la fenêtre mpv",
+  playerMpvSubtitles: "Sous-titres dans la fenêtre mpv",
+  playerMpvFailed: "mpv n’a pas pu lire ce fichier.",
+  playerMpvFallback: "Lire dans le lecteur intégré",
+  playerFinished: "Lecture terminée",
+  playerReplay: "Rejouer",
   pickFolder: "Choisir un dossier",
   aboutTitle: "À propos de Zylra",
   aboutHint: "Un gestionnaire de téléchargements local. Vos fichiers ne quittent jamais votre machine.",
@@ -709,5 +719,7 @@ export const fr: Record<TranslationKey, string> = {
   "error.checksum.invalid":
     "L’empreinte n’est pas valide. Utilisez 64 caractères hexadécimaux pour SHA-256, 40 pour SHA-1 ou 32 pour MD5.",
   "error.checksum.mismatch": "Le fichier téléchargé ne correspond pas à l’empreinte attendue.",
+  "error.player.mpv_unavailable": "mpv n’est pas disponible sur cet ordinateur. Utilisez le lecteur intégré.",
+  "error.player.mpv_failed": "mpv n’a pas pu lire ce fichier. Essayez le lecteur intégré ou ouvrez-le à l’extérieur.",
   "error.error.generic": "Un problème est survenu. Vérifiez les détails et réessayez.",
 };

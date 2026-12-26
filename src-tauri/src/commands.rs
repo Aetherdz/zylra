@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
@@ -65,6 +65,26 @@ pub fn save_settings(
     }
     state.scheduler.notify_one();
     Ok(normalized)
+}
+
+/// Toggles native fullscreen for the main window on behalf of the built-in
+/// player modal. Normal bounds are persisted before entering fullscreen and
+/// bounds saving is skipped while fullscreen, so the last windowed geometry is
+/// never replaced by the monitor-sized fullscreen rectangle.
+#[tauri::command]
+pub fn set_player_fullscreen(app: AppHandle, fullscreen: bool) -> Result<(), String> {
+    let Some(window) = app.get_webview_window("main") else {
+        return Ok(());
+    };
+    if window.is_fullscreen().unwrap_or(false) == fullscreen {
+        return Ok(());
+    }
+    if fullscreen {
+        crate::save_webview_window_bounds(&window);
+    }
+    window
+        .set_fullscreen(fullscreen)
+        .map_err(|error| format!("cannot toggle fullscreen: {error}"))
 }
 
 #[tauri::command]

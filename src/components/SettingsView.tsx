@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, isTauri, listenToolsUpdated } from "../api";
 import { errorMessage } from "../errors";
 import { formatBytes } from "../format";
@@ -98,19 +98,23 @@ const COOKIE_BROWSERS: { value: string; key: string }[] = [
 export function SettingsView({
   t,
   settings,
-  runtimeVersion,
   onOpenExtension,
   onSaved,
   notify,
 }: {
   t: TFunction;
   settings: Settings;
-  runtimeVersion: string | null;
   onOpenExtension: () => void;
   onSaved: (next: Settings) => void;
   notify: Notify;
 }) {
   const [draft, setDraft] = useState<Settings>(settings);
+  const draftRef = useRef<Settings>(settings);
+  const persistedRef = useRef<Settings>(settings);
+  const editVersionRef = useRef(0);
+  const saveVersionRef = useRef(0);
+  const pendingSavesRef = useRef(0);
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [saving, setSaving] = useState(false);
   const [binaries, setBinaries] = useState<BinariesReport | null>(null);
   const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
@@ -140,6 +144,10 @@ export function SettingsView({
   }, []);
 
   useEffect(() => {
+    persistedRef.current = settings;
+    // Do not clobber optimistic draft edits or a save that is already queued.
+    if (pendingSavesRef.current > 0) return;
+    draftRef.current = settings;
     setDraft(settings);
   }, [settings]);
 
@@ -168,7 +176,10 @@ export function SettingsView({
   }, []);
 
   const patch = useCallback((changes: Partial<Settings>) => {
-    setDraft((current) => ({ ...current, ...changes }));
+    const next = { ...draftRef.current, ...changes };
+    draftRef.current = next;
+    editVersionRef.current += 1;
+    setDraft(next);
   }, []);
 
   // The save bar is a fixed overlay, so it only exists while something is
@@ -245,33 +256,57 @@ export function SettingsView({
 
   const save = useCallback(
     async (next: Settings) => {
+      const version = ++saveVersionRef.current;
+      const editVersion = editVersionRef.current;
+      pendingSavesRef.current += 1;
       setSaving(true);
-      if (!isTauri) {
-        onSaved(next);
-        setSaving(false);
-        return;
-      }
-      try {
-        const saved = await api.saveSettings(next);
-        setDraft(saved);
-        onSaved(saved);
-        notify("success", t("settingsSaved"));
-      } catch (error) {
-        notify("error", errorMessage(t, error));
-      } finally {
-        setSaving(false);
-      }
+      const task = saveQueueRef.current.then(async () => {
+        try {
+          if (!isTauri) {
+            persistedRef.current = next;
+            onSaved(next);
+            return;
+          }
+          const saved = await api.saveSettings(next);
+          persistedRef.current = saved;
+          onSaved(saved);
+          // Only the newest click owns the draft; older responses must not
+          // overwrite newer optimistic choices.
+          if (saveVersionRef.current === version) {
+            if (editVersionRef.current === editVersion) {
+              draftRef.current = saved;
+              setDraft(saved);
+            }
+            notify("success", t("settingsSaved"));
+          }
+        } catch (error) {
+          if (saveVersionRef.current === version) {
+            if (editVersionRef.current === editVersion) {
+              draftRef.current = persistedRef.current;
+              setDraft(persistedRef.current);
+            }
+            notify("error", errorMessage(t, error));
+          }
+        } finally {
+          pendingSavesRef.current -= 1;
+          if (pendingSavesRef.current === 0) setSaving(false);
+        }
+      });
+      saveQueueRef.current = task.catch(() => undefined);
+      await task;
     },
     [notify, onSaved, t],
   );
 
   const saveImmediate = useCallback(
     (changes: Partial<Settings>) => {
-      const next = { ...draft, ...changes };
+      const next = { ...draftRef.current, ...changes };
+      draftRef.current = next;
+      editVersionRef.current += 1;
       setDraft(next);
       void save(next);
     },
-    [draft, save],
+    [save],
   );
 
   const pickFolder = useCallback(async () => {
@@ -1083,7 +1118,7 @@ export function SettingsView({
           </header>
           <div className="update-meta">
             <span className="muted small">{t("currentVersion")}</span>
-            <strong>{runtime?.version || appUpdate?.currentVersion || runtimeVersion || "0.3.0"}</strong>
+            <strong>{runtime?.version || appUpdate?.currentVersion || "—"}</strong>
             {appUpdate && (
               <span className="muted small">
                 {t("latestVersion")}: {appUpdate.latestVersion}

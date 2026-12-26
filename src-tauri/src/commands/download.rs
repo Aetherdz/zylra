@@ -518,7 +518,7 @@ pub(super) async fn run_idm(
     {
         // Context jobs never touch the global probe cache.
         let (probe, opening) = if ctx.is_some() {
-            match idm_engine::open_probe_with_context(&client, &row.url, ctx.as_ref()).await {
+            match idm_engine::open_probe_with_retry(&client, &row.url, ctx.as_ref()).await {
                 Ok(result) => result,
                 Err(_) => (idm_engine::minimal_probe(&row.url), None),
             }
@@ -1083,6 +1083,8 @@ pub(super) fn run_ytdlp_with_cache(
     };
     if settings.turtle_mode && !settings.turtle_rate_limit.trim().is_empty() {
         row.rate_limit = settings.turtle_rate_limit.clone();
+    } else if row.rate_limit.trim().is_empty() {
+        row.rate_limit = settings.rate_limit.clone();
     }
     if row.proxy.trim().is_empty() {
         row.proxy = settings.proxy.clone();

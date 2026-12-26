@@ -622,9 +622,12 @@ pub(crate) async fn probe_direct_url_with_context(
 }
 
 /// Opens the transfer itself with `Range: bytes=0-`. A 206 response is both
-/// the probe and the first segment's byte stream; a 200 response is kept as
-/// the single-stream body. The caller must pass the returned opening stream to
-/// [`download_started`] so the probe bytes are never discarded.
+/// the probe and the opening bytes of segment zero; the server may cap that
+/// range to a prefix, and the rest is fetched with normal range requests. A
+/// 200 response is kept as the single-stream body. The caller must pass the
+/// returned opening stream to [`download_started`] so its bytes are never
+/// discarded.
+#[allow(dead_code)]
 pub async fn open_probe(
     client: &Client,
     url: &str,
@@ -660,11 +663,15 @@ pub(crate) async fn open_probe_with_context(
 
     let ranged = status == StatusCode::PARTIAL_CONTENT;
     let content_length = if ranged {
-        let (start, end, total) = parse_content_range(&header_value(&response, CONTENT_RANGE))
+        let (start, _end, total) = parse_content_range(&header_value(&response, CONTENT_RANGE))
             .ok_or_else(|| "URL probe returned an invalid Content-Range".to_string())?;
-        if start != 0 || end + 1 != total {
-            return Err("URL probe returned an incomplete Content-Range".to_string());
+        if start != 0 {
+            return Err("URL probe returned an invalid Content-Range".to_string());
         }
+        // Servers may cap a range reply to a prefix smaller than the file (or
+        // smaller than `bytes=0-`). The opening response still carries usable
+        // bytes 0..=end; the engine fetches the rest with normal range
+        // requests instead of dropping to a single-stream download.
         Some(total)
     } else {
         header_value(&response, CONTENT_LENGTH)
@@ -687,11 +694,43 @@ pub(crate) async fn open_probe_with_context(
     Ok((probe, Some(opening)))
 }
 
+/// Retries an opening request when it fails for a reason that can be
+/// transient (network error, 408, 429, 5xx). A single failed probe must not
+/// collapse a range-capable transfer into a permanent single stream.
+pub(crate) async fn open_probe_with_retry(
+    client: &Client,
+    url: &str,
+    context: Option<&crate::models::RequestContext>,
+) -> Result<(ProbeResult, Option<OpeningResponse>), String> {
+    let mut attempt = 0_u32;
+    loop {
+        match open_probe_with_context(client, url, context).await {
+            Ok(result) => return Ok(result),
+            Err(error) if attempt < 2 && opening_error_retryable(&error) => {
+                attempt += 1;
+                tokio::time::sleep(Duration::from_millis(250 * u64::from(attempt))).await;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+fn opening_error_retryable(message: &str) -> bool {
+    if let Some(rest) = message.split("HTTP status ").nth(1) {
+        let code = rest
+            .split_whitespace()
+            .next()
+            .and_then(|value| value.parse::<u16>().ok());
+        return matches!(code, Some(408 | 429 | 500..=599));
+    }
+    message.starts_with("URL probe failed:")
+}
+
 /// Opens a transfer probe for a download that is about to start. Cached
 /// preview metadata is only a fallback when the opening request fails
 /// transiently; a slow host still falls back to a single-stream transfer.
 pub async fn open_or_start(client: &Client, url: &str) -> (ProbeResult, Option<OpeningResponse>) {
-    match open_probe(client, url).await {
+    match open_probe_with_retry(client, url, None).await {
         Ok((probe, opening)) => {
             remember_probe(&probe);
             (probe, opening)
@@ -722,8 +761,11 @@ pub async fn probe_or_start(client: &Client, url: &str) -> ProbeResult {
 
 /// Splits a total size into `connections * 2` chunks so idle workers can pull
 /// more work. The last chunk may be smaller; tiny payloads stay single-stream.
+/// A 256 KiB floor lets medium files (2–16 MiB) use the requested connection
+/// count instead of being capped by the old 1 MiB minimum chunk.
 pub fn plan_segments(total: u64, connections: u32) -> Vec<PlannedSegment> {
-    if total == 0 || connections <= 1 || total <= 2 * 1024 * 1024 {
+    const MIN_SEGMENT_BYTES: u64 = 256 * 1024;
+    if total == 0 || connections <= 1 || total <= MIN_SEGMENT_BYTES {
         return vec![PlannedSegment {
             index: 0,
             start: 0,
@@ -732,9 +774,8 @@ pub fn plan_segments(total: u64, connections: u32) -> Vec<PlannedSegment> {
     }
     let workers = connections.max(2) as u64;
     let mut chunk = total / (workers * 2);
-    let minimum = 1024 * 1024;
-    if chunk < minimum {
-        chunk = minimum;
+    if chunk < MIN_SEGMENT_BYTES {
+        chunk = MIN_SEGMENT_BYTES;
     }
     if chunk >= total {
         return vec![PlannedSegment {
@@ -985,6 +1026,24 @@ impl LiveSegment {
     }
 }
 
+/// Marks the opening `bytes=0-` stream as occupying one `worker_limit` slot for
+/// as long as the task holding it is alive.
+struct OpeningSlot(Arc<Shared>);
+
+impl OpeningSlot {
+    fn activate(shared: Arc<Shared>) -> Self {
+        shared.opening_active.store(true, Ordering::Relaxed);
+        Self(shared)
+    }
+}
+
+impl Drop for OpeningSlot {
+    fn drop(&mut self) {
+        self.0.opening_active.store(false, Ordering::Relaxed);
+        self.0.limit_notify.notify_waiters();
+    }
+}
+
 struct Shared {
     total: AtomicU64,
     /// Durable (synced) bytes across all segments. Progress callbacks and
@@ -1001,6 +1060,10 @@ struct Shared {
     done_notify: Notify,
     abort: AtomicBool,
     worker_limit: AtomicUsize,
+    /// True while the opening `bytes=0-` stream occupies one connection slot.
+    /// It counts against `worker_limit` so the opener never pushes a job one
+    /// connection past its limit or a remembered host cap.
+    opening_active: AtomicBool,
     /// Upper bound for `worker_limit`: the requested connections or a remembered
     /// host limit, raised only when an extra-connection probe succeeds.
     ceiling: AtomicUsize,
@@ -1010,6 +1073,17 @@ struct Shared {
 }
 
 impl Shared {
+    /// Number of regular worker slots currently allowed. The opening stream is
+    /// one of the `worker_limit` connections while it is running.
+    fn worker_slot_limit(&self) -> usize {
+        let limit = self.worker_limit.load(Ordering::Relaxed).max(1);
+        if self.opening_active.load(Ordering::Relaxed) {
+            limit.saturating_sub(1)
+        } else {
+            limit
+        }
+    }
+
     /// Lowers the connection limit by one step after an overload or refusal.
     /// Only the first overload of an epoch adjusts, so a burst of concurrent
     /// refusals from one ramp step lowers the limit once instead of once per
@@ -1209,16 +1283,22 @@ const WHOLE_JOB_RETRIES: u32 = 5;
 /// whole-job retry loop; prevents an endless tight retry of a stalled server.
 const MAX_SEGMENT_TRANSIENT_ATTEMPTS: u32 = 3;
 const MAX_SEGMENT_OVERLOAD_ATTEMPTS: u32 = 6;
-const HOST_LIMIT_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+/// A transient overload or connection refusal must not cap a host for the rest
+/// of the day; the learned limit expires after ten minutes of inactivity and
+/// each successful job can probe it upward again.
+const HOST_LIMIT_TTL: Duration = Duration::from_secs(10 * 60);
 const HOST_LIMIT_CAP: usize = 256;
 const START_CONNECTIONS: usize = 4;
 const EXTRA_PROBE_INITIAL_SECS: u64 = 20;
 const PROBE_EXTRA_MAX: Duration = Duration::from_secs(5 * 60);
 const PROBE_EXTRA_INITIAL: Duration = Duration::from_secs(EXTRA_PROBE_INITIAL_SECS);
+/// One added connection per step. Production uses 150 ms so a 12-connection
+/// job reaches full speed in about 1.2 s instead of waiting four seconds,
+/// while a server that pushes back still gets one step at a time to refuse.
 #[cfg(test)]
 const RAMP_INTERVAL: Duration = Duration::from_millis(25);
 #[cfg(not(test))]
-const RAMP_INTERVAL: Duration = Duration::from_millis(500);
+const RAMP_INTERVAL: Duration = Duration::from_millis(150);
 #[cfg(test)]
 const RAMP_POLL: Duration = Duration::from_millis(2);
 #[cfg(not(test))]
@@ -1769,6 +1849,42 @@ async fn checkpoint_writer(file: &Arc<std::fs::File>, shared: &Shared) -> Result
     Ok(())
 }
 
+async fn reap_checkpoint(
+    task: &mut Option<tokio::task::JoinHandle<Result<(), String>>>,
+) -> Result<(), String> {
+    let Some(handle) = task.as_mut() else {
+        return Ok(());
+    };
+    if !handle.is_finished() {
+        return Ok(());
+    }
+    let handle = task.take().expect("finished checkpoint task must exist");
+    handle
+        .await
+        .map_err(|error| format!("download sync task failed: {error}"))?
+}
+
+fn spawn_checkpoint(
+    file: &Arc<std::fs::File>,
+    shared: &Arc<Shared>,
+) -> tokio::task::JoinHandle<Result<(), String>> {
+    // Snapshot here, in the writer task, after the previous write completed.
+    // The sync itself runs in the background so network intake never stalls
+    // behind a whole-file fdatasync every two seconds.
+    let snapshot = shared.snapshot_written();
+    let file = file.clone();
+    let shared = shared.clone();
+    tokio::spawn(async move {
+        let sync_file = file.clone();
+        tokio::task::spawn_blocking(move || sync_file.sync_data())
+            .await
+            .map_err(|error| format!("download sync task failed: {error}"))?
+            .map_err(|error| format!("cannot sync download data: {error}"))?;
+        shared.commit_durable(&snapshot);
+        Ok(())
+    })
+}
+
 async fn run_writer(
     mut rx: mpsc::Receiver<WriterMsg>,
     file: Arc<std::fs::File>,
@@ -1777,7 +1893,12 @@ async fn run_writer(
     let mut ticker = tokio::time::interval(CHECKPOINT_INTERVAL);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     ticker.tick().await;
+    let mut checkpoint: Option<tokio::task::JoinHandle<Result<(), String>>> = None;
     loop {
+        if let Err(message) = reap_checkpoint(&mut checkpoint).await {
+            shared.set_writer_error(message);
+            return;
+        }
         tokio::select! {
             message = rx.recv() => {
                 let first = match message {
@@ -1840,10 +1961,26 @@ async fn run_writer(
                 }
             }
             _ = ticker.tick() => {
-                if let Err(message) = checkpoint_writer(&file, &shared).await {
-                    shared.set_writer_error(message);
-                    return;
+                if checkpoint.is_none() {
+                    checkpoint = Some(spawn_checkpoint(&file, &shared));
                 }
+            }
+        }
+    }
+    if let Err(message) = reap_checkpoint(&mut checkpoint).await {
+        shared.set_writer_error(message);
+        return;
+    }
+    if let Some(handle) = checkpoint.take() {
+        match handle.await {
+            Ok(Ok(())) => {}
+            Ok(Err(message)) => {
+                shared.set_writer_error(message);
+                return;
+            }
+            Err(error) => {
+                shared.set_writer_error(format!("download sync task failed: {error}"));
+                return;
             }
         }
     }
@@ -2058,59 +2195,87 @@ async fn download_chunk(
         let segments = shared.segments.lock().unwrap();
         segments[index].clone()
     };
-    let (existing, length, end) = {
-        let mut b = segment.bounds.lock().unwrap();
-        b.reserved = b.received;
-        let len = if b.end >= segment.start {
-            b.end - segment.start + 1
-        } else {
-            0
+    let expected_total = shared.total.load(Ordering::Relaxed);
+    loop {
+        let (existing, length, end) = {
+            let mut b = segment.bounds.lock().unwrap();
+            b.reserved = b.received;
+            let len = if b.end >= segment.start {
+                b.end - segment.start + 1
+            } else {
+                0
+            };
+            (b.received.min(len), len, b.end)
         };
-        (b.received.min(len), len, b.end)
-    };
-    if length == 0 || existing >= length {
-        return Ok(());
-    }
-    if shared.cancel.load(Ordering::Relaxed) {
-        return Err(ChunkError::Cancelled);
-    }
-    if shared.abort.load(Ordering::Relaxed) {
-        return Ok(());
-    }
-
-    let start = segment.start + existing;
-    let mut request = apply_request_context(client.get(url), context, url)
-        .header(RANGE, format!("bytes={start}-{end}"));
-    // If-Range goes on every request, including the first request of a
-    // segment, so a changed remote file is never stitched onto old parts.
-    if let Some(validator) = if_range_value(etag, last_modified) {
-        request = request.header(reqwest::header::IF_RANGE, validator);
-    }
-    let response = match request.send().await {
-        Ok(response) => response,
-        Err(error) => {
-            let message = format!("segment request failed: {error}");
-            return Err(transport_failure(message));
-        }
-    };
-
-    let status = response.status();
-    if status == StatusCode::FORBIDDEN {
-        return Err(ChunkError::Refused {
-            message: format!("segment failed with HTTP {status}"),
-        });
-    }
-    if status == StatusCode::RANGE_NOT_SATISFIABLE {
-        let (done, len) = segment.progress_pair();
-        if done >= len {
+        if length == 0 || existing >= length {
             return Ok(());
         }
-        return Err(ChunkError::RangeRejected);
-    }
-    if status == StatusCode::OK {
-        if html_guard && is_html_content_type(&header_value(&response, CONTENT_TYPE)) {
-            return Err(ChunkError::Fatal(html_page_error()));
+        if shared.cancel.load(Ordering::Relaxed) {
+            return Err(ChunkError::Cancelled);
         }
+        if shared.abort.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+
+        let start = segment.start + existing;
+        let mut request = apply_request_context(client.get(url), context, url)
+            .header(RANGE, format!("bytes={start}-{end}"));
+        // If-Range goes on every request, including the first request of a
+        // segment, so a changed remote file is never stitched onto old parts.
+        if let Some(validator) = if_range_value(etag, last_modified) {
+            request = request.header(reqwest::header::IF_RANGE, validator);
+        }
+        let response = match request.send().await {
+            Ok(response) => response,
+            Err(error) => {
+                let message = format!("segment request failed: {error}");
+                return Err(transport_failure(message));
+            }
+        };
+
+        let status = response.status();
+        if status == StatusCode::FORBIDDEN {
+            return Err(ChunkError::Refused {
+                message: format!("segment failed with HTTP {status}"),
+            });
+        }
+        if status == StatusCode::RANGE_NOT_SATISFIABLE {
+            let (done, len) = segment.progress_pair();
+            if done >= len {
+                return Ok(());
+            }
+            return Err(ChunkError::RangeRejected);
+        }
+        if status == StatusCode::OK {
+            if html_guard && is_html_content_type(&header_value(&response, CONTENT_TYPE)) {
+                return Err(ChunkError::Fatal(html_page_error()));
+            }
+            let response_etag = header_value(&response, ETAG);
+            let response_lm = header_value(&response, LAST_MODIFIED);
+            if validator_changed(etag, last_modified, &response_etag, &response_lm) {
+                return Err(ChunkError::ValidatorChanged {
+                    etag: if response_etag.is_empty() {
+                        etag.to_string()
+                    } else {
+                        response_etag
+                    },
+                    last_modified: if response_lm.is_empty() {
+                        last_modified.to_string()
+                    } else {
+                        response_lm
+                    },
+                });
+            }
+            return Err(ChunkError::RangeUnsupported);
+        }
+        if !status.is_success() {
+            return Err(classify_status(
+                status,
+                Some(response.headers()),
+                "segment failed",
+            ));
+        }
+
         let response_etag = header_value(&response, ETAG);
         let response_lm = header_value(&response, LAST_MODIFIED);
         if validator_changed(etag, last_modified, &response_etag, &response_lm) {
@@ -2127,54 +2292,52 @@ async fn download_chunk(
                 },
             });
         }
-        return Err(ChunkError::RangeUnsupported);
-    }
-    if !status.is_success() {
-        return Err(classify_status(
-            status,
-            Some(response.headers()),
-            "segment failed",
-        ));
-    }
-
-    let response_etag = header_value(&response, ETAG);
-    let response_lm = header_value(&response, LAST_MODIFIED);
-    if validator_changed(etag, last_modified, &response_etag, &response_lm) {
-        return Err(ChunkError::ValidatorChanged {
-            etag: if response_etag.is_empty() {
-                etag.to_string()
-            } else {
-                response_etag
-            },
-            last_modified: if response_lm.is_empty() {
-                last_modified.to_string()
-            } else {
-                response_lm
-            },
-        });
-    }
-    if status != StatusCode::PARTIAL_CONTENT {
-        return Err(ChunkError::Fatal(format!(
-            "segment {} received unexpected HTTP {status}",
-            segment.index
-        )));
-    }
-    let expected_total = shared.total.load(Ordering::Relaxed);
-    match parse_content_range(&header_value(&response, CONTENT_RANGE)) {
-        Some((range_start, range_end, range_total))
-            if range_start == start && range_end == end && range_total == expected_total => {}
-        _ => {
+        if status != StatusCode::PARTIAL_CONTENT {
             return Err(ChunkError::Fatal(format!(
-                "segment {} received an invalid Content-Range",
+                "segment {} received unexpected HTTP {status}",
                 segment.index
             )));
         }
-    }
+        let (range_end, response_length) =
+            match parse_content_range(&header_value(&response, CONTENT_RANGE)) {
+                Some((range_start, range_end, range_total))
+                    if range_start == start
+                        && range_end >= range_start
+                        && range_end <= end
+                        && range_total == expected_total =>
+                {
+                    (range_end, range_end - range_start + 1)
+                }
+                _ => {
+                    return Err(ChunkError::Fatal(format!(
+                        "segment {} received an invalid Content-Range",
+                        segment.index
+                    )));
+                }
+            };
 
-    pump_response(response, &segment, shared, writer, index, rate, html_guard).await?;
+        pump_response(
+            response,
+            &segment,
+            shared,
+            writer,
+            index,
+            rate,
+            html_guard,
+            Some(response_length),
+        )
+        .await?;
 
-    let (received, current_length) = segment.progress_pair();
-    if received < current_length {
+        let (received, current_length) = segment.progress_pair();
+        if received >= current_length {
+            return Ok(());
+        }
+        // Some CDNs answer a larger range request with a valid shorter prefix.
+        // Keep requesting from the durable offset while the prefix made progress
+        // instead of treating a capped reply as an incomplete transfer.
+        if range_end < end && received > existing {
+            continue;
+        }
         return Err(ChunkError::Transient {
             message: format!(
                 "segment {} ended early ({received}/{current_length} bytes)",
@@ -2183,11 +2346,11 @@ async fn download_chunk(
             retry_after: None,
         });
     }
-    Ok(())
 }
 
 /// Streams a response body into one live segment at its reserved position.
 /// Shared by normal range requests and the opening `bytes=0-` probe response.
+#[allow(clippy::too_many_arguments)]
 async fn pump_response(
     response: reqwest::Response,
     segment: &Arc<LiveSegment>,
@@ -2196,12 +2359,14 @@ async fn pump_response(
     index: usize,
     rate: &RateLimiter,
     html_guard: bool,
+    byte_cap: Option<u64>,
 ) -> Result<(), ChunkError> {
     if html_guard && is_html_content_type(&header_value(&response, CONTENT_TYPE)) {
         return Err(ChunkError::Fatal(html_page_error()));
     }
     let guard = ActiveGuard::new(shared, segment.clone());
     let mut stream = response.bytes_stream();
+    let mut pumped = 0_u64;
     while let Some(item) = stream.next().await {
         if shared.cancel.load(Ordering::Relaxed) {
             return Err(ChunkError::Cancelled);
@@ -2221,10 +2386,21 @@ async fn pump_response(
         if bytes.is_empty() {
             continue;
         }
+        let cap_left = match byte_cap {
+            Some(cap) => {
+                let left = cap.saturating_sub(pumped);
+                if left == 0 {
+                    break;
+                }
+                left
+            }
+            None => u64::MAX,
+        };
+        let usable = (bytes.len() as u64).min(cap_left) as usize;
         let (take, offset) = {
             let mut b = segment.bounds.lock().unwrap();
             let avail = (b.end + 1).saturating_sub(segment.start + b.received);
-            let take = (bytes.len() as u64).min(avail) as usize;
+            let take = (usable as u64).min(avail) as usize;
             if take > 0 {
                 b.reserved = b.received + take as u64;
             }
@@ -2241,8 +2417,9 @@ async fn pump_response(
             b.received += take as u64;
             b.reserved = b.received;
         }
+        pumped = pumped.saturating_add(take as u64);
         rate.consume(take as u64).await;
-        if take < bytes.len() {
+        if take < bytes.len() || byte_cap.is_some_and(|cap| pumped >= cap) {
             break;
         }
     }
@@ -2572,17 +2749,22 @@ async fn single_stream_attempt(
     let expected_lm = req.probe.last_modified.clone();
     let changed = validator_changed(&expected_etag, &expected_lm, &response_etag, &response_lm);
 
+    let mut response_limit: Option<u64> = None;
     let (total, resumed);
     if status == StatusCode::PARTIAL_CONTENT {
         let (range_start, range_end, range_total) =
             parse_content_range(&header_value(&response, CONTENT_RANGE)).ok_or_else(|| {
                 ChunkError::Fatal("download received an invalid Content-Range".to_string())
             })?;
-        if range_start != existing || range_end + 1 != range_total {
+        // A server may cap a range reply to a valid shorter prefix. Accept it
+        // and stop at its end; the outer retry loop resumes from the durable
+        // offset with a new range request.
+        if range_start != existing || range_end + 1 > range_total {
             return Err(ChunkError::Fatal(
                 "download received an invalid Content-Range".to_string(),
             ));
         }
+        response_limit = Some(range_end + 1);
         if changed && existing > 0 {
             return Err(ChunkError::ValidatorChanged {
                 etag: if response_etag.trim().is_empty() {
@@ -2668,6 +2850,7 @@ async fn single_stream_attempt(
         done_notify: Notify::new(),
         abort: AtomicBool::new(false),
         worker_limit: AtomicUsize::new(1),
+        opening_active: AtomicBool::new(false),
         ceiling: AtomicUsize::new(1),
         limit_notify: Notify::new(),
         overload_seq: AtomicU64::new(0),
@@ -2701,8 +2884,9 @@ async fn single_stream_attempt(
         if bytes.is_empty() {
             continue;
         }
-        let remaining = if total > 0 {
-            total.saturating_sub(offset)
+        let limit = response_limit.unwrap_or(total);
+        let remaining = if limit > 0 {
+            limit.saturating_sub(offset)
         } else {
             u64::MAX
         };
@@ -3162,6 +3346,7 @@ where
             done_notify: Notify::new(),
             abort: AtomicBool::new(false),
             worker_limit: AtomicUsize::new(start_limit),
+            opening_active: AtomicBool::new(false),
             ceiling: AtomicUsize::new(ceiling),
             limit_notify: Notify::new(),
             overload_seq: AtomicU64::new(0),
@@ -3193,23 +3378,31 @@ where
             let rate = rate.clone();
             let expected_etag = req.probe.etag.clone();
             let expected_lm = req.probe.last_modified.clone();
+            let opening_slot = OpeningSlot::activate(shared.clone());
             handles.push(tokio::spawn(async move {
+                let _opening_slot = opening_slot;
                 if html_guard && is_html_content_type(&header_value(&open.response, CONTENT_TYPE)) {
                     return Err(ChunkError::Fatal(html_page_error()));
                 }
                 let response = open.response;
                 let status = response.status();
-                let range_ok = status == StatusCode::PARTIAL_CONTENT
-                    && parse_content_range(&header_value(&response, CONTENT_RANGE)).is_some_and(
-                        |(start, end, range_total)| {
-                            start == 0 && end + 1 == total && range_total == total
-                        },
-                    );
+                let parsed_range = (status == StatusCode::PARTIAL_CONTENT)
+                    .then(|| parse_content_range(&header_value(&response, CONTENT_RANGE)))
+                    .flatten();
+                // The opening reply may cover all of segment zero or a capped
+                // prefix (bytes 0..=end). Either way its bytes are written as
+                // segment zero; a capped prefix is completed from its offset.
+                let open_len = match parsed_range {
+                    Some((0, end, range_total)) if range_total == total => Some(end + 1),
+                    _ => None,
+                };
+                let Some(open_len) = open_len else {
+                    queue.lock().await.push_front(0);
+                    return Ok(());
+                };
                 let response_etag = header_value(&response, ETAG);
                 let response_lm = header_value(&response, LAST_MODIFIED);
-                if !range_ok
-                    || validator_changed(&expected_etag, &expected_lm, &response_etag, &response_lm)
-                {
+                if validator_changed(&expected_etag, &expected_lm, &response_etag, &response_lm) {
                     queue.lock().await.push_front(0);
                     return Ok(());
                 }
@@ -3217,8 +3410,17 @@ where
                     let segments = shared.segments.lock().unwrap();
                     segments[0].clone()
                 };
-                let result =
-                    pump_response(response, &segment, &shared, &writer, 0, &rate, html_guard).await;
+                let result = pump_response(
+                    response,
+                    &segment,
+                    &shared,
+                    &writer,
+                    0,
+                    &rate,
+                    html_guard,
+                    Some(open_len),
+                )
+                .await;
                 let (received, length) = segment.progress_pair();
                 if received >= length {
                     return Ok(());
@@ -3264,7 +3466,7 @@ where
                         {
                             break 'worker;
                         }
-                        if worker_id < shared.worker_limit.load(Ordering::Relaxed) {
+                        if worker_id < shared.worker_slot_limit() {
                             break;
                         }
                         if !shared.has_pending_work() {
@@ -3296,7 +3498,7 @@ where
                         {
                             break 'worker;
                         }
-                        if worker_id >= shared.worker_limit.load(Ordering::Relaxed) {
+                        if worker_id >= shared.worker_slot_limit() {
                             queue.lock().await.push_front(index);
                             continue 'worker;
                         }
@@ -3636,6 +3838,9 @@ mod tests {
         );
         let segments = plan_segments(10 * 1024 * 1024, 1);
         assert_eq!(segments.len(), 1);
+        // A 4 MiB file can now use all 12 requested connections instead of
+        // being limited to four 1 MiB chunks.
+        assert!(plan_segments(4 * 1024 * 1024, 12).len() >= 12);
     }
 
     #[test]
@@ -5028,12 +5233,10 @@ mod tests {
         let body: Vec<u8> = (0..(3 * 1024 * 1024))
             .map(|index| (index % 257) as u8)
             .collect();
-        let nonzero = plan_segments(body.len() as u64, 4)
-            .iter()
-            .filter(|segment| segment.start > 0)
-            .count();
-        assert!(nonzero >= 1);
-        let url = serve_ranges_rejecting_nonzero(body.clone(), Some(nonzero));
+        assert!(plan_segments(body.len() as u64, 4).len() > 1);
+        // The first non-zero range is rejected once; the job must recover by
+        // clearing the partial plan and restarting from zero.
+        let url = serve_ranges_rejecting_nonzero(body.clone(), Some(1));
         let dir = std::env::temp_dir().join(format!("zylra-idm-416-seg-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -6169,6 +6372,7 @@ mod tests {
             done_notify: Notify::new(),
             abort: AtomicBool::new(false),
             worker_limit: AtomicUsize::new(1),
+            opening_active: AtomicBool::new(false),
             ceiling: AtomicUsize::new(1),
             limit_notify: Notify::new(),
             overload_seq: AtomicU64::new(0),
@@ -6220,6 +6424,7 @@ mod tests {
             done_notify: Notify::new(),
             abort: AtomicBool::new(false),
             worker_limit: AtomicUsize::new(1),
+            opening_active: AtomicBool::new(false),
             ceiling: AtomicUsize::new(1),
             limit_notify: Notify::new(),
             overload_seq: AtomicU64::new(0),
@@ -6262,6 +6467,7 @@ mod tests {
             done_notify: Notify::new(),
             abort: AtomicBool::new(false),
             worker_limit: AtomicUsize::new(1),
+            opening_active: AtomicBool::new(false),
             ceiling: AtomicUsize::new(1),
             limit_notify: Notify::new(),
             overload_seq: AtomicU64::new(0),
@@ -6484,7 +6690,7 @@ mod tests {
         assert_eq!(initial_connection_plan(12, 16, Some(2)), (12, 2, 2));
         assert_eq!(initial_connection_plan(12, 3, Some(8)), (3, 3, 3));
         assert_eq!(initial_connection_plan(12, 16, Some(8)), (12, 4, 8));
-        assert_eq!(HOST_LIMIT_TTL, Duration::from_secs(24 * 60 * 60));
+        assert_eq!(HOST_LIMIT_TTL, Duration::from_secs(10 * 60));
         assert_eq!(EXTRA_PROBE_INITIAL_SECS, 20);
         assert_eq!(PROBE_EXTRA_MAX, Duration::from_secs(5 * 60));
 
@@ -6904,6 +7110,288 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn capped_opening_probe_streams_with_ranges_and_reuses_prefix() {
+        const CAP: usize = 256 * 1024;
+        let body: Arc<Vec<u8>> = Arc::new(
+            (0..(4 * 1024 * 1024))
+                .map(|index| (index % 247) as u8)
+                .collect(),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let log: Arc<StdMutex<Vec<(usize, usize)>>> = Arc::new(StdMutex::new(Vec::new()));
+        let log_handle = log.clone();
+        let payload = body.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(256).flatten() {
+                let data = payload.clone();
+                let log = log_handle.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let text = read_request(&mut stream);
+                    let Some((mut start, mut end)) = request_range(&text) else {
+                        return;
+                    };
+                    let total = data.len();
+                    start = start.min(total - 1);
+                    end = end.min(total - 1).min(start + CAP - 1);
+                    log.lock().unwrap().push((start, end));
+                    let chunk = &data[start..=end];
+                    let header = format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {start}-{end}/{total}\r\nAccept-Ranges: bytes\r\nETag: \"cap-v1\"\r\nConnection: close\r\n\r\n",
+                        chunk.len()
+                    );
+                    if stream.write_all(header.as_bytes()).is_ok() {
+                        let _ = stream.write_all(chunk);
+                    }
+                });
+            }
+        });
+
+        let url = format!("http://{address}/capped.bin");
+        let client = build_client().unwrap();
+        let (probe, opening) = open_probe(&client, &url).await.unwrap();
+        assert_eq!(probe.content_length, Some(body.len() as u64));
+        assert!(probe.accepts_ranges);
+        assert!(
+            opening.is_some(),
+            "a capped 206 opening reply must still be reused"
+        );
+        let dir =
+            std::env::temp_dir().join(format!("zylra-idm-capped-open-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("capped.bin");
+        let outcome = download_started(
+            IdmRequest {
+                dest: dest.clone(),
+                probe,
+                connections: 4,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_checksum: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
+                warn: None,
+            },
+            opening,
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, .. } => assert_eq!(bytes, body.len() as u64),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), *body);
+        let logged = log.lock().unwrap().clone();
+        assert!(!logged.is_empty());
+        assert_eq!(logged[0].0, 0, "first request must be the opening probe");
+        assert!(
+            logged.iter().skip(1).all(|(start, _)| *start != 0),
+            "byte zero must not be requested again after the opening prefix: {logged:?}"
+        );
+        assert!(
+            logged.iter().skip(1).any(|(start, _)| *start == CAP),
+            "segment zero must continue after the capped opening prefix: {logged:?}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn opening_stream_counts_against_connection_limit() {
+        let body: Arc<Vec<u8>> = Arc::new(
+            (0..(2 * 1024 * 1024))
+                .map(|index| (index % 239) as u8)
+                .collect(),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let active = Arc::new(AtomicU32::new(0));
+        let peak = Arc::new(AtomicU32::new(0));
+        let active_log = active.clone();
+        let peak_log = peak.clone();
+        let payload = body.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(64).flatten() {
+                let data = payload.clone();
+                let active = active_log.clone();
+                let peak = peak_log.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let text = read_request(&mut stream);
+                    let total = data.len();
+                    let (status, start, end) = match request_range(&text) {
+                        Some((start, end)) => {
+                            let start = start.min(total - 1);
+                            let end = end.min(total - 1).max(start);
+                            ("206 Partial Content", start, end)
+                        }
+                        None => ("200 OK", 0, total - 1),
+                    };
+                    let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+                    peak.fetch_max(now, Ordering::SeqCst);
+                    let chunk = &data[start..=end];
+                    let mut header = format!(
+                        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n",
+                        chunk.len()
+                    );
+                    if status.starts_with("206") {
+                        header.push_str(&format!("Content-Range: bytes {start}-{end}/{total}\r\n"));
+                    }
+                    header.push_str("\r\n");
+                    if stream.write_all(header.as_bytes()).is_ok() {
+                        // Keep the opening response in flight long enough for
+                        // both workers to race for their first request.
+                        std::thread::sleep(Duration::from_millis(200));
+                        active.fetch_sub(1, Ordering::SeqCst);
+                        let _ = stream.write_all(chunk);
+                    } else {
+                        active.fetch_sub(1, Ordering::SeqCst);
+                    }
+                });
+            }
+        });
+
+        let url = format!("http://{address}/limited.bin");
+        let client = build_client().unwrap();
+        let (probe, opening) = open_probe(&client, &url).await.unwrap();
+        assert_eq!(probe.content_length, Some(body.len() as u64));
+        let dir =
+            std::env::temp_dir().join(format!("zylra-idm-opening-limit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("limited.bin");
+        let outcome = download_started(
+            IdmRequest {
+                dest: dest.clone(),
+                probe,
+                connections: 2,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_checksum: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
+                warn: None,
+            },
+            opening,
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, .. } => assert_eq!(bytes, body.len() as u64),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), *body);
+        let observed_peak = peak.load(Ordering::SeqCst);
+        assert!(
+            observed_peak <= 2,
+            "the opening stream must occupy one of the two connection slots, peak={observed_peak}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn single_stream_accepts_capped_range_and_resumes() {
+        const CAP: usize = 300 * 1024;
+        let body: Arc<Vec<u8>> =
+            Arc::new((0..(512 * 1024)).map(|index| (index % 241) as u8).collect());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let log: Arc<StdMutex<Vec<(usize, usize)>>> = Arc::new(StdMutex::new(Vec::new()));
+        let log_handle = log.clone();
+        let payload = body.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(16).flatten() {
+                let data = payload.clone();
+                let log = log_handle.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let text = read_request(&mut stream);
+                    let total = data.len();
+                    let (status, start, mut end) = match request_range(&text) {
+                        Some((start, end)) => {
+                            let start = start.min(total - 1);
+                            let end = end.min(total - 1).max(start);
+                            ("206 Partial Content", start, end)
+                        }
+                        None => ("200 OK", 0, total - 1),
+                    };
+                    log.lock().unwrap().push((start, end));
+                    if status.starts_with("206") {
+                        end = end.min(start + CAP - 1);
+                    }
+                    let chunk = &data[start..=end];
+                    let mut header = format!(
+                        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nETag: \"v1\"\r\nConnection: close\r\n",
+                        chunk.len()
+                    );
+                    if status.starts_with("206") {
+                        header.push_str(&format!("Content-Range: bytes {start}-{end}/{total}\r\n"));
+                    }
+                    header.push_str("\r\n");
+                    if stream.write_all(header.as_bytes()).is_ok() {
+                        let _ = stream.write_all(chunk);
+                    }
+                });
+            }
+        });
+
+        let url = format!("http://{address}/capped-single.bin");
+        let client = build_client().unwrap();
+        let (probe, opening) = open_probe(&client, &url).await.unwrap();
+        assert_eq!(probe.content_length, Some(body.len() as u64));
+        let dir =
+            std::env::temp_dir().join(format!("zylra-idm-capped-single-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("capped-single.bin");
+        let outcome = download_started(
+            IdmRequest {
+                dest: dest.clone(),
+                probe,
+                connections: 1,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_checksum: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
+                warn: None,
+            },
+            opening,
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, resumed, .. } => {
+                assert_eq!(bytes, body.len() as u64);
+                assert!(
+                    resumed,
+                    "the capped reply must resume from its durable offset"
+                );
+            }
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), *body);
+        let logged = log.lock().unwrap().clone();
+        assert!(
+            logged.len() >= 2,
+            "single stream must request the rest after a capped reply: {logged:?}"
+        );
+        assert_eq!(logged[0].0, 0);
+        assert_eq!(
+            logged[1].0, CAP,
+            "the follow-up request must resume at the durable offset: {logged:?}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
     async fn opening_probe_response_continues_as_first_segment() {
         let body: Arc<Vec<u8>> = Arc::new(
             (0..(3 * 1024 * 1024))
@@ -7079,6 +7567,94 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[test]
+    fn opening_error_classification_retries_only_transient_failures() {
+        assert!(opening_error_retryable(
+            "URL probe failed: operation timed out"
+        ));
+        assert!(opening_error_retryable(
+            "URL probe failed with HTTP status 503 Service Unavailable"
+        ));
+        assert!(opening_error_retryable(
+            "URL probe failed with HTTP status 429 Too Many Requests"
+        ));
+        assert!(!opening_error_retryable(
+            "URL probe failed with HTTP status 404 Not Found"
+        ));
+        assert!(!opening_error_retryable(
+            "URL probe returned an invalid Content-Range"
+        ));
+    }
+
+    #[tokio::test]
+    async fn transient_opening_failure_is_retried_before_falling_back() {
+        let body: Arc<Vec<u8>> =
+            Arc::new((0..(512 * 1024)).map(|index| (index % 239) as u8).collect());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let hits = Arc::new(AtomicU32::new(0));
+        let counter = hits.clone();
+        let payload = body.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let text = read_request(&mut stream);
+                let attempt = counter.fetch_add(1, Ordering::SeqCst) + 1;
+                if attempt == 1 {
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
+                    continue;
+                }
+                let total = payload.len();
+                let header = format!(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Length: {total}\r\nContent-Range: bytes 0-{}/{total}\r\nAccept-Ranges: bytes\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n",
+                    total - 1
+                );
+                if request_range(&text).is_some() && stream.write_all(header.as_bytes()).is_ok() {
+                    let _ = stream.write_all(&payload);
+                }
+            }
+        });
+
+        let url = format!("http://{address}/retry-open.bin");
+        let client = build_client().unwrap();
+        let (probe, opening) = open_probe_with_retry(&client, &url, None)
+            .await
+            .expect("a transient 503 must be retried");
+        assert!(probe.accepts_ranges);
+        assert_eq!(probe.content_length, Some(body.len() as u64));
+        assert!(opening.is_some());
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn permanent_opening_failure_is_not_retried() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let hits = Arc::new(AtomicU32::new(0));
+        let counter = hits.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let _ = read_request(&mut stream);
+                counter.fetch_add(1, Ordering::SeqCst);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+            }
+        });
+
+        let url = format!("http://{address}/missing.bin");
+        let client = build_client().unwrap();
+        let error = match open_probe_with_retry(&client, &url, None).await {
+            Ok(_) => panic!("a 404 must not be retried"),
+            Err(error) => error,
+        };
+        assert!(error.contains("404"), "unexpected error: {error}");
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+    }
+
     #[tokio::test]
     async fn html_mid_transfer_keeps_loaded_partial_and_never_publishes() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -7252,6 +7828,7 @@ mod tests {
             done_notify: Notify::new(),
             abort: AtomicBool::new(false),
             worker_limit: AtomicUsize::new(1),
+            opening_active: AtomicBool::new(false),
             ceiling: AtomicUsize::new(1),
             limit_notify: Notify::new(),
             overload_seq: AtomicU64::new(0),

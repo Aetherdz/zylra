@@ -78,9 +78,15 @@ fn download_options_from_settings_uses_expected_defaults() {
     assert_eq!(options.engine, "auto");
     assert_eq!(options.download_mode, "auto");
     assert_eq!(options.scheduled_at, 0);
-    assert!(options.proxy.is_empty());
     assert!(options.trim_start.is_empty());
     assert!(options.video_format_id.is_empty());
+    assert_eq!(options.connections, settings.idm_connections);
+
+    settings.proxy = "http://127.0.0.1:8080".to_string();
+    settings.rate_limit = "2M".to_string();
+    let with_network = download_options_from_settings(&settings);
+    assert_eq!(with_network.proxy, "http://127.0.0.1:8080");
+    assert_eq!(with_network.rate_limit, "2M");
 }
 
 #[test]
@@ -108,6 +114,7 @@ fn request_context_moves_from_pending_to_queue_and_survives_cache_clear() {
         playlist_expansions: Default::default(),
         media_prep_cancels: Default::default(),
         player_children: Default::default(),
+        mpv: Default::default(),
         progress: Default::default(),
         request_contexts: Default::default(),
         pending_contexts: Default::default(),

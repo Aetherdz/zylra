@@ -17,7 +17,13 @@ import type {
   InstallReport,
   HistoryCursor,
   HistoryPage,
+  MediaSourceKind,
   MediaStreamInfo,
+  MpvControlAction,
+  MpvExitInfo,
+  MpvSessionState,
+  MpvStartRequest,
+  MpvStatus,
   PlayerRemuxProgress,
   RuntimeInfo,
   SegmentRecord,
@@ -187,10 +193,26 @@ export const api = {
   updateYtDlp: () => call<UpdateResult>("update_ytdlp"),
   ensureMissingTools: () => call<ToolsBootstrapReport>("ensure_missing_tools"),
   updateAllTools: () => call<ToolsBootstrapReport>("update_all_tools"),
-  prepareMediaPlayback: (kind: "queue" | "history", id: number) =>
-    call<MediaStreamInfo>("prepare_media_playback", { kind, id }),
-  cancelMediaPreparation: (kind: "queue" | "history", id: number) =>
+  prepareMediaPlayback: (
+    kind: MediaSourceKind,
+    id: number,
+    backend?: "auto" | "html5",
+  ) =>
+    call<MediaStreamInfo>(
+      "prepare_media_playback",
+      backend === "html5" ? { kind, id, backend } : { kind, id },
+    ),
+  cancelMediaPreparation: (kind: MediaSourceKind, id: number) =>
     call<void>("cancel_media_preparation", { kind, id }),
+  startMpvPlayback: (request: MpvStartRequest) =>
+    call<MpvSessionState>("start_mpv_playback", { ...request }),
+  mpvControl: (sessionId: string, action: MpvControlAction) =>
+    call<void>("mpv_control", { sessionId, action }),
+  stopMpvPlayback: (sessionId: string) =>
+    call<void>("stop_mpv_playback", { sessionId }),
+  mpvStatus: () => call<MpvStatus>("mpv_status"),
+  setPlayerFullscreen: (fullscreen: boolean) =>
+    call<void>("set_player_fullscreen", { fullscreen }),
   clearPlaybackCache: () => call<number>("clear_playback_cache"),
   openExternalPath: (path: string) => call<void>("open_path", { path }),
   openExternalUrl: (url: string) =>
@@ -309,4 +331,20 @@ export async function listenPlayerRemuxProgress(
   return listen<PlayerRemuxProgress>("player-remux-progress", (event) =>
     handler(event.payload),
   );
+}
+
+export async function listenMpvState(
+  handler: (payload: MpvSessionState) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return () => undefined;
+  return listen<MpvSessionState>("mpv-state", (event) =>
+    handler(event.payload),
+  );
+}
+
+export async function listenMpvExit(
+  handler: (payload: MpvExitInfo) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return () => undefined;
+  return listen<MpvExitInfo>("mpv-exit", (event) => handler(event.payload));
 }

@@ -95,7 +95,9 @@ pub(super) const SETTINGS_COLUMNS_V2: &[(&str, &str)] = &[
     ("theme", "TEXT NOT NULL DEFAULT 'dark'"),
     ("accent", "TEXT NOT NULL DEFAULT 'coral'"),
     ("max_concurrent_downloads", "INTEGER NOT NULL DEFAULT 3"),
-    ("idm_connections", "INTEGER NOT NULL DEFAULT 8"),
+    // Must match Settings::defaults: fresh installs seed the row from the v1
+    // INSERT and inherit this column default.
+    ("idm_connections", "INTEGER NOT NULL DEFAULT 12"),
     ("smart_categories", "INTEGER NOT NULL DEFAULT 1"),
     ("turtle_mode", "INTEGER NOT NULL DEFAULT 0"),
     ("turtle_rate_limit", "TEXT NOT NULL DEFAULT '256K'"),
@@ -457,6 +459,19 @@ pub(super) fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(SCHEMA_V18_REQUEST_CONTEXTS)
             .map_err(|error| format!("cannot create request contexts table: {error}"))?;
         conn.pragma_update(None, "user_version", 18_i64)
+            .map_err(|error| format!("cannot record database schema version: {error}"))?;
+    }
+
+    if current < 19 {
+        // v2 added idm_connections with DEFAULT 8 while Settings::defaults and
+        // the UI seed always used 12. New databases now inherit 12 directly;
+        // rows still on the accidental 8 move once to the intended default.
+        conn.execute(
+            "UPDATE settings SET idm_connections = 12 WHERE id = 1 AND idm_connections = 8",
+            [],
+        )
+        .map_err(|error| format!("cannot align default idm_connections: {error}"))?;
+        conn.pragma_update(None, "user_version", 19_i64)
             .map_err(|error| format!("cannot record database schema version: {error}"))?;
     }
 

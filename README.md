@@ -13,8 +13,8 @@
 </div>
 
 <p align="center">
-  <strong>A local-first download studio for direct files and media pages.</strong><br />
-  Segmented Rust engine. Native <code>yt-dlp</code>. One quiet queue on your desktop.
+  <strong>Local-first download studio for direct files and media pages.</strong><br />
+  Segmented Rust engine · native <code>yt-dlp</code> · one SQLite queue.
 </p>
 
 <p align="center">
@@ -33,19 +33,19 @@
 <img src="docs/screenshots/zylra-downloads-dark.png" alt="Zylra downloads view" width="100%" />
 
 **The short version.** Zylra reads the link first: direct files go to a Rust engine that splits
-them across up to 16 HTTP Range connections, and media pages go to a native `yt-dlp` pipeline.
-Both report into one SQLite queue, with searchable history, a built-in player and archive tools
-beside it. Tauri 2 + React 19 on the system webview — no Electron runtime, no account, no
-telemetry, MIT licensed. A separate `zylra-cli` drives the same queue from a terminal:
+them across 1–16 HTTP Range connections — it starts at four and adds one every 150 ms up to the
+count you set — and media pages go to a native `yt-dlp` pipeline. Both report into one SQLite
+queue, with searchable history, a built-in player and archive tools beside it. Tauri 2 + React 19
+on the system webview: no Electron runtime, no account, no telemetry, MIT licensed. A separate
+`zylra-cli` drives the same queue from a terminal:
 `curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash` on Linux and macOS, or
-`irm https://zylra.aether-dz.cv/cli/install.ps1 | iex` in Windows PowerShell
-([details](#cli)).
+`irm https://zylra.aether-dz.cv/cli/install.ps1 | iex` in Windows PowerShell ([details](#cli)).
 
 ## Why Zylra
 
 | | |
 | --- | --- |
-| **Up to 16 Range connections** | A bounded probe splits a direct file into parts; when a worker finishes early it takes half of the largest remaining part, so the slow tail gets split instead of holding up the queue. Starts at four connections and adapts to servers that push back (429/503, 403, `Retry-After`). |
+| **1–16 Range connections** | A bounded probe splits a direct file into parts. A job starts at four connections and adds one every 150 ms up to the count you set — a 12-connection job reaches full speed in about 1.2 s — and a worker that finishes early takes half of the largest remaining part, so the slow tail gets split instead of holding up the queue. It backs off on 429/503, 403 and `Retry-After`. |
 | **Resume that checks itself** | Parts keep their offsets in a sparse `.part.seg` file, committed only after data is synced. Resume validates size, ETag and Last-Modified with `If-Range`; without a validator Zylra compares the last 64 KiB and tells you it could not verify the file. |
 | **Media pages, natively** | `yt-dlp` integration: 4K–360p presets, MP3/M4A/Opus/FLAC/WAV audio, playlists, subtitles, SponsorBlock, trimming, proxy and rate limits. |
 | **Batch, clipboard, checksums** | `[start-end]` URL patterns expand up to 200 links. Optional clipboard watch (off by default) notices a new link and offers an explicit **Add** — never a silent download. Optional MD5, SHA-1 or SHA-256 verification marks completed items as verified. |
@@ -56,9 +56,9 @@ telemetry, MIT licensed. A separate `zylra-cli` drives the same queue from a ter
 <a id="compare"></a>
 ## Zylra compared
 
-Zylra does not replace every downloader. It is a desktop queue for direct files and media pages
-— without a browser session or a folder of one-off scripts. Browser and CLI behavior varies by
-vendor, version and settings; the table describes typical defaults.
+A desktop queue for direct files and media pages — not a replacement for every downloader, and
+not a browser session or a folder of one-off scripts. Browser and CLI behaviour varies by vendor,
+version and settings; the table describes typical defaults.
 
 | | **Zylra** | **Typical browser downloader** | **Plain `yt-dlp` CLI** |
 | --- | --- | --- | --- |
@@ -72,27 +72,61 @@ vendor, version and settings; the table describes typical defaults.
 | Automation | GUI presets, extension, `zylra-cli`, deep links | Limited to browser behavior | Fully scriptable |
 | License | MIT | Varies | Unlicense |
 
+## Speed, measured
+
+<img src="docs/readme/ytdlp-fragments.svg" alt="yt-dlp concurrent fragments on a capped link: 4 fragments 6.30 s at 1.10 MiB/s, 8 fragments 3.51 s at 1.97 MiB/s, 16 fragments 2.06 s at 3.36 MiB/s" width="860" />
+
+`yt-dlp` runs with `--concurrent-fragments` (default 16). On a local 40 s HLS fixture capped
+at 300 KB/s per connection, median throughput rose from **1.10 MiB/s** at 4 fragments to
+**3.36 MiB/s** at 16 — **3.06× faster**, 9 of 9 runs passed, 3 repeats per value. Connections
+observed by the server matched the setting exactly. Sweep and limits:
+[`docs/perf/stage3-memory.md`](docs/perf/stage3-memory.md) §2.
+
+<a id="memory"></a>
 ## Memory, measured
 
 <img src="docs/readme/memory-comparison.svg" alt="Median memory (PSS, MiB): Zylra 0.7.0 vs Prism 1.4.3 — 213.9 vs 273.2 idle, 47.7 vs 154.6 hidden in tray, 231.9 vs 305.8 with three active downloads" width="860" />
 
-Zylra 0.7.0 release build measured on the same Linux VM (Xvfb, software rendering, WebKitGTK
-2.52.6); Prism Download Manager 1.4.3 numbers come from the unchanged Phase 0 baseline on that
-VM. Lower is better. Final 0.7.0 release medians (20 PSS samples, single run): idle 213.85 MiB,
-hidden in tray 47.68 MiB, three active downloads 231.88 MiB at 21.4% UI CPU (Phase 0: 108.8%),
-10,000 history rows 216.69 MiB vs 218.44 MiB empty (−1.75 MiB, within run noise), 7z of a
-256 MiB file 240.08 MiB (−26.7%). The roadmap targets of −20% idle and −30% active-download
-memory were not met (−4.7% and −8.9% vs Phase 0); 61% of idle memory is WebKitGTK's renderer
-and network processes under software rendering. The release uses `panic = "unwind"` for
-per-worker panic isolation, which grows the Linux binary by 2.28 MB (+19.0%), documented in
-[`docs/perf/stage4-unwind.md`](docs/perf/stage4-unwind.md). Methodology, breakdowns and limits
-are in [`docs/perf/memory-baseline.md`](docs/perf/memory-baseline.md),
-[`docs/perf/stage4-unwind.md`](docs/perf/stage4-unwind.md) and
-[`docs/perf/stage3-memory.md`](docs/perf/stage3-memory.md). The 1-hour leak soak was not
-measured. A separate debug-build probe of the progress hub (the trace and probe are dev-only, so
-the release binary was not rebuilt for that run) measured 1.1 update batches per second with
-three active downloads, and no emitted batches while idle with zero client IPC polling calls
-([`docs/perf/phase1-progress.md`](docs/perf/phase1-progress.md)).
+Median proportional set size (PSS), lower is better. Zylra 0.7.0 release build, one run of
+20 samples at 0.5 s; Prism Download Manager 1.4.3 from the unchanged Phase 0 baseline, median
+of three runs. Same Linux VM, Xvfb, software rendering, WebKitGTK 2.52.6.
+
+| Scenario | Zylra 0.7.0 | Prism 1.4.3 | vs Prism |
+| --- | ---: | ---: | ---: |
+| Window open, idle | 213.85 MiB | 273.2 MiB | −21.7% |
+| Hidden in tray (`--hidden`) | 47.68 MiB | 154.6 MiB | −69.2% |
+| 3 downloads active | 231.88 MiB | 305.8 MiB | −24.2% |
+
+<details>
+<summary><strong>0.7.0 vs 0.6.3, CPU, caveats and sources</strong></summary>
+
+| Scenario | 0.6.3 (Phase 0) | 0.7.0 | Delta | Target |
+| --- | ---: | ---: | ---: | --- |
+| Window open, idle | 224.4 MiB | 213.85 MiB | −4.70% | −20%: **not met** |
+| Hidden in tray | 49.5 MiB | 47.68 MiB | −3.68% | no renderer process: met |
+| 3 downloads active (UI CPU) | 254.5 MiB, 108.8% | 231.88 MiB, 21.4% | −8.89%, −80.3% | memory −30% **not met**; CPU met |
+| 10,000 history rows (Phase 0: DOM) | 955.7 MiB | 216.69 MiB vs 218.44 MiB empty | −1.75 MiB | ≤ +30 MiB over empty tab: met |
+| 3 concurrent yt-dlp jobs (2 active) | 369.5 MiB | 333.61 MiB | −9.71% | no 3.5 target |
+| 7z of a 256 MiB file | 327.6 MiB | 240.08 MiB | −26.72% | no 3.5 target |
+
+- 61% of idle memory (130.35 of 213.85 MiB) is WebKitGTK's renderer and network processes under
+  software rendering; the Rust/GTK app is 82.75 MiB. The −20% idle target sits 34.35 MiB below
+  the measured median and would require cutting inside WebKit.
+- 3 active downloads add 18.03 MiB over idle; the −30% target (178.15 MiB) is below the idle
+  floor, so download-path changes alone cannot reach it.
+- The 1-hour leak soak and the 6-download leak hunt were not measured. `panic = "unwind"` for
+  per-worker panic isolation grows the Linux binary by 2.28 MB (+19.0%) versus the Stage 3
+  intermediate build; this delta also includes the Linux Memory saving mode setting.
+- A separate debug-build probe of the progress hub (dev-only trace; the release binary was not
+  rebuilt for it) measured 1.1 update batches per second with three active downloads and none
+  while idle, with zero client IPC polling calls.
+
+Sources: [`docs/perf/release-0.7.0-memory.json`](docs/perf/release-0.7.0-memory.json),
+[`docs/perf/stage4-unwind.md`](docs/perf/stage4-unwind.md),
+[`docs/perf/memory-baseline.md`](docs/perf/memory-baseline.md),
+[`docs/perf/stage3-memory.md`](docs/perf/stage3-memory.md),
+[`docs/perf/phase1-progress.md`](docs/perf/phase1-progress.md).
+</details>
 
 ## Install
 
@@ -194,6 +228,7 @@ flowchart LR
 | `src-tauri/src/player.rs`, `archive.rs`, `validate.rs` | Player Range server and remux, streaming archives, input validation |
 | `extension/`, `native-host/`, `src/`, `website/` | MV3 extension, `zylra-host`, React 19 UI, site and live demo |
 
+<a id="build-from-source"></a>
 ## Build from source
 
 ```bash
