@@ -178,7 +178,7 @@ fn request_context_moves_from_pending_to_queue_and_survives_cache_clear() {
         children: Default::default(),
         idm_cancels: Default::default(),
         turtle: Default::default(),
-        rate: Default::default(),
+        rate: crate::idm_engine::rate_handle(None),
         scheduler: Default::default(),
         archive_notify: Default::default(),
         archive_busy: Default::default(),

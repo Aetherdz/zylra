@@ -85,6 +85,12 @@ fn row_rate_combines_with_global_rate_cap() {
         2_000_000,
         "the shared global handle must not be mutated"
     );
+
+    // A later global change also caps an existing per-row handle.
+    global.store(250_000, Ordering::Relaxed);
+    assert_eq!(rate.load(Ordering::Relaxed), 250_000);
+    global.store(0, Ordering::Relaxed);
+    assert_eq!(rate.load(Ordering::Relaxed), 500_000);
 }
 
 #[test]

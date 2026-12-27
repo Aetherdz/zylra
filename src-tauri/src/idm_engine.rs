@@ -97,12 +97,111 @@ pub struct IdmRequest {
     pub context: Option<crate::models::RequestContext>,
 }
 
-/// An atomic bytes-per-second limit shared with the engine. `0` means unlimited.
-pub type RateHandle = Arc<AtomicU64>;
+/// A bytes-per-second budget with a pacing clock shared by every connection
+/// and job that uses the same handle. `0` means unlimited.
+///
+/// A child budget carries a per-download cap and also draws from its parent's
+/// clock, so a per-row limit can never escape the global budget.
+#[derive(Debug)]
+pub struct RateLimit {
+    limit: AtomicU64,
+    clock: Mutex<Instant>,
+    parent: Option<Arc<RateLimit>>,
+}
 
-#[allow(dead_code)]
+/// A shared handle to a rate budget. `0` means unlimited.
+pub type RateHandle = Arc<RateLimit>;
+
+impl RateLimit {
+    fn new(limit_bps: u64) -> Self {
+        Self {
+            limit: AtomicU64::new(limit_bps),
+            clock: Mutex::new(Instant::now()),
+            parent: None,
+        }
+    }
+
+    fn child(parent: &RateHandle, cap_bps: u64) -> Self {
+        Self {
+            limit: AtomicU64::new(cap_bps),
+            clock: Mutex::new(Instant::now()),
+            parent: Some(parent.clone()),
+        }
+    }
+
+    /// Effective bytes-per-second limit, where zero on either side means
+    /// unlimited and the stricter of the two budgets wins.
+    pub fn load(&self, ordering: Ordering) -> u64 {
+        let own = self.limit.load(ordering);
+        match &self.parent {
+            None => own,
+            Some(parent) => {
+                let inherited = parent.load(ordering);
+                if own == 0 {
+                    inherited
+                } else if inherited == 0 {
+                    own
+                } else {
+                    own.min(inherited)
+                }
+            }
+        }
+    }
+
+    pub fn store(&self, value: u64, ordering: Ordering) {
+        self.limit.store(value, ordering);
+    }
+
+    async fn reserve(&self, bytes: u64) -> Option<Instant> {
+        let rate = self.limit.load(Ordering::Relaxed);
+        if rate == 0 {
+            return None;
+        }
+        let seconds = (bytes as f64 / rate as f64).min(30.0);
+        let duration = Duration::from_secs_f64(seconds);
+        let mut clock = self.clock.lock().await;
+        let now = Instant::now();
+        let base = if *clock > now { *clock } else { now };
+        let next = base + duration;
+        *clock = next;
+        Some(next)
+    }
+
+    /// Reserves a pacing slot for `bytes` on this budget and every parent
+    /// budget, then waits until the latest reserved slot has elapsed.
+    pub async fn consume(&self, bytes: u64) {
+        if bytes == 0 {
+            return;
+        }
+        let mut wake_at: Option<Instant> = None;
+        let mut node = self;
+        loop {
+            if let Some(slot) = node.reserve(bytes).await {
+                wake_at = Some(wake_at.map_or(slot, |current| current.max(slot)));
+            }
+            match &node.parent {
+                Some(parent) => node = parent.as_ref(),
+                None => break,
+            }
+        }
+        let Some(wake_at) = wake_at else {
+            return;
+        };
+        let now = Instant::now();
+        if wake_at > now {
+            tokio::time::sleep(wake_at - now).await;
+        }
+    }
+}
+
 pub fn rate_handle(rate_bps: Option<u64>) -> RateHandle {
-    Arc::new(AtomicU64::new(rate_bps.unwrap_or(0)))
+    Arc::new(RateLimit::new(rate_bps.unwrap_or(0)))
+}
+
+/// Creates a per-download cap that still shares and enforces the parent
+/// budget. The parent handle is never mutated.
+pub fn capped_rate_handle(parent: &RateHandle, cap_bps: u64) -> RateHandle {
+    Arc::new(RateLimit::child(parent, cap_bps))
 }
 
 #[allow(dead_code)]
@@ -832,42 +931,19 @@ pub async fn cleanup_single_part(dest: &Path) {
 #[derive(Clone)]
 pub struct RateLimiter {
     rate: RateHandle,
-    /// Shared pacing clock so that every connection draws from one global
-    /// budget instead of each throttling itself independently.
-    clock: Arc<Mutex<Instant>>,
 }
 
 impl RateLimiter {
     pub fn new(rate: RateHandle) -> Self {
-        Self {
-            rate,
-            clock: Arc::new(Mutex::new(Instant::now())),
-        }
+        Self { rate }
     }
 
-    /// Reserves a global time slot for `bytes` and waits until that slot has
-    /// elapsed. Because the clock is shared and strict, the aggregate speed of
-    /// all workers converges on the configured rate instead of multiplying it
-    /// by the connection count. Rate changes apply immediately.
+    /// Reserves a pacing slot on the handle's shared clock and waits for it.
+    /// Because every connection and job using the handle draws from the same
+    /// clock, the aggregate speed converges on the configured rate instead of
+    /// multiplying by the connection or job count.
     pub async fn consume(&self, bytes: u64) {
-        let rate = self.rate.load(Ordering::Relaxed);
-        if rate == 0 || bytes == 0 {
-            return;
-        }
-        let seconds = (bytes as f64 / rate as f64).min(30.0);
-        let duration = Duration::from_secs_f64(seconds);
-        let wake_at = {
-            let mut clock = self.clock.lock().await;
-            let now = Instant::now();
-            let base = if *clock > now { *clock } else { now };
-            let next = base + duration;
-            *clock = next;
-            next
-        };
-        let now = Instant::now();
-        if wake_at > now {
-            tokio::time::sleep(wake_at - now).await;
-        }
+        self.rate.consume(bytes).await;
     }
 }
 
@@ -4455,6 +4531,74 @@ mod tests {
         // 1 MiB total at 1 MiB/s must take about a second even with 4 workers.
         assert!(elapsed >= 0.9, "rate limiter too fast: {elapsed}s");
         assert!(elapsed < 2.0, "rate limiter too slow: {elapsed}s");
+    }
+
+    #[tokio::test]
+    async fn global_rate_limit_is_shared_across_jobs() {
+        let shared = rate_handle(Some(1024 * 1024));
+        let first = RateLimiter::new(shared.clone());
+        let second = RateLimiter::new(shared);
+        let start = Instant::now();
+        let (a, b) = tokio::join!(
+            async {
+                for _ in 0..8 {
+                    first.consume(64 * 1024).await;
+                }
+            },
+            async {
+                for _ in 0..8 {
+                    second.consume(64 * 1024).await;
+                }
+            }
+        );
+        let _ = (a, b);
+        let elapsed = start.elapsed().as_secs_f64();
+        // Two independent jobs share the same 1 MiB/s global budget, so 1 MiB
+        // between them must take about a second instead of 0.5 seconds each.
+        assert!(
+            elapsed >= 0.9,
+            "global rate multiplied across jobs: {elapsed}s"
+        );
+        assert!(
+            elapsed < 2.0,
+            "global rate too slow across jobs: {elapsed}s"
+        );
+    }
+
+    #[tokio::test]
+    async fn row_rate_children_share_the_global_budget() {
+        let global = rate_handle(Some(1024 * 1024));
+        // Each row allows 2 MiB/s on its own, but both remain bound by the
+        // shared 1 MiB/s global budget.
+        let first = capped_rate_handle(&global, 2 * 1024 * 1024);
+        let second = capped_rate_handle(&global, 2 * 1024 * 1024);
+        assert_eq!(first.load(Ordering::Relaxed), 1024 * 1024);
+        assert_eq!(second.load(Ordering::Relaxed), 1024 * 1024);
+        let first = RateLimiter::new(first);
+        let second = RateLimiter::new(second);
+        let start = Instant::now();
+        let (a, b) = tokio::join!(
+            async {
+                for _ in 0..8 {
+                    first.consume(64 * 1024).await;
+                }
+            },
+            async {
+                for _ in 0..8 {
+                    second.consume(64 * 1024).await;
+                }
+            }
+        );
+        let _ = (a, b);
+        let elapsed = start.elapsed().as_secs_f64();
+        assert!(
+            elapsed >= 0.9,
+            "per-row limits multiplied the global budget: {elapsed}s"
+        );
+        assert!(
+            elapsed < 2.0,
+            "global budget child pacing too slow: {elapsed}s"
+        );
     }
 
     #[tokio::test]
