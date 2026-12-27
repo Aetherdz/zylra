@@ -3884,6 +3884,9 @@ where
             return Err(message);
         }
         if let Some((message, retry_after)) = transient_error {
+            if shared.downloaded.load(Ordering::Relaxed) > initial_downloaded {
+                whole_attempt = 0;
+            }
             if whole_attempt >= WHOLE_JOB_RETRIES {
                 return Err(message);
             }
@@ -6121,6 +6124,95 @@ mod tests {
         }
         assert_eq!(std::fs::read(&dest).unwrap(), body);
         assert!(requests.load(Ordering::Relaxed) >= 5);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn transient_whole_job_retries_reset_while_other_segments_progress() {
+        let body: Vec<u8> = (0..(2 * 1024 * 1024))
+            .map(|index| (index % 227) as u8)
+            .collect();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let served = Arc::new(body.clone());
+        let segment_zero_failures = Arc::new(AtomicU32::new(0));
+        let failures = segment_zero_failures.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(512).flatten() {
+                let data = served.clone();
+                let failures = failures.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let text = read_request(&mut stream);
+                    let Some((start, end)) = request_range(&text) else {
+                        return;
+                    };
+                    let total = data.len();
+                    let start = start.min(total - 1);
+                    let end = end.min(total - 1);
+                    if start == 0 {
+                        let seen = failures.fetch_add(1, Ordering::Relaxed);
+                        if seen < 18 {
+                            // Six whole-job attempts of three segment failures:
+                            // the old whole-job budget ended the download here.
+                            std::thread::sleep(Duration::from_millis(80));
+                            let header = "HTTP/1.1 500 Internal Server Error\r\nRetry-After: 0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                            let _ = stream.write_all(header.as_bytes());
+                            return;
+                        }
+                    }
+                    if start > 0 && failures.load(Ordering::Relaxed) < 18 {
+                        // Advance another segment a small prefix per attempt so
+                        // each retry observes durable progress.
+                        std::thread::sleep(Duration::from_millis(50));
+                        let capped_end = (start + 4096 - 1).min(end);
+                        let chunk = &data[start..=capped_end];
+                        let header = format!(
+                            "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {start}-{capped_end}/{total}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n",
+                            chunk.len()
+                        );
+                        let _ = stream.write_all(header.as_bytes());
+                        let _ = stream.write_all(chunk);
+                        return;
+                    }
+                    send_body_response(&mut stream, &data, &text, None, None);
+                });
+            }
+        });
+        let dir =
+            std::env::temp_dir().join(format!("zylra-idm-progress-retry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("retry.bin");
+        let url = format!("http://{address}/retry.bin");
+        let future = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe: manual_probe(&url, body.len() as u64),
+                connections: 2,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_checksum: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
+                warn: None,
+            },
+            |_| {},
+        );
+        let outcome = tokio::time::timeout(Duration::from_secs(20), future)
+            .await
+            .expect("download should finish after resetting the whole-job budget")
+            .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, .. } => assert_eq!(bytes, body.len() as u64),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), body);
+        assert!(
+            segment_zero_failures.load(Ordering::Relaxed) >= 18,
+            "test must exercise more than five whole-job attempts"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
