@@ -470,6 +470,8 @@ pub fn open_extension_page(launcher: String) -> Result<(), String> {
 mod capture_tests;
 #[cfg(test)]
 mod checksum_tests;
+#[cfg(test)]
+mod download_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod process_tree_tests;
 #[cfg(test)]

@@ -468,6 +468,66 @@ pub(super) fn is_link_expired_error(message: &str) -> bool {
         .any(|needle| lower.contains(needle))
 }
 
+/// Effective proxy for a direct download: the row's per-download proxy wins
+/// when set, otherwise the global setting applies. The chosen value is always
+/// validated, so an invalid proxy fails the job instead of silently connecting
+/// directly (or falling back to the other proxy).
+pub(super) fn effective_download_proxy(
+    row_proxy: &str,
+    settings_proxy: &str,
+) -> Result<String, String> {
+    let chosen = if row_proxy.trim().is_empty() {
+        settings_proxy
+    } else {
+        row_proxy
+    };
+    validate::validate_proxy(chosen)
+}
+
+/// Effective speed limit for a direct download. Without a row limit the shared
+/// global handle is reused so live turtle/global updates keep applying. With a
+/// row limit the job gets its own handle capped by the current global limit
+/// (zero means unlimited).
+pub(super) fn effective_download_rate(
+    global: &idm_engine::RateHandle,
+    row_rate_limit: &str,
+) -> Result<idm_engine::RateHandle, String> {
+    if row_rate_limit.trim().is_empty() {
+        return Ok(global.clone());
+    }
+    let normalized = validate::validate_rate_limit(row_rate_limit)?;
+    let row_bps = rate_limit_bps(&normalized);
+    let global_bps = global.load(Ordering::Relaxed);
+    let combined = if global_bps == 0 {
+        row_bps
+    } else {
+        global_bps.min(row_bps)
+    };
+    Ok(Arc::new(std::sync::atomic::AtomicU64::new(combined)))
+}
+
+/// Builds the direct-download client for one job, routing every probe and
+/// transfer request through the validated effective proxy.
+pub(super) fn build_direct_client(
+    proxy: &str,
+    context: Option<&crate::models::RequestContext>,
+    connections: u32,
+) -> Result<reqwest::Client, String> {
+    let proxy = proxy.trim();
+    let proxy = if proxy.is_empty() { None } else { Some(proxy) };
+    match context {
+        Some(context) => {
+            idm_engine::build_context_client(proxy, context, connections).map_err(|error| {
+                crate::errors::raise(
+                    "download.failed",
+                    format!("cannot use captured context: {error}"),
+                )
+            })
+        }
+        None => idm_engine::build_download_client(proxy, connections),
+    }
+}
+
 pub(super) async fn run_idm(
     app: &AppHandle,
     state: &AppState,
@@ -476,21 +536,9 @@ pub(super) async fn run_idm(
 ) -> Result<(), String> {
     let settings = state.db.get_settings()?;
     let ctx = lookup_request_context(state, id, &row.url);
-    let proxy = if settings.proxy.trim().is_empty() {
-        None
-    } else {
-        Some(settings.proxy.as_str())
-    };
-    let client = match ctx.as_ref() {
-        Some(context) => idm_engine::build_context_client(proxy, context, row.connections)
-            .map_err(|error| {
-                crate::errors::raise(
-                    "download.failed",
-                    format!("cannot use captured context: {error}"),
-                )
-            })?,
-        None => idm_engine::build_download_client(proxy, row.connections)?,
-    };
+    let effective_proxy = effective_download_proxy(&row.proxy, &settings.proxy)?;
+    let client = build_direct_client(&effective_proxy, ctx.as_ref(), row.connections)?;
+    let rate = effective_download_rate(&state.rate, &row.rate_limit)?;
     // Register the cancel flag before the network probe. A pause or removal
     // that lands while the probe is still in flight must be remembered so the
     // download never starts afterwards for a paused or deleted row.
@@ -704,8 +752,8 @@ pub(super) async fn run_idm(
             dest: dest.clone(),
             probe: probe.clone(),
             connections,
-            rate: state.rate.clone(),
-            proxy: settings.proxy.clone(),
+            rate: rate.clone(),
+            proxy: effective_proxy.clone(),
             expected_checksum: expected.clone(),
             resume: resume.clone(),
             cancel: cancel.clone(),
