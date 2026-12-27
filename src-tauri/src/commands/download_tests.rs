@@ -1,8 +1,12 @@
-use super::download::{build_direct_client, effective_download_proxy, effective_download_rate};
+use super::download::{
+    build_direct_client, effective_download_proxy, effective_download_rate, is_link_expired_error,
+    mirror_probe_compatible,
+};
 use crate::idm_engine::{self, IdmOutcome, IdmRequest};
+use crate::models::SegmentRecord;
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -126,6 +130,202 @@ fn read_request_line(stream: &mut TcpStream) -> Option<String> {
     }
     let text = String::from_utf8_lossy(&request);
     text.lines().next().map(|line| line.trim().to_string())
+}
+
+fn read_request_head(stream: &mut TcpStream) -> Option<String> {
+    let mut request = Vec::new();
+    let mut buffer = [0_u8; 2048];
+    loop {
+        match stream.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => {
+                request.extend_from_slice(&buffer[..read]);
+                if request.windows(4).any(|window| window == b"\r\n\r\n")
+                    || request.len() > 64 * 1024
+                {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    if request.is_empty() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&request).into_owned())
+}
+
+fn parse_range_header(head: &str) -> Option<(u64, u64)> {
+    head.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        if !name.trim().eq_ignore_ascii_case("range") {
+            return None;
+        }
+        let range = value.trim().strip_prefix("bytes=")?;
+        let (start, end) = range.split_once('-')?;
+        Some((
+            start.trim().parse::<u64>().ok()?,
+            end.trim().parse::<u64>().ok()?,
+        ))
+    })
+}
+
+/// Minimal range-capable origin used by the mid-transfer 403 failover test.
+/// After `allow_data_requests` successful non-probe range replies it answers
+/// `403 Forbidden`; `max_chunk` caps each successful 206 reply so the engine
+/// must send follow-up range requests (the point where a link can expire).
+struct RangeServer {
+    addr: SocketAddr,
+    requests: Arc<Mutex<Vec<String>>>,
+    denied: Arc<AtomicUsize>,
+    served_bytes: Arc<AtomicU64>,
+    stop: Arc<AtomicBool>,
+    accept: Option<JoinHandle<()>>,
+    handlers: Arc<Mutex<Vec<JoinHandle<()>>>>,
+}
+
+impl RangeServer {
+    fn start(
+        body: Vec<u8>,
+        etag: &str,
+        allow_data_requests: usize,
+        max_chunk: Option<usize>,
+    ) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let denied = Arc::new(AtomicUsize::new(0));
+        let served_bytes = Arc::new(AtomicU64::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let handlers: Arc<Mutex<Vec<JoinHandle<()>>>> = Arc::new(Mutex::new(Vec::new()));
+        let data_requests = Arc::new(AtomicUsize::new(0));
+        let body = Arc::new(body);
+        let etag = etag.to_string();
+        let loop_requests = requests.clone();
+        let loop_denied = denied.clone();
+        let loop_served_bytes = served_bytes.clone();
+        let loop_stop = stop.clone();
+        let loop_handlers = handlers.clone();
+        let loop_data_requests = data_requests;
+        let accept = std::thread::spawn(move || {
+            while !loop_stop.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let body = body.clone();
+                        let etag = etag.clone();
+                        let requests = loop_requests.clone();
+                        let denied = loop_denied.clone();
+                        let served_bytes = loop_served_bytes.clone();
+                        let data_requests = loop_data_requests.clone();
+                        let handle = std::thread::spawn(move || {
+                            let _ = stream.set_nonblocking(false);
+                            let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                            let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+                            let Some(head) = read_request_head(&mut stream) else {
+                                return;
+                            };
+                            if let Some(line) = head.lines().next() {
+                                if let Ok(mut requests) = requests.lock() {
+                                    requests.push(line.trim().to_string());
+                                }
+                            }
+                            let total = body.len() as u64;
+                            let Some((start, requested_end)) = parse_range_header(&head) else {
+                                let header = format!(
+                                    "HTTP/1.1 200 OK\r\nContent-Length: {total}\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nETag: {etag}\r\nConnection: close\r\n\r\n"
+                                );
+                                if stream.write_all(header.as_bytes()).is_ok() {
+                                    let _ = stream.write_all(&body);
+                                }
+                                let _ = stream.shutdown(Shutdown::Both);
+                                return;
+                            };
+                            let is_probe = start == 0 && requested_end == 0;
+                            if !is_probe
+                                && data_requests.fetch_add(1, Ordering::Relaxed)
+                                    >= allow_data_requests
+                            {
+                                denied.fetch_add(1, Ordering::Relaxed);
+                                let _ = stream.write_all(
+                                    b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                                );
+                                let _ = stream.shutdown(Shutdown::Both);
+                                return;
+                            }
+                            let mut end = requested_end.min(total.saturating_sub(1));
+                            if let Some(cap) = max_chunk {
+                                if !is_probe {
+                                    end = end.min(start.saturating_add(cap as u64 - 1));
+                                }
+                            }
+                            if start >= total || end < start {
+                                let _ = stream.write_all(
+                                    b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                                );
+                                let _ = stream.shutdown(Shutdown::Both);
+                                return;
+                            }
+                            let slice = &body[start as usize..=end as usize];
+                            if !is_probe {
+                                served_bytes.fetch_add(slice.len() as u64, Ordering::Relaxed);
+                            }
+                            let header = format!(
+                                "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {start}-{end}/{total}\r\nContent-Length: {}\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\nETag: {etag}\r\nConnection: close\r\n\r\n",
+                                slice.len()
+                            );
+                            if stream.write_all(header.as_bytes()).is_ok() {
+                                let _ = stream.write_all(slice);
+                            }
+                            let _ = stream.shutdown(Shutdown::Both);
+                        });
+                        if let Ok(mut handlers) = loop_handlers.lock() {
+                            handlers.push(handle);
+                        }
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        Self {
+            addr,
+            requests,
+            denied,
+            served_bytes,
+            stop,
+            accept: Some(accept),
+            handlers,
+        }
+    }
+
+    fn request_lines(&self) -> Vec<String> {
+        self.requests.lock().unwrap().clone()
+    }
+
+    fn denied_count(&self) -> usize {
+        self.denied.load(Ordering::Relaxed)
+    }
+
+    fn served_bytes(&self) -> u64 {
+        self.served_bytes.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for RangeServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(accept) = self.accept.take() {
+            let _ = accept.join();
+        }
+        if let Ok(mut handlers) = self.handlers.lock() {
+            for handle in handlers.drain(..) {
+                let _ = handle.join();
+            }
+        }
+    }
 }
 
 /// Minimal plain HTTP forward proxy used by the integration test. With a body
@@ -308,5 +508,153 @@ async fn direct_download_uses_row_proxy_and_row_rate_limit() {
         "settings proxy must not receive requests when a row proxy is set: {settings_lines:?}"
     );
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mid_transfer_403_switches_to_mirror_and_keeps_progress() {
+    let body: Vec<u8> = (0..(1024 * 1024))
+        .map(|index| (index % 251) as u8)
+        .collect();
+    let etag = "\"zylra-mirror-v1\"";
+    // Primary serves two capped 64 KiB range replies, then revokes the link
+    // with 403; the mirror serves the same file (same size and ETag).
+    let primary = RangeServer::start(body.clone(), etag, 2, Some(64 * 1024));
+    let mirror = RangeServer::start(body.clone(), etag, usize::MAX, None);
+
+    let primary_url = format!("http://{}/file.bin", primary.addr);
+    let mirror_url = format!("http://{}/file.bin", mirror.addr);
+    let client = idm_engine::build_download_client(None, 2).expect("HTTP client");
+    let primary_probe = idm_engine::probe_direct_url_with_context(&client, &primary_url, None)
+        .await
+        .expect("primary probe");
+    assert_eq!(primary_probe.content_length, Some(body.len() as u64));
+    assert!(primary_probe.accepts_ranges);
+    assert_eq!(primary_probe.etag, etag);
+
+    let dir =
+        std::env::temp_dir().join(format!("zylra-download-403-mirror-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let dest = dir.join("file.bin");
+
+    let samples: Arc<Mutex<Vec<idm_engine::IdmProgress>>> = Arc::new(Mutex::new(Vec::new()));
+    let samples_log = samples.clone();
+    let error = idm_engine::download_started_with_client(
+        IdmRequest {
+            dest: dest.clone(),
+            probe: primary_probe.clone(),
+            connections: 2,
+            rate: idm_engine::rate_handle(None),
+            proxy: String::new(),
+            expected_checksum: None,
+            resume: Vec::new(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            warn: None,
+            context: None,
+        },
+        None,
+        Some(client.clone()),
+        move |progress| {
+            if let Ok(mut samples) = samples_log.lock() {
+                samples.push(progress);
+            }
+        },
+    )
+    .await
+    .expect_err("mid-transfer 403 must end the primary attempt");
+    assert!(
+        error.contains("403"),
+        "expected a 403 engine error, got {error:?}"
+    );
+    assert!(
+        is_link_expired_error(&error),
+        "403 error must be classified for mirror failover: {error:?}"
+    );
+    assert_eq!(crate::errors::classify(&error).0, "download.link_expired");
+    assert!(
+        primary.denied_count() > 0,
+        "primary must actually answer 403 mid-transfer"
+    );
+    assert!(
+        !dest.exists(),
+        "failed primary attempt must not publish the final file"
+    );
+
+    let last = samples
+        .lock()
+        .unwrap()
+        .last()
+        .cloned()
+        .expect("engine must report progress before returning");
+    let resume: Vec<SegmentRecord> = last
+        .segments
+        .iter()
+        .map(|segment| SegmentRecord {
+            index: segment.index,
+            start: segment.start,
+            end: segment.end,
+            downloaded: segment.downloaded,
+        })
+        .collect();
+    let kept: u64 = resume.iter().map(|segment| segment.downloaded).sum();
+    assert!(
+        kept > 0,
+        "expected durable progress before the 403: {:?}",
+        last.segments
+    );
+
+    let mirror_probe = idm_engine::probe_direct_url_with_context(&client, &mirror_url, None)
+        .await
+        .expect("mirror probe");
+    assert!(mirror_probe_compatible(
+        primary_probe.content_length.unwrap_or(0),
+        &primary_probe.etag,
+        &primary_probe.last_modified,
+        &mirror_probe,
+    ));
+
+    let mirror_before = mirror.served_bytes();
+    let outcome = idm_engine::download_started_with_client(
+        IdmRequest {
+            dest: dest.clone(),
+            probe: mirror_probe.clone(),
+            connections: 2,
+            rate: idm_engine::rate_handle(None),
+            proxy: String::new(),
+            expected_checksum: None,
+            resume,
+            cancel: Arc::new(AtomicBool::new(false)),
+            warn: None,
+            context: None,
+        },
+        None,
+        Some(client),
+        |_| {},
+    )
+    .await
+    .expect("mirror attempt must finish");
+    match outcome {
+        IdmOutcome::Completed {
+            path,
+            bytes,
+            resumed,
+            ..
+        } => {
+            assert_eq!(path, dest);
+            assert_eq!(bytes, body.len() as u64);
+            assert!(resumed, "mirror attempt must resume the kept progress");
+        }
+        other => panic!("unexpected outcome: {other:?}"),
+    }
+    assert_eq!(std::fs::read(&dest).unwrap(), body);
+    let mirror_served = mirror.served_bytes() - mirror_before;
+    assert_eq!(
+        mirror_served,
+        body.len() as u64 - kept,
+        "mirror must fetch only the bytes the primary did not deliver"
+    );
+    assert!(!primary.request_lines().is_empty());
+    assert!(!mirror.request_lines().is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
