@@ -466,6 +466,7 @@ pub fn run() {
                 .app_data_dir()
                 .map_err(|error| std::io::Error::other(error.to_string()))?;
             logging::init(&app_data_dir);
+            crate::mpv::cleanup_stale_endpoints();
             logging::info(&format!(
                 "Zylra {} starting on {} {}",
                 app.package_info().version,

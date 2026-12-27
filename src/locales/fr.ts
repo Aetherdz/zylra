@@ -721,5 +721,6 @@ export const fr: Record<TranslationKey, string> = {
   "error.checksum.mismatch": "Le fichier téléchargé ne correspond pas à l’empreinte attendue.",
   "error.player.mpv_unavailable": "mpv n’est pas disponible sur cet ordinateur. Utilisez le lecteur intégré.",
   "error.player.mpv_failed": "mpv n’a pas pu lire ce fichier. Essayez le lecteur intégré ou ouvrez-le à l’extérieur.",
+  "error.player.mpv_stopped": "La lecture a été arrêtée avant de démarrer.",
   "error.error.generic": "Un problème est survenu. Vérifiez les détails et réessayez.",
 };

@@ -725,5 +725,6 @@ export const ru: Record<TranslationKey, string> = {
   "error.checksum.mismatch": "Загруженный файл не соответствует ожидаемой контрольной сумме.",
   "error.player.mpv_unavailable": "mpv не установлен на этом компьютере. Используйте встроенный плеер.",
   "error.player.mpv_failed": "mpv не смог воспроизвести этот файл. Попробуйте встроенный плеер или откройте файл вовне.",
+  "error.player.mpv_stopped": "Воспроизведение остановлено до начала.",
   "error.error.generic": "Что-то пошло не так. Проверьте детали и повторите попытку.",
 };

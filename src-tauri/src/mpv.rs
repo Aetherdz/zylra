@@ -7,11 +7,11 @@
 //! delimited JSON IPC channel (Unix domain socket or Windows named pipe).
 
 use std::collections::hash_map::DefaultHasher;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::hash::{Hash, Hasher};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,6 +29,13 @@ use crate::models::{
 
 /// How long mpv has to expose its IPC endpoint after spawn.
 const IPC_CONNECT_TIMEOUT: Duration = Duration::from_secs(6);
+/// Minimum mpv release that understands every option passed in `build_args`.
+/// Below this the playback flags are not guaranteed and mpv exits early.
+const MIN_MPV_VERSION: (u64, u64, u64) = (0, 34, 0);
+/// A control command must be acknowledged by mpv within this window.
+const COMMAND_REPLY_TIMEOUT: Duration = Duration::from_secs(5);
+/// Interval for checking pending command acknowledgements.
+const WATCHDOG_INTERVAL: Duration = Duration::from_millis(200);
 /// Position-only updates are emitted at most this often while playing.
 const STATE_EMIT_INTERVAL: Duration = Duration::from_millis(200);
 /// Shortest/longest accepted playback session id used as IPC endpoint salt.
@@ -81,25 +88,28 @@ impl EventSink for TauriSink {
 /// Locates mpv without accepting a frontend-supplied path.
 /// Order: explicit override, managed `<app-data>/bin/mpv`, then `PATH`.
 pub fn find_mpv(app_data_dir: &Path) -> Option<PathBuf> {
+    discover_mpv(app_data_dir).map(|(path, _version)| path)
+}
+
+/// Resolves mpv together with the version observed during the same probe so a
+/// supported check costs one `mpv --version` call. Snap and Flatpak copies are
+/// skipped for PATH lookups because their private `/tmp` hides the IPC socket.
+fn discover_mpv(app_data_dir: &Path) -> Option<(PathBuf, String)> {
     if let Some(configured) = std::env::var_os("ZYLRA_MPV_PATH") {
-        let candidate = PathBuf::from(configured);
-        if is_executable_file(&candidate) {
+        if let Some(candidate) = supported_mpv_candidate(&PathBuf::from(configured)) {
             return Some(candidate);
         }
     }
-    if let Some(resolved) = crate::ytdlp::resolve_tool(app_data_dir, "mpv") {
-        return Some(resolved);
+    if let Some(candidate) = crate::ytdlp::resolve_tool(app_data_dir, "mpv")
+        .filter(|resolved| !is_isolated_package_path(resolved))
+        .and_then(|resolved| supported_mpv_candidate(&resolved))
+    {
+        return Some(candidate);
     }
     #[cfg(target_os = "linux")]
     {
-        for candidate in [
-            "/usr/bin/mpv",
-            "/usr/local/bin/mpv",
-            "/snap/bin/mpv",
-            "/var/lib/flatpak/exports/bin/io.mpv.Mpv",
-        ] {
-            let path = PathBuf::from(candidate);
-            if is_executable_file(&path) {
+        for candidate in ["/usr/bin/mpv", "/usr/local/bin/mpv"] {
+            if let Some(path) = supported_mpv_candidate(Path::new(candidate)) {
                 return Some(path);
             }
         }
@@ -112,8 +122,7 @@ pub fn find_mpv(app_data_dir: &Path) -> Option<PathBuf> {
             "/opt/local/bin/mpv",
             "/Applications/mpv.app/Contents/MacOS/mpv",
         ] {
-            let path = PathBuf::from(candidate);
-            if is_executable_file(&path) {
+            if let Some(path) = supported_mpv_candidate(Path::new(candidate)) {
                 return Some(path);
             }
         }
@@ -143,13 +152,68 @@ pub fn find_mpv(app_data_dir: &Path) -> Option<PathBuf> {
             );
         }
         for candidate in candidates {
-            if is_executable_file(&candidate) {
-                return Some(candidate);
+            if let Some(path) = supported_mpv_candidate(&candidate) {
+                return Some(path);
             }
         }
     }
     None
 }
+
+/// Removes socket directories left behind by crashed or killed instances.
+/// Only directories owned by the current user and matching our prefix are
+/// touched; live processes (and the current process) are skipped.
+#[cfg(unix)]
+pub fn cleanup_stale_endpoints() {
+    use std::os::unix::fs::MetadataExt;
+    let current_pid = std::process::id();
+    let euid = unsafe { libc::geteuid() };
+    let mut roots = vec![std::env::temp_dir()];
+    let tmp = PathBuf::from("/tmp");
+    if !roots.contains(&tmp) {
+        roots.push(tmp);
+    }
+    for root in roots {
+        let Ok(entries) = fs::read_dir(&root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            let Some(rest) = name.strip_prefix("zylra-mpv-") else {
+                continue;
+            };
+            let pid: u32 = rest
+                .split('-')
+                .next()
+                .and_then(|part| part.parse().ok())
+                .unwrap_or(0);
+            if pid == current_pid {
+                continue;
+            }
+            let Ok(metadata) = entry.metadata() else {
+                continue;
+            };
+            if !metadata.is_dir() || metadata.uid() != euid {
+                continue;
+            }
+            #[cfg(target_os = "linux")]
+            let stale = pid > 0 && !Path::new("/proc").join(pid.to_string()).exists();
+            #[cfg(not(target_os = "linux"))]
+            let stale = metadata
+                .modified()
+                .ok()
+                .and_then(|modified| modified.elapsed().ok())
+                .is_some_and(|age| age >= Duration::from_secs(300));
+            if stale {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+}
+
+#[cfg(not(unix))]
+pub fn cleanup_stale_endpoints() {}
 
 /// Picks the playback engine for a prepared media item.
 ///
@@ -173,7 +237,10 @@ pub fn choose_backend(
         return Ok(PlaybackBackend::Html5);
     }
     if requested == Some("mpv") && !mpv_available {
-        return Err("player.mpv_unavailable: mpv is not installed on this computer".to_string());
+        return Err(
+            "player.mpv_unavailable: mpv 0.34.0 or newer is not installed on this computer"
+                .to_string(),
+        );
     }
     Ok(if mpv_available {
         PlaybackBackend::Mpv
@@ -206,6 +273,52 @@ fn mpv_version(path: &Path) -> Option<String> {
     match (parts.next(), parts.next()) {
         (Some("mpv"), Some(version)) => Some(version.to_string()),
         _ => Some(line),
+    }
+}
+
+/// Parses the numeric `major.minor.patch` prefix of an mpv version string
+/// (accepts a leading `v` and trailing build metadata such as `-g1234`).
+fn parse_mpv_version(value: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = value.trim();
+    let trimmed = trimmed
+        .strip_prefix("mpv")
+        .map(str::trim)
+        .unwrap_or(trimmed);
+    let trimmed = trimmed.strip_prefix('v').unwrap_or(trimmed);
+    let mut parts = trimmed
+        .split(|ch: char| !ch.is_ascii_digit())
+        .filter(|part| !part.is_empty());
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    let patch = parts.next().and_then(|part| part.parse().ok()).unwrap_or(0);
+    Some((major, minor, patch))
+}
+
+fn mpv_version_supported(version: &str) -> bool {
+    parse_mpv_version(version).is_some_and(|parsed| parsed >= MIN_MPV_VERSION)
+}
+
+/// Snap and Flatpak launchers run in a private mount namespace with their own
+/// `/tmp`, so an mpv socket created by Zylra is unreachable from them.
+fn is_isolated_package_path(path: &Path) -> bool {
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
+    let text = path.to_string_lossy();
+    text.starts_with("/snap/")
+        || text.starts_with("/var/lib/flatpak/")
+        || text.contains("/.local/share/flatpak/")
+}
+
+fn supported_mpv_candidate(candidate: &Path) -> Option<(PathBuf, String)> {
+    if !is_executable_file(candidate) {
+        return None;
+    }
+    let version = mpv_version(candidate)?;
+    if mpv_version_supported(&version) {
+        Some((candidate.to_path_buf(), version))
+    } else {
+        None
     }
 }
 
@@ -517,8 +630,10 @@ impl SessionCore {
             .unwrap_or_default();
         match reason {
             "error" => {
+                // mpv reports end-file failures in `file_error`; `error` is
+                // only present on command replies.
                 let detail = value
-                    .get("error")
+                    .get("file_error")
                     .and_then(Value::as_str)
                     .map(str::trim)
                     .filter(|detail| !detail.is_empty())
@@ -546,19 +661,14 @@ impl SessionCore {
 
     fn apply_control(&mut self, action: &MpvControlAction) -> ControlOutcome {
         match action {
-            MpvControlAction::SetPaused { paused } => {
-                let before_status = self.state.status;
-                let before_buffering = self.state.buffering;
-                self.paused = *paused;
-                self.recompute();
-                let changed =
-                    before_status != self.state.status || before_buffering != self.state.buffering;
-                ControlOutcome {
-                    commands: vec![json!({"command": ["set_property", "pause", paused]})],
-                    changed,
-                    force: true,
-                }
-            }
+            // State-changing properties below are only updated from mpv's
+            // `property-change` events. Updating them here would surface a
+            // value mpv may have rejected; controls only send the command.
+            MpvControlAction::SetPaused { paused } => ControlOutcome {
+                commands: vec![json!({"command": ["set_property", "pause", paused]})],
+                changed: false,
+                force: false,
+            },
             MpvControlAction::Seek { seconds } => {
                 let mut target = if seconds.is_finite() {
                     seconds.max(0.0)
@@ -581,35 +691,27 @@ impl SessionCore {
                 } else {
                     self.state.volume
                 };
-                let changed = (self.state.volume - volume).abs() > 0.01;
-                self.state.volume = volume;
                 ControlOutcome {
                     commands: vec![json!({"command": ["set_property", "volume", volume]})],
-                    changed,
-                    force: true,
+                    changed: false,
+                    force: false,
                 }
             }
-            MpvControlAction::SetMuted { muted } => {
-                let changed = self.state.muted != *muted;
-                self.state.muted = *muted;
-                ControlOutcome {
-                    commands: vec![json!({"command": ["set_property", "mute", muted]})],
-                    changed,
-                    force: true,
-                }
-            }
+            MpvControlAction::SetMuted { muted } => ControlOutcome {
+                commands: vec![json!({"command": ["set_property", "mute", muted]})],
+                changed: false,
+                force: false,
+            },
             MpvControlAction::SetSpeed { speed } => {
                 let speed = if speed.is_finite() {
                     speed.clamp(0.25, 4.0)
                 } else {
                     self.state.speed
                 };
-                let changed = (self.state.speed - speed).abs() > 1e-3;
-                self.state.speed = speed;
                 ControlOutcome {
                     commands: vec![json!({"command": ["set_property", "speed", speed]})],
-                    changed,
-                    force: true,
+                    changed: false,
+                    force: false,
                 }
             }
             MpvControlAction::SetLoop { loop_playback } => {
@@ -631,14 +733,12 @@ impl SessionCore {
                 if !self.state.has_window {
                     return ControlOutcome::default();
                 }
-                let changed = self.state.fullscreen != *fullscreen;
-                self.state.fullscreen = *fullscreen;
                 ControlOutcome {
                     commands: vec![json!({
                         "command": ["set_property", "fullscreen", fullscreen]
                     })],
-                    changed,
-                    force: true,
+                    changed: false,
+                    force: false,
                 }
             }
             MpvControlAction::Replay {} => {
@@ -684,16 +784,25 @@ fn property_name(id: u64) -> Option<&'static str> {
         .map(|(_, name)| *name)
 }
 
+struct PendingCommand {
+    label: String,
+    sent_at: Instant,
+}
+
 struct SessionInner {
     core: SessionCore,
     finished: bool,
     last_emit: Instant,
+    next_request_id: u64,
+    pending_commands: HashMap<u64, PendingCommand>,
 }
 
 struct MpvSession {
     session_id: String,
     sink: Arc<dyn EventSink>,
     child: Mutex<Child>,
+    #[cfg(windows)]
+    job: Option<windows_job::JobObject>,
     control_tx: Mutex<Option<mpsc::Sender<String>>>,
     inner: Mutex<SessionInner>,
     exited: AtomicBool,
@@ -701,16 +810,57 @@ struct MpvSession {
     endpoint_dir: Option<PathBuf>,
 }
 
+fn command_label(value: &Value) -> String {
+    let Some(parts) = value.get("command").and_then(Value::as_array) else {
+        return "command".to_string();
+    };
+    let label = parts
+        .iter()
+        .take(2)
+        .map(|part| match part {
+            Value::String(text) => text.clone(),
+            other => other.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    if label.is_empty() {
+        "command".to_string()
+    } else {
+        label.chars().take(80).collect()
+    }
+}
+
 impl MpvSession {
     fn snapshot(&self) -> MpvSessionState {
         lock(&self.inner).core.state.clone()
     }
 
-    fn send_command(&self, value: Value) {
-        let Ok(line) = serde_json::to_string(&value) else {
-            return;
+    fn send_command(&self, mut value: Value) {
+        let line = {
+            let mut inner = lock(&self.inner);
+            if inner.finished {
+                return;
+            }
+            inner.next_request_id = inner.next_request_id.wrapping_add(1).max(1);
+            let request_id = inner.next_request_id;
+            let label = command_label(&value);
+            inner.pending_commands.insert(
+                request_id,
+                PendingCommand {
+                    label,
+                    sent_at: Instant::now(),
+                },
+            );
+            let Some(object) = value.as_object_mut() else {
+                return;
+            };
+            object.insert("request_id".to_string(), json!(request_id));
+            let Ok(line) = serde_json::to_string(&value) else {
+                inner.pending_commands.remove(&request_id);
+                return;
+            };
+            format!("{line}\n")
         };
-        let line = format!("{line}\n");
         let sender = lock(&self.control_tx).clone();
         if let Some(sender) = sender {
             let _ = sender.send(line);
@@ -718,6 +868,28 @@ impl MpvSession {
     }
 
     fn handle_mpv_event(&self, value: &Value) -> EventOutcome {
+        if let Some(request_id) = value.get("request_id").and_then(Value::as_u64) {
+            let pending = {
+                let mut inner = lock(&self.inner);
+                inner.pending_commands.remove(&request_id)
+            };
+            if let Some(error) = value.get("error").and_then(Value::as_str) {
+                if !error.is_empty() && error != "success" {
+                    // A rejected command (for example seek before the file is
+                    // loaded) must not end the session. Fatal playback errors
+                    // arrive through `end-file`; keep the session alive and
+                    // only record the rejection.
+                    let label = pending
+                        .map(|command| command.label)
+                        .unwrap_or_else(|| "command".to_string());
+                    crate::logging::warn(&format!("mpv rejected {label}: {error}"));
+                    return EventOutcome::default();
+                }
+            }
+            if value.get("event").is_none() {
+                return EventOutcome::default();
+            }
+        }
         let mut inner = lock(&self.inner);
         if inner.finished {
             return EventOutcome::default();
@@ -767,6 +939,7 @@ impl MpvSession {
         let (emit_state, state, info) = {
             let mut inner = lock(&self.inner);
             inner.finished = true;
+            inner.pending_commands.clear();
             let mut emit_state = false;
             match reason {
                 MpvExitReason::Error => {
@@ -834,6 +1007,17 @@ struct ManagerState {
 pub struct MpvManager {
     lifecycle: Mutex<()>,
     state: Mutex<ManagerState>,
+    /// Cached process-wide discovery result. Probing spawns `mpv --version`;
+    /// caching keeps repeated status queries off the main thread's critical
+    /// path and avoids running the binary again for every call.
+    discovery: Mutex<Option<DiscoveryCache>>,
+}
+
+#[derive(Clone)]
+struct DiscoveryCache {
+    app_data_dir: PathBuf,
+    path: Option<PathBuf>,
+    version: Option<String>,
 }
 
 impl Default for MpvManager {
@@ -847,7 +1031,27 @@ impl MpvManager {
         Self {
             lifecycle: Mutex::new(()),
             state: Mutex::new(ManagerState::default()),
+            discovery: Mutex::new(None),
         }
+    }
+
+    /// Returns the cached mpv path and version, probing once per app-data dir.
+    fn resolve_mpv(&self, app_data_dir: &Path) -> (Option<PathBuf>, Option<String>) {
+        let mut cache = lock(&self.discovery);
+        if let Some(entry) = cache.as_ref() {
+            if entry.app_data_dir == app_data_dir {
+                return (entry.path.clone(), entry.version.clone());
+            }
+        }
+        let found = discover_mpv(app_data_dir);
+        let entry = DiscoveryCache {
+            app_data_dir: app_data_dir.to_path_buf(),
+            path: found.as_ref().map(|(path, _)| path.clone()),
+            version: found.map(|(_, version)| version),
+        };
+        let result = (entry.path.clone(), entry.version.clone());
+        *cache = Some(entry);
+        result
     }
 
     fn detach(&self, session: &Arc<MpvSession>) {
@@ -888,7 +1092,9 @@ impl MpvManager {
             let mut state = lock(&self.state);
             if state.cancelled_starts.iter().any(|id| id == &session_id) {
                 state.cancelled_starts.retain(|id| id != &session_id);
-                return Err("player.mpv_failed: playback was stopped before it started".to_string());
+                return Err(
+                    "player.mpv_stopped: playback was stopped before it started".to_string()
+                );
             }
             state.active.take()
         };
@@ -905,26 +1111,23 @@ impl MpvManager {
             &options,
             &subtitle_files,
         );
-        let mut command = crate::ytdlp::hidden_command(&mpv_path);
-        command
-            .args(&extra_args)
-            .args(&args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let child = match command.spawn() {
+        let child = match spawn_mpv_process(&mpv_path, &extra_args, &args) {
             Ok(child) => child,
             Err(error) => {
                 cleanup_endpoint(endpoint_dir.as_deref());
                 return Err(format!("player.mpv_failed: cannot start mpv: {error}"));
             }
         };
+        #[cfg(windows)]
+        let job = windows_job::JobObject::attach(&child);
         let core = SessionCore::new(session_id.clone(), source, is_audio, &options);
         let (sender, receiver) = mpsc::channel::<String>();
         let session = Arc::new(MpvSession {
             session_id: session_id.clone(),
             sink,
             child: Mutex::new(child),
+            #[cfg(windows)]
+            job,
             control_tx: Mutex::new(Some(sender)),
             inner: Mutex::new(SessionInner {
                 core,
@@ -932,6 +1135,8 @@ impl MpvManager {
                 last_emit: Instant::now()
                     .checked_sub(STATE_EMIT_INTERVAL)
                     .unwrap_or_else(Instant::now),
+                next_request_id: 0,
+                pending_commands: HashMap::new(),
             }),
             exited: AtomicBool::new(false),
             stop_requested: AtomicBool::new(false),
@@ -1022,10 +1227,11 @@ impl MpvManager {
     }
 
     pub fn status(&self, app_data_dir: &Path) -> MpvStatus {
-        match find_mpv(app_data_dir) {
+        let (path, version) = self.resolve_mpv(app_data_dir);
+        match path {
             Some(path) => MpvStatus {
                 available: true,
-                version: mpv_version(&path),
+                version,
                 path: Some(path.to_string_lossy().into_owned()),
                 session: self.session_state(),
             },
@@ -1177,7 +1383,7 @@ fn build_args(
 #[cfg(unix)]
 type IpcStream = std::os::unix::net::UnixStream;
 #[cfg(windows)]
-type IpcStream = fs::File;
+type IpcStream = windows_pipe::WindowsPipe;
 
 #[cfg(unix)]
 fn connect_ipc(endpoint: &Path) -> std::io::Result<IpcStream> {
@@ -1186,7 +1392,378 @@ fn connect_ipc(endpoint: &Path) -> std::io::Result<IpcStream> {
 
 #[cfg(windows)]
 fn connect_ipc(endpoint: &Path) -> std::io::Result<IpcStream> {
-    fs::OpenOptions::new().read(true).write(true).open(endpoint)
+    windows_pipe::connect(endpoint)
+}
+
+/// Windows named-pipe client using overlapped I/O so a pending read from the
+/// reader thread never blocks command writes from the writer thread.
+#[cfg(windows)]
+mod windows_pipe {
+    use super::*;
+    use std::io::Read;
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, GetLastError, ERROR_IO_PENDING, GENERIC_READ, GENERIC_WRITE, HANDLE,
+        INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, ReadFile, WriteFile, FILE_FLAG_OVERLAPPED, OPEN_EXISTING,
+    };
+    use windows_sys::Win32::System::Threading::{CreateEventW, WaitForSingleObject, INFINITE};
+    use windows_sys::Win32::System::IO::{GetOverlappedResult, OVERLAPPED};
+
+    struct Event(HANDLE);
+
+    impl Event {
+        fn new() -> io::Result<Self> {
+            let handle = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
+            if handle.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(Self(handle))
+        }
+    }
+
+    impl Drop for Event {
+        fn drop(&mut self) {
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
+
+    struct PipeHandle {
+        handle: HANDLE,
+    }
+
+    unsafe impl Send for PipeHandle {}
+    unsafe impl Sync for PipeHandle {}
+
+    impl Drop for PipeHandle {
+        fn drop(&mut self) {
+            unsafe {
+                CloseHandle(self.handle);
+            }
+        }
+    }
+
+    #[derive(Clone)]
+    pub(super) struct WindowsPipe {
+        inner: Arc<PipeHandle>,
+    }
+
+    impl WindowsPipe {
+        fn try_clone(&self) -> io::Result<Self> {
+            Ok(Self {
+                inner: Arc::clone(&self.inner),
+            })
+        }
+    }
+
+    pub(super) fn connect(endpoint: &Path) -> io::Result<WindowsPipe> {
+        let wide: Vec<u16> = endpoint
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let handle = unsafe {
+            CreateFileW(
+                wide.as_ptr(),
+                GENERIC_READ | GENERIC_WRITE,
+                0,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                FILE_FLAG_OVERLAPPED,
+                std::ptr::null_mut(),
+            )
+        };
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            let error = unsafe { GetLastError() };
+            return Err(io::Error::from_raw_os_error(error as i32));
+        }
+        Ok(WindowsPipe {
+            inner: Arc::new(PipeHandle { handle }),
+        })
+    }
+
+    fn wait_for_operation(
+        event: HANDLE,
+        handle: HANDLE,
+        overlapped: &OVERLAPPED,
+    ) -> io::Result<()> {
+        let wait = unsafe { WaitForSingleObject(event, INFINITE) };
+        if wait != WAIT_OBJECT_0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut transferred: u32 = 0;
+        let result = unsafe { GetOverlappedResult(handle, overlapped, &mut transferred, 0) };
+        if result == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    fn overlapped_read(handle: HANDLE, buffer: &mut [u8]) -> io::Result<usize> {
+        if buffer.is_empty() {
+            return Ok(0);
+        }
+        let event = Event::new()?;
+        let mut overlapped: OVERLAPPED = unsafe { std::mem::zeroed() };
+        overlapped.hEvent = event.0;
+        let mut transferred: u32 = 0;
+        let len = buffer.len().min(u32::MAX as usize) as u32;
+        let ok = unsafe {
+            ReadFile(
+                handle,
+                buffer.as_mut_ptr(),
+                len,
+                &mut transferred,
+                &mut overlapped,
+            )
+        };
+        if ok == 0 {
+            let error = unsafe { GetLastError() };
+            if error != ERROR_IO_PENDING {
+                return Err(io::Error::from_raw_os_error(error as i32));
+            }
+            let wait = unsafe { WaitForSingleObject(event.0, INFINITE) };
+            if wait != WAIT_OBJECT_0 {
+                return Err(io::Error::last_os_error());
+            }
+            let result = unsafe { GetOverlappedResult(handle, &overlapped, &mut transferred, 0) };
+            if result == 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
+        Ok(transferred as usize)
+    }
+
+    fn overlapped_write(handle: HANDLE, buffer: &[u8]) -> io::Result<usize> {
+        if buffer.is_empty() {
+            return Ok(0);
+        }
+        let event = Event::new()?;
+        let mut overlapped: OVERLAPPED = unsafe { std::mem::zeroed() };
+        overlapped.hEvent = event.0;
+        let mut transferred: u32 = 0;
+        let len = buffer.len().min(u32::MAX as usize) as u32;
+        let ok = unsafe {
+            WriteFile(
+                handle,
+                buffer.as_ptr(),
+                len,
+                &mut transferred,
+                &mut overlapped,
+            )
+        };
+        if ok == 0 {
+            let error = unsafe { GetLastError() };
+            if error != ERROR_IO_PENDING {
+                return Err(io::Error::from_raw_os_error(error as i32));
+            }
+            wait_for_operation(event.0, handle, &overlapped)?;
+            let mut done: u32 = 0;
+            let result = unsafe { GetOverlappedResult(handle, &overlapped, &mut done, 0) };
+            if result == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            return Ok(done as usize);
+        }
+        Ok(transferred as usize)
+    }
+
+    impl Read for WindowsPipe {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            overlapped_read(self.inner.handle, buffer)
+        }
+    }
+
+    impl Write for WindowsPipe {
+        fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+            overlapped_write(self.inner.handle, buffer)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+}
+
+/// Keeps mpv inside a Windows Job Object so the OS terminates it if Zylra's
+/// process crashes or is killed (the job handle closes with the process).
+#[cfg(windows)]
+mod windows_job {
+    use super::*;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    pub(super) struct JobObject {
+        handle: HANDLE,
+    }
+
+    unsafe impl Send for JobObject {}
+    unsafe impl Sync for JobObject {}
+
+    impl JobObject {
+        pub(super) fn attach(child: &Child) -> Option<Self> {
+            unsafe {
+                let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if handle.is_null() {
+                    return None;
+                }
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let configured = SetInformationJobObject(
+                    handle,
+                    JobObjectExtendedLimitInformation,
+                    &info as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION as *const std::ffi::c_void,
+                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                );
+                if configured == 0 {
+                    CloseHandle(handle);
+                    return None;
+                }
+                let process = child.as_raw_handle() as HANDLE;
+                if AssignProcessToJobObject(handle, process) == 0 {
+                    CloseHandle(handle);
+                    return None;
+                }
+                Some(Self { handle })
+            }
+        }
+    }
+
+    impl Drop for JobObject {
+        fn drop(&mut self) {
+            unsafe {
+                CloseHandle(self.handle);
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn spawn_mpv_process(
+    mpv_path: &Path,
+    extra_args: &[String],
+    args: &[OsString],
+) -> io::Result<Child> {
+    let mut command = crate::ytdlp::hidden_command(mpv_path);
+    command
+        .args(extra_args)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    command.spawn()
+}
+
+#[cfg(target_os = "linux")]
+fn spawn_mpv_process(
+    mpv_path: &Path,
+    extra_args: &[String],
+    args: &[OsString],
+) -> io::Result<Child> {
+    linux_spawn::spawn(mpv_path, extra_args, args)
+}
+
+/// Spawns mpv from one process-lifetime thread on Linux. `PR_SET_PDEATHSIG`
+/// is tied to the thread that created the child, so using a dedicated parent
+/// thread ensures mpv receives SIGTERM if Zylra dies unexpectedly instead of
+/// being orphaned (even when the process is killed abruptly).
+#[cfg(target_os = "linux")]
+mod linux_spawn {
+    use super::*;
+    use std::os::unix::process::CommandExt;
+    use std::process::Command;
+    use std::sync::OnceLock;
+
+    struct SpawnRequest {
+        mpv_path: PathBuf,
+        extra_args: Vec<String>,
+        args: Vec<OsString>,
+        reply: mpsc::Sender<io::Result<Child>>,
+    }
+
+    static SPAWNER: OnceLock<mpsc::Sender<SpawnRequest>> = OnceLock::new();
+
+    fn sender() -> &'static mpsc::Sender<SpawnRequest> {
+        SPAWNER.get_or_init(|| {
+            let (sender, receiver) = mpsc::channel::<SpawnRequest>();
+            let _ = thread::Builder::new()
+                .name("mpv-spawn-parent".to_string())
+                .spawn(move || {
+                    while let Ok(request) = receiver.recv() {
+                        let result = spawn_with_pdeathsig(&request);
+                        let _ = request.reply.send(result);
+                    }
+                });
+            sender
+        })
+    }
+
+    fn spawn_with_pdeathsig(request: &SpawnRequest) -> io::Result<Child> {
+        let parent_pid = std::process::id() as libc::pid_t;
+        let mut command = Command::new(&request.mpv_path);
+        command
+            .args(&request.extra_args)
+            .args(&request.args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        unsafe {
+            command.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                if libc::getppid() != parent_pid {
+                    libc::_exit(1);
+                }
+                Ok(())
+            });
+        }
+        command.spawn()
+    }
+
+    fn spawn_fallback(
+        mpv_path: &Path,
+        extra_args: &[String],
+        args: &[OsString],
+    ) -> io::Result<Child> {
+        let mut command = Command::new(mpv_path);
+        command
+            .args(extra_args)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        command.spawn()
+    }
+
+    pub(super) fn spawn(
+        mpv_path: &Path,
+        extra_args: &[String],
+        args: &[OsString],
+    ) -> io::Result<Child> {
+        let (reply, response) = mpsc::channel();
+        let request = SpawnRequest {
+            mpv_path: mpv_path.to_path_buf(),
+            extra_args: extra_args.to_vec(),
+            args: args.to_vec(),
+            reply,
+        };
+        if sender().send(request).is_err() {
+            return spawn_fallback(mpv_path, extra_args, args);
+        }
+        response
+            .recv()
+            .map_err(|_| io::Error::other("mpv parent thread stopped"))?
+    }
 }
 
 fn writer_loop(mut stream: IpcStream, receiver: mpsc::Receiver<String>) {
@@ -1306,6 +1883,53 @@ fn read_ipc_line<R: BufRead>(reader: &mut R, out: &mut Vec<u8>) -> std::io::Resu
     }
 }
 
+/// A blocked or unresponsive mpv must not leave the UI waiting forever on a
+/// command that never receives a reply. This watchdog checks pending command
+/// acknowledgements and fails the session if one exceeds the timeout.
+fn spawn_command_watchdog(session: &Arc<MpvSession>) {
+    let watched = Arc::clone(session);
+    let name = format!(
+        "mpv-watch-{}",
+        &session.session_id[..session.session_id.len().min(12)]
+    );
+    let _ = thread::Builder::new().name(name).spawn(move || loop {
+        if watched.exited.load(Ordering::SeqCst) {
+            break;
+        }
+        let timed_out = {
+            let mut inner = lock(&watched.inner);
+            if inner.finished {
+                None
+            } else {
+                let now = Instant::now();
+                let expired = inner
+                    .pending_commands
+                    .iter()
+                    .filter(|(_, command)| {
+                        now.saturating_duration_since(command.sent_at) >= COMMAND_REPLY_TIMEOUT
+                    })
+                    .min_by_key(|(id, _)| **id)
+                    .map(|(&id, _)| id);
+                expired.and_then(|id| inner.pending_commands.remove(&id))
+            }
+        };
+        if let Some(command) = timed_out {
+            watched.finish_exit(
+                MpvExitReason::Error,
+                Some(format!(
+                    "player.mpv_failed: mpv did not reply to {}",
+                    command.label
+                )),
+            );
+            // finish_exit only marks the session logically; terminate the
+            // unresponsive process so the reader thread is released.
+            let _ = lock(&watched.child).kill();
+            break;
+        }
+        thread::sleep(WATCHDOG_INTERVAL);
+    });
+}
+
 fn run_session(
     session: Arc<MpvSession>,
     manager: Arc<MpvManager>,
@@ -1368,6 +1992,7 @@ fn run_session(
         fail_control(error);
         return;
     }
+    spawn_command_watchdog(&session);
 
     let mut reader = BufReader::new(stream);
     let mut line = Vec::new();
@@ -1439,9 +2064,14 @@ pub fn start_for_media(
     if !crate::player::is_playable_extension(&media_path) {
         return Err("player.mpv_failed: this file format is not playable".to_string());
     }
-    let mpv_path = find_mpv(&state.app_data_dir).ok_or_else(|| {
-        "player.mpv_unavailable: mpv is not installed on this computer".to_string()
-    })?;
+    let mpv_path = state
+        .mpv
+        .resolve_mpv(&state.app_data_dir)
+        .0
+        .ok_or_else(|| {
+            "player.mpv_unavailable: mpv 0.34.0 or newer is not installed on this computer"
+                .to_string()
+        })?;
     let (_mime, is_audio) = crate::player::mime_for_path(&media_path);
     let subtitle_files = if is_audio {
         Vec::new()
@@ -1475,7 +2105,12 @@ pub async fn start_mpv_playback(
     source: MediaSourceRef,
     options: MpvStartOptions,
 ) -> Result<MpvSessionState, String> {
-    start_for_media(&app, &state, session_id, source, options)
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        start_for_media(&app, &state, session_id, source, options)
+    })
+    .await
+    .map_err(|error| format!("player.mpv_failed: start task failed: {error}"))?
 }
 
 #[tauri::command]
@@ -1493,8 +2128,12 @@ pub fn stop_mpv_playback(state: tauri::State<'_, crate::AppState>, session_id: S
 }
 
 #[tauri::command]
-pub fn mpv_status(state: tauri::State<'_, crate::AppState>) -> MpvStatus {
-    state.mpv.status(&state.app_data_dir)
+pub async fn mpv_status(state: tauri::State<'_, crate::AppState>) -> Result<MpvStatus, String> {
+    let mpv = Arc::clone(&state.mpv);
+    let app_data_dir = state.app_data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || Ok(mpv.status(&app_data_dir)))
+        .await
+        .map_err(|error| format!("mpv status task failed: {error}"))?
 }
 
 #[cfg(test)]
@@ -1502,6 +2141,8 @@ mod tests {
     use super::*;
     use crate::models::MediaSourceKind;
     use serde_json::json;
+    #[cfg(unix)]
+    use std::process::Command;
     use std::sync::atomic::AtomicUsize;
 
     fn source(kind: MediaSourceKind, id: i64) -> MediaSourceRef {
@@ -1719,7 +2360,7 @@ mod tests {
         );
         core.apply_event(&property(10, "path", json!("/media/bad.mkv")));
         let out = core.apply_event(
-            &json!({"event": "end-file", "reason": "error", "error": "unrecognized file format"}),
+            &json!({"event": "end-file", "reason": "error", "file_error": "unrecognized file format"}),
         );
         assert!(out.changed);
         assert_eq!(core.state.status, MpvSessionStatus::Error);
@@ -1791,24 +2432,42 @@ mod tests {
         assert_eq!(core.state.position, 100.0);
         assert_eq!(seek.commands[0]["command"][0], "seek");
 
+        // Controls send commands only; state follows mpv's property-change
+        // events so a rejected command can never surface in the UI.
         let volume = core.apply_control(&MpvControlAction::SetVolume { volume: -5.0 });
+        assert!(!volume.changed);
+        assert_eq!(volume.commands[0]["command"][2], 0.0);
+        assert_eq!(core.state.volume, 70.0);
+        core.apply_event(&property(4, "volume", json!(0.0)));
         assert_eq!(core.state.volume, 0.0);
-        assert!(volume.changed);
 
-        let _speed = core.apply_control(&MpvControlAction::SetSpeed { speed: 99.0 });
+        let speed = core.apply_control(&MpvControlAction::SetSpeed { speed: 99.0 });
+        assert!(!speed.changed);
+        assert_eq!(speed.commands[0]["command"][2], 4.0);
+        assert_eq!(core.state.speed, 1.25);
+        core.apply_event(&property(6, "speed", json!(4.0)));
         assert_eq!(core.state.speed, 4.0);
 
         let muted = core.apply_control(&MpvControlAction::SetMuted { muted: true });
-        assert!(core.state.muted);
+        assert!(!muted.changed);
         assert_eq!(muted.commands[0]["command"][1], "mute");
+        assert!(!core.state.muted);
+        core.apply_event(&property(5, "mute", json!(true)));
+        assert!(core.state.muted);
 
         let paused = core.apply_control(&MpvControlAction::SetPaused { paused: true });
-        assert_eq!(core.state.status, MpvSessionStatus::Paused);
+        assert!(!paused.changed);
         assert_eq!(paused.commands[0]["command"][1], "pause");
+        assert_eq!(core.state.status, MpvSessionStatus::Playing);
+        core.apply_event(&property(3, "pause", json!(true)));
+        assert_eq!(core.state.status, MpvSessionStatus::Paused);
 
         let fs = core.apply_control(&MpvControlAction::SetFullscreen { fullscreen: true });
-        assert!(core.state.fullscreen);
+        assert!(!fs.changed);
         assert_eq!(fs.commands[0]["command"][1], "fullscreen");
+        assert!(!core.state.fullscreen);
+        core.apply_event(&property(7, "fullscreen", json!(true)));
+        assert!(core.state.fullscreen);
     }
 
     #[test]
@@ -2074,6 +2733,19 @@ mod tests {
     }
 
     #[test]
+    fn version_parser_enforces_minimum_supported_release() {
+        assert_eq!(parse_mpv_version("0.37.0"), Some((0, 37, 0)));
+        assert_eq!(parse_mpv_version("mpv 0.36.0"), Some((0, 36, 0)));
+        assert_eq!(parse_mpv_version("v0.34.0-g1234"), Some((0, 34, 0)));
+        assert_eq!(parse_mpv_version("0.34"), Some((0, 34, 0)));
+        assert_eq!(parse_mpv_version("nonsense"), None);
+        assert!(mpv_version_supported("0.34.0"));
+        assert!(mpv_version_supported("0.37.0"));
+        assert!(!mpv_version_supported("0.33.9"));
+        assert!(!mpv_version_supported("unknown"));
+    }
+
+    #[test]
     fn stop_before_start_cancels_only_the_pending_session() {
         let manager = Arc::new(MpvManager::new());
         let sink = RecordingSink::new();
@@ -2094,6 +2766,7 @@ mod tests {
                 Vec::new(),
             )
             .unwrap_err();
+        assert!(declined.starts_with("player.mpv_stopped:"), "{declined}");
         assert!(declined.contains("stopped before it started"), "{declined}");
         assert!(manager.session_state().is_none());
 
@@ -2121,5 +2794,126 @@ mod tests {
             lock(&manager.state).cancelled_starts.len(),
             CANCELLED_START_LIMIT
         );
+    }
+
+    #[test]
+    fn isolated_package_paths_are_rejected() {
+        #[cfg(target_os = "linux")]
+        {
+            assert!(is_isolated_package_path(Path::new("/snap/bin/mpv")));
+            assert!(is_isolated_package_path(Path::new(
+                "/var/lib/flatpak/exports/bin/io.mpv.Mpv"
+            )));
+            assert!(is_isolated_package_path(Path::new(
+                "/home/user/.local/share/flatpak/exports/bin/io.mpv.Mpv"
+            )));
+        }
+        assert!(!is_isolated_package_path(Path::new("/usr/bin/mpv")));
+    }
+
+    #[test]
+    fn manager_caches_mpv_discovery_result() {
+        let manager = MpvManager::new();
+        let dir = Path::new("/nonexistent-zylra-app-data-cache-test");
+        let first = manager.status(dir);
+        let second = manager.status(dir);
+        assert_eq!(first.available, second.available);
+        let cache = lock(&manager.discovery);
+        let entry = cache.as_ref().expect("discovery result is cached");
+        assert_eq!(entry.app_data_dir, dir);
+    }
+
+    #[cfg(unix)]
+    fn test_session_with_child(
+        session_id: &str,
+        pending: Vec<(u64, PendingCommand)>,
+    ) -> (Arc<MpvSession>, Arc<RecordingSink>) {
+        let child = Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .expect("spawn sleep stand-in for mpv");
+        let sink = RecordingSink::new();
+        let session = Arc::new(MpvSession {
+            session_id: session_id.to_string(),
+            sink: sink.clone(),
+            child: Mutex::new(child),
+            control_tx: Mutex::new(None),
+            inner: Mutex::new(SessionInner {
+                core: SessionCore::new(
+                    session_id.to_string(),
+                    source(MediaSourceKind::Queue, 1),
+                    false,
+                    &options(),
+                ),
+                finished: false,
+                last_emit: Instant::now(),
+                next_request_id: 0,
+                pending_commands: pending.into_iter().collect(),
+            }),
+            exited: AtomicBool::new(false),
+            stop_requested: AtomicBool::new(false),
+            endpoint_dir: None,
+        });
+        (session, sink)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejected_mpv_command_does_not_end_session() {
+        let (session, sink) = test_session_with_child(
+            "reject-session",
+            vec![(
+                7,
+                PendingCommand {
+                    label: "seek".to_string(),
+                    sent_at: Instant::now(),
+                },
+            )],
+        );
+        let outcome =
+            session.handle_mpv_event(&json!({"request_id": 7, "error": "property unavailable"}));
+        assert!(!outcome.changed);
+        assert!(!session.exited.load(Ordering::SeqCst));
+        assert_eq!(session.snapshot().status, MpvSessionStatus::Starting);
+        assert!(lock(&session.inner).pending_commands.is_empty());
+        assert!(lock(&sink.exits).is_empty());
+        let _ = lock(&session.child).kill();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn watchdog_kills_unresponsive_mpv_after_failing_session() {
+        let (session, sink) = test_session_with_child(
+            "watchdog-session",
+            vec![(
+                3,
+                PendingCommand {
+                    label: "pause".to_string(),
+                    sent_at: Instant::now() - COMMAND_REPLY_TIMEOUT - Duration::from_secs(1),
+                },
+            )],
+        );
+        spawn_command_watchdog(&session);
+        let exit = sink.wait_for_exit().expect("watchdog emits exit");
+        assert_eq!(exit.reason, MpvExitReason::Error);
+        assert!(
+            exit.error
+                .unwrap_or_default()
+                .contains("did not reply to pause"),
+            "exit error should name the unanswered command"
+        );
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut reaped = false;
+        while Instant::now() < deadline {
+            let mut child = lock(&session.child);
+            if let Ok(Some(status)) = child.try_wait() {
+                assert!(!status.success(), "watchdog must terminate mpv");
+                reaped = true;
+                break;
+            }
+            drop(child);
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(reaped, "watchdog must kill the unresponsive process");
     }
 }

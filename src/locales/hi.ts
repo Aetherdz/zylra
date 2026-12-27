@@ -723,5 +723,6 @@ export const hi: Record<TranslationKey, string> = {
   "error.checksum.mismatch": "डाउनलोड की गई फ़ाइल अपेक्षित चेकसम से मेल नहीं खाती।",
   "error.player.mpv_unavailable": "इस कंप्यूटर पर mpv उपलब्ध नहीं है। इसके बजाय अंतर्निहित प्लेयर का उपयोग करें।",
   "error.player.mpv_failed": "mpv यह फ़ाइल नहीं चला सका। अंतर्निहित प्लेयर आज़माएँ या फ़ाइल बाहर खोलें।",
+  "error.player.mpv_stopped": "चलना शुरू होने से पहले ही प्लेबैक रोक दिया गया।",
   "error.error.generic": "कुछ गड़बड़ हो गई। विवरण जाँचें और दोबारा कोशिश करें।",
 };

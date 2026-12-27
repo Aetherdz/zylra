@@ -657,5 +657,6 @@ export const zhCN: Record<TranslationKey, string> = {
   "error.checksum.mismatch": "下载的文件与预期校验和不匹配。",
   "error.player.mpv_unavailable": "此电脑上没有可用的 mpv。请改用内置播放器。",
   "error.player.mpv_failed": "mpv 无法播放此文件。请尝试内置播放器或使用外部程序打开。",
+  "error.player.mpv_stopped": "播放已在开始前停止。",
   "error.error.generic": "出错了。请检查详细信息后重试。",
 };
