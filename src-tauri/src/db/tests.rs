@@ -905,6 +905,87 @@ fn segments_round_trip_and_cascade() {
 }
 
 #[test]
+fn segment_plan_replacement_removes_stale_rows() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    let id = db
+        .insert_queue(&sample_item("https://example.com/plan"))
+        .unwrap();
+    db.mark_downloading(id).unwrap();
+    let write = |segments: Vec<SegmentRecord>| ProgressWrite {
+        id,
+        downloaded_bytes: 0,
+        total_bytes: 0,
+        percent: 0.0,
+        speed_bps: 0,
+        speed_label: String::new(),
+        eta: String::new(),
+        fragment_index: None,
+        fragment_count: None,
+        connections: None,
+        segments: Some(segments),
+        final_write: false,
+    };
+    db.write_progress_batch(&[write(vec![
+        SegmentRecord {
+            index: 0,
+            start: 0,
+            end: 99,
+            downloaded: 10,
+        },
+        SegmentRecord {
+            index: 1,
+            start: 100,
+            end: 199,
+            downloaded: 20,
+        },
+        SegmentRecord {
+            index: 2,
+            start: 200,
+            end: 299,
+            downloaded: 30,
+        },
+    ])])
+    .unwrap();
+    // A new plan with fewer segments must not leave stale rows behind.
+    db.write_progress_batch(&[write(vec![
+        SegmentRecord {
+            index: 0,
+            start: 0,
+            end: 149,
+            downloaded: 40,
+        },
+        SegmentRecord {
+            index: 1,
+            start: 150,
+            end: 299,
+            downloaded: 50,
+        },
+    ])])
+    .unwrap();
+    let loaded = db.load_segments(id).unwrap();
+    assert_eq!(loaded.len(), 2);
+    assert_eq!((loaded[0].end, loaded[0].downloaded), (149, 40));
+    assert_eq!((loaded[1].end, loaded[1].downloaded), (299, 50));
+
+    // update_segments replaces the set the same way.
+    db.update_segments(
+        id,
+        &[SegmentRecord {
+            index: 0,
+            start: 0,
+            end: 299,
+            downloaded: 75,
+        }],
+    )
+    .unwrap();
+    let loaded = db.load_segments(id).unwrap();
+    assert_eq!(loaded.len(), 1);
+    assert_eq!((loaded[0].end, loaded[0].downloaded), (299, 75));
+    db.delete_queue(id).unwrap();
+}
+
+#[test]
 fn idm_progress_updates_queue_totals() {
     let db = Db::in_memory().unwrap();
     db.init("/tmp/zylra-downloads").unwrap();
