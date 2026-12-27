@@ -57,6 +57,37 @@ test('pickUrl uses srcUrl only when no page or link exists', () => {
   assert.equal(pickUrl({}), null);
 });
 
+test('pickUrl normalizes TikTok video links and prefers a media link over a profile link', () => {
+  assert.equal(
+    pickUrl({
+      linkUrl:
+        'https://www.tiktok.com/@creator/video/7300000000000000000?is_from_webapp=1&sender_device=pc',
+      srcUrl: 'https://v16-webapp.tiktok.com/segment.mp4',
+      pageUrl:
+        'https://www.tiktok.com/@creator/video/7300000000000000000?is_from_webapp=1',
+    }),
+    'https://www.tiktok.com/@creator/video/7300000000000000000',
+  );
+  assert.equal(
+    pickUrl({
+      linkUrl: 'https://www.tiktok.com/@someone',
+      pageUrl: 'https://www.tiktok.com/@creator/video/2?lang=en',
+    }),
+    'https://www.tiktok.com/@creator/video/2',
+  );
+  assert.equal(
+    pickUrl({
+      pageUrl: 'https://www.tiktok.com/foryou?lang=en',
+      srcUrl: 'https://v16-webapp.tiktok.com/segment.mp4',
+    }),
+    'https://www.tiktok.com/foryou',
+  );
+  assert.equal(
+    pickUrl({ linkUrl: 'https://vm.tiktok.com/ZMabc123/?_r=1&_t=abc' }),
+    'https://vm.tiktok.com/ZMabc123',
+  );
+});
+
 test('isDownloadableUrl accepts only http and https', () => {
   assert.equal(isDownloadableUrl('https://example.com/a'), true);
   assert.equal(isDownloadableUrl('http://example.com/a'), true);

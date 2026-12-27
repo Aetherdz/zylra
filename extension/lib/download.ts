@@ -1,4 +1,9 @@
 import { getSettings, isPreset } from './settings';
+import {
+  isTikTokMediaUrl,
+  isTikTokUrl,
+  normalizeTikTokUrl,
+} from './tiktok';
 
 /** True for URLs the Zylra engine can fetch (`http`/`https` only). */
 export function isDownloadableUrl(url: string | undefined): url is string {
@@ -24,11 +29,19 @@ export interface ContextTarget {
 export function pickUrl(info: ContextTarget): string | null {
   const frame =
     info.frameUrl && info.frameUrl !== info.pageUrl ? info.frameUrl : undefined;
-  const candidates = [info.linkUrl, frame, info.pageUrl, info.srcUrl];
-  for (const candidate of candidates) {
-    if (isDownloadableUrl(candidate)) return candidate;
+  const candidates = [info.linkUrl, frame, info.pageUrl, info.srcUrl].filter(
+    isDownloadableUrl,
+  );
+  const first = candidates[0];
+  if (!first) return null;
+  // On TikTok a click can land on a profile/feed link while the active video
+  // (or a media link in the same context) is what the user wants to save.
+  if (isTikTokUrl(first) && !isTikTokMediaUrl(first)) {
+    const media = candidates.find((candidate) => isTikTokMediaUrl(candidate));
+    const chosen = media ?? first;
+    return normalizeTikTokUrl(chosen) ?? chosen;
   }
-  return null;
+  return normalizeTikTokUrl(first) ?? first;
 }
 
 export type ChoiceValue = string | undefined | null;

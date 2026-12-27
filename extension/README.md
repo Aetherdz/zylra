@@ -9,6 +9,7 @@
 - زر «تثبيت الجسر» داخل الإعدادات ينسخ ملف الجسر ويسجّله في كل المتصفحات المكتشفة: بلا طرفية وبلا صلاحيات مدير.
 - زر «أضفها إلى المتصفح» لا يكتب سياسة نظام افتراضياً: يجهّز نسخة الإضافة المرفقة في `<app-data>/extension-unpacked` ويفتح صفحة الإضافات لتحميلها يدوياً عبر «Load unpacked». تفعيل «فرض سياسة التثبيت (متقدم)» اختياري ويكتب سياسة المتصفح للنظام، وزر «إزالة السياسة» يحذف سياسة زيلرا وحدها.
 - التقاط تنزيلات المتصفح (تجربة): صلاحيات `downloads` و`cookies` والمواقع اختيارية ولا تُطلب إلا عند تفعيل «التقاط تنزيلات المتصفح». تمرّر الإضافة الكوكيز وReferer وUser-Agent إلى التطبيق، ولا تُلغي تنزيل المتصفح إلا بعد أن يؤكد التطبيق استلامه؛ إن كان التطبيق مغلقاً أو رفض الطلب يكمل المتصفح تنزيله. الكوكيز تبقى في ذاكرة التطبيق فقط ولا تُكتب في القاعدة أو السجلات.
+- تيك توك: تتعرّف الإضافة روابط الفيديو والصور والبث المباشر والروابط المختصرة (`vm.`/`vt.`/`/t/`) وتزيل معاملات التتبّع، وفي صفحتي «لك» والملف الشخصي تقرأ الرابط الفعلي للريل المعروض في التبويب الحالي عبر `scripting` مع `activeTab` ثم ترسله للتطبيق. لا تُضاف صلاحيات مواقع دائمة.
 - الجسر يُبنى ويُحزم مع التطبيق نفسه (Tauri sidecar) عبر `scripts/build-sidecar.mjs`، فيصل مع كل مثبّت deb/AppImage/NSIS/DMG ولا يحتاج المستخدم تنزيله منفصلًا.
 - مسارَا توزيع جاهزان: فردي (ملفات zip وتحميل يدوي افتراضياً، وسياسة تثبيت اختيارية متقدمة) ومُدار (CRX/XPI + قوالب سياسات في `policy/`).
 - التحقق: بناء الواجهة والإضافة والجسر، clippy بلا تحذيرات، اختبار بروتوكول ضد خادم حقيقي، واختبار تثبيت فعلي في Rust، وفحص بصري للبطاقة في متصفح حقيقي (فاتح/داكن، عربي RTL، عرضين).
@@ -49,6 +50,7 @@ setups.
 | `extension/lib/i18n.ts` | English + Arabic dictionaries, shared picker, RTL handling (Russian, Chinese, French and Hindi live in `extension/lib/locales/`) |
 | `extension/lib/settings.ts` | Presets valid for the engine, playlist default, language, notifications, browser-capture settings |
 | `extension/lib/capture.ts` | Pure capture decisions: URL/type/size/exclusion filters, cookie filtering and request shaping |
+| `extension/lib/tiktok.ts` | TikTok URL recognition/normalization and active-reel extraction from feed/profile tabs |
 | `extension/lib/messages.ts` | Typed popup ⇄ background contract |
 | `extension/entrypoints/background.ts` | Context menus, keyboard command, notifications, request router |
 | `extension/entrypoints/popup/*` | Probe, format/preset picker, playlist choice, live queue |
@@ -156,6 +158,14 @@ The probe path uses the app's existing `probe_url_with_formats`, which runs with
 happens in the popup from the URL shape (`list=`, `/playlist`, `/sets/`,
 `/album`); the engine makes the real decision when `allow_playlist` is set.
 
+TikTok links are normalized before probing and enqueueing (tracking query
+parameters, hash and trailing slash removed). On feed/profile pages the popup,
+context menu and keyboard command use `activeTab` + `scripting` to ask the
+active tab for the currently visible/playing reel link instead of sending the
+feed URL; direct video/photo/live/short links are resolved without touching the
+page. The injected function is self-contained and sends no page data anywhere
+except the local native host.
+
 Presets are validated twice (`validate::validate_preset`): `best`, `4k`, `1440p`,
 `1080p`, `720p`, `480p`, `360p`, `audio_mp3`, `audio_flac`. The popup offers
 `best`, `1080p`, `720p`, `audio_mp3`, `audio_flac` plus the exact format ids
@@ -178,10 +188,13 @@ returned by the probe.
   are validated inside the app; yt-dlp is invoked with `--` before the URL and
   without a shell.
 - **Least privilege.** Base permissions stay `nativeMessaging`, `contextMenus`,
-  `activeTab`, `storage`, `notifications`, `alarms` (one-minute passive
-  re-handshake), and one optional shortcut. `downloads`, `cookies` and host
-  access are *optional* permissions requested only when the user enables
-  browser capture; no `<all_urls>`, no `tabs`, no `webRequest`.
+  `activeTab`, `scripting`, `storage`, `notifications`, `alarms` (one-minute
+  passive re-handshake), and one optional shortcut. `scripting` is used only
+  after the user invokes the extension to read the active TikTok reel link from
+  the current tab via `activeTab` (no host permissions, no remote code).
+  `downloads`, `cookies` and host access are *optional* permissions requested
+  only when the user enables browser capture; no `<all_urls>`, no `tabs`, no
+  `webRequest`.
 - **Capture secrets stay in memory.** Cookies received from the browser live in
   the desktop app's memory for the job only. They are never written to SQLite,
   logs, queue events or the webview, are not sent across cross-origin

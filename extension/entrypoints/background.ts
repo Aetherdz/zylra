@@ -10,6 +10,12 @@ import {
   type CookieLike,
 } from '../lib/capture';
 import { isDownloadableUrl, pickUrl } from '../lib/download';
+import {
+  isTikTokMediaUrl,
+  isTikTokUrl,
+  normalizeTikTokUrl,
+  resolveTikTokTabUrl,
+} from '../lib/tiktok';
 import { createAutoConnect } from '../lib/autoconnect';
 import {
   AppUnavailableError,
@@ -412,9 +418,15 @@ export default defineBackground(() => {
     kickAutoConnect();
   });
 
-  browser.contextMenus.onClicked.addListener(async (info) => {
-    const url = pickUrl(info);
-    if (!url) return;
+  browser.contextMenus.onClicked.addListener(async (info, tab) => {
+    const picked = pickUrl(info);
+    if (!picked) return;
+    let url = picked;
+    const explicitLink = isDownloadableUrl(info.linkUrl);
+    if (isTikTokUrl(url) && !isTikTokMediaUrl(url) && !explicitLink) {
+      const active = await resolveTikTokTabUrl(tab?.id, url);
+      if (active) url = active;
+    }
     const preset = PRESETS.find((item) => item.id === info.menuItemId)?.preset ?? 'best';
     const settings = await getSettings();
     try {
@@ -438,9 +450,11 @@ export default defineBackground(() => {
       const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
       if (!tab?.url || !isDownloadableUrl(tab.url)) return;
       try {
+        const resolved = await resolveTikTokTabUrl(tab.id, tab.url);
+        const url = resolved ?? normalizeTikTokUrl(tab.url) ?? tab.url;
         const settings = await getSettings();
         await enqueue({
-          url: tab.url,
+          url,
           pageUrl: tab.url,
           preset: settings.defaultPreset,
           playlist: settings.defaultPlaylist,
