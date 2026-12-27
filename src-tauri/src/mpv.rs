@@ -156,6 +156,21 @@ fn discover_mpv(app_data_dir: &Path) -> Option<(PathBuf, String)> {
     None
 }
 
+/// Returns true when `pid` names a process that still exists. `kill(pid, 0)`
+/// only checks existence: success or EPERM (owned by another user) both mean
+/// alive, while ESRCH means no such process.
+#[cfg(unix)]
+fn endpoint_pid_is_alive(pid: u32) -> bool {
+    if pid == 0 || pid > i32::MAX as u32 {
+        return false;
+    }
+    let result = unsafe { libc::kill(pid as libc::pid_t, 0) };
+    if result == 0 {
+        return true;
+    }
+    std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
 /// Removes socket directories left behind by crashed or killed instances.
 /// Only directories owned by the current user and matching our prefix are
 /// touched; live processes (and the current process) are skipped.
@@ -193,14 +208,17 @@ pub fn cleanup_stale_endpoints() {
             if !metadata.is_dir() || metadata.uid() != euid {
                 continue;
             }
-            #[cfg(target_os = "linux")]
-            let stale = pid > 0 && !Path::new("/proc").join(pid.to_string()).exists();
-            #[cfg(not(target_os = "linux"))]
-            let stale = metadata
-                .modified()
-                .ok()
-                .and_then(|modified| modified.elapsed().ok())
-                .is_some_and(|age| age >= Duration::from_secs(300));
+            let stale = if pid > 0 {
+                !endpoint_pid_is_alive(pid)
+            } else {
+                // `create_endpoint` always encodes the pid; remove anything
+                // else matching our prefix only after it has aged out.
+                metadata
+                    .modified()
+                    .ok()
+                    .and_then(|modified| modified.elapsed().ok())
+                    .is_some_and(|age| age >= Duration::from_secs(300))
+            };
             if stale {
                 let _ = fs::remove_dir_all(entry.path());
             }
@@ -2823,6 +2841,14 @@ mod tests {
             )));
         }
         assert!(!is_isolated_package_path(Path::new("/usr/bin/mpv")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn endpoint_liveness_distinguishes_running_and_missing_pids() {
+        assert!(endpoint_pid_is_alive(std::process::id()));
+        assert!(!endpoint_pid_is_alive(0));
+        assert!(!endpoint_pid_is_alive(u32::MAX / 2));
     }
 
     #[test]
