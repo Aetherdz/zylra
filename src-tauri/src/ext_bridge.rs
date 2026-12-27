@@ -8,8 +8,10 @@
 //!
 //! Security model:
 //!   * The socket lives inside the per-user app-data directory with mode 0600
-//!     (Unix) or a per-user named pipe (Windows), so another local account
-//!     cannot reach it.
+//!     (Unix) or a per-user named pipe (Windows) with a DACL restricted to the
+//!     current user. The first pipe instance uses
+//!     `FILE_FLAG_FIRST_PIPE_INSTANCE` so another process cannot squat the
+//!     name, and the host verifies the pipe owner before sending the token.
 //!   * The first frame must be `hello` carrying the 32-byte token stored in
 //!     `<app-data>/extension_token` (0600). The token is compared in constant
 //!     time and is never sent to the webview.
@@ -113,6 +115,257 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 pub fn pipe_name(app_data_dir: &Path) -> String {
     let key = app_data_dir.to_string_lossy().to_lowercase();
     format!(r"\\.\pipe\{}-{:016x}", PIPE_PREFIX, fnv1a(key.as_bytes()))
+}
+
+/// Size in bytes of an ACL that holds one `ACCESS_ALLOWED_ACE` for a SID of
+/// `sid_len` bytes: `sizeof(ACL)` (8) plus the fixed ACE prefix before the
+/// variable-length SID (8).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn acl_size_for_single_sid(sid_len: usize) -> Option<usize> {
+    sid_len.checked_add(16)
+}
+
+#[cfg(windows)]
+mod win {
+    use std::ffi::c_void;
+    use std::io;
+    use std::mem::size_of;
+    use std::ptr;
+
+    use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
+
+    type Handle = *mut c_void;
+    type Psid = *mut c_void;
+    type PsecurityDescriptor = *mut c_void;
+    type Bool = i32;
+
+    const TOKEN_QUERY: u32 = 0x0008;
+    const TOKEN_USER_CLASS: i32 = 1;
+    const SECURITY_DESCRIPTOR_REVISION: u32 = 1;
+    const ACL_REVISION: u32 = 2;
+    const GENERIC_ALL: u32 = 0x1000_0000;
+    const SE_DACL_PROTECTED: u16 = 0x1000;
+
+    #[repr(C)]
+    struct SidAndAttributes {
+        sid: Psid,
+        attributes: u32,
+    }
+
+    #[repr(C)]
+    struct TokenUser {
+        user: SidAndAttributes,
+    }
+
+    #[repr(C)]
+    struct Acl {
+        acl_revision: u8,
+        sbz1: u8,
+        acl_size: u16,
+        ace_count: u16,
+        sbz2: u16,
+    }
+
+    #[repr(C)]
+    struct SecurityDescriptor {
+        revision: u8,
+        sbz1: u8,
+        control: u16,
+        owner: Psid,
+        group: Psid,
+        sacl: *mut Acl,
+        dacl: *mut Acl,
+    }
+
+    impl Default for SecurityDescriptor {
+        fn default() -> Self {
+            Self {
+                revision: 0,
+                sbz1: 0,
+                control: 0,
+                owner: ptr::null_mut(),
+                group: ptr::null_mut(),
+                sacl: ptr::null_mut(),
+                dacl: ptr::null_mut(),
+            }
+        }
+    }
+
+    #[repr(C)]
+    struct SecurityAttributes {
+        n_length: u32,
+        lp_security_descriptor: *mut c_void,
+        b_inherit_handle: Bool,
+    }
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn OpenProcessToken(
+            process_handle: Handle,
+            desired_access: u32,
+            token_handle: *mut Handle,
+        ) -> Bool;
+        fn GetTokenInformation(
+            token_handle: Handle,
+            token_information_class: i32,
+            token_information: *mut c_void,
+            token_information_length: u32,
+            return_length: *mut u32,
+        ) -> Bool;
+        fn GetLengthSid(sid: Psid) -> u32;
+        fn InitializeSecurityDescriptor(
+            security_descriptor: PsecurityDescriptor,
+            revision: u32,
+        ) -> Bool;
+        fn SetSecurityDescriptorOwner(
+            security_descriptor: PsecurityDescriptor,
+            owner: Psid,
+            owner_defaulted: Bool,
+        ) -> Bool;
+        fn SetSecurityDescriptorDacl(
+            security_descriptor: PsecurityDescriptor,
+            dacl_present: Bool,
+            dacl: *const Acl,
+            dacl_defaulted: Bool,
+        ) -> Bool;
+        fn SetSecurityDescriptorControl(
+            security_descriptor: PsecurityDescriptor,
+            bits_of_interest: u16,
+            bits_to_set: u16,
+        ) -> Bool;
+        fn InitializeAcl(acl: *mut Acl, acl_length: u32, acl_revision: u32) -> Bool;
+        fn AddAccessAllowedAce(
+            acl: *mut Acl,
+            ace_revision: u32,
+            access_mask: u32,
+            sid: Psid,
+        ) -> Bool;
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> Handle;
+        fn CloseHandle(handle: Handle) -> Bool;
+    }
+
+    fn invalid_data(message: &str) -> io::Error {
+        io::Error::new(io::ErrorKind::InvalidData, message)
+    }
+
+    /// Returns the `TokenUser` buffer (kept alive for the SID pointer inside it)
+    /// and the current process user's SID.
+    fn current_user_sid() -> io::Result<(Vec<u64>, Psid)> {
+        let mut token: Handle = ptr::null_mut();
+        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let result = (|| {
+            let mut needed = 0u32;
+            unsafe {
+                GetTokenInformation(token, TOKEN_USER_CLASS, ptr::null_mut(), 0, &mut needed);
+            }
+            if needed == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let needed_bytes = needed as usize;
+            if needed_bytes < size_of::<TokenUser>() {
+                return Err(invalid_data("token user buffer is too small"));
+            }
+            let mut buffer = vec![0u64; needed_bytes.div_ceil(size_of::<u64>())];
+            let mut returned = 0u32;
+            if unsafe {
+                GetTokenInformation(
+                    token,
+                    TOKEN_USER_CLASS,
+                    buffer.as_mut_ptr() as *mut c_void,
+                    needed,
+                    &mut returned,
+                )
+            } == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            let token_user = unsafe { ptr::read_unaligned(buffer.as_ptr() as *const TokenUser) };
+            let sid = token_user.user.sid;
+            if sid.is_null() {
+                return Err(invalid_data("token user SID is missing"));
+            }
+            let sid_len = unsafe { GetLengthSid(sid) };
+            if sid_len == 0 || sid_len as usize > buffer.len().saturating_mul(size_of::<u64>()) {
+                return Err(invalid_data("token user SID is invalid"));
+            }
+            Ok((buffer, sid))
+        })();
+        unsafe {
+            CloseHandle(token);
+        }
+        result
+    }
+
+    fn user_only_acl(sid: Psid) -> io::Result<Vec<u32>> {
+        if sid.is_null() {
+            return Err(invalid_data("user SID is missing"));
+        }
+        let sid_len = unsafe { GetLengthSid(sid) } as usize;
+        if sid_len == 0 {
+            return Err(invalid_data("user SID is empty"));
+        }
+        let acl_len =
+            acl_size_for_single_sid(sid_len).ok_or_else(|| invalid_data("ACL is too large"))?;
+        let acl_len_u32 = u32::try_from(acl_len).map_err(|_| invalid_data("ACL is too large"))?;
+        let mut acl = vec![0u32; acl_len.div_ceil(size_of::<u32>())];
+        let acl_ptr = acl.as_mut_ptr() as *mut Acl;
+        if unsafe { InitializeAcl(acl_ptr, acl_len_u32, ACL_REVISION) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if unsafe { AddAccessAllowedAce(acl_ptr, ACL_REVISION, GENERIC_ALL, sid) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(acl)
+    }
+
+    /// Creates one pipe instance with `FILE_FLAG_FIRST_PIPE_INSTANCE` when
+    /// `first` is true and a protected DACL that grants only the current user.
+    pub fn create_pipe(name: &str, first: bool) -> io::Result<NamedPipeServer> {
+        let (_token_buffer, sid) = current_user_sid()?;
+        let acl = user_only_acl(sid)?;
+        let mut descriptor = SecurityDescriptor::default();
+        let descriptor_ptr = &mut descriptor as *mut SecurityDescriptor as PsecurityDescriptor;
+        unsafe {
+            if InitializeSecurityDescriptor(descriptor_ptr, SECURITY_DESCRIPTOR_REVISION) == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if SetSecurityDescriptorOwner(descriptor_ptr, sid, 0) == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if SetSecurityDescriptorDacl(descriptor_ptr, 1, acl.as_ptr() as *const Acl, 0) == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if SetSecurityDescriptorControl(descriptor_ptr, SE_DACL_PROTECTED, SE_DACL_PROTECTED)
+                == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+        }
+        let mut attributes = SecurityAttributes {
+            n_length: size_of::<SecurityAttributes>() as u32,
+            lp_security_descriptor: descriptor_ptr as *mut c_void,
+            b_inherit_handle: 0,
+        };
+        let mut options = ServerOptions::new();
+        if first {
+            options.first_pipe_instance(true);
+        }
+        let result = unsafe {
+            options.create_with_security_attributes_raw(
+                name,
+                &mut attributes as *mut SecurityAttributes as *mut c_void,
+            )
+        };
+        drop(acl);
+        drop(_token_buffer);
+        result
+    }
 }
 
 #[cfg(unix)]
@@ -835,10 +1088,9 @@ pub fn start(app: AppHandle, state: AppState) {
 
     #[cfg(windows)]
     {
-        use tokio::net::windows::named_pipe::ServerOptions;
         let name = pipe_name(&state.app_data_dir);
         tauri::async_runtime::spawn(async move {
-            let mut server = match ServerOptions::new().create(&name) {
+            let mut server = match win::create_pipe(&name, true) {
                 Ok(server) => server,
                 Err(error) => {
                     crate::logging::error(&format!(
@@ -854,7 +1106,7 @@ pub fn start(app: AppHandle, state: AppState) {
                     continue;
                 }
                 let connected = server;
-                match ServerOptions::new().create(&name) {
+                match win::create_pipe(&name, false) {
                     Ok(next) => server = next,
                     Err(error) => {
                         crate::logging::error(&format!(
@@ -880,6 +1132,13 @@ mod tests {
 
     fn hello_with_protocol(value: Value) -> Value {
         json!({ "type": "hello", "payload": { "protocol": value } })
+    }
+
+    #[test]
+    fn single_ace_acl_size_adds_acl_header_and_fixed_ace_prefix() {
+        assert_eq!(acl_size_for_single_sid(0), Some(16));
+        assert_eq!(acl_size_for_single_sid(12), Some(28));
+        assert_eq!(acl_size_for_single_sid(usize::MAX), None);
     }
 
     #[test]

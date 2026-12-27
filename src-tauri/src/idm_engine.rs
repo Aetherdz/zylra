@@ -97,12 +97,217 @@ pub struct IdmRequest {
     pub context: Option<crate::models::RequestContext>,
 }
 
-/// An atomic bytes-per-second limit shared with the engine. `0` means unlimited.
-pub type RateHandle = Arc<AtomicU64>;
+/// A bytes-per-second budget with a pacing clock shared by every connection
+/// and job that uses the same handle. `0` means unlimited.
+///
+/// A child budget carries a per-download cap and also draws from its parent's
+/// clock, so a per-row limit can never escape the global budget.
+#[derive(Debug)]
+pub struct RateLimit {
+    limit: AtomicU64,
+    clock: StdMutex<Instant>,
+    parent: Option<Arc<RateLimit>>,
+}
 
-#[allow(dead_code)]
+/// A shared handle to a rate budget. `0` means unlimited.
+pub type RateHandle = Arc<RateLimit>;
+
+/// How often an interruptible wait re-checks pause/abort flags and live rate
+/// changes. Small enough that pausing or changing the limit feels immediate.
+const CANCEL_POLL_INTERVAL: Duration = Duration::from_millis(25);
+
+fn wait_interrupted(cancel: Option<&AtomicBool>, abort: Option<&AtomicBool>) -> bool {
+    cancel.is_some_and(|flag| flag.load(Ordering::Relaxed))
+        || abort.is_some_and(|flag| flag.load(Ordering::Relaxed))
+}
+
+fn duration_for_bytes(bytes: u64, rate: u64) -> Duration {
+    let seconds = bytes / rate;
+    let remainder = bytes % rate;
+    let nanos = ((remainder as u128 * 1_000_000_000) / rate as u128) as u32;
+    Duration::new(seconds, nanos)
+}
+
+fn scale_duration(duration: Duration, old_rate: u64, new_rate: u64) -> Duration {
+    if old_rate == 0 || new_rate == 0 {
+        return Duration::ZERO;
+    }
+    let seconds = duration.as_secs_f64() * (old_rate as f64) / (new_rate as f64);
+    Duration::try_from_secs_f64(seconds).unwrap_or(Duration::MAX)
+}
+
+struct RateSlot<'a> {
+    node: &'a RateLimit,
+    deadline: Instant,
+    rate: u64,
+}
+
+impl RateLimit {
+    fn new(limit_bps: u64) -> Self {
+        Self {
+            limit: AtomicU64::new(limit_bps),
+            clock: StdMutex::new(Instant::now()),
+            parent: None,
+        }
+    }
+
+    fn child(parent: &RateHandle, cap_bps: u64) -> Self {
+        Self {
+            limit: AtomicU64::new(cap_bps),
+            clock: StdMutex::new(Instant::now()),
+            parent: Some(parent.clone()),
+        }
+    }
+
+    /// Effective bytes-per-second limit, where zero on either side means
+    /// unlimited and the stricter of the two budgets wins.
+    pub fn load(&self, ordering: Ordering) -> u64 {
+        let own = self.limit.load(ordering);
+        match &self.parent {
+            None => own,
+            Some(parent) => {
+                let inherited = parent.load(ordering);
+                if own == 0 {
+                    inherited
+                } else if inherited == 0 {
+                    own
+                } else {
+                    own.min(inherited)
+                }
+            }
+        }
+    }
+
+    pub fn store(&self, value: u64, ordering: Ordering) {
+        let mut clock = self
+            .clock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let previous = self.limit.swap(value, ordering);
+        if previous == value {
+            return;
+        }
+        // Rescale the backlog clock with the rate change so waiters (and the
+        // next reservations) do not keep the old, much longer delay.
+        let now = Instant::now();
+        if *clock > now {
+            if previous == 0 || value == 0 {
+                *clock = now;
+            } else {
+                let remaining = *clock - now;
+                *clock = now + scale_duration(remaining, previous, value);
+            }
+        }
+    }
+
+    #[allow(dead_code)]
+    async fn reserve(&self, bytes: u64) -> Option<Instant> {
+        self.reserve_with_rate(bytes).await.map(|(slot, _)| slot)
+    }
+
+    async fn reserve_with_rate(&self, bytes: u64) -> Option<(Instant, u64)> {
+        let mut clock = self
+            .clock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let rate = self.limit.load(Ordering::Relaxed);
+        if rate == 0 {
+            return None;
+        }
+        let duration = duration_for_bytes(bytes, rate);
+        let now = Instant::now();
+        let base = if *clock > now { *clock } else { now };
+        let next = base + duration;
+        *clock = next;
+        Some((next, rate))
+    }
+
+    /// Reserves a pacing slot for `bytes` on this budget and every parent
+    /// budget, then waits until the latest reserved slot has elapsed.
+    pub async fn consume(&self, bytes: u64) {
+        let _ = self.consume_interruptible(bytes, None, None).await;
+    }
+
+    /// Like [`consume`](Self::consume), but returns `false` promptly when the
+    /// wait is interrupted by pause (`cancel`) or `abort`, and adapts the
+    /// remaining wait when the live limit changes while waiting.
+    pub async fn consume_interruptible(
+        &self,
+        bytes: u64,
+        cancel: Option<&AtomicBool>,
+        abort: Option<&AtomicBool>,
+    ) -> bool {
+        if bytes == 0 {
+            return true;
+        }
+        if wait_interrupted(cancel, abort) {
+            return false;
+        }
+        let mut slots: Vec<RateSlot<'_>> = Vec::new();
+        let mut node = self;
+        loop {
+            if let Some((deadline, rate)) = node.reserve_with_rate(bytes).await {
+                slots.push(RateSlot {
+                    node,
+                    deadline,
+                    rate,
+                });
+            }
+            match &node.parent {
+                Some(parent) => node = parent.as_ref(),
+                None => break,
+            }
+        }
+        if slots.is_empty() {
+            return true;
+        }
+        loop {
+            if wait_interrupted(cancel, abort) {
+                return false;
+            }
+            let now = Instant::now();
+            let mut wake_at: Option<Instant> = None;
+            for slot in &mut slots {
+                let current = slot.node.limit.load(Ordering::Relaxed);
+                if current == 0 {
+                    slot.deadline = now;
+                    slot.rate = 0;
+                    continue;
+                }
+                if current != slot.rate {
+                    if slot.rate == 0 {
+                        slot.deadline = now + duration_for_bytes(bytes, current);
+                    } else if slot.deadline > now {
+                        let remaining = slot.deadline - now;
+                        slot.deadline = now + scale_duration(remaining, slot.rate, current);
+                    } else {
+                        slot.deadline = now;
+                    }
+                    slot.rate = current;
+                }
+                if slot.deadline > now {
+                    wake_at = Some(wake_at.map_or(slot.deadline, |current_wake| {
+                        current_wake.max(slot.deadline)
+                    }));
+                }
+            }
+            let Some(wake_at) = wake_at else {
+                return true;
+            };
+            let remaining = wake_at - now;
+            tokio::time::sleep(remaining.min(CANCEL_POLL_INTERVAL)).await;
+        }
+    }
+}
+
 pub fn rate_handle(rate_bps: Option<u64>) -> RateHandle {
-    Arc::new(AtomicU64::new(rate_bps.unwrap_or(0)))
+    Arc::new(RateLimit::new(rate_bps.unwrap_or(0)))
+}
+
+/// Creates a per-download cap that still shares and enforces the parent
+/// budget. The parent handle is never mutated.
+pub fn capped_rate_handle(parent: &RateHandle, cap_bps: u64) -> RateHandle {
+    Arc::new(RateLimit::child(parent, cap_bps))
 }
 
 #[allow(dead_code)]
@@ -308,8 +513,8 @@ fn header_value(response: &reqwest::Response, name: reqwest::header::HeaderName)
     response
         .headers()
         .get(name)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("")
+        .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned())
+        .unwrap_or_default()
         .trim()
         .to_string()
 }
@@ -832,42 +1037,33 @@ pub async fn cleanup_single_part(dest: &Path) {
 #[derive(Clone)]
 pub struct RateLimiter {
     rate: RateHandle,
-    /// Shared pacing clock so that every connection draws from one global
-    /// budget instead of each throttling itself independently.
-    clock: Arc<Mutex<Instant>>,
 }
 
 impl RateLimiter {
     pub fn new(rate: RateHandle) -> Self {
-        Self {
-            rate,
-            clock: Arc::new(Mutex::new(Instant::now())),
-        }
+        Self { rate }
     }
 
-    /// Reserves a global time slot for `bytes` and waits until that slot has
-    /// elapsed. Because the clock is shared and strict, the aggregate speed of
-    /// all workers converges on the configured rate instead of multiplying it
-    /// by the connection count. Rate changes apply immediately.
+    /// Reserves a pacing slot on the handle's shared clock and waits for it.
+    /// Because every connection and job using the handle draws from the same
+    /// clock, the aggregate speed converges on the configured rate instead of
+    /// multiplying by the connection or job count.
+    #[allow(dead_code)]
     pub async fn consume(&self, bytes: u64) {
-        let rate = self.rate.load(Ordering::Relaxed);
-        if rate == 0 || bytes == 0 {
-            return;
-        }
-        let seconds = (bytes as f64 / rate as f64).min(30.0);
-        let duration = Duration::from_secs_f64(seconds);
-        let wake_at = {
-            let mut clock = self.clock.lock().await;
-            let now = Instant::now();
-            let base = if *clock > now { *clock } else { now };
-            let next = base + duration;
-            *clock = next;
-            next
-        };
-        let now = Instant::now();
-        if wake_at > now {
-            tokio::time::sleep(wake_at - now).await;
-        }
+        self.rate.consume(bytes).await;
+    }
+
+    /// Cancellable variant of [`consume`](Self::consume). Returns `false` when
+    /// pause or abort interrupted the wait before the slot elapsed.
+    pub async fn consume_interruptible(
+        &self,
+        bytes: u64,
+        cancel: &AtomicBool,
+        abort: Option<&AtomicBool>,
+    ) -> bool {
+        self.rate
+            .consume_interruptible(bytes, Some(cancel), abort)
+            .await
     }
 }
 
@@ -1273,6 +1469,8 @@ enum ChunkError {
     ValidatorChanged {
         etag: String,
         last_modified: String,
+        /// New total size when the reply also changed the payload length.
+        content_length: Option<u64>,
     },
 }
 
@@ -2252,7 +2450,13 @@ async fn download_chunk(
             }
             let response_etag = header_value(&response, ETAG);
             let response_lm = header_value(&response, LAST_MODIFIED);
-            if validator_changed(etag, last_modified, &response_etag, &response_lm) {
+            let declared = header_value(&response, CONTENT_LENGTH)
+                .trim()
+                .parse::<u64>()
+                .ok();
+            let size_changed = declared.is_some_and(|length| length != expected_total);
+            if validator_changed(etag, last_modified, &response_etag, &response_lm) || size_changed
+            {
                 return Err(ChunkError::ValidatorChanged {
                     etag: if response_etag.is_empty() {
                         etag.to_string()
@@ -2264,6 +2468,7 @@ async fn download_chunk(
                     } else {
                         response_lm
                     },
+                    content_length: declared,
                 });
             }
             return Err(ChunkError::RangeUnsupported);
@@ -2290,6 +2495,8 @@ async fn download_chunk(
                 } else {
                     response_lm
                 },
+                content_length: parse_content_range(&header_value(&response, CONTENT_RANGE))
+                    .map(|(_, _, total)| total),
             });
         }
         if status != StatusCode::PARTIAL_CONTENT {
@@ -2367,7 +2574,20 @@ async fn pump_response(
     let guard = ActiveGuard::new(shared, segment.clone());
     let mut stream = response.bytes_stream();
     let mut pumped = 0_u64;
-    while let Some(item) = stream.next().await {
+    loop {
+        if shared.cancel.load(Ordering::Relaxed) {
+            return Err(ChunkError::Cancelled);
+        }
+        if shared.abort.load(Ordering::Relaxed) {
+            break;
+        }
+        let item = match tokio::time::timeout(CANCEL_POLL_INTERVAL, stream.next()).await {
+            Ok(item) => item,
+            Err(_) => continue,
+        };
+        let Some(item) = item else {
+            break;
+        };
         if shared.cancel.load(Ordering::Relaxed) {
             return Err(ChunkError::Cancelled);
         }
@@ -2418,7 +2638,15 @@ async fn pump_response(
             b.reserved = b.received;
         }
         pumped = pumped.saturating_add(take as u64);
-        rate.consume(take as u64).await;
+        if !rate
+            .consume_interruptible(take as u64, &shared.cancel, Some(&shared.abort))
+            .await
+        {
+            if shared.cancel.load(Ordering::Relaxed) {
+                return Err(ChunkError::Cancelled);
+            }
+            break;
+        }
         if take < bytes.len() || byte_cap.is_some_and(|cap| pumped >= cap) {
             break;
         }
@@ -2559,8 +2787,12 @@ async fn finalize(
         let actual = match actual {
             Ok(digest) => digest,
             Err(error) => {
-                // Never publish bytes that failed verification.
-                let _ = tokio::fs::remove_file(part).await;
+                if errors::parse(&error).is_some_and(|(code, _)| code == "checksum.mismatch") {
+                    // Never publish bytes that failed verification.
+                    let _ = tokio::fs::remove_file(part).await;
+                }
+                // Read/I/O failures keep the scratch file so a retry can write
+                // to it or verify it again.
                 return Err(errors::tag(error));
             }
         };
@@ -2777,6 +3009,7 @@ async fn single_stream_attempt(
                 } else {
                     response_lm
                 },
+                content_length: Some(range_total),
             });
         }
         if known_total > 0 && range_total != known_total && existing > 0 {
@@ -2792,6 +3025,7 @@ async fn single_stream_attempt(
                 } else {
                     response_lm
                 },
+                content_length: Some(range_total),
             });
         }
         if !response_etag.trim().is_empty() {
@@ -2865,7 +3099,21 @@ async fn single_stream_attempt(
     let mut paused = false;
     let mut failure: Option<ChunkError> = None;
     let mut offset = downloaded;
-    while let Some(item) = stream.next().await {
+    loop {
+        if req.cancel.load(Ordering::Relaxed) {
+            paused = true;
+            break;
+        }
+        if shared_arc.abort.load(Ordering::Relaxed) {
+            break;
+        }
+        let item = match tokio::time::timeout(CANCEL_POLL_INTERVAL, stream.next()).await {
+            Ok(item) => item,
+            Err(_) => continue,
+        };
+        let Some(item) = item else {
+            break;
+        };
         if req.cancel.load(Ordering::Relaxed) {
             paused = true;
             break;
@@ -2908,7 +3156,15 @@ async fn single_stream_attempt(
             b.received = offset;
             b.reserved = offset;
         }
-        rate.consume(take as u64).await;
+        if !rate
+            .consume_interruptible(take as u64, &req.cancel, Some(&shared_arc.abort))
+            .await
+        {
+            if req.cancel.load(Ordering::Relaxed) {
+                paused = true;
+            }
+            break;
+        }
         if take < bytes.len() {
             break;
         }
@@ -2992,6 +3248,7 @@ async fn single_stream(
                 Err(ChunkError::ValidatorChanged {
                     etag,
                     last_modified,
+                    content_length,
                 }) => {
                     if validator_restart {
                         return Err(
@@ -3006,6 +3263,9 @@ async fn single_stream(
                     }
                     if !last_modified.trim().is_empty() {
                         req.probe.last_modified = last_modified;
+                    }
+                    if let Some(new_total) = content_length.filter(|total| *total > 0) {
+                        req.probe.content_length = Some(new_total);
                     }
                     retries = 0;
                     continue;
@@ -3088,8 +3348,8 @@ fn spawn_reporter(
             connections_active: shared.active.load(Ordering::Relaxed) as u32,
             segments: shared.telemetry(),
         });
-        let mut last_transferred = shared.transferred.load(Ordering::Relaxed);
-        let mut last_at = Instant::now();
+        let mut samples: VecDeque<(Instant, u64)> = VecDeque::new();
+        samples.push_back((Instant::now(), shared.transferred.load(Ordering::Relaxed)));
         loop {
             // Waking on completion removes the up-to-250 ms reporter tail
             // that dominated small files; periodic ticks stay at 250 ms.
@@ -3099,10 +3359,26 @@ fn spawn_reporter(
             }
             let downloaded = shared.downloaded.load(Ordering::Relaxed);
             let transferred = shared.transferred.load(Ordering::Relaxed);
-            let elapsed = last_at.elapsed().as_secs_f64().max(0.001);
-            let speed = (((transferred.saturating_sub(last_transferred)) as f64) / elapsed) as u64;
-            last_transferred = transferred;
-            last_at = Instant::now();
+            let now = Instant::now();
+            samples.push_back((now, transferred));
+            // Smooth throughput over a 4-second sliding window so periodic
+            // writes and short stalls do not show as spikes.
+            while samples.len() > 1
+                && now.duration_since(samples.front().unwrap().0) >= Duration::from_secs(4)
+            {
+                samples.pop_front();
+            }
+            let speed = match samples.front() {
+                Some((oldest_at, oldest_bytes)) => {
+                    let elapsed = now.duration_since(*oldest_at).as_secs_f64();
+                    if elapsed > 0.0 {
+                        ((transferred.saturating_sub(*oldest_bytes)) as f64 / elapsed) as u64
+                    } else {
+                        0
+                    }
+                }
+                None => 0,
+            };
             progress(IdmProgress {
                 downloaded_bytes: downloaded,
                 total_bytes: shared.total.load(Ordering::Relaxed),
@@ -3185,7 +3461,7 @@ where
             }
         }
     };
-    let total = req.probe.content_length.unwrap_or(0);
+    let mut total = req.probe.content_length.unwrap_or(0);
 
     if !req.probe.accepts_ranges || total == 0 || req.connections <= 1 {
         return single_stream(client, req, progress, &warned_once, opening).await;
@@ -3195,6 +3471,7 @@ where
     let mut range_restart_used = false;
     let mut validator_restart_used = false;
     let mut whole_attempt: u32 = 0;
+    let mut range_unsupported_streak: u32 = 0;
     let mut resume_cursor: Vec<SegmentRecord> = req.resume.clone();
     loop {
         // Resume only when the stored plan still matches the remote size and
@@ -3528,11 +3805,13 @@ where
                                 Err(ChunkError::ValidatorChanged {
                                     etag,
                                     last_modified,
+                                    content_length,
                                 }) => {
                                     shared.abort.store(true, Ordering::Relaxed);
                                     return Err(ChunkError::ValidatorChanged {
                                         etag,
                                         last_modified,
+                                        content_length,
                                     });
                                 }
                                 Err(ChunkError::Refused { message }) => {
@@ -3634,7 +3913,7 @@ where
 
         let mut fatal_message: Option<String> = None;
         let mut transient_error: Option<(String, Option<Duration>)> = None;
-        let mut validator_change: Option<(String, String)> = None;
+        let mut validator_change: Option<(String, String, Option<u64>)> = None;
         let mut range_rejected = false;
         let mut range_unsupported = false;
         for handle in handles {
@@ -3649,9 +3928,10 @@ where
                 Ok(Err(ChunkError::ValidatorChanged {
                     etag,
                     last_modified,
+                    content_length,
                 })) => {
                     if validator_change.is_none() {
-                        validator_change = Some((etag, last_modified));
+                        validator_change = Some((etag, last_modified, content_length));
                     }
                 }
                 Ok(Err(ChunkError::Fatal(message))) => {
@@ -3700,7 +3980,7 @@ where
                 segments: shared.records(),
             });
         }
-        if let Some((etag, last_modified)) = validator_change {
+        if let Some((etag, last_modified, content_length)) = validator_change {
             if validator_restart_used {
                 return Err("remote file changed during download; restart the download".to_string());
             }
@@ -3716,6 +3996,12 @@ where
             }
             if !last_modified.trim().is_empty() {
                 req.probe.last_modified = last_modified;
+            }
+            if let Some(new_total) = content_length.filter(|size| *size > 0) {
+                if new_total != total {
+                    total = new_total;
+                    req.probe.content_length = Some(new_total);
+                }
             }
             continue;
         }
@@ -3738,15 +4024,32 @@ where
             continue;
         }
         if range_unsupported {
-            // One worker received a full 200 reply to a Range request. Aborted
-            // peers may report generic errors first, so decide on the flag.
-            cleanup_segment_parts(&req.dest, &shared.records()).await;
+            // A stray 200 reply to a Range request is a bad node, not proof
+            // that the server lacks range support. Keep durable progress and
+            // retry on fresh connections; fall back to a single stream only
+            // when the reply repeats with no progress (and therefore no 206).
+            let progressed = shared.downloaded.load(Ordering::Relaxed) > initial_downloaded;
+            if progressed {
+                range_unsupported_streak = 0;
+            }
+            range_unsupported_streak += 1;
+            if range_unsupported_streak < 2 {
+                resume_cursor = shared.records();
+                restart_from_zero = false;
+                continue;
+            }
+            let mut stale = shared.records();
+            stale.extend_from_slice(&req.resume);
+            cleanup_segment_parts(&req.dest, &stale).await;
             return single_stream(client, req, progress, &warned_once, None).await;
         }
         if let Some(message) = fatal_message {
             return Err(message);
         }
         if let Some((message, retry_after)) = transient_error {
+            if shared.downloaded.load(Ordering::Relaxed) > initial_downloaded {
+                whole_attempt = 0;
+            }
             if whole_attempt >= WHOLE_JOB_RETRIES {
                 return Err(message);
             }
@@ -4301,6 +4604,36 @@ mod tests {
         (format!("http://{address}/file.bin"), accepts)
     }
 
+    /// Accepts one request, sends headers and `prefix` body bytes, then holds
+    /// the connection open without sending the rest of the declared payload.
+    fn serve_stalled_body(total: usize, prefix: usize, ranged: bool, stall: Duration) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let Ok((mut stream, _)) = listener.accept() else {
+                return;
+            };
+            let _ = read_request(&mut stream);
+            let header = if ranged {
+                format!(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Length: {total}\r\nContent-Range: bytes 0-{}/{total}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n",
+                    total - 1
+                )
+            } else {
+                format!("HTTP/1.1 200 OK\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n")
+            };
+            if stream.write_all(header.as_bytes()).is_err() {
+                return;
+            }
+            let sent = vec![0x5a_u8; prefix.min(total)];
+            if stream.write_all(&sent).is_err() {
+                return;
+            }
+            std::thread::sleep(stall);
+        });
+        format!("http://{address}/stalled.bin")
+    }
+
     #[tokio::test]
     async fn segmented_download_completes_and_verifies() {
         let body: Vec<u8> = (0..(3 * 1024 * 1024))
@@ -4435,6 +4768,36 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn checksum_read_error_keeps_scratch_file_for_retry() {
+        let dir =
+            std::env::temp_dir().join(format!("zylra-idm-checksum-read-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("payload.bin");
+        let part = dir.join("payload.part");
+        // A broken symlink makes opening the scratch file fail regardless of
+        // the uid running the tests.
+        std::os::unix::fs::symlink(dir.join("missing-target"), &part).unwrap();
+        let expected = ExpectedChecksum {
+            algorithm: checksum::ChecksumAlgorithm::Sha256,
+            digest: "0".repeat(64),
+        };
+        let error = finalize(&dest, &part, Some(&expected))
+            .await
+            .expect_err("unreadable scratch file must fail verification");
+        assert!(
+            error.contains("cannot read file for checksum"),
+            "unexpected error: {error}"
+        );
+        assert!(
+            std::fs::symlink_metadata(&part).is_ok(),
+            "a read error must keep the partial file for retry"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[tokio::test]
     async fn rate_limit_is_shared_across_workers() {
         let limiter = RateLimiter::new(rate_handle(Some(1024 * 1024)));
@@ -4455,6 +4818,355 @@ mod tests {
         // 1 MiB total at 1 MiB/s must take about a second even with 4 workers.
         assert!(elapsed >= 0.9, "rate limiter too fast: {elapsed}s");
         assert!(elapsed < 2.0, "rate limiter too slow: {elapsed}s");
+    }
+
+    #[tokio::test]
+    async fn global_rate_limit_is_shared_across_jobs() {
+        let shared = rate_handle(Some(1024 * 1024));
+        let first = RateLimiter::new(shared.clone());
+        let second = RateLimiter::new(shared);
+        let start = Instant::now();
+        let (a, b) = tokio::join!(
+            async {
+                for _ in 0..8 {
+                    first.consume(64 * 1024).await;
+                }
+            },
+            async {
+                for _ in 0..8 {
+                    second.consume(64 * 1024).await;
+                }
+            }
+        );
+        let _ = (a, b);
+        let elapsed = start.elapsed().as_secs_f64();
+        // Two independent jobs share the same 1 MiB/s global budget, so 1 MiB
+        // between them must take about a second instead of 0.5 seconds each.
+        assert!(
+            elapsed >= 0.9,
+            "global rate multiplied across jobs: {elapsed}s"
+        );
+        assert!(
+            elapsed < 2.0,
+            "global rate too slow across jobs: {elapsed}s"
+        );
+    }
+
+    #[tokio::test]
+    async fn row_rate_children_share_the_global_budget() {
+        let global = rate_handle(Some(1024 * 1024));
+        // Each row allows 2 MiB/s on its own, but both remain bound by the
+        // shared 1 MiB/s global budget.
+        let first = capped_rate_handle(&global, 2 * 1024 * 1024);
+        let second = capped_rate_handle(&global, 2 * 1024 * 1024);
+        assert_eq!(first.load(Ordering::Relaxed), 1024 * 1024);
+        assert_eq!(second.load(Ordering::Relaxed), 1024 * 1024);
+        let first = RateLimiter::new(first);
+        let second = RateLimiter::new(second);
+        let start = Instant::now();
+        let (a, b) = tokio::join!(
+            async {
+                for _ in 0..8 {
+                    first.consume(64 * 1024).await;
+                }
+            },
+            async {
+                for _ in 0..8 {
+                    second.consume(64 * 1024).await;
+                }
+            }
+        );
+        let _ = (a, b);
+        let elapsed = start.elapsed().as_secs_f64();
+        assert!(
+            elapsed >= 0.9,
+            "per-row limits multiplied the global budget: {elapsed}s"
+        );
+        assert!(
+            elapsed < 2.0,
+            "global budget child pacing too slow: {elapsed}s"
+        );
+    }
+
+    #[tokio::test]
+    async fn very_low_rate_reservation_is_not_capped() {
+        let rate = RateLimit::new(1);
+        let started = Instant::now();
+        let slot = rate
+            .reserve(40)
+            .await
+            .expect("limited budget must reserve a slot");
+        let wait = slot.duration_since(started);
+        assert!(
+            wait >= Duration::from_secs(39),
+            "reservation was capped at {wait:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn rate_wait_honors_abort_flag() {
+        let limiter = RateLimiter::new(rate_handle(Some(1)));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let abort = Arc::new(AtomicBool::new(false));
+        let trigger = abort.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            trigger.store(true, Ordering::Relaxed);
+        });
+        let started = Instant::now();
+        let completed = tokio::time::timeout(
+            Duration::from_secs(2),
+            limiter.consume_interruptible(40, &cancel, Some(&abort)),
+        )
+        .await
+        .expect("rate wait ignored abort");
+        assert!(!completed);
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[tokio::test]
+    async fn paused_during_rate_wait_returns_promptly() {
+        let body: Vec<u8> = (0..(256 * 1024)).map(|index| (index % 251) as u8).collect();
+        let total = body.len() as u64;
+        let (url, _accepts) = serve_ranges(body, 8);
+        let dir = std::env::temp_dir().join(format!("zylra-idm-rate-pause-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("payload.bin");
+        let cancel = Arc::new(AtomicBool::new(false));
+        let trigger = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            trigger.store(true, Ordering::Relaxed);
+        });
+        let probe = manual_probe(&url, total);
+        let started = Instant::now();
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(2),
+            download(
+                IdmRequest {
+                    dest: dest.clone(),
+                    probe,
+                    connections: 4,
+                    rate: rate_handle(Some(1024)),
+                    proxy: String::new(),
+                    expected_checksum: None,
+                    resume: Vec::new(),
+                    cancel,
+                    context: None,
+                    warn: None,
+                },
+                |_| {},
+            ),
+        )
+        .await
+        .expect("download stayed stuck in the rate-limit sleep after pause")
+        .unwrap();
+        assert!(
+            matches!(outcome, IdmOutcome::Paused { .. }),
+            "unexpected outcome: {outcome:?}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "pause took too long: {:?}",
+            started.elapsed()
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn rate_limit_store_wakes_waiting_download() {
+        let body: Vec<u8> = (0..(64 * 1024)).map(|index| (index % 241) as u8).collect();
+        let total = body.len() as u64;
+        let (url, _accepts) = serve_ranges(body.clone(), 8);
+        let rate = rate_handle(Some(512));
+        let trigger = rate.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            trigger.store(0, Ordering::Relaxed);
+        });
+        let dir = std::env::temp_dir().join(format!("zylra-idm-rate-store-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("payload.bin");
+        let probe = manual_probe(&url, total);
+        let started = Instant::now();
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(2),
+            download(
+                IdmRequest {
+                    dest: dest.clone(),
+                    probe,
+                    connections: 4,
+                    rate,
+                    proxy: String::new(),
+                    expected_checksum: None,
+                    resume: Vec::new(),
+                    cancel: Arc::new(AtomicBool::new(false)),
+                    context: None,
+                    warn: None,
+                },
+                |_| {},
+            ),
+        )
+        .await
+        .expect("download stayed stuck after the rate limit was lifted")
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, .. } => assert_eq!(bytes, total),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "rate-limit change took too long: {:?}",
+            started.elapsed()
+        );
+        assert_eq!(std::fs::read(&dest).unwrap(), body);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn raised_rate_limit_speeds_waiting_download() {
+        let body: Vec<u8> = (0..(64 * 1024)).map(|index| (index % 239) as u8).collect();
+        let total = body.len() as u64;
+        let (url, _accepts) = serve_ranges(body.clone(), 8);
+        let rate = rate_handle(Some(512));
+        let trigger = rate.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            trigger.store(1024 * 1024, Ordering::Relaxed);
+        });
+        let dir = std::env::temp_dir().join(format!("zylra-idm-rate-raise-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("payload.bin");
+        let probe = manual_probe(&url, total);
+        let started = Instant::now();
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(2),
+            download(
+                IdmRequest {
+                    dest: dest.clone(),
+                    probe,
+                    connections: 4,
+                    rate,
+                    proxy: String::new(),
+                    expected_checksum: None,
+                    resume: Vec::new(),
+                    cancel: Arc::new(AtomicBool::new(false)),
+                    context: None,
+                    warn: None,
+                },
+                |_| {},
+            ),
+        )
+        .await
+        .expect("download did not shorten its wait after the rate limit was raised")
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, .. } => assert_eq!(bytes, total),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "raised rate limit took too long: {:?}",
+            started.elapsed()
+        );
+        assert_eq!(std::fs::read(&dest).unwrap(), body);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn stalled_segmented_body_read_pauses_promptly() {
+        let total = 64 * 1024;
+        let url = serve_stalled_body(total, 1024, true, Duration::from_secs(5));
+        let dir =
+            std::env::temp_dir().join(format!("zylra-idm-stall-segmented-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("payload.bin");
+        let probe = manual_probe(&url, total as u64);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let trigger = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            trigger.store(true, Ordering::Relaxed);
+        });
+        let started = Instant::now();
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(2),
+            download(
+                IdmRequest {
+                    dest: dest.clone(),
+                    probe,
+                    connections: 4,
+                    rate: rate_handle(None),
+                    proxy: String::new(),
+                    expected_checksum: None,
+                    resume: Vec::new(),
+                    cancel,
+                    context: None,
+                    warn: None,
+                },
+                |_| {},
+            ),
+        )
+        .await
+        .expect("stalled segmented body read ignored pause")
+        .unwrap();
+        assert!(
+            matches!(outcome, IdmOutcome::Paused { .. }),
+            "unexpected outcome: {outcome:?}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(1));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn stalled_single_stream_body_read_pauses_promptly() {
+        let total = 64 * 1024;
+        let url = serve_stalled_body(total, 1024, false, Duration::from_secs(5));
+        let dir =
+            std::env::temp_dir().join(format!("zylra-idm-stall-single-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("payload.bin");
+        let mut probe = manual_probe(&url, total as u64);
+        probe.accepts_ranges = false;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let trigger = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            trigger.store(true, Ordering::Relaxed);
+        });
+        let started = Instant::now();
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(2),
+            download(
+                IdmRequest {
+                    dest: dest.clone(),
+                    probe,
+                    connections: 4,
+                    rate: rate_handle(None),
+                    proxy: String::new(),
+                    expected_checksum: None,
+                    resume: Vec::new(),
+                    cancel,
+                    context: None,
+                    warn: None,
+                },
+                |_| {},
+            ),
+        )
+        .await
+        .expect("stalled single-stream body read ignored pause")
+        .unwrap();
+        assert!(
+            matches!(outcome, IdmOutcome::Paused { .. }),
+            "unexpected outcome: {outcome:?}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(1));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]
@@ -4692,6 +5404,31 @@ mod tests {
         assert_eq!(probe.etag, "\"v1\"");
         assert_eq!(probe.file_name, "probe.bin");
         assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[tokio::test]
+    async fn probe_keeps_raw_utf8_content_disposition_filename() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(4) {
+                let Ok(mut stream) = stream else { break };
+                let text = read_request(&mut stream);
+                assert!(text.to_ascii_lowercase().contains("range: bytes=0-0"));
+                let _ = stream.write_all(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-0/1\r\n\
+                     Content-Length: 1\r\nAccept-Ranges: bytes\r\n\
+                     Content-Disposition: attachment; filename=\"ملف.txt\"\r\n\r\nX"
+                        .as_bytes(),
+                );
+            }
+        });
+
+        let client = build_client().unwrap();
+        let probe = probe_direct_url(&client, &format!("http://{addr}/file.bin"))
+            .await
+            .unwrap();
+        assert_eq!(probe.file_name, "ملف.txt");
     }
 
     #[tokio::test]
@@ -4981,6 +5718,171 @@ mod tests {
         }
         assert_eq!(std::fs::read(&dest).unwrap(), body);
         assert!(!segment_store_path(&dest).exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn stray_200_retries_on_another_connection_and_keeps_progress() {
+        let body: Arc<Vec<u8>> = Arc::new(
+            (0..(2 * 1024 * 1024))
+                .map(|index| (index % 229) as u8)
+                .collect(),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let payload = body.clone();
+        let stray_used = Arc::new(AtomicBool::new(false));
+        let stray_log = stray_used.clone();
+        let ranges: RangeLog = Arc::new(StdMutex::new(Vec::new()));
+        let ranges_log = ranges.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(64).flatten() {
+                let data = payload.clone();
+                let stray_used = stray_log.clone();
+                let ranges = ranges_log.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let text = read_request(&mut stream);
+                    let range = request_range(&text);
+                    ranges.lock().unwrap().push(range);
+                    if let Some((0, _)) = range {
+                        if !stray_used.swap(true, Ordering::Relaxed) {
+                            // One bad node answers a Range request with a full
+                            // 200 after its peers already delivered progress.
+                            std::thread::sleep(Duration::from_millis(150));
+                            let header = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n",
+                                data.len()
+                            );
+                            if stream.write_all(header.as_bytes()).is_ok() {
+                                let _ = stream.write_all(&data);
+                            }
+                            return;
+                        }
+                    }
+                    send_body_response(&mut stream, &data, &text, None, None);
+                });
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("zylra-idm-stray200-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("stray.bin");
+        let url = format!("http://{address}/stray.bin");
+        let mut probe = manual_probe(&url, body.len() as u64);
+        probe.etag = "\"v1\"".to_string();
+        let outcome = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe,
+                connections: 4,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_checksum: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, .. } => assert_eq!(bytes, body.len() as u64),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), *body);
+        let ranges = ranges.lock().unwrap().clone();
+        assert!(
+            ranges.len() >= 5,
+            "expected initial range requests plus a retry: {ranges:?}"
+        );
+        assert!(
+            ranges.iter().all(Option::is_some),
+            "a stray 200 must not fall back to a plain single-stream request: {ranges:?}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn size_change_on_200_restarts_segmented_plan_with_new_total() {
+        let old_total = 1024 * 1024usize;
+        let new_total = 3 * 512 * 1024usize;
+        let body: Arc<Vec<u8>> = Arc::new(
+            (0..new_total)
+                .map(|index| ((index * 5) % 239) as u8)
+                .collect(),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let payload = body.clone();
+        let first = Arc::new(AtomicBool::new(true));
+        let first_log = first.clone();
+        let ranges: RangeLog = Arc::new(StdMutex::new(Vec::new()));
+        let ranges_log = ranges.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(64).flatten() {
+                let data = payload.clone();
+                let first = first_log.clone();
+                let ranges = ranges_log.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let text = read_request(&mut stream);
+                    let range = request_range(&text);
+                    ranges.lock().unwrap().push(range);
+                    if first.swap(false, Ordering::Relaxed) {
+                        let header = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            data.len()
+                        );
+                        if stream.write_all(header.as_bytes()).is_ok() {
+                            let _ = stream.write_all(&data);
+                        }
+                        return;
+                    }
+                    send_body_response(&mut stream, &data, &text, None, None);
+                });
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("zylra-idm-size200-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("resized.bin");
+        let url = format!("http://{address}/resized.bin");
+        let outcome = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe: manual_probe(&url, old_total as u64),
+                connections: 4,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_checksum: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, .. } => assert_eq!(bytes, new_total as u64),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), *body);
+        let ranges = ranges.lock().unwrap().clone();
+        assert!(
+            ranges.iter().all(Option::is_some),
+            "a size change must restart the segmented plan, not fall back: {ranges:?}"
+        );
+        assert!(
+            ranges
+                .iter()
+                .any(|range| matches!(range, Some((_, end)) if end + 1 == new_total)),
+            "restarted plan must target the new total: {ranges:?}"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -5719,6 +6621,95 @@ mod tests {
         }
         assert_eq!(std::fs::read(&dest).unwrap(), body);
         assert!(requests.load(Ordering::Relaxed) >= 5);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn transient_whole_job_retries_reset_while_other_segments_progress() {
+        let body: Vec<u8> = (0..(2 * 1024 * 1024))
+            .map(|index| (index % 227) as u8)
+            .collect();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let served = Arc::new(body.clone());
+        let segment_zero_failures = Arc::new(AtomicU32::new(0));
+        let failures = segment_zero_failures.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(512).flatten() {
+                let data = served.clone();
+                let failures = failures.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let text = read_request(&mut stream);
+                    let Some((start, end)) = request_range(&text) else {
+                        return;
+                    };
+                    let total = data.len();
+                    let start = start.min(total - 1);
+                    let end = end.min(total - 1);
+                    if start == 0 {
+                        let seen = failures.fetch_add(1, Ordering::Relaxed);
+                        if seen < 18 {
+                            // Six whole-job attempts of three segment failures:
+                            // the old whole-job budget ended the download here.
+                            std::thread::sleep(Duration::from_millis(80));
+                            let header = "HTTP/1.1 500 Internal Server Error\r\nRetry-After: 0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                            let _ = stream.write_all(header.as_bytes());
+                            return;
+                        }
+                    }
+                    if start > 0 && failures.load(Ordering::Relaxed) < 18 {
+                        // Advance another segment a small prefix per attempt so
+                        // each retry observes durable progress.
+                        std::thread::sleep(Duration::from_millis(50));
+                        let capped_end = (start + 4096 - 1).min(end);
+                        let chunk = &data[start..=capped_end];
+                        let header = format!(
+                            "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {start}-{capped_end}/{total}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n",
+                            chunk.len()
+                        );
+                        let _ = stream.write_all(header.as_bytes());
+                        let _ = stream.write_all(chunk);
+                        return;
+                    }
+                    send_body_response(&mut stream, &data, &text, None, None);
+                });
+            }
+        });
+        let dir =
+            std::env::temp_dir().join(format!("zylra-idm-progress-retry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("retry.bin");
+        let url = format!("http://{address}/retry.bin");
+        let future = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe: manual_probe(&url, body.len() as u64),
+                connections: 2,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_checksum: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
+                warn: None,
+            },
+            |_| {},
+        );
+        let outcome = tokio::time::timeout(Duration::from_secs(20), future)
+            .await
+            .expect("download should finish after resetting the whole-job budget")
+            .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, .. } => assert_eq!(bytes, body.len() as u64),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), body);
+        assert!(
+            segment_zero_failures.load(Ordering::Relaxed) >= 18,
+            "test must exercise more than five whole-job attempts"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -7948,6 +8939,66 @@ mod tests {
             samples.iter().all(|sample| sample.downloaded_bytes == 0),
             "speed must come from the arrival counter, not fabricated durable progress"
         );
+    }
+
+    #[tokio::test]
+    async fn reporter_speeds_are_smoothed_over_a_sliding_window() {
+        let segment = Arc::new(LiveSegment::new(0, 0, u64::MAX, 0));
+        segment.active.store(true, Ordering::Relaxed);
+        let shared = Arc::new(Shared {
+            total: AtomicU64::new(0),
+            downloaded: AtomicU64::new(0),
+            transferred: AtomicU64::new(0),
+            active: AtomicU64::new(1),
+            segments: std::sync::Mutex::new(vec![segment]),
+            cancel: Arc::new(AtomicBool::new(false)),
+            done: AtomicBool::new(false),
+            done_notify: Notify::new(),
+            abort: AtomicBool::new(false),
+            worker_limit: AtomicUsize::new(1),
+            opening_active: AtomicBool::new(false),
+            ceiling: AtomicUsize::new(1),
+            limit_notify: Notify::new(),
+            overload_seq: AtomicU64::new(0),
+            writer_error: StdMutex::new(None),
+        });
+        let samples: Arc<StdMutex<Vec<(Instant, IdmProgress)>>> =
+            Arc::new(StdMutex::new(Vec::new()));
+        let collected = samples.clone();
+        let started = Instant::now();
+        let reporter = spawn_reporter(
+            shared.clone(),
+            Arc::new(move |progress| {
+                collected.lock().unwrap().push((Instant::now(), progress));
+            }),
+        );
+        // Constant 256 KiB/s arrival: 32 KiB every 125 ms.
+        for _ in 0..14 {
+            tokio::time::sleep(Duration::from_millis(125)).await;
+            shared.mark_written(0, 32 * 1024);
+        }
+        shared.done.store(true, Ordering::Relaxed);
+        shared.done_notify.notify_one();
+        reporter.await.unwrap();
+        let samples = samples.lock().unwrap().clone();
+        let after_warmup: Vec<u64> = samples
+            .iter()
+            .filter(|(at, _)| at.duration_since(started) >= Duration::from_millis(600))
+            .map(|(_, progress)| progress.speed_bps)
+            .filter(|speed| *speed > 0)
+            .collect();
+        assert!(
+            !after_warmup.is_empty(),
+            "reporter did not emit warmed-up speed samples: {samples:?}"
+        );
+        let target = 256.0 * 1024.0;
+        for speed in after_warmup {
+            let ratio = speed as f64 / target;
+            assert!(
+                (0.8..=1.2).contains(&ratio),
+                "smoothed speed {speed} is more than 20% away from 256 KiB/s"
+            );
+        }
     }
 
     #[tokio::test]

@@ -486,8 +486,8 @@ pub(super) fn effective_download_proxy(
 
 /// Effective speed limit for a direct download. Without a row limit the shared
 /// global handle is reused so live turtle/global updates keep applying. With a
-/// row limit the job gets its own handle capped by the current global limit
-/// (zero means unlimited).
+/// row limit the job gets a child handle capped by the row limit that still
+/// draws from the shared global budget (zero means unlimited).
 pub(super) fn effective_download_rate(
     global: &idm_engine::RateHandle,
     row_rate_limit: &str,
@@ -497,13 +497,7 @@ pub(super) fn effective_download_rate(
     }
     let normalized = validate::validate_rate_limit(row_rate_limit)?;
     let row_bps = rate_limit_bps(&normalized);
-    let global_bps = global.load(Ordering::Relaxed);
-    let combined = if global_bps == 0 {
-        row_bps
-    } else {
-        global_bps.min(row_bps)
-    };
-    Ok(Arc::new(std::sync::atomic::AtomicU64::new(combined)))
+    Ok(idm_engine::capped_rate_handle(global, row_bps))
 }
 
 /// Builds the direct-download client for one job, routing every probe and

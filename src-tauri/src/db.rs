@@ -10,8 +10,9 @@ use crate::models::{
     Settings, Telemetry, TelemetryItem,
 };
 
-/// Segment checkpoints use an upsert instead of delete-and-reinsert so quiet
-/// intervals never churn the table or lose the row identity.
+/// Segment checkpoints upsert existing rows so quiet intervals keep row
+/// identity; `replace_segments` removes rows outside the new plan in the same
+/// transaction so stale segments never survive a plan change.
 const UPSERT_SEGMENT_SQL: &str = "INSERT INTO download_segments
         (queue_id, segment_index, start_byte, end_byte, downloaded, updated_at)
      VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -20,6 +21,52 @@ const UPSERT_SEGMENT_SQL: &str = "INSERT INTO download_segments
         end_byte = excluded.end_byte,
         downloaded = excluded.downloaded,
         updated_at = excluded.updated_at";
+
+/// Replaces the whole segment set for one job inside `transaction`: rows not
+/// present in the new plan are deleted and every new segment is upserted.
+fn replace_segments(
+    transaction: &rusqlite::Transaction<'_>,
+    queue_id: i64,
+    segments: &[SegmentRecord],
+    now: i64,
+) -> Result<(), String> {
+    let existing: Vec<u32> = {
+        let mut statement = transaction
+            .prepare("SELECT segment_index FROM download_segments WHERE queue_id = ?1")
+            .map_err(|error| format!("cannot prepare segment list: {error}"))?;
+        let rows = statement
+            .query_map(params![queue_id], |row| row.get::<_, u32>(0))
+            .map_err(|error| format!("cannot list segments: {error}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|error| format!("cannot map segments: {error}"))?
+    };
+    for index in existing {
+        if !segments.iter().any(|segment| segment.index == index) {
+            transaction
+                .execute(
+                    "DELETE FROM download_segments WHERE queue_id = ?1 AND segment_index = ?2",
+                    params![queue_id, index],
+                )
+                .map_err(|error| format!("cannot remove stale segment: {error}"))?;
+        }
+    }
+    for segment in segments {
+        transaction
+            .execute(
+                UPSERT_SEGMENT_SQL,
+                params![
+                    queue_id,
+                    segment.index,
+                    segment.start,
+                    segment.end,
+                    segment.downloaded,
+                    now,
+                ],
+            )
+            .map_err(|error| format!("cannot upsert segment: {error}"))?;
+    }
+    Ok(())
+}
 
 pub struct Db {
     conn: Mutex<Connection>,
@@ -1153,21 +1200,7 @@ impl Db {
                 )
                 .map_err(|error| format!("cannot write download progress: {error}"))?;
             if let Some(segments) = update.segments.as_deref() {
-                for segment in segments {
-                    transaction
-                        .execute(
-                            UPSERT_SEGMENT_SQL,
-                            params![
-                                update.id,
-                                segment.index,
-                                segment.start,
-                                segment.end,
-                                segment.downloaded,
-                                now,
-                            ],
-                        )
-                        .map_err(|error| format!("cannot upsert segment: {error}"))?;
-                }
+                replace_segments(&transaction, update.id, segments, now)?;
             }
         }
         transaction
@@ -1181,21 +1214,7 @@ impl Db {
             .transaction()
             .map_err(|error| format!("cannot start segment transaction: {error}"))?;
         let now = now_secs();
-        for segment in segments {
-            transaction
-                .execute(
-                    UPSERT_SEGMENT_SQL,
-                    params![
-                        queue_id,
-                        segment.index,
-                        segment.start,
-                        segment.end,
-                        segment.downloaded,
-                        now,
-                    ],
-                )
-                .map_err(|error| format!("cannot upsert segment: {error}"))?;
-        }
+        replace_segments(&transaction, queue_id, segments, now)?;
         transaction
             .commit()
             .map_err(|error| format!("cannot commit segments: {error}"))

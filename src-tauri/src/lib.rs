@@ -37,7 +37,7 @@ mod ytdlp;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Child;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use db::Db;
@@ -57,7 +57,7 @@ pub struct AppState {
     pub children: Arc<Mutex<HashMap<i64, ChildHandle>>>,
     pub idm_cancels: Arc<Mutex<HashMap<i64, Arc<AtomicBool>>>>,
     pub turtle: Arc<AtomicBool>,
-    pub rate: Arc<AtomicU64>,
+    pub rate: idm_engine::RateHandle,
     pub scheduler: Arc<tokio::sync::Notify>,
     pub archive_notify: Arc<tokio::sync::Notify>,
     pub archive_busy: Arc<AtomicBool>,
@@ -113,7 +113,7 @@ impl AppState {
             children: Arc::new(Mutex::new(HashMap::new())),
             idm_cancels: Arc::new(Mutex::new(HashMap::new())),
             turtle: Arc::new(AtomicBool::new(false)),
-            rate: Arc::new(AtomicU64::new(0)),
+            rate: idm_engine::rate_handle(None),
             scheduler: Arc::new(tokio::sync::Notify::new()),
             archive_notify: Arc::new(tokio::sync::Notify::new()),
             archive_busy: Arc::new(AtomicBool::new(false)),

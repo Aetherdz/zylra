@@ -11,6 +11,8 @@
 //! forwards envelopes both ways, launches the desktop app when it is not
 //! running, and injects the shared token into the handshake. The app keeps the
 //! token in `<app-data>/extension_token` (mode 0600) and rejects anything else.
+//! On Windows the host verifies that the named pipe belongs to the current
+//! user before sending the token, and fails closed on any mismatch or error.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Read, Write};
@@ -77,15 +79,68 @@ const ERROR_PIPE_BUSY: i32 = 231;
 #[cfg(windows)]
 mod win {
     use std::ffi::OsStr;
+    use std::io;
+    use std::mem::size_of;
     use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::AsRawHandle;
+    use std::ptr;
 
     type Handle = *mut core::ffi::c_void;
+    type Psid = *mut core::ffi::c_void;
+    type PsecurityDescriptor = *mut core::ffi::c_void;
+    type Bool = i32;
+
+    const ERROR_SUCCESS: u32 = 0;
+    const TOKEN_QUERY: u32 = 0x0008;
+    const TOKEN_USER_CLASS: i32 = 1;
+    const SE_FILE_OBJECT: i32 = 1;
+    const OWNER_SECURITY_INFORMATION: u32 = 1;
+
+    #[repr(C)]
+    struct SidAndAttributes {
+        sid: Psid,
+        attributes: u32,
+    }
+
+    #[repr(C)]
+    struct TokenUser {
+        user: SidAndAttributes,
+    }
 
     #[link(name = "kernel32")]
     extern "system" {
         fn WaitNamedPipeW(name: *const u16, timeout_ms: u32) -> i32;
         fn OpenMutexW(access: u32, inherit: i32, name: *const u16) -> Handle;
-        fn CloseHandle(handle: Handle) -> i32;
+        fn GetCurrentProcess() -> Handle;
+        fn CloseHandle(handle: Handle) -> Bool;
+        fn LocalFree(memory: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+    }
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn OpenProcessToken(
+            process_handle: Handle,
+            desired_access: u32,
+            token_handle: *mut Handle,
+        ) -> Bool;
+        fn GetTokenInformation(
+            token_handle: Handle,
+            token_information_class: i32,
+            token_information: *mut core::ffi::c_void,
+            token_information_length: u32,
+            return_length: *mut u32,
+        ) -> Bool;
+        fn GetLengthSid(sid: Psid) -> u32;
+        fn GetSecurityInfo(
+            handle: Handle,
+            object_type: i32,
+            security_info: u32,
+            owner: *mut Psid,
+            group: *mut Psid,
+            dacl: *mut *mut core::ffi::c_void,
+            sacl: *mut *mut core::ffi::c_void,
+            security_descriptor: *mut PsecurityDescriptor,
+        ) -> u32;
     }
 
     fn wide(text: &str) -> Vec<u16> {
@@ -117,6 +172,104 @@ mod win {
             true
         }
     }
+
+    fn current_user_sid() -> io::Result<Vec<u8>> {
+        let mut token: Handle = ptr::null_mut();
+        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let result = (|| {
+            let mut needed = 0u32;
+            unsafe {
+                GetTokenInformation(token, TOKEN_USER_CLASS, ptr::null_mut(), 0, &mut needed);
+            }
+            if needed == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let needed_bytes = needed as usize;
+            if needed_bytes < size_of::<TokenUser>() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "token user buffer is too small",
+                ));
+            }
+            let mut buffer = vec![0u64; needed_bytes.div_ceil(size_of::<u64>())];
+            let mut returned = 0u32;
+            if unsafe {
+                GetTokenInformation(
+                    token,
+                    TOKEN_USER_CLASS,
+                    buffer.as_mut_ptr() as *mut core::ffi::c_void,
+                    needed,
+                    &mut returned,
+                )
+            } == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            let token_user = unsafe { ptr::read_unaligned(buffer.as_ptr() as *const TokenUser) };
+            let sid = token_user.user.sid;
+            if sid.is_null() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "token user SID is missing",
+                ));
+            }
+            let sid_len = unsafe { GetLengthSid(sid) } as usize;
+            if sid_len == 0 || sid_len > buffer.len().saturating_mul(size_of::<u64>()) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "token user SID is invalid",
+                ));
+            }
+            Ok(unsafe { std::slice::from_raw_parts(sid as *const u8, sid_len) }.to_vec())
+        })();
+        unsafe {
+            CloseHandle(token);
+        }
+        result
+    }
+
+    /// Verifies the owner of an already-opened pipe handle against the current
+    /// process user. Failures of any kind return false so the caller fails
+    /// closed and never sends the token.
+    pub fn pipe_owned_by_current_user(file: &std::fs::File) -> bool {
+        let Ok(current_sid) = current_user_sid() else {
+            return false;
+        };
+        let mut owner: Psid = ptr::null_mut();
+        let mut descriptor: PsecurityDescriptor = ptr::null_mut();
+        let status = unsafe {
+            GetSecurityInfo(
+                file.as_raw_handle() as Handle,
+                SE_FILE_OBJECT,
+                OWNER_SECURITY_INFORMATION,
+                &mut owner,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut descriptor,
+            )
+        };
+        let matches = if status == ERROR_SUCCESS && !owner.is_null() {
+            let owner_len = unsafe { GetLengthSid(owner) } as usize;
+            if owner_len == 0 {
+                false
+            } else {
+                let owner_bytes =
+                    unsafe { std::slice::from_raw_parts(owner as *const u8, owner_len) };
+                super::owner_sid_matches_current(&current_sid, owner_bytes)
+            }
+        } else {
+            false
+        };
+        if !descriptor.is_null() {
+            unsafe {
+                LocalFree(descriptor);
+            }
+        }
+        matches
+    }
 }
 
 #[cfg(windows)]
@@ -134,6 +287,14 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 fn pipe_name(app_data_dir: &Path) -> String {
     let key = app_data_dir.to_string_lossy().to_lowercase();
     format!(r"\\.\pipe\{}-{:016x}", PIPE_PREFIX, fnv1a(key.as_bytes()))
+}
+
+/// Compares the current process user's SID with the named pipe owner's SID.
+/// Valid Windows SIDs share one canonical binary layout, so exact byte
+/// equality is SID equality; empty or truncated SIDs never match.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn owner_sid_matches_current(current_sid: &[u8], pipe_owner_sid: &[u8]) -> bool {
+    !current_sid.is_empty() && current_sid == pipe_owner_sid
 }
 
 #[cfg(unix)]
@@ -206,12 +367,17 @@ fn read_app_frame<R: Read>(reader: &mut R) -> Option<Vec<u8>> {
 struct ConnectError {
     /// Windows ERROR_PIPE_BUSY: the pipe exists, so the app is alive.
     busy: bool,
+    /// Windows pipe owner is not the current user (or could not be verified).
+    untrusted: bool,
 }
 
 impl ConnectError {
     #[cfg(unix)]
     fn other(_error: io::Error) -> Self {
-        ConnectError { busy: false }
+        ConnectError {
+            busy: false,
+            untrusted: false,
+        }
     }
 }
 
@@ -242,10 +408,21 @@ impl Pipe {
                 .write(true)
                 .open(&name)
             {
-                Ok(file) => Ok(Pipe::Win(file)),
+                Ok(file) => {
+                    if !win::pipe_owned_by_current_user(&file) {
+                        return Err(ConnectError {
+                            busy: false,
+                            untrusted: true,
+                        });
+                    }
+                    Ok(Pipe::Win(file))
+                }
                 Err(error) => {
                     let busy = error.raw_os_error() == Some(ERROR_PIPE_BUSY);
-                    Err(ConnectError { busy })
+                    Err(ConnectError {
+                        busy,
+                        untrusted: false,
+                    })
                 }
             }
         }
@@ -663,6 +840,9 @@ fn ensure_writer_now(shared: &Arc<Shared>, passive: bool) -> Result<u64, bool> {
             }
         }
         Err(error) => {
+            if error.untrusted {
+                return Err(false);
+            }
             if error.busy {
                 busy = true;
                 #[cfg(windows)]
@@ -702,6 +882,9 @@ fn ensure_writer(shared: &Arc<Shared>) -> Option<u64> {
                     }
                 }
                 Err(error) => {
+                    if error.untrusted {
+                        return None;
+                    }
                     if !attempted_launch {
                         attempted_launch = true;
                         if !error.busy {
@@ -1384,6 +1567,18 @@ mod tests {
             offset += length;
         }
         frames
+    }
+
+    #[test]
+    fn pipe_owner_sid_must_match_current_user_exactly() {
+        let user = [1u8, 1, 0, 0, 0, 0, 0, 5, 21, 0, 0, 0];
+        let other = [1u8, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0];
+        assert!(owner_sid_matches_current(&user, &user));
+        assert!(!owner_sid_matches_current(&user, &other));
+        assert!(!owner_sid_matches_current(&user, &user[..user.len() - 1]));
+        assert!(!owner_sid_matches_current(&[], &[]));
+        assert!(!owner_sid_matches_current(&[], &user));
+        assert!(!owner_sid_matches_current(&user, &[]));
     }
 
     #[test]

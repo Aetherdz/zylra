@@ -184,7 +184,8 @@ fn fuzz_template_and_archive_sanitizers_hold_invariants() {
         let input = random_input(&mut rng);
 
         if let Ok(clean) = sanitize_template(&input) {
-            assert_sanitized("sanitize_template", &input, &clean, 180);
+            assert_sanitized("sanitize_template", &input, &clean, 240);
+            assert!(clean.len() <= 240, "sanitize_template exceeded byte budget");
             assert_eq!(
                 sanitize_template(&clean).expect("sanitized output must re-sanitize"),
                 clean,
@@ -229,7 +230,11 @@ fn fuzz_disposition_parser_never_panics_and_output_is_safe() {
         );
         if let Some(name) = filename_from_disposition(&value) {
             let safe = safe_filename(&name);
-            assert_sanitized("filename_from_disposition", &value, &safe, 180);
+            assert_sanitized("filename_from_disposition", &value, &safe, 240);
+            assert!(
+                safe.len() <= 240,
+                "filename_from_disposition exceeded byte budget: {value:?}"
+            );
         }
     }
 }
@@ -251,7 +256,11 @@ fn fuzz_url_filenames_are_safe_after_safe_filename() {
         let raw = filename_from_url(&url);
         assert!(!raw.is_empty());
         let safe = safe_filename(&raw);
-        assert_sanitized("filename_from_url", &url, &safe, 180);
+        assert_sanitized("filename_from_url", &url, &safe, 240);
+        assert!(
+            safe.len() <= 240,
+            "filename_from_url exceeded byte budget: {url:?}"
+        );
         // Arbitrary strings must not panic either.
         let _ = filename_from_url(&url.replace("://", ""));
     }
