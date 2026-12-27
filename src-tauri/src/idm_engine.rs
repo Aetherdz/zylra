@@ -2646,8 +2646,12 @@ async fn finalize(
         let actual = match actual {
             Ok(digest) => digest,
             Err(error) => {
-                // Never publish bytes that failed verification.
-                let _ = tokio::fs::remove_file(part).await;
+                if errors::parse(&error).is_some_and(|(code, _)| code == "checksum.mismatch") {
+                    // Never publish bytes that failed verification.
+                    let _ = tokio::fs::remove_file(part).await;
+                }
+                // Read/I/O failures keep the scratch file so a retry can write
+                // to it or verify it again.
                 return Err(errors::tag(error));
             }
         };
@@ -4565,6 +4569,36 @@ mod tests {
         );
         assert!(!bad_dest.exists());
         assert!(!segment_store_path(&bad_dest).exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn checksum_read_error_keeps_scratch_file_for_retry() {
+        let dir =
+            std::env::temp_dir().join(format!("zylra-idm-checksum-read-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("payload.bin");
+        let part = dir.join("payload.part");
+        // A broken symlink makes opening the scratch file fail regardless of
+        // the uid running the tests.
+        std::os::unix::fs::symlink(dir.join("missing-target"), &part).unwrap();
+        let expected = ExpectedChecksum {
+            algorithm: checksum::ChecksumAlgorithm::Sha256,
+            digest: "0".repeat(64),
+        };
+        let error = finalize(&dest, &part, Some(&expected))
+            .await
+            .expect_err("unreadable scratch file must fail verification");
+        assert!(
+            error.contains("cannot read file for checksum"),
+            "unexpected error: {error}"
+        );
+        assert!(
+            std::fs::symlink_metadata(&part).is_ok(),
+            "a read error must keep the partial file for retry"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
