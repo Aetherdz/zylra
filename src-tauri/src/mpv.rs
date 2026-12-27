@@ -827,6 +827,18 @@ impl MpvSession {
         lock(&self.inner).core.state.clone()
     }
 
+    /// Commands issued while the IPC endpoint is still connecting wait in the
+    /// writer queue. Their reply window starts only once the channel is ready,
+    /// otherwise a slow mpv start could trip the watchdog before the command
+    /// is even written.
+    fn restart_pending_command_clock(&self) {
+        let now = Instant::now();
+        let mut inner = lock(&self.inner);
+        for command in inner.pending_commands.values_mut() {
+            command.sent_at = now;
+        }
+    }
+
     fn send_command(&self, mut value: Value) {
         let line = {
             let mut inner = lock(&self.inner);
@@ -1980,6 +1992,7 @@ fn run_session(
             return;
         }
     };
+    session.restart_pending_command_clock();
     if let Err(error) = thread::Builder::new()
         .name(format!(
             "mpv-write-{}",
@@ -2938,5 +2951,29 @@ mod tests {
             thread::sleep(Duration::from_millis(20));
         }
         assert!(reaped, "watchdog must kill the unresponsive process");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn watchdog_grants_full_reply_window_to_commands_queued_before_connect() {
+        let (session, sink) = test_session_with_child(
+            "watchdog-queued",
+            vec![(
+                4,
+                PendingCommand {
+                    label: "pause".to_string(),
+                    sent_at: Instant::now() - COMMAND_REPLY_TIMEOUT - Duration::from_secs(1),
+                },
+            )],
+        );
+        session.restart_pending_command_clock();
+        spawn_command_watchdog(&session);
+        thread::sleep(Duration::from_millis(350));
+        assert!(
+            lock(&sink.exits).is_empty(),
+            "a command queued before IPC connected must not expire instantly"
+        );
+        let _ = lock(&session.child).kill();
+        session.finish_exit(MpvExitReason::Stopped, None);
     }
 }
