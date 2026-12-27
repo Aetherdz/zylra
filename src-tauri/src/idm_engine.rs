@@ -105,18 +105,48 @@ pub struct IdmRequest {
 #[derive(Debug)]
 pub struct RateLimit {
     limit: AtomicU64,
-    clock: Mutex<Instant>,
+    clock: StdMutex<Instant>,
     parent: Option<Arc<RateLimit>>,
 }
 
 /// A shared handle to a rate budget. `0` means unlimited.
 pub type RateHandle = Arc<RateLimit>;
 
+/// How often an interruptible wait re-checks pause/abort flags and live rate
+/// changes. Small enough that pausing or changing the limit feels immediate.
+const CANCEL_POLL_INTERVAL: Duration = Duration::from_millis(25);
+
+fn wait_interrupted(cancel: Option<&AtomicBool>, abort: Option<&AtomicBool>) -> bool {
+    cancel.is_some_and(|flag| flag.load(Ordering::Relaxed))
+        || abort.is_some_and(|flag| flag.load(Ordering::Relaxed))
+}
+
+fn duration_for_bytes(bytes: u64, rate: u64) -> Duration {
+    let seconds = bytes / rate;
+    let remainder = bytes % rate;
+    let nanos = ((remainder as u128 * 1_000_000_000) / rate as u128) as u32;
+    Duration::new(seconds, nanos)
+}
+
+fn scale_duration(duration: Duration, old_rate: u64, new_rate: u64) -> Duration {
+    if old_rate == 0 || new_rate == 0 {
+        return Duration::ZERO;
+    }
+    let seconds = duration.as_secs_f64() * (old_rate as f64) / (new_rate as f64);
+    Duration::try_from_secs_f64(seconds).unwrap_or(Duration::MAX)
+}
+
+struct RateSlot<'a> {
+    node: &'a RateLimit,
+    deadline: Instant,
+    rate: u64,
+}
+
 impl RateLimit {
     fn new(limit_bps: u64) -> Self {
         Self {
             limit: AtomicU64::new(limit_bps),
-            clock: Mutex::new(Instant::now()),
+            clock: StdMutex::new(Instant::now()),
             parent: None,
         }
     }
@@ -124,7 +154,7 @@ impl RateLimit {
     fn child(parent: &RateHandle, cap_bps: u64) -> Self {
         Self {
             limit: AtomicU64::new(cap_bps),
-            clock: Mutex::new(Instant::now()),
+            clock: StdMutex::new(Instant::now()),
             parent: Some(parent.clone()),
         }
     }
@@ -149,47 +179,123 @@ impl RateLimit {
     }
 
     pub fn store(&self, value: u64, ordering: Ordering) {
-        self.limit.store(value, ordering);
+        let mut clock = self
+            .clock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let previous = self.limit.swap(value, ordering);
+        if previous == value {
+            return;
+        }
+        // Rescale the backlog clock with the rate change so waiters (and the
+        // next reservations) do not keep the old, much longer delay.
+        let now = Instant::now();
+        if *clock > now {
+            if previous == 0 || value == 0 {
+                *clock = now;
+            } else {
+                let remaining = *clock - now;
+                *clock = now + scale_duration(remaining, previous, value);
+            }
+        }
     }
 
+    #[allow(dead_code)]
     async fn reserve(&self, bytes: u64) -> Option<Instant> {
+        self.reserve_with_rate(bytes).await.map(|(slot, _)| slot)
+    }
+
+    async fn reserve_with_rate(&self, bytes: u64) -> Option<(Instant, u64)> {
+        let mut clock = self
+            .clock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let rate = self.limit.load(Ordering::Relaxed);
         if rate == 0 {
             return None;
         }
-        let seconds = (bytes as f64 / rate as f64).min(30.0);
-        let duration = Duration::from_secs_f64(seconds);
-        let mut clock = self.clock.lock().await;
+        let duration = duration_for_bytes(bytes, rate);
         let now = Instant::now();
         let base = if *clock > now { *clock } else { now };
         let next = base + duration;
         *clock = next;
-        Some(next)
+        Some((next, rate))
     }
 
     /// Reserves a pacing slot for `bytes` on this budget and every parent
     /// budget, then waits until the latest reserved slot has elapsed.
     pub async fn consume(&self, bytes: u64) {
+        let _ = self.consume_interruptible(bytes, None, None).await;
+    }
+
+    /// Like [`consume`](Self::consume), but returns `false` promptly when the
+    /// wait is interrupted by pause (`cancel`) or `abort`, and adapts the
+    /// remaining wait when the live limit changes while waiting.
+    pub async fn consume_interruptible(
+        &self,
+        bytes: u64,
+        cancel: Option<&AtomicBool>,
+        abort: Option<&AtomicBool>,
+    ) -> bool {
         if bytes == 0 {
-            return;
+            return true;
         }
-        let mut wake_at: Option<Instant> = None;
+        if wait_interrupted(cancel, abort) {
+            return false;
+        }
+        let mut slots: Vec<RateSlot<'_>> = Vec::new();
         let mut node = self;
         loop {
-            if let Some(slot) = node.reserve(bytes).await {
-                wake_at = Some(wake_at.map_or(slot, |current| current.max(slot)));
+            if let Some((deadline, rate)) = node.reserve_with_rate(bytes).await {
+                slots.push(RateSlot {
+                    node,
+                    deadline,
+                    rate,
+                });
             }
             match &node.parent {
                 Some(parent) => node = parent.as_ref(),
                 None => break,
             }
         }
-        let Some(wake_at) = wake_at else {
-            return;
-        };
-        let now = Instant::now();
-        if wake_at > now {
-            tokio::time::sleep(wake_at - now).await;
+        if slots.is_empty() {
+            return true;
+        }
+        loop {
+            if wait_interrupted(cancel, abort) {
+                return false;
+            }
+            let now = Instant::now();
+            let mut wake_at: Option<Instant> = None;
+            for slot in &mut slots {
+                let current = slot.node.limit.load(Ordering::Relaxed);
+                if current == 0 {
+                    slot.deadline = now;
+                    slot.rate = 0;
+                    continue;
+                }
+                if current != slot.rate {
+                    if slot.rate == 0 {
+                        slot.deadline = now + duration_for_bytes(bytes, current);
+                    } else if slot.deadline > now {
+                        let remaining = slot.deadline - now;
+                        slot.deadline = now + scale_duration(remaining, slot.rate, current);
+                    } else {
+                        slot.deadline = now;
+                    }
+                    slot.rate = current;
+                }
+                if slot.deadline > now {
+                    wake_at = Some(wake_at.map_or(slot.deadline, |current_wake| {
+                        current_wake.max(slot.deadline)
+                    }));
+                }
+            }
+            let Some(wake_at) = wake_at else {
+                return true;
+            };
+            let remaining = wake_at - now;
+            tokio::time::sleep(remaining.min(CANCEL_POLL_INTERVAL)).await;
         }
     }
 }
@@ -942,8 +1048,22 @@ impl RateLimiter {
     /// Because every connection and job using the handle draws from the same
     /// clock, the aggregate speed converges on the configured rate instead of
     /// multiplying by the connection or job count.
+    #[allow(dead_code)]
     pub async fn consume(&self, bytes: u64) {
         self.rate.consume(bytes).await;
+    }
+
+    /// Cancellable variant of [`consume`](Self::consume). Returns `false` when
+    /// pause or abort interrupted the wait before the slot elapsed.
+    pub async fn consume_interruptible(
+        &self,
+        bytes: u64,
+        cancel: &AtomicBool,
+        abort: Option<&AtomicBool>,
+    ) -> bool {
+        self.rate
+            .consume_interruptible(bytes, Some(cancel), abort)
+            .await
     }
 }
 
@@ -2454,7 +2574,20 @@ async fn pump_response(
     let guard = ActiveGuard::new(shared, segment.clone());
     let mut stream = response.bytes_stream();
     let mut pumped = 0_u64;
-    while let Some(item) = stream.next().await {
+    loop {
+        if shared.cancel.load(Ordering::Relaxed) {
+            return Err(ChunkError::Cancelled);
+        }
+        if shared.abort.load(Ordering::Relaxed) {
+            break;
+        }
+        let item = match tokio::time::timeout(CANCEL_POLL_INTERVAL, stream.next()).await {
+            Ok(item) => item,
+            Err(_) => continue,
+        };
+        let Some(item) = item else {
+            break;
+        };
         if shared.cancel.load(Ordering::Relaxed) {
             return Err(ChunkError::Cancelled);
         }
@@ -2505,7 +2638,15 @@ async fn pump_response(
             b.reserved = b.received;
         }
         pumped = pumped.saturating_add(take as u64);
-        rate.consume(take as u64).await;
+        if !rate
+            .consume_interruptible(take as u64, &shared.cancel, Some(&shared.abort))
+            .await
+        {
+            if shared.cancel.load(Ordering::Relaxed) {
+                return Err(ChunkError::Cancelled);
+            }
+            break;
+        }
         if take < bytes.len() || byte_cap.is_some_and(|cap| pumped >= cap) {
             break;
         }
@@ -2958,7 +3099,21 @@ async fn single_stream_attempt(
     let mut paused = false;
     let mut failure: Option<ChunkError> = None;
     let mut offset = downloaded;
-    while let Some(item) = stream.next().await {
+    loop {
+        if req.cancel.load(Ordering::Relaxed) {
+            paused = true;
+            break;
+        }
+        if shared_arc.abort.load(Ordering::Relaxed) {
+            break;
+        }
+        let item = match tokio::time::timeout(CANCEL_POLL_INTERVAL, stream.next()).await {
+            Ok(item) => item,
+            Err(_) => continue,
+        };
+        let Some(item) = item else {
+            break;
+        };
         if req.cancel.load(Ordering::Relaxed) {
             paused = true;
             break;
@@ -3001,7 +3156,15 @@ async fn single_stream_attempt(
             b.received = offset;
             b.reserved = offset;
         }
-        rate.consume(take as u64).await;
+        if !rate
+            .consume_interruptible(take as u64, &req.cancel, Some(&shared_arc.abort))
+            .await
+        {
+            if req.cancel.load(Ordering::Relaxed) {
+                paused = true;
+            }
+            break;
+        }
         if take < bytes.len() {
             break;
         }
@@ -4441,6 +4604,36 @@ mod tests {
         (format!("http://{address}/file.bin"), accepts)
     }
 
+    /// Accepts one request, sends headers and `prefix` body bytes, then holds
+    /// the connection open without sending the rest of the declared payload.
+    fn serve_stalled_body(total: usize, prefix: usize, ranged: bool, stall: Duration) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let Ok((mut stream, _)) = listener.accept() else {
+                return;
+            };
+            let _ = read_request(&mut stream);
+            let header = if ranged {
+                format!(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Length: {total}\r\nContent-Range: bytes 0-{}/{total}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n",
+                    total - 1
+                )
+            } else {
+                format!("HTTP/1.1 200 OK\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n")
+            };
+            if stream.write_all(header.as_bytes()).is_err() {
+                return;
+            }
+            let sent = vec![0x5a_u8; prefix.min(total)];
+            if stream.write_all(&sent).is_err() {
+                return;
+            }
+            std::thread::sleep(stall);
+        });
+        format!("http://{address}/stalled.bin")
+    }
+
     #[tokio::test]
     async fn segmented_download_completes_and_verifies() {
         let body: Vec<u8> = (0..(3 * 1024 * 1024))
@@ -4693,6 +4886,287 @@ mod tests {
             elapsed < 2.0,
             "global budget child pacing too slow: {elapsed}s"
         );
+    }
+
+    #[tokio::test]
+    async fn very_low_rate_reservation_is_not_capped() {
+        let rate = RateLimit::new(1);
+        let started = Instant::now();
+        let slot = rate
+            .reserve(40)
+            .await
+            .expect("limited budget must reserve a slot");
+        let wait = slot.duration_since(started);
+        assert!(
+            wait >= Duration::from_secs(39),
+            "reservation was capped at {wait:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn rate_wait_honors_abort_flag() {
+        let limiter = RateLimiter::new(rate_handle(Some(1)));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let abort = Arc::new(AtomicBool::new(false));
+        let trigger = abort.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            trigger.store(true, Ordering::Relaxed);
+        });
+        let started = Instant::now();
+        let completed = tokio::time::timeout(
+            Duration::from_secs(2),
+            limiter.consume_interruptible(40, &cancel, Some(&abort)),
+        )
+        .await
+        .expect("rate wait ignored abort");
+        assert!(!completed);
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[tokio::test]
+    async fn paused_during_rate_wait_returns_promptly() {
+        let body: Vec<u8> = (0..(256 * 1024)).map(|index| (index % 251) as u8).collect();
+        let total = body.len() as u64;
+        let (url, _accepts) = serve_ranges(body, 8);
+        let dir = std::env::temp_dir().join(format!("zylra-idm-rate-pause-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("payload.bin");
+        let cancel = Arc::new(AtomicBool::new(false));
+        let trigger = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            trigger.store(true, Ordering::Relaxed);
+        });
+        let probe = manual_probe(&url, total);
+        let started = Instant::now();
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(2),
+            download(
+                IdmRequest {
+                    dest: dest.clone(),
+                    probe,
+                    connections: 4,
+                    rate: rate_handle(Some(1024)),
+                    proxy: String::new(),
+                    expected_checksum: None,
+                    resume: Vec::new(),
+                    cancel,
+                    context: None,
+                    warn: None,
+                },
+                |_| {},
+            ),
+        )
+        .await
+        .expect("download stayed stuck in the rate-limit sleep after pause")
+        .unwrap();
+        assert!(
+            matches!(outcome, IdmOutcome::Paused { .. }),
+            "unexpected outcome: {outcome:?}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "pause took too long: {:?}",
+            started.elapsed()
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn rate_limit_store_wakes_waiting_download() {
+        let body: Vec<u8> = (0..(64 * 1024)).map(|index| (index % 241) as u8).collect();
+        let total = body.len() as u64;
+        let (url, _accepts) = serve_ranges(body.clone(), 8);
+        let rate = rate_handle(Some(512));
+        let trigger = rate.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            trigger.store(0, Ordering::Relaxed);
+        });
+        let dir = std::env::temp_dir().join(format!("zylra-idm-rate-store-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("payload.bin");
+        let probe = manual_probe(&url, total);
+        let started = Instant::now();
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(2),
+            download(
+                IdmRequest {
+                    dest: dest.clone(),
+                    probe,
+                    connections: 4,
+                    rate,
+                    proxy: String::new(),
+                    expected_checksum: None,
+                    resume: Vec::new(),
+                    cancel: Arc::new(AtomicBool::new(false)),
+                    context: None,
+                    warn: None,
+                },
+                |_| {},
+            ),
+        )
+        .await
+        .expect("download stayed stuck after the rate limit was lifted")
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, .. } => assert_eq!(bytes, total),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "rate-limit change took too long: {:?}",
+            started.elapsed()
+        );
+        assert_eq!(std::fs::read(&dest).unwrap(), body);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn raised_rate_limit_speeds_waiting_download() {
+        let body: Vec<u8> = (0..(64 * 1024)).map(|index| (index % 239) as u8).collect();
+        let total = body.len() as u64;
+        let (url, _accepts) = serve_ranges(body.clone(), 8);
+        let rate = rate_handle(Some(512));
+        let trigger = rate.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            trigger.store(1024 * 1024, Ordering::Relaxed);
+        });
+        let dir = std::env::temp_dir().join(format!("zylra-idm-rate-raise-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("payload.bin");
+        let probe = manual_probe(&url, total);
+        let started = Instant::now();
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(2),
+            download(
+                IdmRequest {
+                    dest: dest.clone(),
+                    probe,
+                    connections: 4,
+                    rate,
+                    proxy: String::new(),
+                    expected_checksum: None,
+                    resume: Vec::new(),
+                    cancel: Arc::new(AtomicBool::new(false)),
+                    context: None,
+                    warn: None,
+                },
+                |_| {},
+            ),
+        )
+        .await
+        .expect("download did not shorten its wait after the rate limit was raised")
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, .. } => assert_eq!(bytes, total),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "raised rate limit took too long: {:?}",
+            started.elapsed()
+        );
+        assert_eq!(std::fs::read(&dest).unwrap(), body);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn stalled_segmented_body_read_pauses_promptly() {
+        let total = 64 * 1024;
+        let url = serve_stalled_body(total, 1024, true, Duration::from_secs(5));
+        let dir =
+            std::env::temp_dir().join(format!("zylra-idm-stall-segmented-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("payload.bin");
+        let probe = manual_probe(&url, total as u64);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let trigger = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            trigger.store(true, Ordering::Relaxed);
+        });
+        let started = Instant::now();
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(2),
+            download(
+                IdmRequest {
+                    dest: dest.clone(),
+                    probe,
+                    connections: 4,
+                    rate: rate_handle(None),
+                    proxy: String::new(),
+                    expected_checksum: None,
+                    resume: Vec::new(),
+                    cancel,
+                    context: None,
+                    warn: None,
+                },
+                |_| {},
+            ),
+        )
+        .await
+        .expect("stalled segmented body read ignored pause")
+        .unwrap();
+        assert!(
+            matches!(outcome, IdmOutcome::Paused { .. }),
+            "unexpected outcome: {outcome:?}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(1));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn stalled_single_stream_body_read_pauses_promptly() {
+        let total = 64 * 1024;
+        let url = serve_stalled_body(total, 1024, false, Duration::from_secs(5));
+        let dir =
+            std::env::temp_dir().join(format!("zylra-idm-stall-single-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("payload.bin");
+        let mut probe = manual_probe(&url, total as u64);
+        probe.accepts_ranges = false;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let trigger = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            trigger.store(true, Ordering::Relaxed);
+        });
+        let started = Instant::now();
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(2),
+            download(
+                IdmRequest {
+                    dest: dest.clone(),
+                    probe,
+                    connections: 4,
+                    rate: rate_handle(None),
+                    proxy: String::new(),
+                    expected_checksum: None,
+                    resume: Vec::new(),
+                    cancel,
+                    context: None,
+                    warn: None,
+                },
+                |_| {},
+            ),
+        )
+        .await
+        .expect("stalled single-stream body read ignored pause")
+        .unwrap();
+        assert!(
+            matches!(outcome, IdmOutcome::Paused { .. }),
+            "unexpected outcome: {outcome:?}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(1));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]
@@ -5259,8 +5733,7 @@ mod tests {
         let payload = body.clone();
         let stray_used = Arc::new(AtomicBool::new(false));
         let stray_log = stray_used.clone();
-        let ranges: Arc<StdMutex<Vec<Option<(usize, usize)>>>> =
-            Arc::new(StdMutex::new(Vec::new()));
+        let ranges: RangeLog = Arc::new(StdMutex::new(Vec::new()));
         let ranges_log = ranges.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming().take(64).flatten() {
@@ -5346,8 +5819,7 @@ mod tests {
         let payload = body.clone();
         let first = Arc::new(AtomicBool::new(true));
         let first_log = first.clone();
-        let ranges: Arc<StdMutex<Vec<Option<(usize, usize)>>>> =
-            Arc::new(StdMutex::new(Vec::new()));
+        let ranges: RangeLog = Arc::new(StdMutex::new(Vec::new()));
         let ranges_log = ranges.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming().take(64).flatten() {
