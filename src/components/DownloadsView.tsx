@@ -41,6 +41,7 @@ import type {
 import { ConfirmDialog } from "./Dialog";
 import { validateChecksumInput } from "../checksum";
 import { LinksModal } from "./LinksModal";
+import { PlatformMark, platformOf } from "./PlatformMark";
 import { Icon } from "../App";
 import {
   ALREADY_COMPRESSED_RE,
@@ -140,6 +141,10 @@ export function DownloadsView({
   const [trimEnd, setTrimEnd] = useState("");
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<UrlPreview | null>(null);
+  const [previewError, setPreviewError] = useState<{
+    url: string;
+    message: string;
+  } | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [pendingRemove, setPendingRemove] = useState<DownloadItem | null>(null);
   const [pendingRestart, setPendingRestart] = useState<DownloadItem | null>(null);
@@ -452,14 +457,17 @@ export function DownloadsView({
     if (!isTauri || !firstUrl) return;
     setPreviewing(true);
     setPreview(null);
+    setPreviewError(null);
     try {
       setPreview(await api.probeUrlPreview(firstUrl));
     } catch (error) {
-      notify("error", errorMessage(t, error));
+      // Sites such as TikTok, Instagram and Facebook often refuse metadata
+      // probes. Keep the platform brand visible instead of leaving a dead button.
+      setPreviewError({ url: firstUrl, message: errorMessage(t, error) });
     } finally {
       setPreviewing(false);
     }
-  }, [firstUrl, notify, t]);
+  }, [firstUrl, t]);
 
   const add = useCallback(async () => {
     const list = urls
@@ -896,6 +904,7 @@ export function DownloadsView({
     ],
   );
   const activeMode = MODES.find((entry) => entry.value === mode) ?? MODES[0];
+  const previewPlatform = platformOf(firstUrl);
 
   return (
     <div className="view downloads-view">
@@ -1045,6 +1054,14 @@ export function DownloadsView({
             {preview && (
               <div className="preview">
                 <div className="preview-head">
+                  {previewPlatform && (
+                    <PlatformMark
+                      id={previewPlatform}
+                      className={`platform-mark preview-platform-mark${
+                        previewPlatform === "youtube" ? " is-wide" : ""
+                      }`}
+                    />
+                  )}
                   <span
                     className="preview-file"
                     dir="auto"
@@ -1068,6 +1085,33 @@ export function DownloadsView({
                     <dd dir="ltr">{preview.duration || "—"}</dd>
                   </div>
                 </dl>
+              </div>
+            )}
+            {!preview && previewError?.url === firstUrl && (
+              <div className="preview preview-fallback" title={previewError.message}>
+                {previewPlatform ? (
+                  <PlatformMark
+                    id={previewPlatform}
+                    className={`platform-mark preview-fallback-mark${
+                      previewPlatform === "youtube" ? " is-wide" : ""
+                    }`}
+                  />
+                ) : (
+                  <span className="preview-fallback-generic" aria-hidden="true">
+                    <Icon name="link" size={24} />
+                  </span>
+                )}
+                <div className="preview-fallback-body">
+                  <strong className="preview-title" dir="auto">
+                    {hostOf(firstUrl) || firstUrl}
+                  </strong>
+                  <span className="preview-fallback-note">
+                    {t("previewUnavailable")}
+                  </span>
+                  <span className="preview-fallback-hint">
+                    {t("previewUnavailableHint")}
+                  </span>
+                </div>
               </div>
             )}
           </div>
@@ -1563,7 +1607,7 @@ export function DownloadsView({
               className="queue-action"
               onClick={() => void act(api.pauseAll)}
             >
-              <Icon name="pause" size={14} />
+              <Icon name="pauseBold" size={14} />
               {t("pauseAll")}
             </button>
             <button

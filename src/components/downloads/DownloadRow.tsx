@@ -8,6 +8,7 @@ import { useLive, useSparkline, useTotals } from "../../live";
 import type { ArchiveJob, DownloadItem } from "../../types";
 import { Icon } from "../../App";
 import { Thumb } from "../Thumb";
+import { PlatformMark, platformOf } from "../PlatformMark";
 import {
   PLAYABLE_RE,
   archiveStateLabel,
@@ -23,10 +24,9 @@ function Sparkline({ values }: { values: number[] }) {
     const series = values.length ? values : [0];
     const max = Math.max(...series, 1);
     const width = 144;
-    const height = 80;
     if (series.length === 1) {
       const flat = `M 0 56 L ${width} 56`;
-      return { line: flat, area: `${flat} L ${width} ${height} L 0 ${height} Z` };
+      return { line: flat, area: `${flat} L ${width} 66 L 0 66 Z` };
     }
     const coords = series.map((value, index): [number, number] => {
       const x = (index / (series.length - 1)) * width;
@@ -34,9 +34,10 @@ function Sparkline({ values }: { values: number[] }) {
       return [x, y];
     });
     const path = smoothPath(coords);
+    const baseline = 66;
     return {
       line: path,
-      area: `${path} L ${width} ${height} L 0 ${height} Z`,
+      area: `${path} L ${width} ${baseline} L 0 ${baseline} Z`,
     };
   }, [values]);
 
@@ -49,7 +50,7 @@ function Sparkline({ values }: { values: number[] }) {
     >
       <defs>
         <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="currentColor" stopOpacity="0.3" />
+          <stop offset="0" stopColor="currentColor" stopOpacity="0.17" />
           <stop offset="1" stopColor="currentColor" stopOpacity="0" />
         </linearGradient>
       </defs>
@@ -70,6 +71,19 @@ function Sparkline({ values }: { values: number[] }) {
 function ThumbGlyph({ item }: { item: DownloadItem }) {
   const category = item.category.toLowerCase();
   const isIso = /\.iso(?:$|[?#])/i.test(item.url) || /\.iso$/i.test(item.title);
+  const platform = platformOf(item.url);
+  if (platform) {
+    return (
+      <span
+        className={`thumb-fallback platform-fallback ${categoryClass(item.category)}`}
+      >
+        <PlatformMark
+          id={platform}
+          className={`platform-mark${platform === "youtube" ? " is-wide" : ""}`}
+        />
+      </span>
+    );
+  }
   if (category === "videos") {
     return (
       <span className={`thumb-fallback ${categoryClass(item.category)}`}>

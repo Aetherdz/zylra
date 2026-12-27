@@ -342,6 +342,40 @@ export async function listenMpvState(
   );
 }
 
+async function mainWindow() {
+  if (!isTauri) return null;
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  return getCurrentWindow();
+}
+
+/** Frameless title bar: the app draws its own window buttons. */
+export async function minimizeWindow(): Promise<void> {
+  const window = await mainWindow();
+  if (window) await window.minimize();
+}
+
+export async function toggleMaximizeWindow(): Promise<void> {
+  const window = await mainWindow();
+  if (window) await window.toggleMaximize();
+}
+
+export async function closeWindow(): Promise<void> {
+  const window = await mainWindow();
+  if (window) await window.close();
+}
+
+export async function windowIsMaximized(): Promise<boolean> {
+  const window = await mainWindow();
+  return window ? window.isMaximized() : false;
+}
+
+export async function listenWindowResized(
+  handler: () => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return () => undefined;
+  return listen("tauri://resize", () => handler());
+}
+
 export async function listenMpvExit(
   handler: (payload: MpvExitInfo) => void,
 ): Promise<UnlistenFn> {

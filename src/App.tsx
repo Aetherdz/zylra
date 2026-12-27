@@ -10,6 +10,7 @@ import {
 import {
   api,
   isTauri,
+  closeWindow,
   listenProgressBatch,
   listenDownloadWarning,
   listenArchiveChanged,
@@ -19,6 +20,10 @@ import {
   listenPlaylistDuplicates,
   listenQueueChanged,
   listenToolsUpdated,
+  minimizeWindow,
+  toggleMaximizeWindow,
+  listenWindowResized,
+  windowIsMaximized,
 } from "./api";
 import { BrandMark } from "./components/BrandMark";
 import { Modal } from "./components/Dialog";
@@ -261,9 +266,9 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
     case "download":
       return (
         <svg {...common}>
-          <path d="M12 3v12" />
-          <path d="m7 11 5 5 5-5" />
-          <path d="M5 19h14" />
+          <path d="M12 2.6v11" />
+          <path d="m5.8 8.6 6.2 6.2 6.2-6.2" />
+          <path d="M2.9 20.9h18.2" />
         </svg>
       );
     case "extension":
@@ -406,10 +411,10 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
       return (
         <svg {...common}>
           <path
-            d="M8 5.4v13.2c0 .9.9 1.4 1.7.9l10-6.6c.7-.5.7-1.4 0-1.9l-10-6.6C8.9 4 8 4.5 8 5.4Z"
+            d="M6.4 4.6v14.8L20 12 6.4 4.6Z"
             fill="currentColor"
             stroke="currentColor"
-            strokeWidth="1.6"
+            strokeWidth="1.4"
             strokeLinejoin="round"
           />
         </svg>
@@ -419,6 +424,13 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
         <svg {...common}>
           <rect x="6.5" y="5" width="4" height="14" rx="1.6" fill="currentColor" stroke="none" />
           <rect x="13.5" y="5" width="4" height="14" rx="1.6" fill="currentColor" stroke="none" />
+        </svg>
+      );
+    case "pauseBold":
+      return (
+        <svg {...common}>
+          <rect x="4.1" y="4.1" width="6.5" height="15.8" rx="2.2" fill="currentColor" stroke="none" />
+          <rect x="13.4" y="4.1" width="6.5" height="15.8" rx="2.2" fill="currentColor" stroke="none" />
         </svg>
       );
     case "info":
@@ -449,6 +461,54 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
 }
 
 export { Icon };
+
+/** Frameless window buttons drawn over the top-right corner (top-left in RTL). */
+function WindowControls({ t, maximized }: { t: TFunction; maximized: boolean }) {
+  return (
+    <div className="window-controls">
+      <button
+        type="button"
+        className="window-control"
+        onClick={() => void minimizeWindow()}
+        aria-label={t("windowMinimize")}
+        title={t("windowMinimize")}
+      >
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <path d="M1.5 8h13" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        className="window-control"
+        onClick={() => void toggleMaximizeWindow()}
+        aria-label={t(maximized ? "windowRestore" : "windowMaximize")}
+        title={t(maximized ? "windowRestore" : "windowMaximize")}
+      >
+        {maximized ? (
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <rect x="2" y="4.5" width="11" height="11" rx="0.8" />
+            <path d="M5 4.5V2h9v9h-2.5" />
+          </svg>
+        ) : (
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <rect x="2" y="2" width="12" height="12" rx="0.8" />
+          </svg>
+        )}
+      </button>
+      <button
+        type="button"
+        className="window-control close"
+        onClick={() => void closeWindow()}
+        aria-label={t("close")}
+        title={t("close")}
+      >
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <path d="m2 2 12 12M14 2 2 14" />
+        </svg>
+      </button>
+    </div>
+  );
+}
 
 export default function App() {
   const [tab, setTab] = useState<Tab>(storedTab);
@@ -487,6 +547,14 @@ export default function App() {
   const [queueFilter, setQueueFilter] = useState<QueueFilter>("all");
   const [queueQuery, setQueueQuery] = useState("");
   const [speedSeed, setSpeedSeed] = useState<number[] | null>(null);
+  const [maximized, setMaximized] = useState(false);
+  const showWindowChrome = useMemo(
+    () =>
+      isTauri ||
+      (typeof window !== "undefined" &&
+        new URLSearchParams(window.location.search).has("demo")),
+    [],
+  );
 
   const t = useMemo(() => makeT(language), [language, localeTick]);
   useEffect(() => {
@@ -902,6 +970,32 @@ export default function App() {
   }, [language]);
 
   useEffect(() => {
+    if (!isTauri) return;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    const sync = () => {
+      void windowIsMaximized()
+        .then((value) => {
+          if (!cancelled) setMaximized(value);
+        })
+        .catch(() => undefined);
+    };
+    sync();
+    window.addEventListener("resize", sync);
+    void listenWindowResized(sync)
+      .then((fn) => {
+        if (cancelled) fn();
+        else unlisten = fn;
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("resize", sync);
+      unlisten?.();
+    };
+  }, []);
+
+  useEffect(() => {
     document.documentElement.dataset.theme = theme;
     window.localStorage.setItem("zylra-theme", theme);
   }, [theme]);
@@ -1193,9 +1287,9 @@ export default function App() {
       )}
       <aside className={navOpen ? "sidebar open" : "sidebar"}>
         <SidebarWaves />
-        <div className="brand">
+        <div className="brand" data-tauri-drag-region>
           <span className="brand-mark">
-            <BrandMark size={58} />
+            <BrandMark size={80} />
           </span>
           <div className="brand-text">
             <strong>{t("appName")}</strong>
@@ -1325,7 +1419,8 @@ export default function App() {
 
       <main className="app-main">
         <AppWaves />
-        <header className="topbar">
+        {showWindowChrome && <WindowControls t={t} maximized={maximized} />}
+        <header className="topbar" data-tauri-drag-region>
           <button
             type="button"
             className="nav-toggle"

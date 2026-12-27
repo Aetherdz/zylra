@@ -105,7 +105,98 @@ describe("bidi direction for titles and file names", () => {
     expect(title?.getAttribute("dir")).toBe("auto");
   });
 
-  it("marks the history row title and file path with dir=auto", () => {
+  it("keeps the YouTube brand mark in the card fallback", () => {
+    const item = queueItem({
+      id: 11,
+      url: "https://www.youtube.com/watch?v=abc123",
+      title: "Clip",
+      category: "Videos",
+      thumbnailUrl: "",
+    });
+    const container = mount(
+      <DownloadRow
+        item={item}
+        index={0}
+        total={1}
+        measureRef={() => {}}
+        translateY={0}
+        t={t}
+        job={undefined}
+        canPackNow={false}
+        menuOpen={false}
+        menuUp={false}
+        onToggleMenu={() => {}}
+        onCloseMenu={() => {}}
+        onPause={() => {}}
+        onResume={() => {}}
+        onRetry={() => {}}
+        onRestart={() => {}}
+        onEditLinks={() => {}}
+        onRemove={() => {}}
+        onPlay={() => {}}
+        onCopy={() => {}}
+        onPackNow={() => {}}
+        onCancelArchive={() => {}}
+        onOpenFile={() => {}}
+        onReveal={() => {}}
+        onOpenPath={() => {}}
+        onRevealPath={() => {}}
+      />,
+    );
+    const mark = container.querySelector(".download-thumb .platform-mark");
+    expect(mark?.getAttribute("viewBox")).toBe("0 0 65 44");
+    expect(mark?.classList.contains("is-wide")).toBe(true);
+    expect(container.querySelector(".download-thumb rect")?.getAttribute("fill")).toBe(
+      "#e12a2d",
+    );
+  });
+
+  it("shows the TikTok brand mark when a row has no thumbnail", () => {
+    const item = queueItem({
+      id: 12,
+      url: "https://www.tiktok.com/@reyd1t._/video/7723505000319585556",
+      title: "TikTok clip",
+      category: "Videos",
+      thumbnailUrl: "",
+    });
+    const container = mount(
+      <DownloadRow
+        item={item}
+        index={0}
+        total={1}
+        measureRef={() => {}}
+        translateY={0}
+        t={t}
+        job={undefined}
+        canPackNow={false}
+        menuOpen={false}
+        menuUp={false}
+        onToggleMenu={() => {}}
+        onCloseMenu={() => {}}
+        onPause={() => {}}
+        onResume={() => {}}
+        onRetry={() => {}}
+        onRestart={() => {}}
+        onEditLinks={() => {}}
+        onRemove={() => {}}
+        onPlay={() => {}}
+        onCopy={() => {}}
+        onPackNow={() => {}}
+        onCancelArchive={() => {}}
+        onOpenFile={() => {}}
+        onReveal={() => {}}
+        onOpenPath={() => {}}
+        onRevealPath={() => {}}
+      />,
+    );
+    const mark = container.querySelector(".download-thumb .platform-mark");
+    expect(mark?.getAttribute("viewBox")).toBe("0 0 48 48");
+    expect(container.querySelector(".download-thumb rect")?.getAttribute("fill")).toBe(
+      "#0a0a0c",
+    );
+  });
+
+  it("marks history row title and file path with dir=auto", () => {
     const item = historyItem({
       id: 3,
       title: "محاضرة [الجزء 2] (كاملة).mp4",
@@ -141,6 +232,44 @@ describe("bidi direction for titles and file names", () => {
     expect(title?.getAttribute("dir")).toBe("auto");
     const path = container.querySelector(".path-chip");
     expect(path?.getAttribute("dir")).toBe("auto");
+  });
+
+  it("shows the Instagram brand mark on history rows without a thumbnail", () => {
+    const item = historyItem({
+      id: 9,
+      url: "https://www.instagram.com/reel/Cxyz123/",
+      title: "Reel",
+      thumbnailUrl: "",
+    });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    act(() => {
+      root.render(
+        <div className="app-main">
+          <HistoryView
+            t={t}
+            language="en"
+            items={[item]}
+            query=""
+            onQueryChange={() => {}}
+            onLoadMore={() => {}}
+            onChanged={() => {}}
+            onPlay={() => {}}
+            notify={() => {}}
+          />
+        </div>,
+      );
+    });
+    cleanups.push(() => {
+      act(() => root.unmount());
+      container.remove();
+    });
+    const mark = container.querySelector(".history-thumb .platform-mark");
+    expect(mark?.getAttribute("viewBox")).toBe("0 0 48 48");
+    expect(mark?.querySelector("linearGradient")?.getAttribute("id")).toBe(
+      "zl-ig-grad",
+    );
   });
 
   it("marks dialog titles and player file names with dir=auto", () => {
