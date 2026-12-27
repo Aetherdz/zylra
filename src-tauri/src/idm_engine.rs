@@ -2807,19 +2807,21 @@ async fn single_stream_attempt(
         // 200 OK carries the whole payload: restart from zero and accept the
         // validators that came with the full response.
         let declared = header_value(&response, CONTENT_LENGTH)
+            .trim()
             .parse::<u64>()
-            .ok()
-            .unwrap_or(0);
-        total = if declared > 0 { declared } else { known_total };
+            .ok();
+        // Without a Content-Length the payload size is unknown. Never fall back
+        // to the stale size from an earlier probe: a changed, longer stream
+        // would be cut at the old length and reported complete. Restart from
+        // zero and finish only on a clean end of stream.
+        total = declared.unwrap_or(0);
         if !response_etag.trim().is_empty() {
             req.probe.etag = response_etag;
         }
         if !response_lm.trim().is_empty() {
             req.probe.last_modified = response_lm;
         }
-        if total > 0 {
-            req.probe.content_length = Some(total);
-        }
+        req.probe.content_length = declared;
         resumed = false;
     }
     if !resumed {
@@ -5178,6 +5180,95 @@ mod tests {
             hits.load(Ordering::Relaxed),
             2,
             "one rejected range then one clean fetch from zero"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn single_stream_chunked_200_without_length_restarts_from_zero() {
+        let body: Vec<u8> = (0..(300 * 1024)).map(|index| (index % 197) as u8).collect();
+        let old_part = vec![0xAA_u8; 200 * 1024];
+        let payload = body.clone();
+        let requests: Arc<StdMutex<Vec<String>>> = Arc::new(StdMutex::new(Vec::new()));
+        let requests_log = requests.clone();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(4).flatten() {
+                let data = payload.clone();
+                let requests = requests_log.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let text = read_request(&mut stream);
+                    requests.lock().unwrap().push(text);
+                    let header = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nETag: \"v2\"\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n";
+                    if stream.write_all(header.as_bytes()).is_err() {
+                        return;
+                    }
+                    for chunk in data.chunks(64 * 1024) {
+                        let size = format!("{:x}\r\n", chunk.len());
+                        if stream.write_all(size.as_bytes()).is_err()
+                            || stream.write_all(chunk).is_err()
+                            || stream.write_all(b"\r\n").is_err()
+                        {
+                            return;
+                        }
+                    }
+                    let _ = stream.write_all(b"0\r\n\r\n");
+                });
+            }
+        });
+        let url = format!("http://{address}/changed.bin");
+        let dir =
+            std::env::temp_dir().join(format!("zylra-idm-chunked-200-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("changed.bin");
+        let part = single_part_path(&dest);
+        std::fs::write(&part, &old_part).unwrap();
+        let mut probe = manual_probe(&url, old_part.len() as u64);
+        probe.accepts_ranges = false;
+        probe.etag = "\"v1\"".to_string();
+        let outcome = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe,
+                connections: 1,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_checksum: None,
+                resume: vec![SegmentRecord {
+                    index: 0,
+                    start: 0,
+                    end: old_part.len() as u64 - 1,
+                    downloaded: old_part.len() as u64,
+                }],
+                cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .expect("a chunked 200 without Content-Length must finish cleanly");
+        match outcome {
+            IdmOutcome::Completed { bytes, resumed, .. } => {
+                assert_eq!(
+                    bytes,
+                    body.len() as u64,
+                    "a changed longer chunked reply must not be truncated to the old size"
+                );
+                assert!(!resumed, "a 200 reply restarts from zero");
+            }
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), body);
+        assert!(!part.exists());
+        let requests = requests.lock().unwrap().clone();
+        assert_eq!(
+            requests.len(),
+            1,
+            "expected one single-stream request: {requests:?}"
         );
         let _ = std::fs::remove_dir_all(dir);
     }
