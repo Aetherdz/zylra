@@ -1349,6 +1349,8 @@ enum ChunkError {
     ValidatorChanged {
         etag: String,
         last_modified: String,
+        /// New total size when the reply also changed the payload length.
+        content_length: Option<u64>,
     },
 }
 
@@ -2328,7 +2330,13 @@ async fn download_chunk(
             }
             let response_etag = header_value(&response, ETAG);
             let response_lm = header_value(&response, LAST_MODIFIED);
-            if validator_changed(etag, last_modified, &response_etag, &response_lm) {
+            let declared = header_value(&response, CONTENT_LENGTH)
+                .trim()
+                .parse::<u64>()
+                .ok();
+            let size_changed = declared.is_some_and(|length| length != expected_total);
+            if validator_changed(etag, last_modified, &response_etag, &response_lm) || size_changed
+            {
                 return Err(ChunkError::ValidatorChanged {
                     etag: if response_etag.is_empty() {
                         etag.to_string()
@@ -2340,6 +2348,7 @@ async fn download_chunk(
                     } else {
                         response_lm
                     },
+                    content_length: declared,
                 });
             }
             return Err(ChunkError::RangeUnsupported);
@@ -2366,6 +2375,8 @@ async fn download_chunk(
                 } else {
                     response_lm
                 },
+                content_length: parse_content_range(&header_value(&response, CONTENT_RANGE))
+                    .map(|(_, _, total)| total),
             });
         }
         if status != StatusCode::PARTIAL_CONTENT {
@@ -2853,6 +2864,7 @@ async fn single_stream_attempt(
                 } else {
                     response_lm
                 },
+                content_length: Some(range_total),
             });
         }
         if known_total > 0 && range_total != known_total && existing > 0 {
@@ -2868,6 +2880,7 @@ async fn single_stream_attempt(
                 } else {
                     response_lm
                 },
+                content_length: Some(range_total),
             });
         }
         if !response_etag.trim().is_empty() {
@@ -3068,6 +3081,7 @@ async fn single_stream(
                 Err(ChunkError::ValidatorChanged {
                     etag,
                     last_modified,
+                    content_length,
                 }) => {
                     if validator_restart {
                         return Err(
@@ -3082,6 +3096,9 @@ async fn single_stream(
                     }
                     if !last_modified.trim().is_empty() {
                         req.probe.last_modified = last_modified;
+                    }
+                    if let Some(new_total) = content_length.filter(|total| *total > 0) {
+                        req.probe.content_length = Some(new_total);
                     }
                     retries = 0;
                     continue;
@@ -3277,7 +3294,7 @@ where
             }
         }
     };
-    let total = req.probe.content_length.unwrap_or(0);
+    let mut total = req.probe.content_length.unwrap_or(0);
 
     if !req.probe.accepts_ranges || total == 0 || req.connections <= 1 {
         return single_stream(client, req, progress, &warned_once, opening).await;
@@ -3287,6 +3304,7 @@ where
     let mut range_restart_used = false;
     let mut validator_restart_used = false;
     let mut whole_attempt: u32 = 0;
+    let mut range_unsupported_streak: u32 = 0;
     let mut resume_cursor: Vec<SegmentRecord> = req.resume.clone();
     loop {
         // Resume only when the stored plan still matches the remote size and
@@ -3620,11 +3638,13 @@ where
                                 Err(ChunkError::ValidatorChanged {
                                     etag,
                                     last_modified,
+                                    content_length,
                                 }) => {
                                     shared.abort.store(true, Ordering::Relaxed);
                                     return Err(ChunkError::ValidatorChanged {
                                         etag,
                                         last_modified,
+                                        content_length,
                                     });
                                 }
                                 Err(ChunkError::Refused { message }) => {
@@ -3726,7 +3746,7 @@ where
 
         let mut fatal_message: Option<String> = None;
         let mut transient_error: Option<(String, Option<Duration>)> = None;
-        let mut validator_change: Option<(String, String)> = None;
+        let mut validator_change: Option<(String, String, Option<u64>)> = None;
         let mut range_rejected = false;
         let mut range_unsupported = false;
         for handle in handles {
@@ -3741,9 +3761,10 @@ where
                 Ok(Err(ChunkError::ValidatorChanged {
                     etag,
                     last_modified,
+                    content_length,
                 })) => {
                     if validator_change.is_none() {
-                        validator_change = Some((etag, last_modified));
+                        validator_change = Some((etag, last_modified, content_length));
                     }
                 }
                 Ok(Err(ChunkError::Fatal(message))) => {
@@ -3792,7 +3813,7 @@ where
                 segments: shared.records(),
             });
         }
-        if let Some((etag, last_modified)) = validator_change {
+        if let Some((etag, last_modified, content_length)) = validator_change {
             if validator_restart_used {
                 return Err("remote file changed during download; restart the download".to_string());
             }
@@ -3808,6 +3829,12 @@ where
             }
             if !last_modified.trim().is_empty() {
                 req.probe.last_modified = last_modified;
+            }
+            if let Some(new_total) = content_length.filter(|size| *size > 0) {
+                if new_total != total {
+                    total = new_total;
+                    req.probe.content_length = Some(new_total);
+                }
             }
             continue;
         }
@@ -3830,9 +3857,23 @@ where
             continue;
         }
         if range_unsupported {
-            // One worker received a full 200 reply to a Range request. Aborted
-            // peers may report generic errors first, so decide on the flag.
-            cleanup_segment_parts(&req.dest, &shared.records()).await;
+            // A stray 200 reply to a Range request is a bad node, not proof
+            // that the server lacks range support. Keep durable progress and
+            // retry on fresh connections; fall back to a single stream only
+            // when the reply repeats with no progress (and therefore no 206).
+            let progressed = shared.downloaded.load(Ordering::Relaxed) > initial_downloaded;
+            if progressed {
+                range_unsupported_streak = 0;
+            }
+            range_unsupported_streak += 1;
+            if range_unsupported_streak < 2 {
+                resume_cursor = shared.records();
+                restart_from_zero = false;
+                continue;
+            }
+            let mut stale = shared.records();
+            stale.extend_from_slice(&req.resume);
+            cleanup_segment_parts(&req.dest, &stale).await;
             return single_stream(client, req, progress, &warned_once, None).await;
         }
         if let Some(message) = fatal_message {
@@ -5141,6 +5182,173 @@ mod tests {
         }
         assert_eq!(std::fs::read(&dest).unwrap(), body);
         assert!(!segment_store_path(&dest).exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn stray_200_retries_on_another_connection_and_keeps_progress() {
+        let body: Arc<Vec<u8>> = Arc::new(
+            (0..(2 * 1024 * 1024))
+                .map(|index| (index % 229) as u8)
+                .collect(),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let payload = body.clone();
+        let stray_used = Arc::new(AtomicBool::new(false));
+        let stray_log = stray_used.clone();
+        let ranges: Arc<StdMutex<Vec<Option<(usize, usize)>>>> =
+            Arc::new(StdMutex::new(Vec::new()));
+        let ranges_log = ranges.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(64).flatten() {
+                let data = payload.clone();
+                let stray_used = stray_log.clone();
+                let ranges = ranges_log.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let text = read_request(&mut stream);
+                    let range = request_range(&text);
+                    ranges.lock().unwrap().push(range);
+                    if let Some((0, _)) = range {
+                        if !stray_used.swap(true, Ordering::Relaxed) {
+                            // One bad node answers a Range request with a full
+                            // 200 after its peers already delivered progress.
+                            std::thread::sleep(Duration::from_millis(150));
+                            let header = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n",
+                                data.len()
+                            );
+                            if stream.write_all(header.as_bytes()).is_ok() {
+                                let _ = stream.write_all(&data);
+                            }
+                            return;
+                        }
+                    }
+                    send_body_response(&mut stream, &data, &text, None, None);
+                });
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("zylra-idm-stray200-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("stray.bin");
+        let url = format!("http://{address}/stray.bin");
+        let mut probe = manual_probe(&url, body.len() as u64);
+        probe.etag = "\"v1\"".to_string();
+        let outcome = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe,
+                connections: 4,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_checksum: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, .. } => assert_eq!(bytes, body.len() as u64),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), *body);
+        let ranges = ranges.lock().unwrap().clone();
+        assert!(
+            ranges.len() >= 5,
+            "expected initial range requests plus a retry: {ranges:?}"
+        );
+        assert!(
+            ranges.iter().all(Option::is_some),
+            "a stray 200 must not fall back to a plain single-stream request: {ranges:?}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn size_change_on_200_restarts_segmented_plan_with_new_total() {
+        let old_total = 1024 * 1024usize;
+        let new_total = 3 * 512 * 1024usize;
+        let body: Arc<Vec<u8>> = Arc::new(
+            (0..new_total)
+                .map(|index| ((index * 5) % 239) as u8)
+                .collect(),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let payload = body.clone();
+        let first = Arc::new(AtomicBool::new(true));
+        let first_log = first.clone();
+        let ranges: Arc<StdMutex<Vec<Option<(usize, usize)>>>> =
+            Arc::new(StdMutex::new(Vec::new()));
+        let ranges_log = ranges.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(64).flatten() {
+                let data = payload.clone();
+                let first = first_log.clone();
+                let ranges = ranges_log.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let text = read_request(&mut stream);
+                    let range = request_range(&text);
+                    ranges.lock().unwrap().push(range);
+                    if first.swap(false, Ordering::Relaxed) {
+                        let header = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            data.len()
+                        );
+                        if stream.write_all(header.as_bytes()).is_ok() {
+                            let _ = stream.write_all(&data);
+                        }
+                        return;
+                    }
+                    send_body_response(&mut stream, &data, &text, None, None);
+                });
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("zylra-idm-size200-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("resized.bin");
+        let url = format!("http://{address}/resized.bin");
+        let outcome = download(
+            IdmRequest {
+                dest: dest.clone(),
+                probe: manual_probe(&url, old_total as u64),
+                connections: 4,
+                rate: rate_handle(None),
+                proxy: String::new(),
+                expected_checksum: None,
+                resume: Vec::new(),
+                cancel: Arc::new(AtomicBool::new(false)),
+                context: None,
+                warn: None,
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        match outcome {
+            IdmOutcome::Completed { bytes, .. } => assert_eq!(bytes, new_total as u64),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), *body);
+        let ranges = ranges.lock().unwrap().clone();
+        assert!(
+            ranges.iter().all(Option::is_some),
+            "a size change must restart the segmented plan, not fall back: {ranges:?}"
+        );
+        assert!(
+            ranges
+                .iter()
+                .any(|range| matches!(range, Some((_, end)) if end + 1 == new_total)),
+            "restarted plan must target the new total: {ranges:?}"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
