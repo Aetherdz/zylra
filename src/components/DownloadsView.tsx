@@ -1047,12 +1047,13 @@ export function DownloadsView({
                 <div className="preview-head">
                   <span
                     className="preview-file"
+                    dir="auto"
                     title={preview.fileName || preview.url}
                   >
                     {preview.fileName || hostOf(preview.url)}
                   </span>
                 </div>
-                <strong className="preview-title">
+                <strong className="preview-title" dir="auto">
                   {preview.title || preview.fileName || firstUrl}
                 </strong>
                 <dl className="preview-grid">
@@ -1418,7 +1419,7 @@ export function DownloadsView({
                 <span className="field-label">{t("filenamePreviewLabel")}</span>
                 <code
                   className="filename-preview-value"
-                  dir="ltr"
+                  dir="auto"
                   title={filenamePreview}
                 >
                   {filenamePreview}

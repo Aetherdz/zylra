@@ -1399,7 +1399,6 @@ select.text-input {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  direction: ltr;
   unicode-bidi: isolate;
 }
 .preview-title {
@@ -2695,7 +2694,6 @@ html.app-hidden *::after {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  direction: ltr;
 }
 .history-actions {
   display: flex;
@@ -3628,7 +3626,6 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  direction: ltr;
   unicode-bidi: isolate;
   color: var(--muted-2);
   font-size: 11px;
@@ -3753,7 +3750,6 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  direction: ltr;
   unicode-bidi: isolate;
   color: var(--muted-2);
   font-size: 11px;

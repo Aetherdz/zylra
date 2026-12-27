@@ -84,7 +84,7 @@ export function Modal({
         onMouseDown={(event) => event.stopPropagation()}
       >
         <header className="modal-header">
-          <h2>{title}</h2>
+          <h2 dir="auto">{title}</h2>
           <button type="button" className="icon-button" onClick={onClose} aria-label={closeLabel}>
             ×
           </button>

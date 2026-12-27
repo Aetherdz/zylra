@@ -1011,7 +1011,7 @@ export function MediaPlayerModal({
               <PlayerIcon name={media.isAudio ? "audio" : "video"} size={20} />
             </span>
             <div className="player-meta">
-              <h2 className="player-title" title={heading}>
+              <h2 className="player-title" dir="auto" title={heading}>
                 {heading}
               </h2>
               <div className="player-sub">
@@ -1030,7 +1030,7 @@ export function MediaPlayerModal({
                   </span>
                 )}
                 {fileName && (
-                  <span className="player-file mono" dir="ltr" title={media.filePath}>
+                  <span className="player-file mono" dir="auto" title={media.filePath}>
                     {fileName}
                   </span>
                 )}
@@ -1118,10 +1118,10 @@ export function MediaPlayerModal({
                 )}
               </div>
               <div className="audio-caption">
-                <strong className="audio-title" title={heading}>
+                <strong className="audio-title" dir="auto" title={heading}>
                   {heading}
                 </strong>
-                <span className="audio-file mono" dir="ltr" title={media.filePath}>
+                <span className="audio-file mono" dir="auto" title={media.filePath}>
                   {fileName}
                 </span>
               </div>

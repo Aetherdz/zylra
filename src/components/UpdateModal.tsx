@@ -90,7 +90,7 @@ export function UpdateModal({
         {info.releaseNotes && (
           <div className="release-notes">
             <span className="eyebrow">{t("updateNotes")}</span>
-            <p>{info.releaseNotes}</p>
+            <p dir="auto">{info.releaseNotes}</p>
           </div>
         )}
 

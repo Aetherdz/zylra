@@ -268,6 +268,9 @@ describe("MpvPlayerModal", () => {
     expect(backdrop?.getAttribute("aria-label")).toBe("Test clip");
     expect(m.container.querySelector(".mpv-modal")).not.toBeNull();
     expect(m.container.querySelector("h2.player-title")?.textContent).toBe("Test clip");
+    expect(m.container.querySelector("h2.player-title")?.getAttribute("dir")).toBe(
+      "auto",
+    );
     expect(m.container.querySelector(".engine-badge")?.textContent).toBe("MPV");
     expect(
       Array.from(m.container.querySelectorAll(".player-sub .player-chip")).map(
@@ -275,6 +278,7 @@ describe("MpvPlayerModal", () => {
       ),
     ).toEqual(["Video", "Resumed from 1:15"]);
     expect(m.container.querySelector(".player-file")?.textContent).toBe("clip.mp4");
+    expect(m.container.querySelector(".player-file")?.getAttribute("dir")).toBe("auto");
     expect(m.container.textContent).not.toContain("Remuxed");
 
     const stage = m.container.querySelector(".mpv-video-stage");
@@ -356,7 +360,9 @@ describe("MpvPlayerModal", () => {
       "data:image/png;base64,art",
     );
     expect(stage?.querySelector(".audio-title")?.textContent).toBe("Podcast episode");
+    expect(stage?.querySelector(".audio-title")?.getAttribute("dir")).toBe("auto");
     expect(stage?.querySelector(".audio-file")?.textContent).toBe("episode.mp3");
+    expect(stage?.querySelector(".audio-file")?.getAttribute("dir")).toBe("auto");
     expect(stage?.querySelector(".player-controls")).not.toBeNull();
     expect(m.container.querySelector(".mpv-video-stage")).toBeNull();
     expect(m.container.querySelector(".mpv-poster")).toBeNull();

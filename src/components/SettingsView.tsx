@@ -693,7 +693,7 @@ export function SettingsView({
 
           <div className="field filename-preview">
             <span className="field-label">{t("filenamePreviewLabel")}</span>
-            <code className="filename-preview-value" dir="ltr" title={templatePreview}>
+            <code className="filename-preview-value" dir="auto" title={templatePreview}>
               {templatePreview}
             </code>
             <span className="field-hint">{t("filenamePreviewHint")}</span>
