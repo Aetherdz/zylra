@@ -234,6 +234,56 @@ pub fn validate_download_dir(raw: &str) -> Result<PathBuf, String> {
     Ok(canonical)
 }
 
+/// File systems commonly cap a single name at 255 bytes. Reserve room for a
+/// duplicate suffix (` (999)`) and the segmented temporary suffix
+/// (`.part.seg`) so those can still be appended without overflowing.
+const MAX_FILENAME_BYTES: usize = 255;
+const DUPLICATE_SUFFIX_BYTES: usize = " (999)".len();
+const PART_SUFFIX_BYTES: usize = ".part.seg".len();
+const MAX_TEMPLATE_BYTES: usize = MAX_FILENAME_BYTES - DUPLICATE_SUFFIX_BYTES - PART_SUFFIX_BYTES;
+
+/// Longest prefix of `text` that fits in `max_bytes` without splitting a
+/// UTF-8 character.
+fn truncate_utf8_bytes(text: &str, max_bytes: usize) -> &str {
+    if text.len() <= max_bytes {
+        return text;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+/// Splits `name` into its stem and final extension (dot included). A leading
+/// dot or a trailing dot with no extension is treated as part of the stem.
+fn split_extension(name: &str) -> (&str, &str) {
+    match name.rfind('.') {
+        Some(index) if index > 0 && index + 1 < name.len() => (&name[..index], &name[index..]),
+        _ => (name, ""),
+    }
+}
+
+/// Truncates `name` to at most `max_bytes` of UTF-8, keeping the extension
+/// when it fits with room for at least one stem character.
+fn truncate_name_bytes(name: &str, max_bytes: usize) -> String {
+    if name.len() <= max_bytes {
+        return name.to_string();
+    }
+    let (stem, extension) = split_extension(name);
+    if !extension.is_empty() && extension.len() < max_bytes {
+        let stem_budget = max_bytes - extension.len();
+        let truncated_stem = truncate_utf8_bytes(stem, stem_budget)
+            .trim_end_matches(|ch: char| ch == '.' || ch.is_whitespace());
+        if !truncated_stem.is_empty() {
+            return format!("{truncated_stem}{extension}");
+        }
+    }
+    truncate_utf8_bytes(name, max_bytes)
+        .trim_end_matches(|ch: char| ch == '.' || ch.is_whitespace())
+        .to_string()
+}
+
 pub fn sanitize_template(raw: &str) -> Result<String, String> {
     let raw_trimmed = raw.trim();
     if raw_trimmed.is_empty()
@@ -269,11 +319,21 @@ pub fn sanitize_template(raw: &str) -> Result<String, String> {
     if is_reserved_windows_name(&stem) {
         cleaned.insert(0, '_');
     }
-    if cleaned.chars().count() > 180 {
-        cleaned = cleaned.chars().take(180).collect();
-        cleaned = cleaned
-            .trim_end_matches(|ch: char| ch == '.' || ch.is_whitespace())
-            .to_string();
+    if cleaned.len() > MAX_TEMPLATE_BYTES {
+        cleaned = truncate_name_bytes(&cleaned, MAX_TEMPLATE_BYTES);
+    }
+    // A boundary cut can surface a reserved stem (for example `CONx` cut to
+    // `CON`); prefix it again and stay inside the byte budget.
+    let stem = cleaned.split('.').next().unwrap_or(&cleaned).to_string();
+    if is_reserved_windows_name(&stem) {
+        cleaned.insert(0, '_');
+        if cleaned.len() > MAX_TEMPLATE_BYTES {
+            // Drop bytes from the end so the reserved stem and its `_` prefix
+            // stay intact instead of re-splitting a huge synthetic extension.
+            cleaned = truncate_utf8_bytes(&cleaned, MAX_TEMPLATE_BYTES)
+                .trim_end_matches(|ch: char| ch == '.' || ch.is_whitespace())
+                .to_string();
+        }
     }
     if cleaned.is_empty() {
         return Err("filename template is empty".to_string());
@@ -817,7 +877,58 @@ mod tests {
     #[test]
     fn sanitize_limits_length() {
         let cleaned = sanitize_template(&"a".repeat(500)).unwrap();
-        assert_eq!(cleaned.chars().count(), 180);
+        assert_eq!(cleaned.len(), MAX_TEMPLATE_BYTES);
+        assert_eq!(cleaned.chars().count(), MAX_TEMPLATE_BYTES);
+    }
+
+    #[test]
+    fn sanitize_long_name_keeps_extension_and_reserves_suffixes() {
+        let cleaned = sanitize_template(&format!("{}.mp4", "a".repeat(500))).unwrap();
+        assert_eq!(cleaned.len(), MAX_TEMPLATE_BYTES);
+        assert!(cleaned.ends_with(".mp4"));
+        let stem = cleaned.strip_suffix(".mp4").unwrap();
+        let duplicate = format!("{stem} (999).mp4.part.seg");
+        assert_eq!(duplicate.len(), 255);
+        assert!(duplicate.len() <= MAX_FILENAME_BYTES);
+
+        let no_ext = sanitize_template(&"a".repeat(500)).unwrap();
+        assert_eq!(format!("{no_ext} (999).part.seg").len(), 255);
+    }
+
+    #[test]
+    fn sanitize_truncates_multibyte_names_on_char_boundary() {
+        let cleaned = sanitize_template(&format!("{}.mp4", "ع".repeat(200))).unwrap();
+        assert_eq!(cleaned.len(), MAX_TEMPLATE_BYTES);
+        assert!(cleaned.ends_with(".mp4"));
+        assert_eq!(cleaned.matches('ع').count(), 118);
+        assert_eq!(sanitize_template(&cleaned).unwrap(), cleaned);
+
+        // 3-byte characters cannot exactly fill the remaining budget; the
+        // result must stay on a boundary and below the byte limit.
+        let cleaned = sanitize_template(&format!("{}.webm", "文".repeat(200))).unwrap();
+        assert_eq!(cleaned.len(), 239);
+        assert!(cleaned.len() <= MAX_TEMPLATE_BYTES);
+        assert!(cleaned.ends_with(".webm"));
+        assert_eq!(cleaned.matches('文').count(), 78);
+        assert_eq!(sanitize_template(&cleaned).unwrap(), cleaned);
+
+        // 4-byte characters with no extension.
+        let cleaned = sanitize_template(&"😀".repeat(200)).unwrap();
+        assert_eq!(cleaned.len(), MAX_TEMPLATE_BYTES);
+        assert_eq!(cleaned.matches('😀').count(), 60);
+        assert_eq!(sanitize_template(&cleaned).unwrap(), cleaned);
+    }
+
+    #[test]
+    fn sanitize_truncation_does_not_create_reserved_device_name() {
+        // The stem budget is 3 bytes, so `CONx` would truncate to the
+        // reserved Windows device name `CON`.
+        let cleaned = sanitize_template(&format!("CONx.{}", "x".repeat(236))).unwrap();
+        assert!(cleaned.len() <= MAX_TEMPLATE_BYTES);
+        let stem = cleaned.split('.').next().unwrap();
+        assert!(!is_reserved_windows_name(stem));
+        assert!(stem.starts_with('_'));
+        assert_eq!(sanitize_template(&cleaned).unwrap(), cleaned);
     }
 
     #[test]
@@ -832,13 +943,9 @@ mod tests {
         assert_eq!(sanitize_template("nul.txt").unwrap(), "_nul.txt");
         assert_eq!(sanitize_template("com1").unwrap(), "_com1");
         assert_eq!(sanitize_template("COM0.txt").unwrap(), "COM0.txt");
-        assert_eq!(
-            sanitize_template(&format!("CON.{}", "x".repeat(300)))
-                .unwrap()
-                .chars()
-                .count(),
-            180
-        );
+        let long_reserved = sanitize_template(&format!("CON.{}", "x".repeat(300))).unwrap();
+        assert_eq!(long_reserved.len(), MAX_TEMPLATE_BYTES);
+        assert!(long_reserved.starts_with("_CON."));
         // Four-byte multibyte names must not be sliced at a non-char boundary.
         assert_eq!(sanitize_template("😀").unwrap(), "😀");
         assert_eq!(sanitize_template("abé").unwrap(), "abé");

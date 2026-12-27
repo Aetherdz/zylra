@@ -184,7 +184,8 @@ fn fuzz_template_and_archive_sanitizers_hold_invariants() {
         let input = random_input(&mut rng);
 
         if let Ok(clean) = sanitize_template(&input) {
-            assert_sanitized("sanitize_template", &input, &clean, 180);
+            assert_sanitized("sanitize_template", &input, &clean, 240);
+            assert!(clean.len() <= 240, "sanitize_template exceeded byte budget");
             assert_eq!(
                 sanitize_template(&clean).expect("sanitized output must re-sanitize"),
                 clean,
