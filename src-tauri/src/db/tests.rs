@@ -698,6 +698,159 @@ fn completed_queue_row_with_deleted_file_is_not_duplicate() {
 }
 
 #[test]
+fn active_duplicate_url_only_matches_active_queue_statuses() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    let insert_direct = |url: &str| {
+        let mut item = sample_item(url);
+        item.extractor.clear();
+        item.video_id.clear();
+        db.insert_queue(&item).unwrap()
+    };
+
+    for status in ["queued", "scheduled", "expanding", "downloading", "paused"] {
+        let url = format!("https://example.com/active-{status}");
+        let id = insert_direct(&url);
+        {
+            let conn = db.lock().unwrap();
+            conn.execute(
+                "UPDATE queue SET status = ?2 WHERE id = ?1",
+                params![id, status],
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            db.find_active_duplicate_url(&url).unwrap().as_deref(),
+            Some("Example"),
+            "status {status} is active"
+        );
+        assert!(
+            db.find_duplicate_url(&url).unwrap().is_some(),
+            "manual duplicate check still sees status {status}"
+        );
+    }
+}
+
+#[test]
+fn capture_duplicate_check_ignores_inactive_rows_and_history() {
+    let dir = temp_dir("capture-duplicate-statuses");
+    let db = Db::open(&dir.0.join("test.db")).unwrap();
+    db.init(&dir.0.to_string_lossy()).unwrap();
+    let insert_direct = |url: &str| {
+        let mut item = sample_item(url);
+        item.extractor.clear();
+        item.video_id.clear();
+        db.insert_queue(&item).unwrap()
+    };
+
+    let failed_url = "https://example.com/failed.bin";
+    let failed_id = insert_direct(failed_url);
+    db.mark_error(failed_id, "network failed").unwrap();
+    assert!(db.find_active_duplicate_url(failed_url).unwrap().is_none());
+    assert!(db.find_duplicate_url(failed_url).unwrap().is_some());
+
+    let canceled_url = "https://example.com/canceled.bin";
+    let canceled_id = insert_direct(canceled_url);
+    {
+        let conn = db.lock().unwrap();
+        conn.execute(
+            "UPDATE queue SET status = 'canceled' WHERE id = ?1",
+            params![canceled_id],
+        )
+        .unwrap();
+    }
+    assert!(db
+        .find_active_duplicate_url(canceled_url)
+        .unwrap()
+        .is_none());
+
+    let completed_url = "https://example.com/completed.bin";
+    let completed_id = insert_direct(completed_url);
+    let completed_file = dir.0.join("completed.bin");
+    std::fs::write(&completed_file, b"done").unwrap();
+    db.mark_completed(completed_id, &completed_file.to_string_lossy())
+        .unwrap();
+    assert!(db
+        .find_active_duplicate_url(completed_url)
+        .unwrap()
+        .is_none());
+    assert!(db.find_duplicate_url(completed_url).unwrap().is_some());
+
+    let history_url = "https://example.com/history.bin";
+    let history_id = insert_direct(history_url);
+    let history_file = dir.0.join("history.bin");
+    std::fs::write(&history_file, b"done").unwrap();
+    db.mark_completed(history_id, &history_file.to_string_lossy())
+        .unwrap();
+    let row = db.get_queue_row(history_id).unwrap().unwrap();
+    db.insert_history(history_id, &row).unwrap();
+    db.delete_queue(history_id).unwrap();
+    assert!(db.find_active_duplicate_url(history_url).unwrap().is_none());
+    assert!(db.find_duplicate_url(history_url).unwrap().is_some());
+
+    let capture_id = insert_direct(completed_url);
+    assert_eq!(
+        db.find_active_duplicate_url(completed_url)
+            .unwrap()
+            .as_deref(),
+        Some("Example")
+    );
+    assert_eq!(
+        db.get_queue_row(capture_id).unwrap().unwrap().status,
+        "queued"
+    );
+}
+
+#[test]
+fn capture_style_insert_is_not_blocked_by_failed_or_completed_identity() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+
+    for status in ["error", "completed"] {
+        let url = format!("https://example.com/identity-{status}");
+        let mut stale = sample_item(&url);
+        stale.video_id = format!("vid-{status}");
+        let stale_id = db.insert_queue(&stale).unwrap();
+        match status {
+            "error" => db.mark_error(stale_id, "failed").unwrap(),
+            _ => db
+                .mark_completed(stale_id, "/tmp/zylra-downloads/done.bin")
+                .unwrap(),
+        }
+        assert!(db
+            .find_active_duplicate_identity("youtube", &format!("vid-{status}"))
+            .unwrap()
+            .is_none());
+
+        // Capture rows carry no extractor/video_id identity, so the unique
+        // index does not cover them and a stale row cannot block the insert.
+        let mut capture = sample_item(&url);
+        capture.extractor.clear();
+        capture.video_id.clear();
+        let capture_id = db.insert_queue(&capture).unwrap();
+        assert_ne!(capture_id, stale_id);
+        assert_eq!(
+            db.find_active_duplicate_url(&url).unwrap().as_deref(),
+            Some("Example")
+        );
+    }
+
+    let active_identity = sample_item("https://example.com/active-identity");
+    let active_id = db.insert_queue(&active_identity).unwrap();
+    assert_eq!(
+        db.find_active_duplicate_identity("youtube", "abc")
+            .unwrap()
+            .as_deref(),
+        Some("Example")
+    );
+    db.mark_paused(active_id).unwrap();
+    assert!(db
+        .find_active_duplicate_identity("youtube", "abc")
+        .unwrap()
+        .is_some());
+}
+
+#[test]
 fn segments_round_trip_and_cascade() {
     let db = Db::in_memory().unwrap();
     db.init("/tmp/zylra-downloads").unwrap();

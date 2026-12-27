@@ -716,6 +716,48 @@ impl Db {
         .map_err(|error| format!("cannot check history duplicates: {error}"))
     }
 
+    /// Only active queue work means Zylra already has this URL in hand.
+    /// Failed, canceled, completed and history rows do not block a browser
+    /// capture from downloading the URL again.
+    pub fn find_active_duplicate_url(&self, url: &str) -> Result<Option<String>, String> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT title FROM queue
+             WHERE url = ?1
+               AND status IN ('queued', 'scheduled', 'expanding', 'downloading', 'paused')
+             ORDER BY id DESC
+             LIMIT 1",
+            params![url],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|error| format!("cannot check active queue duplicates: {error}"))
+    }
+
+    /// Whether an active row already owns this yt-dlp identity. Used when a
+    /// newer insert collides with the identity index, which still covers
+    /// failed and completed rows.
+    pub fn find_active_duplicate_identity(
+        &self,
+        extractor: &str,
+        video_id: &str,
+    ) -> Result<Option<String>, String> {
+        if extractor.is_empty() || video_id.is_empty() {
+            return Ok(None);
+        }
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT title FROM queue
+             WHERE lower(extractor) = lower(?1) AND video_id = ?2
+               AND status IN ('queued', 'scheduled', 'expanding', 'downloading', 'paused')
+             LIMIT 1",
+            params![extractor, video_id],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|error| format!("cannot check active queue duplicates: {error}"))
+    }
+
     pub fn find_duplicate_url(&self, url: &str) -> Result<Option<String>, String> {
         let conn = self.lock()?;
         let mut statement = conn

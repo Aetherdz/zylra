@@ -1,10 +1,50 @@
 use super::{
     capture_probe_error_reason, capture_probe_rejection, clear_request_context,
-    download_options_from_settings, lookup_request_context,
+    download_options_from_settings, lookup_request_context, DuplicatePolicy,
 };
 use crate::db::Db;
-use crate::models::Settings;
+use crate::models::{NewQueueItem, Settings};
 use crate::AppState;
+
+fn capture_item(url: &str) -> NewQueueItem {
+    NewQueueItem {
+        url: url.to_string(),
+        title: "Example".to_string(),
+        extractor: String::new(),
+        video_id: String::new(),
+        preset: "best".to_string(),
+        template: "%(title)s.%(ext)s".to_string(),
+        download_dir: "/tmp/zylra-downloads".to_string(),
+        concurrent_fragments: 4,
+        sponsorblock_enabled: false,
+        sponsorblock_mode: "mark".to_string(),
+        sponsorblock_categories: "sponsor".to_string(),
+        trim_start: String::new(),
+        trim_end: String::new(),
+        proxy: String::new(),
+        rate_limit: String::new(),
+        engine: "auto".to_string(),
+        thumbnail_url: String::new(),
+        connections: 8,
+        allow_playlist: false,
+        download_subtitles: false,
+        subtitle_langs: String::new(),
+        category: "Videos".to_string(),
+        video_format_id: String::new(),
+        audio_format_id: String::new(),
+        batch_id: String::new(),
+        group_id: String::new(),
+        playlist_title: String::new(),
+        archive_json: String::new(),
+        not_before: 0,
+        download_mode: "auto".to_string(),
+        video_codec: "auto".to_string(),
+        video_container: "auto".to_string(),
+        embed_metadata: false,
+        embed_thumbnail: false,
+        expected_sha256: String::new(),
+    }
+}
 
 fn probe(content_type: &str, content_length: Option<u64>) -> crate::idm_engine::ProbeResult {
     crate::idm_engine::ProbeResult {
@@ -18,6 +58,38 @@ fn probe(content_type: &str, content_length: Option<u64>) -> crate::idm_engine::
         file_name: "file.bin".to_string(),
         requires_https: true,
     }
+}
+
+#[test]
+fn capture_duplicate_policy_ignores_failed_rows() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    let url = "https://site.example/file.bin";
+    let id = db.insert_queue(&capture_item(url)).unwrap();
+    assert_eq!(
+        DuplicatePolicy::Capture
+            .find_url_duplicate(&db, url)
+            .unwrap()
+            .as_deref(),
+        Some("Example")
+    );
+    assert_eq!(
+        DuplicatePolicy::Manual
+            .find_url_duplicate(&db, url)
+            .unwrap()
+            .as_deref(),
+        Some("Example")
+    );
+
+    db.mark_error(id, "network failed").unwrap();
+    assert!(DuplicatePolicy::Capture
+        .find_url_duplicate(&db, url)
+        .unwrap()
+        .is_none());
+    assert!(DuplicatePolicy::Manual
+        .find_url_duplicate(&db, url)
+        .unwrap()
+        .is_some());
 }
 
 #[test]

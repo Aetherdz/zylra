@@ -1,7 +1,7 @@
 // Integration tests for extension/entrypoints/background.ts against a mocked
 // browser API and a fake native-messaging port, plus static contract tests for
 // the BackgroundRequest union in extension/lib/messages.ts.
-const test = require('node:test');
+const { before, test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -682,6 +682,34 @@ test('capture: confirmed capture cancels and erases the browser download', async
   assert.deepEqual(canceled, [5]);
   assert.deepEqual(erased, [{ id: 5 }]);
   assert.deepEqual(notifications, []);
+});
+
+test('capture: duplicate result keeps the browser download and notifies', async () => {
+  resetState();
+  localStore.settings = {
+    captureEnabled: true,
+    capturePaused: false,
+    notifyOnComplete: true,
+    language: 'en',
+  };
+  usePort(
+    connectedPort({
+      capture: (msg, p) => respond(p, msg, { captured: true, duplicate: true }),
+    }),
+  );
+  await listeners.downloadCreated[0]({
+    id: 8,
+    url: 'https://example.com/file.zip',
+    mime: 'application/zip',
+    totalBytes: 5000000,
+    filename: 'file.zip',
+    byExtensionId: 'other-extension',
+  });
+  await waitFor(() => notifications.length === 1, 'duplicate notification');
+  assert.deepEqual(canceled, []);
+  assert.deepEqual(erased, []);
+  assert.equal(notifications[0].title, t('appName'));
+  assert.equal(notifications[0].message, t('duplicate'));
 });
 
 test('capture: auth-required result notifies and leaves the browser download alone', async () => {
