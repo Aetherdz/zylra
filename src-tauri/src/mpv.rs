@@ -85,15 +85,11 @@ impl EventSink for TauriSink {
     }
 }
 
-/// Locates mpv without accepting a frontend-supplied path.
-/// Order: explicit override, managed `<app-data>/bin/mpv`, then `PATH`.
-pub fn find_mpv(app_data_dir: &Path) -> Option<PathBuf> {
-    discover_mpv(app_data_dir).map(|(path, _version)| path)
-}
-
 /// Resolves mpv together with the version observed during the same probe so a
 /// supported check costs one `mpv --version` call. Snap and Flatpak copies are
 /// skipped for PATH lookups because their private `/tmp` hides the IPC socket.
+/// mpv is located without accepting a frontend-supplied path: explicit
+/// override first, then managed `<app-data>/bin/mpv`, then `PATH`.
 fn discover_mpv(app_data_dir: &Path) -> Option<(PathBuf, String)> {
     if let Some(configured) = std::env::var_os("ZYLRA_MPV_PATH") {
         if let Some(candidate) = supported_mpv_candidate(&PathBuf::from(configured)) {
@@ -247,10 +243,6 @@ pub fn choose_backend(
     } else {
         PlaybackBackend::Html5
     })
-}
-
-pub fn is_available(app_data_dir: &Path) -> bool {
-    find_mpv(app_data_dir).is_some()
 }
 
 fn is_executable_file(path: &Path) -> bool {
@@ -1224,6 +1216,12 @@ impl MpvManager {
             return None;
         }
         Some(session.snapshot())
+    }
+
+    /// Returns whether a supported mpv is installed, using the same cached
+    /// discovery as `status` and `start_for_media`.
+    pub fn is_available(&self, app_data_dir: &Path) -> bool {
+        self.resolve_mpv(app_data_dir).0.is_some()
     }
 
     pub fn status(&self, app_data_dir: &Path) -> MpvStatus {
@@ -2612,7 +2610,10 @@ mod tests {
 
     #[test]
     fn mpv_session_round_trip_when_mpv_is_installed() {
-        let Some(mpv_path) = find_mpv(Path::new("/nonexistent-zylra-app-data")) else {
+        let Some(mpv_path) = MpvManager::new()
+            .resolve_mpv(Path::new("/nonexistent-zylra-app-data"))
+            .0
+        else {
             return;
         };
         static NEXT_ID: AtomicUsize = AtomicUsize::new(1);
@@ -2821,6 +2822,28 @@ mod tests {
         let cache = lock(&manager.discovery);
         let entry = cache.as_ref().expect("discovery result is cached");
         assert_eq!(entry.app_data_dir, dir);
+    }
+
+    #[test]
+    fn manager_is_available_matches_cached_status() {
+        let dir = Path::new("/nonexistent-zylra-app-data-availability-test");
+        let unavailable = MpvManager::new();
+        *lock(&unavailable.discovery) = Some(DiscoveryCache {
+            app_data_dir: dir.to_path_buf(),
+            path: None,
+            version: None,
+        });
+        assert!(!unavailable.is_available(dir));
+        assert!(!unavailable.status(dir).available);
+
+        let available = MpvManager::new();
+        *lock(&available.discovery) = Some(DiscoveryCache {
+            app_data_dir: dir.to_path_buf(),
+            path: Some(PathBuf::from("/opt/fake/mpv")),
+            version: Some("0.37.0".to_string()),
+        });
+        assert!(available.is_available(dir));
+        assert_eq!(available.status(dir).path.as_deref(), Some("/opt/fake/mpv"));
     }
 
     #[cfg(unix)]
