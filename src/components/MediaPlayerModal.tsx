@@ -10,6 +10,7 @@ import {
 import { api, isTauri, thumbnailSource } from "../api";
 import { errorMessage } from "../errors";
 import type { TFunction } from "../i18n";
+import { splitPlayerHints } from "../playerHints";
 import type { MediaStreamInfo } from "../types";
 import { Picker } from "./Picker";
 
@@ -165,7 +166,8 @@ type PlayerIconName =
   | "pip"
   | "fullscreen"
   | "audio"
-  | "video";
+  | "video"
+  | "close";
 
 function PlayerIcon({ name, size = 18 }: { name: PlayerIconName; size?: number }) {
   switch (name) {
@@ -334,6 +336,17 @@ function PlayerIcon({ name, size = 18 }: { name: PlayerIconName; size?: number }
           />
           <circle cx="6.5" cy="17.5" r="2.5" stroke="currentColor" strokeWidth="1.7" />
           <circle cx="16.5" cy="15" r="2.5" stroke="currentColor" strokeWidth="1.7" />
+        </svg>
+      );
+    case "close":
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="m6.5 6.5 11 11m0-11-11 11"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+          />
         </svg>
       );
   }
@@ -1080,8 +1093,9 @@ export function MediaPlayerModal({
               className="icon-button"
               onClick={closePlayer}
               aria-label={t("close")}
+              title={t("close")}
             >
-              ×
+              <PlayerIcon name="close" size={17} />
             </button>
           </div>
         </header>
@@ -1090,13 +1104,6 @@ export function MediaPlayerModal({
           {errored ? (
             <div className="player-fallback">
               <p>{t("cannotPlay")}</p>
-              <button
-                type="button"
-                className="btn primary small"
-                onClick={() => void openExternal()}
-              >
-                {t("openExternal")}
-              </button>
             </div>
           ) : media.isAudio ? (
             <div className="audio-stage">
@@ -1178,17 +1185,15 @@ export function MediaPlayerModal({
           <div className="video-controls">{transportControls}</div>
         )}
 
-        <div className="player-hint" role="note">
-          {t("playerKeysHint")
-            .split("·")
-            .map((part) => part.trim())
-            .filter(Boolean)
-            .map((part) => (
+        {!errored && (
+          <div className="player-hint" role="note">
+            {splitPlayerHints(t("playerKeysHint"), media.isAudio).map((part) => (
               <span className="player-hint-item" key={part}>
                 {part}
               </span>
             ))}
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );

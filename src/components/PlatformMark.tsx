@@ -1,4 +1,4 @@
-import { memo, type ReactNode } from "react";
+import { memo, useId, type ReactNode } from "react";
 
 /**
  * Brand marks for well-known platforms. Download rows fall back to these when
@@ -80,6 +80,9 @@ function Square({ fill, children }: { fill: string; children: ReactNode }) {
 }
 
 function Mark({ id }: { id: PlatformId }) {
+  // One document can hold several Instagram rows, so each mark needs its own
+  // gradient id to keep `url(#…)` references valid.
+  const gradientId = `${useId().replace(/[^a-zA-Z0-9_-]/g, "")}-zl-ig-grad`;
   switch (id) {
     case "youtube":
       return (
@@ -95,7 +98,7 @@ function Mark({ id }: { id: PlatformId }) {
       return (
         <>
           <defs>
-            <linearGradient id="zl-ig-grad" x1="0" y1="1" x2="1" y2="0">
+            <linearGradient id={gradientId} x1="0" y1="1" x2="1" y2="0">
               <stop offset="0" stopColor="#feda75" />
               <stop offset="0.3" stopColor="#fa7e1e" />
               <stop offset="0.6" stopColor="#d62976" />
@@ -103,7 +106,7 @@ function Mark({ id }: { id: PlatformId }) {
               <stop offset="1" stopColor="#4f5bd5" />
             </linearGradient>
           </defs>
-          <Square fill="url(#zl-ig-grad)">
+          <Square fill={`url(#${gradientId})`}>
             <rect x="12" y="12" width="24" height="24" rx="7" fill="none" stroke="#fff" strokeWidth="2.8" />
             <circle cx="24" cy="24" r="6" fill="none" stroke="#fff" strokeWidth="2.8" />
             <circle cx="32.6" cy="15.4" r="1.9" fill="#fff" />

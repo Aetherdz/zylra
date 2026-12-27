@@ -267,8 +267,8 @@ describe("bidi direction for titles and file names", () => {
     });
     const mark = container.querySelector(".history-thumb .platform-mark");
     expect(mark?.getAttribute("viewBox")).toBe("0 0 48 48");
-    expect(mark?.querySelector("linearGradient")?.getAttribute("id")).toBe(
-      "zl-ig-grad",
+    expect(mark?.querySelector("linearGradient")?.getAttribute("id")).toMatch(
+      /-zl-ig-grad$/,
     );
   });
 

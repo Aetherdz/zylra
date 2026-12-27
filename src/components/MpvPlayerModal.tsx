@@ -3,6 +3,7 @@ import { api, thumbnailSource } from "../api";
 import { errorMessage } from "../errors";
 import type { TFunction } from "../i18n";
 import { PLAYER_SPEEDS } from "../mpvPlayer";
+import { splitPlayerHints } from "../playerHints";
 import { baseName, formatTime } from "../playerStorage";
 import type { MediaSourceRef, MediaStreamInfo } from "../types";
 import { useMpvPlayer } from "../useMpvPlayer";
@@ -261,11 +262,9 @@ export function MpvPlayerModal({
     !media.isAudio &&
     ((state.hasWindow && controls.canFullscreen) || state.fullscreen);
 
-  const statusText = isStarting
-    ? t("playerMpvStarting")
-    : isPaused
-      ? t("playerMpvWindowPaused")
-      : t("playerMpvWindowPlaying");
+  const statusText = isPaused
+    ? t("playerMpvWindowPaused")
+    : t("playerMpvWindowPlaying");
   const statusPlaying = isPlaying && !state.buffering;
 
   const openExternal = async () => {
@@ -493,8 +492,8 @@ export function MpvPlayerModal({
           {state.phase === "error" ? (
             <div className="player-fallback">
               <p>{errorMessage(t, state.error, t("playerMpvFailed"))}</p>
-              <div className="mpv-fallback-actions">
-                {mediaSource && (
+              {mediaSource && (
+                <div className="mpv-fallback-actions">
                   <button
                     type="button"
                     className="btn primary small"
@@ -505,15 +504,8 @@ export function MpvPlayerModal({
                   >
                     {t("playerMpvFallback")}
                   </button>
-                )}
-                <button
-                  type="button"
-                  className="btn ghost small"
-                  onClick={() => void openExternal()}
-                >
-                  {t("openExternal")}
-                </button>
-              </div>
+                </div>
+              )}
             </div>
           ) : state.phase === "ended" ? (
             <div className="mpv-state-panel">
@@ -568,13 +560,15 @@ export function MpvPlayerModal({
                   <MpvIcon name="video" size={38} />
                 )}
               </div>
-              <div
-                className={statusPlaying ? "mpv-status playing" : "mpv-status"}
-                aria-live="polite"
-              >
-                <span className="mpv-status-dot" aria-hidden="true" />
-                <span>{statusText}</span>
-              </div>
+              {!isStarting && (
+                <div
+                  className={statusPlaying ? "mpv-status playing" : "mpv-status"}
+                  aria-live="polite"
+                >
+                  <span className="mpv-status-dot" aria-hidden="true" />
+                  <span>{statusText}</span>
+                </div>
+              )}
               {state.hasWindow && !isStarting && (
                 <button
                   type="button"
@@ -601,17 +595,15 @@ export function MpvPlayerModal({
           )}
         </div>
 
-        <div className="player-hint" role="note">
-          {t("playerKeysHint")
-            .split("·")
-            .map((part) => part.trim())
-            .filter(Boolean)
-            .map((part) => (
+        {state.phase !== "error" && state.phase !== "ended" && (
+          <div className="player-hint" role="note">
+            {splitPlayerHints(t("playerKeysHint"), media.isAudio).map((part) => (
               <span className="player-hint-item" key={part}>
                 {part}
               </span>
             ))}
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );

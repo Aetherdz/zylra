@@ -134,11 +134,22 @@ export function Picker({
     };
     const onScroll = () => close(false);
     const onResize = () => place();
+    // Escape belongs to the open menu even when focus is elsewhere (for
+    // example after opening it with a mouse click). Capturing it here stops
+    // windows and dialogs behind the picker from closing at the same time.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      close(true);
+    };
     document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", onResize);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", onResize);
     };

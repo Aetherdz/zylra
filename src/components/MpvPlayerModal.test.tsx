@@ -80,7 +80,7 @@ const translations: Record<string, string> = {
   playerMute: "Mute",
   playerUnmute: "Unmute",
   playerLoading: "Loading media…",
-  playerKeysHint: "Space play or pause · J/L seek 10s · M mute",
+  playerKeysHint: "Space play or pause · J/L seek 10s · M mute · F fullscreen",
   "error.player.mpv_unavailable":
     "mpv is not available on this computer. Play in the built-in player instead.",
   "error.player.mpv_failed":
@@ -300,6 +300,7 @@ describe("MpvPlayerModal", () => {
       "Space play or pause",
       "J/L seek 10s",
       "M mute",
+      "F fullscreen",
     ]);
 
     expect(mockedUseMpvPlayer).toHaveBeenCalledWith({
@@ -368,6 +369,11 @@ describe("MpvPlayerModal", () => {
     expect(m.container.querySelector(".mpv-poster")).toBeNull();
     expect(hasButtonLabel(m.container, "Fullscreen")).toBe(false);
     expect(m.container.querySelector(".player-chip")?.textContent).toBe("Audio");
+    expect(
+      Array.from(m.container.querySelectorAll(".player-hint-item")).map(
+        (item) => item.textContent,
+      ),
+    ).toEqual(["Space play or pause", "J/L seek 10s", "M mute"]);
 
     const paused = renderModal({
       media: { isAudio: true, thumbnail: "" },
@@ -450,6 +456,7 @@ describe("MpvPlayerModal", () => {
     expect(m.container.querySelector(".mpv-video-stage")).toBeNull();
     expect(m.container.querySelector(".mpv-status")).toBeNull();
     expect(m.container.querySelector(".player-loading")).toBeNull();
+    expect(m.container.querySelector(".player-hint")).toBeNull();
     click(buttonByText(m.container, "Replay"));
     expect(m.controls.replay).toHaveBeenCalledTimes(1);
   });
@@ -465,6 +472,11 @@ describe("MpvPlayerModal", () => {
     expect(fallback?.textContent).toContain("Could not start mpv");
     expect(m.container.querySelector(".player-controls")).toBeNull();
     expect(m.container.querySelectorAll("video, audio")).toHaveLength(0);
+    // Opening the file externally stays in the header only; the stage keeps
+    // the single recovery action that is unique to the mpv error.
+    expect(hasButtonText(fallback!, "Open externally")).toBe(false);
+    expect(hasButtonText(m.container, "Open externally")).toBe(true);
+    expect(m.container.querySelector(".player-hint")).toBeNull();
 
     const order: string[] = [];
     vi.mocked(m.controls.close).mockImplementation(() => {
@@ -518,12 +530,8 @@ describe("MpvPlayerModal", () => {
     const overlays = m.container.querySelectorAll(".player-loading[role='status']");
     expect(overlays).toHaveLength(1);
     expect(overlays[0].textContent).toContain("Starting mpv…");
-    expect(m.container.querySelector(".mpv-status")?.textContent).toContain(
-      "Starting mpv…",
-    );
-    expect(m.container.querySelector(".mpv-status")?.classList.contains("playing")).toBe(
-      false,
-    );
+    // The overlay owns the starting label; the stage must not repeat it.
+    expect(m.container.querySelector(".mpv-status")).toBeNull();
 
     expect(buttonByLabel(m.container, "Play").disabled).toBe(true);
     for (const label of [
