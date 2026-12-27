@@ -66,6 +66,9 @@ const SHORT_JOB_DEADLINE: Duration = Duration::from_secs(12);
 const QUEUE_CAPACITY: usize = 64;
 const APP_CLOSED_FRAME: &str =
     r#"{"v":1,"type":"appClosed","payload":{"message":"the Zylra app closed the connection"}}"#;
+/// Ids with this prefix belong to frames the host sends on its own behalf; the
+/// app reply to such a frame must never be delivered to the browser.
+const INTERNAL_FRAME_ID_PREFIX: &str = "__zylra_host_internal_";
 
 /// Windows error code for a named pipe whose instances are all busy.
 #[cfg(windows)]
@@ -472,6 +475,9 @@ struct Shared {
     /// Incremented for every adopted or abandoned connection. A reader may only
     /// clear state that still belongs to its own generation (D8).
     generation: AtomicU64,
+    /// Generation of the connection that completed an authenticated `hello`.
+    /// Generations are unique, so a reconnected socket must handshake again.
+    authenticated_gen: AtomicU64,
     /// Serializes connection attempts so two callers cannot adopt two sockets.
     connect_lock: Mutex<()>,
     /// Keeps frames whole and ordered while they are written to the app.
@@ -491,6 +497,7 @@ impl Shared {
             app_data_dir,
             writer: Mutex::new(None),
             generation: AtomicU64::new(0),
+            authenticated_gen: AtomicU64::new(0),
             connect_lock: Mutex::new(()),
             write_lock: Mutex::new(()),
             last_launch: Mutex::new(None),
@@ -743,6 +750,30 @@ fn forward_to_app(
     deadline: Instant,
 ) -> Result<(), ForwardError> {
     let _guard = shared.write_lock.lock().map_err(|_| ForwardError::Closed)?;
+    write_to_app_locked(shared, body, gen, deadline)
+}
+
+/// Forwards an extension `hello` that already carries the injected token. Only
+/// a successful write marks the connection generation authenticated.
+fn forward_hello_to_app(
+    shared: &Shared,
+    body: &[u8],
+    gen: u64,
+    deadline: Instant,
+) -> Result<(), ForwardError> {
+    let _guard = shared.write_lock.lock().map_err(|_| ForwardError::Closed)?;
+    write_to_app_locked(shared, body, gen, deadline)?;
+    mark_authenticated(shared, gen);
+    Ok(())
+}
+
+/// Caller must hold `write_lock`.
+fn write_to_app_locked(
+    shared: &Shared,
+    body: &[u8],
+    gen: u64,
+    deadline: Instant,
+) -> Result<(), ForwardError> {
     let (_, mut pipe) = writer_handle(shared, Some(gen)).ok_or(ForwardError::Closed)?;
     let remaining = deadline.saturating_duration_since(Instant::now());
     let wait = if remaining.is_zero() {
@@ -783,6 +814,62 @@ fn forward_to_app(
             Err(_) => Err(ForwardError::Timeout),
         }
     }
+}
+
+fn is_authenticated(shared: &Shared, gen: u64) -> bool {
+    shared.authenticated_gen.load(Ordering::SeqCst) == gen
+}
+
+fn mark_authenticated(shared: &Shared, gen: u64) {
+    shared.authenticated_gen.store(gen, Ordering::SeqCst);
+}
+
+enum HelloAuthError {
+    MissingToken,
+    Forward(ForwardError),
+}
+
+fn internal_hello_body(gen: u64, token: &str) -> Option<Vec<u8>> {
+    let envelope = json!({
+        "v": 1,
+        "type": "hello",
+        "id": format!("{INTERNAL_FRAME_ID_PREFIX}hello_{gen}"),
+        "payload": {
+            "token": token,
+            "hostVersion": HOST_VERSION,
+            "protocol": PROTOCOL_MAX,
+        },
+    });
+    let body = serde_json::to_vec(&envelope).ok()?;
+    if body.len() > MAX_APP_FRAME {
+        None
+    } else {
+        Some(body)
+    }
+}
+
+/// Performs the authenticated `hello` handshake on a new connection generation
+/// before any job frame is forwarded. The lock covers the check, write and mark
+/// so concurrent hello/job paths never send two handshakes on one connection.
+fn ensure_authenticated(
+    shared: &Shared,
+    gen: u64,
+    deadline: Instant,
+) -> Result<(), HelloAuthError> {
+    let _guard = shared
+        .write_lock
+        .lock()
+        .map_err(|_| HelloAuthError::Forward(ForwardError::Closed))?;
+    if is_authenticated(shared, gen) {
+        return Ok(());
+    }
+    let Some(token) = shared.token() else {
+        return Err(HelloAuthError::MissingToken);
+    };
+    let body = internal_hello_body(gen, &token).ok_or(HelloAuthError::Forward(ForwardError::Io))?;
+    write_to_app_locked(shared, &body, gen, deadline).map_err(HelloAuthError::Forward)?;
+    mark_authenticated(shared, gen);
+    Ok(())
 }
 
 fn frame_id(body: &[u8]) -> Option<String> {
@@ -845,6 +932,11 @@ fn deliver_app_frame(shared: &Shared, body: Vec<u8>) {
 
 fn handle_app_frame(shared: &Shared, body: Vec<u8>) {
     if let Some(id) = frame_id(&body) {
+        // Replies to host-internal frames (the handshake) have no browser
+        // requester and must not surface as unsolicited frames.
+        if id.starts_with(INTERNAL_FRAME_ID_PREFIX) {
+            return;
+        }
         let had_pending = shared
             .pending
             .lock()
@@ -1079,7 +1171,7 @@ fn handle_hello_inline(shared: &Arc<Shared>, mut outbound: Value, id: Option<Str
     if let Some(id) = &id {
         register_pending(shared, id, gen, deadline);
     }
-    match forward_to_app(shared, &body, gen, deadline) {
+    match forward_hello_to_app(shared, &body, gen, deadline) {
         Ok(()) => {}
         Err(ForwardError::Io) => {
             if let Some(id) = &id {
@@ -1136,6 +1228,36 @@ fn handle_job_frame(shared: &Arc<Shared>, raw_body: Vec<u8>) {
         return;
     };
     let deadline = Instant::now() + deadline_for(&kind);
+    match ensure_authenticated(shared, gen, deadline) {
+        Ok(()) => {}
+        Err(HelloAuthError::MissingToken) => {
+            shared.send_error(
+                id.as_deref(),
+                "APP_UNAVAILABLE",
+                "the extension token is missing",
+            );
+            return;
+        }
+        Err(HelloAuthError::Forward(ForwardError::Io)) => {
+            abandon_writer(shared, gen);
+            shared.send_error(
+                id.as_deref(),
+                "APP_UNAVAILABLE",
+                "the Zylra app stopped responding",
+            );
+            return;
+        }
+        Err(HelloAuthError::Forward(ForwardError::Timeout))
+        | Err(HelloAuthError::Forward(ForwardError::Closed)) => {
+            abandon_writer(shared, gen);
+            shared.send_error(
+                id.as_deref(),
+                "APP_TIMEOUT",
+                "the Zylra app did not answer in time",
+            );
+            return;
+        }
+    }
     if let Some(id) = &id {
         register_pending(shared, id, gen, deadline);
     }
@@ -1512,6 +1634,222 @@ mod tests {
         assert!(frames[0]["payload"].get("token").is_none());
         assert!(shared.last_launch.lock().unwrap().is_none());
         assert!(shared.launched_at.lock().unwrap().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn new_connection_sends_authenticated_hello_before_job() {
+        use std::os::unix::net::UnixListener;
+        use std::sync::mpsc;
+
+        let dir = std::env::temp_dir().join(format!("zylra-host-handshake-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let token = "a".repeat(64);
+        std::fs::write(dir.join(TOKEN_FILE), &token).unwrap();
+        let (shared, buffer) = test_shared_with_dir(dir.clone());
+
+        // The app is down: a passive hello is answered by the host itself and
+        // must not connect or launch it.
+        let hello = json!({
+            "v": 1,
+            "type": "hello",
+            "id": "passive-handshake",
+            "payload": { "protocol": 1, "passive": true },
+        });
+        handle_hello_inline(&shared, hello, Some("passive-handshake".to_string()));
+        let frames = browser_frames(&buffer);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0]["type"], "hello");
+        assert_eq!(frames[0]["id"], "passive-handshake");
+        assert_eq!(frames[0]["payload"]["appRunning"], false);
+        assert!(frames[0]["payload"].get("token").is_none());
+        assert!(shared.writer.lock().unwrap().is_none());
+        assert!(shared.last_launch.lock().unwrap().is_none());
+        assert!(shared.launched_at.lock().unwrap().is_none());
+
+        // The app starts and accepts one connection.
+        let listener = UnixListener::bind(socket_path(&dir)).unwrap();
+        let (seen_tx, seen_rx) = mpsc::channel::<Value>();
+        let (hold_tx, hold_rx) = mpsc::channel::<()>();
+        let app = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            for _ in 0..2 {
+                let body = read_app_frame(&mut stream).expect("frame from host");
+                seen_tx
+                    .send(serde_json::from_slice(&body).unwrap())
+                    .unwrap();
+            }
+            let _ = hold_rx.recv();
+        });
+
+        let job = json!({
+            "v": 1,
+            "type": "enqueue",
+            "id": "job-1",
+            "payload": { "url": "https://example.test/file.bin" },
+        });
+        handle_job_frame(&shared, serde_json::to_vec(&job).unwrap());
+
+        let first = seen_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the app receives the handshake");
+        assert_eq!(first["v"], 1);
+        assert_eq!(first["type"], "hello");
+        assert_eq!(first["payload"]["token"], token);
+        assert_eq!(first["payload"]["protocol"], PROTOCOL_MAX);
+        assert_eq!(first["payload"]["protocol"], 2);
+
+        let second = seen_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the app receives the job after the handshake");
+        assert_eq!(second["v"], 1);
+        assert_eq!(second["type"], "enqueue");
+        assert_eq!(second["id"], "job-1");
+        assert_eq!(second["payload"]["url"], "https://example.test/file.bin");
+
+        // The browser only got the passive self-answer; the internal handshake
+        // never surfaces and the token never leaks to it.
+        let frames = browser_frames(&buffer);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0]["id"], "passive-handshake");
+        let raw_browser = buffer.lock().unwrap().clone();
+        assert!(!String::from_utf8_lossy(&raw_browser).contains(&token));
+
+        let _ = hold_tx.send(());
+        app.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn internal_host_hello_reply_is_not_delivered_to_browser() {
+        let (shared, buffer) = test_shared();
+        let id = format!("{INTERNAL_FRAME_ID_PREFIX}hello_1");
+        let reply = json!({
+            "v": 1,
+            "type": "hello",
+            "id": id,
+            "payload": { "appVersion": "1.0.0", "appRunning": true },
+        });
+        handle_app_frame(&shared, serde_json::to_vec(&reply).unwrap());
+        assert!(browser_frames(&buffer).is_empty());
+    }
+
+    #[test]
+    fn authenticated_state_is_bound_to_connection_generation() {
+        let (shared, _buffer) = test_shared();
+        mark_authenticated(&shared, 1);
+        assert!(is_authenticated(&shared, 1));
+        assert!(!is_authenticated(&shared, 2));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn extension_hello_authenticates_connection_for_following_job() {
+        use std::os::unix::net::UnixListener;
+        use std::sync::mpsc;
+
+        let dir = std::env::temp_dir().join(format!("zylra-host-ext-hello-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let token = "b".repeat(64);
+        std::fs::write(dir.join(TOKEN_FILE), &token).unwrap();
+        let (shared, buffer) = test_shared_with_dir(dir.clone());
+
+        let listener = UnixListener::bind(socket_path(&dir)).unwrap();
+        let (seen_tx, seen_rx) = mpsc::channel::<Value>();
+        let (hold_tx, hold_rx) = mpsc::channel::<()>();
+        let app = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            for _ in 0..2 {
+                let body = read_app_frame(&mut stream).expect("frame from host");
+                seen_tx
+                    .send(serde_json::from_slice(&body).unwrap())
+                    .unwrap();
+            }
+            let _ = hold_rx.recv();
+        });
+
+        let hello = json!({
+            "v": 1,
+            "type": "hello",
+            "id": "ext-hello",
+            "payload": { "protocol": 2 },
+        });
+        handle_hello_inline(&shared, hello, Some("ext-hello".to_string()));
+
+        let first = seen_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the extension hello is forwarded");
+        assert_eq!(first["type"], "hello");
+        assert_eq!(first["id"], "ext-hello");
+        assert_eq!(first["payload"]["token"], token);
+        assert_eq!(first["payload"]["protocol"], 2);
+
+        let job = json!({
+            "v": 1,
+            "type": "enqueue",
+            "id": "job-after-hello",
+            "payload": { "url": "https://example.test/second.bin" },
+        });
+        handle_job_frame(&shared, serde_json::to_vec(&job).unwrap());
+
+        let second = seen_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the job is forwarded without a second handshake");
+        assert_eq!(second["type"], "enqueue");
+        assert_eq!(second["id"], "job-after-hello");
+        assert!(browser_frames(&buffer).is_empty());
+        assert!(!String::from_utf8_lossy(&buffer.lock().unwrap()).contains(&token));
+
+        let _ = hold_tx.send(());
+        app.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn job_without_token_fails_and_never_writes_to_app() {
+        use std::os::unix::net::UnixListener;
+
+        let dir = std::env::temp_dir().join(format!("zylra-host-no-token-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (shared, buffer) = test_shared_with_dir(dir.clone());
+        let listener = UnixListener::bind(socket_path(&dir)).unwrap();
+
+        let job = json!({
+            "v": 1,
+            "type": "enqueue",
+            "id": "job-no-token",
+            "payload": { "url": "https://example.test/file.bin" },
+        });
+        handle_job_frame(&shared, serde_json::to_vec(&job).unwrap());
+
+        let frames = browser_frames(&buffer);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0]["type"], "error");
+        assert_eq!(frames[0]["id"], "job-no-token");
+        assert_eq!(frames[0]["payload"]["code"], "APP_UNAVAILABLE");
+        assert_eq!(
+            frames[0]["payload"]["message"],
+            "the extension token is missing"
+        );
+
+        listener.set_nonblocking(true).unwrap();
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                stream.set_nonblocking(true).unwrap();
+                let mut byte = [0u8; 1];
+                let outcome = io::Read::read(&mut stream, &mut byte);
+                assert!(matches!(
+                    outcome,
+                    Err(ref error) if error.kind() == io::ErrorKind::WouldBlock
+                ));
+            }
+            Err(error) => assert_eq!(error.kind(), io::ErrorKind::WouldBlock),
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
