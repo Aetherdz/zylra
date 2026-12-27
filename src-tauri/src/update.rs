@@ -25,7 +25,10 @@ const DENO_DOWNLOAD_BASE: &str = "https://github.com/denoland/deno/releases/late
 const FFMPEG_DOWNLOAD_BASE: &str =
     "https://github.com/yt-dlp/FFmpeg-Builds/releases/latest/download/";
 const FFMPEG_CHECKSUMS: &str = "checksums.sha256";
-const EVERMEET_FFMPEG_ZIP: &str = "https://evermeet.cx/ffmpeg/getrelease/zip";
+// Version-pinned macOS builds from ffmpeg-static. The SHA-256 digests are the
+// ones published by the GitHub Releases API for the b6.1.1 assets.
+const FFMPEG_STATIC_RELEASE_BASE: &str =
+    "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/";
 
 pub fn asset_name_for_os(os: &str) -> &'static str {
     if os.eq_ignore_ascii_case("windows") {
@@ -227,6 +230,24 @@ pub fn ffmpeg_asset_name(os: &str, arch: &str) -> Option<&'static str> {
         ("windows", "aarch64") => Some("ffmpeg-master-latest-winarm64-gpl.zip"),
         _ => None,
     }
+}
+
+pub fn macos_ffmpeg_asset(arch: &str) -> Option<(&'static str, &'static str)> {
+    match arch {
+        "x86_64" => Some((
+            "ffmpeg-darwin-x64",
+            "ebdddc936f61e14049a2d4b549a412b8a40deeff6540e58a9f2a2da9e6b18894",
+        )),
+        "aarch64" => Some((
+            "ffmpeg-darwin-arm64",
+            "a90e3db6a3fd35f6074b013f948b1aa45b31c6375489d39e572bea3f18336584",
+        )),
+        _ => None,
+    }
+}
+
+pub fn macos_ffmpeg_url(asset: &str) -> String {
+    format!("{FFMPEG_STATIC_RELEASE_BASE}{asset}")
 }
 
 pub fn parse_first_sha256(text: &str) -> Option<String> {
@@ -481,34 +502,41 @@ pub fn update_ffmpeg(app_data_dir: &Path, force: bool) -> Result<ToolInstallOutc
 
     let Some(asset) = ffmpeg_asset_name(std::env::consts::OS, std::env::consts::ARCH) else {
         if cfg!(target_os = "macos") {
-            if !force && managed.exists() {
+            let Some((mac_asset, expected)) = macos_ffmpeg_asset(std::env::consts::ARCH) else {
+                return Err(
+                    "no pinned FFmpeg build configured for this macOS architecture".to_string(),
+                );
+            };
+            let existing_hash = fs::read_to_string(&hash_marker)
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase();
+            if !force && managed.exists() && existing_hash == expected {
                 let version = version_of(&managed, &["-version"]).unwrap_or_default();
                 return Ok(ToolInstallOutcome {
                     name: "ffmpeg".to_string(),
                     status: "up-to-date".to_string(),
                     version,
                     path: managed.to_string_lossy().into_owned(),
-                    message: "already installed".to_string(),
+                    message: "already up to date".to_string(),
                 });
             }
             let update_dir = app_data_dir.join("update").join("ffmpeg");
             fs::create_dir_all(&update_dir)
                 .map_err(|error| format!("cannot create ffmpeg update dir: {error}"))?;
-            let zip_path = update_dir.join("ffmpeg.zip");
-            downloader::download_blocking(EVERMEET_FFMPEG_ZIP, &zip_path, None, true)?;
-            let extracted = extract_from_zip(&zip_path, &["ffmpeg"], &update_dir)?;
-            let Some((_, temp_bin)) = extracted.into_iter().next() else {
-                return Err("ffmpeg binary not found inside archive".to_string());
-            };
-            install_binary_atomic(&temp_bin, &managed)?;
-            let _ = fs::remove_file(&zip_path);
+            let download_url = macos_ffmpeg_url(mac_asset);
+            let download_path = update_dir.join(mac_asset);
+            downloader::download_blocking(&download_url, &download_path, Some(expected), true)?;
+            let had_existing = managed.exists();
+            install_binary_atomic(&download_path, &managed)?;
+            let _ = fs::write(&hash_marker, expected);
             let version = version_of(&managed, &["-version"]).unwrap_or_default();
             return Ok(ToolInstallOutcome {
                 name: "ffmpeg".to_string(),
-                status: "installed".to_string(),
+                status: if had_existing { "updated" } else { "installed" }.to_string(),
                 version,
                 path: managed.to_string_lossy().into_owned(),
-                message: "installed from evermeet.cx".to_string(),
+                message: format!("verified SHA-256 {expected}"),
             });
         }
         return Err("no automatic FFmpeg build configured for this platform".to_string());
@@ -841,5 +869,37 @@ mod tests {
             Some(hex)
         );
         assert_eq!(parse_deno_semver("deno 2.9.8 (release, x86_64)"), "2.9.8");
+    }
+
+    #[test]
+    fn macos_ffmpeg_assets_are_version_pinned_and_checksummed() {
+        let (arm_asset, arm_hash) = macos_ffmpeg_asset("aarch64").expect("arm64 macOS asset");
+        assert_eq!(arm_asset, "ffmpeg-darwin-arm64");
+        assert_eq!(
+            arm_hash,
+            "a90e3db6a3fd35f6074b013f948b1aa45b31c6375489d39e572bea3f18336584"
+        );
+        assert!(is_sha256_hex(arm_hash));
+        let arm_url = macos_ffmpeg_url(arm_asset);
+        assert_eq!(
+            arm_url,
+            "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-darwin-arm64"
+        );
+        assert!(https_url(&arm_url));
+
+        let (x64_asset, x64_hash) = macos_ffmpeg_asset("x86_64").expect("x64 macOS asset");
+        assert_eq!(x64_asset, "ffmpeg-darwin-x64");
+        assert_eq!(
+            x64_hash,
+            "ebdddc936f61e14049a2d4b549a412b8a40deeff6540e58a9f2a2da9e6b18894"
+        );
+        assert!(is_sha256_hex(x64_hash));
+        assert_ne!(arm_hash, x64_hash);
+        assert_eq!(
+            macos_ffmpeg_url(x64_asset),
+            "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-darwin-x64"
+        );
+
+        assert_eq!(macos_ffmpeg_asset("riscv64"), None);
     }
 }
