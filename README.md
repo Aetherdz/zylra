@@ -51,7 +51,7 @@ on the system webview: no Electron runtime, no account, no telemetry, MIT licens
 | **Batch, clipboard, checksums** | `[start-end]` URL patterns expand up to 200 links. Optional clipboard watch (off by default) notices a new link and offers an explicit **Add** — never a silent download. Optional MD5, SHA-1 or SHA-256 verification marks completed items as verified. |
 | **Queue, history, player, archives** | Persistent queue with per-host-aware retries, searchable history, a loopback-streamed player with remux cache for MKV/AVI/FLV/WMV/TS, and streaming ZIP/7z/tar.gz archives with optional passwords and splitting. Scheduling and rate limits are built in. |
 | **Browser and terminal** | MV3 extension for Chrome, Edge, Brave, Chromium and Vivaldi (Firefox as a temporary add-on) sends links to the app; a separate `zylra-cli` controls the queue from a terminal. |
-| **Local-first and yours** | Queue, history and settings live in one local SQLite file. Six UI languages including Arabic (RTL), a near-black teal dark default with a coral action signal and cyan progress, a light theme, keyboard shortcuts and deep links. |
+| **Local-first and yours** | Queue, history and settings live in one local SQLite file. Six UI languages including Arabic (RTL), a near-black teal dark default with a coral action signal and cyan progress, a light theme and keyboard shortcuts. |
 
 <a id="compare"></a>
 ## Zylra compared
@@ -69,7 +69,7 @@ version and settings; the table describes typical defaults.
 | Hand-off from browser | MV3 extension over a local bridge | Built into the browser | Copy URL into a command |
 | Privacy | No account, telemetry or cloud calls; files stay local | Depends on browser sync and vendor telemetry | Local; network depends on flags and site |
 | Platforms | Linux, Windows, macOS | Anywhere the browser runs | Python or standalone binary plus `ffmpeg` |
-| Automation | GUI presets, extension, `zylra-cli`, deep links | Limited to browser behavior | Fully scriptable |
+| Automation | GUI presets, extension, `zylra-cli` | Limited to browser behavior | Fully scriptable |
 | License | MIT | Varies | Unlicense |
 
 ## Speed, measured
@@ -276,7 +276,7 @@ verification commands are in [`docs/release-signing.md`](docs/release-signing.md
 
 - `yt-dlp`, `ffmpeg` and `deno` are external tools managed by the app, never bundled as source.
   Processes spawn with an argument array and no shell string; URLs go after `--`.
-- Only HTTP(S) URLs are accepted; deep links and every user input are validated in Rust.
+- Only HTTP(S) URLs are accepted; every user input is validated in Rust.
 - The extension never makes HTTP requests. It reaches the app through a per-user socket or
   named pipe with a `0600` token, and asks for no cookies, tab access or `<all_urls>` unless
   browser capture is explicitly enabled.
