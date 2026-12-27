@@ -49,6 +49,95 @@ fn elevation_failures_name_the_reason() {
 }
 
 #[test]
+fn windows_policy_write_is_inline_and_quoted() {
+    let key = r"Software\Policies\BraveSoftware\Brave\ExtensionSettings";
+    let commands = reg_add_commands(key, &WINDOWS_POLICY_VALUES);
+    assert_eq!(commands.len(), WINDOWS_POLICY_VALUES.len());
+    for (command, (name, value)) in commands.iter().zip(WINDOWS_POLICY_VALUES) {
+        assert_eq!(
+            *command,
+            format!(
+                "reg add \"{}\" /v \"{name}\" /t REG_SZ /d \"{value}\" /f /reg:64",
+                policy_key_full(key)
+            )
+        );
+    }
+    let line = elevated_policy_command(key, &WINDOWS_POLICY_VALUES);
+    assert_eq!(line, format!("/D /C {}", commands.join(" && ")));
+    assert!(line.contains(&format!("\"{}\"", policy_key_full(key))));
+    assert!(!line.contains(".reg"));
+    assert!(!line.contains("HKCU"));
+    assert_eq!(cmd_quote("with spaces"), "\"with spaces\"");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_elevated_commands_are_self_contained_and_quote_paths() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = std::env::temp_dir().join(format!("zylra-elevated-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+
+    let body = policy_json();
+    let tricky = root.join("managed dir 'quoted' $HOME; touch nope");
+    let write_args = elevated_write_shell_args(&body, std::slice::from_ref(&tricky));
+    assert_eq!(write_args.len(), 5);
+    assert_eq!(write_args[0], "-c");
+    let write_script = write_args[1].to_string_lossy().to_string();
+    assert_eq!(write_script, elevated_write_script());
+    assert!(!write_script.contains("extension-policy.json"));
+    assert!(!write_script.contains("quoted"));
+    assert!(!write_script.contains(&root.display().to_string()));
+    assert_eq!(write_args[2], "sh");
+    assert_eq!(write_args[3].to_string_lossy(), body);
+    assert_eq!(Path::new(write_args[4].as_os_str()), tricky.as_path());
+
+    let output = Command::new("/bin/sh")
+        .args(&write_args)
+        .output()
+        .expect("run fixed write script");
+    assert!(
+        output.status.success(),
+        "write script failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let policy = tricky.join(POLICY_FILE);
+    assert_eq!(std::fs::read_to_string(&policy).unwrap(), body);
+    assert_eq!(
+        std::fs::metadata(&policy).unwrap().permissions().mode() & 0o777,
+        0o644
+    );
+
+    let keep = tricky.join("keep.txt");
+    std::fs::write(&keep, "keep").unwrap();
+    let remove_args = elevated_remove_shell_args(std::slice::from_ref(&policy));
+    assert_eq!(remove_args.len(), 4);
+    assert_eq!(remove_args[0], "-c");
+    let remove_script = remove_args[1].to_string_lossy().to_string();
+    assert_eq!(remove_script, elevated_remove_script());
+    assert!(!remove_script.contains("extension-policy-remove.sh"));
+    assert!(!remove_script.contains("quoted"));
+    assert!(!remove_script.contains(&root.display().to_string()));
+    assert_eq!(remove_args[2], "sh");
+    assert_eq!(Path::new(remove_args[3].as_os_str()), policy.as_path());
+
+    let output = Command::new("/bin/sh")
+        .args(&remove_args)
+        .output()
+        .expect("run fixed remove script");
+    assert!(
+        output.status.success(),
+        "remove script failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!policy.exists());
+    assert!(keep.is_file());
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn bundled_extension_stages_as_unpacked_folder() {
     let dir = std::env::temp_dir().join(format!("zylra-unpacked-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

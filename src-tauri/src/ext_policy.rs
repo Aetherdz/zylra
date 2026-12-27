@@ -8,10 +8,13 @@
 //! Chrome is missing, or the user's explicit choice) and opens only that one.
 //!
 //! On Linux the policy directories belong to root, so the write is elevated
-//! through `pkexec` in a single prompt. On Windows `Software\Policies` is
-//! owned by Administrators too, so the policy is written under `HKLM` through
-//! one UAC prompt (`reg import` staged as a `.reg` file and started with
-//! ShellExecuteEx `runas`) and read back to prove it landed. Chrome, Edge and
+//! through `pkexec` in a single prompt. The policy text and target paths are
+//! passed as positional arguments to a fixed script, so no user-writable
+//! staged file is read as root. On Windows `Software\Policies` is owned by
+//! Administrators too, so the policy is written under `HKLM` through one UAC
+//! prompt (`reg add` commands passed inline to an elevated `cmd.exe` started
+//! with ShellExecuteEx `runas`, never a staged `.reg` file) and read back to
+//! prove it landed. Chrome, Edge and
 //! Brave still ignore a self-hosted force-install policy on unmanaged Windows,
 //! so when the browser does not pick the extension up the app stages the
 //! bundled published Chromium zip as an unpacked folder and hands it over for
@@ -722,38 +725,36 @@ fn policy_file_matches(dir: &Path, expected: &Value) -> bool {
         .is_some_and(|value| &value == expected)
 }
 
+/// Fixed root-side script. The policy body and target directories arrive as
+/// positional arguments, never as shell source, so no user-writable staging
+/// file exists for malware to swap and hostile path characters cannot expand.
+#[cfg(any(target_os = "linux", test))]
+fn elevated_write_script() -> String {
+    format!(
+        "set -eu\nbody=$1\nshift\numask 022\nfor dir in \"$@\"; do\n  mkdir -p -- \"$dir\"\n  printf '%s' \"$body\" > \"$dir/{POLICY_FILE}\"\n  chmod 0644 -- \"$dir/{POLICY_FILE}\"\ndone\n"
+    )
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn elevated_write_shell_args(body: &str, targets: &[PathBuf]) -> Vec<std::ffi::OsString> {
+    let mut args = vec![
+        std::ffi::OsString::from("-c"),
+        std::ffi::OsString::from(elevated_write_script()),
+        std::ffi::OsString::from("sh"),
+        std::ffi::OsString::from(body),
+    ];
+    args.extend(targets.iter().map(|dir| dir.as_os_str().to_os_string()));
+    args
+}
+
 /// Writes every policy through one `pkexec` prompt.
 #[cfg(target_os = "linux")]
-fn write_elevated(
-    app_data_dir: &Path,
-    targets: &[(&str, &Path)],
-    body: &str,
-) -> Result<(), String> {
-    let staging = app_data_dir.join("extension-policy.json");
-    if let Some(parent) = staging.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    std::fs::write(&staging, body).map_err(|error| format!("cannot stage the policy: {error}"))?;
-
-    let mut script = String::from("set -eu\n");
-    for (_, dir) in targets {
-        script.push_str(&format!("mkdir -p '{}'\n", dir.to_string_lossy()));
-    }
-    for (_, dir) in targets {
-        script.push_str(&format!(
-            "install -m 0644 '{}' '{}/{POLICY_FILE}'\n",
-            staging.to_string_lossy(),
-            dir.to_string_lossy()
-        ));
-    }
-
+fn write_elevated(targets: &[PathBuf], body: &str) -> Result<(), String> {
     let output = Command::new("pkexec")
         .arg("/bin/sh")
-        .arg("-c")
-        .arg(&script)
+        .args(elevated_write_shell_args(body, targets))
         .stdin(Stdio::null())
         .output();
-    let _ = std::fs::remove_file(&staging);
 
     match output {
         Ok(output) if output.status.success() => Ok(()),
@@ -774,7 +775,7 @@ fn write_elevated(
 
 #[cfg(target_os = "linux")]
 fn install(
-    app_data_dir: &Path,
+    _app_data_dir: &Path,
     body: &str,
     requested: Option<&str>,
 ) -> Result<PolicyReport, String> {
@@ -828,11 +829,7 @@ fn install(
 
     let mut failure = String::new();
     if !pending.is_empty() {
-        let targets: Vec<(&str, &Path)> = pending
-            .iter()
-            .map(|dir| (candidate.label, dir.as_path()))
-            .collect();
-        match write_elevated(app_data_dir, &targets, body) {
+        match write_elevated(&pending, body) {
             Ok(()) => {
                 report.elevated = true;
                 if written_dir.is_none() {
@@ -985,15 +982,14 @@ fn policy_key_full(key: &str) -> String {
     format!(r"HKLM\{key}\{CHROME_EXTENSION_ID}")
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(test)]
 fn reg_escape(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-/// One `.reg` file with the whole policy, imported in a single elevated
-/// `reg import` so Windows shows exactly one UAC prompt. `key` is relative to
-/// HKLM (`Software\Policies\...\ExtensionSettings`).
-#[cfg(any(target_os = "windows", test))]
+/// `.reg` text kept for the registry format test. Production no longer stages
+/// this format; it passes the values to an elevated `reg add` command line.
+#[cfg(test)]
 fn reg_import_text(key: &str, values: &[(&str, &str)]) -> String {
     let mut text = String::from("Windows Registry Editor Version 5.00\r\n\r\n");
     text.push_str(&format!(
@@ -1004,6 +1000,40 @@ fn reg_import_text(key: &str, values: &[(&str, &str)]) -> String {
     }
     text.push_str("\r\n");
     text
+}
+
+/// One argument on the elevated `cmd.exe /C` line. Callers pass fixed policy
+/// constants, never user input; the quotes keep separators literal and the
+/// assert catches a future non-literal value before it reaches cmd.exe.
+#[cfg(any(target_os = "windows", test))]
+fn cmd_quote(value: &str) -> String {
+    debug_assert!(value
+        .chars()
+        .all(|ch| !matches!(ch, '"' | '&' | '|' | '<' | '>' | '%' | '^' | '\r' | '\n')));
+    format!("\"{value}\"")
+}
+
+/// One `reg add` command per policy value, run together under one elevated
+/// `cmd.exe /C` prompt. Nothing is staged in a user-writable `.reg` file.
+#[cfg(any(target_os = "windows", test))]
+fn reg_add_commands(key: &str, values: &[(&str, &str)]) -> Vec<String> {
+    let full = policy_key_full(key);
+    values
+        .iter()
+        .map(|(name, value)| {
+            format!(
+                "reg add {} /v {} /t REG_SZ /d {} /f /reg:64",
+                cmd_quote(&full),
+                cmd_quote(name),
+                cmd_quote(value)
+            )
+        })
+        .collect()
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn elevated_policy_command(key: &str, values: &[(&str, &str)]) -> String {
+    format!("/D /C {}", reg_add_commands(key, values).join(" && "))
 }
 
 #[cfg(any(target_os = "windows", test))]
@@ -1156,11 +1186,12 @@ fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// Runs `reg.exe import <file>` elevated through one UAC prompt and waits for
-/// it. Returns the shell error code unchanged in the message when the user
-/// cancels or the process cannot start.
+/// Runs the inline policy `reg add` commands elevated through one UAC prompt
+/// and waits for them. Nothing is read from a user-writable staging file.
+/// Returns the shell error code unchanged in the message when the user cancels
+/// or the process cannot start.
 #[cfg(target_os = "windows")]
-fn run_elevated_reg_import(file: &Path) -> Result<(), String> {
+fn write_policy_elevated(key: &str) -> Result<(), String> {
     let root = std::env::var_os("SystemRoot")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
@@ -1168,9 +1199,13 @@ fn run_elevated_reg_import(file: &Path) -> Result<(), String> {
     if !reg.is_file() {
         return Err(format!("reg.exe was not found at {}", reg.display()));
     }
+    let cmd = root.join("System32").join("cmd.exe");
+    if !cmd.is_file() {
+        return Err(format!("cmd.exe was not found at {}", cmd.display()));
+    }
     let verb = wide("runas");
-    let program = wide(&reg.to_string_lossy());
-    let params = wide(&format!("import \"{}\"", file.display()));
+    let program = wide(&cmd.to_string_lossy());
+    let params = wide(&elevated_policy_command(key, &WINDOWS_POLICY_VALUES));
     let mut info = ShellExecuteInfoW {
         cb_size: std::mem::size_of::<ShellExecuteInfoW>() as u32,
         f_mask: SEE_MASK_NOCLOSEPROCESS
@@ -1254,22 +1289,7 @@ fn run_elevated_reg_import(file: &Path) -> Result<(), String> {
     }
 }
 
-/// Stages the policy file, asks Windows once for elevation, and removes the
-/// staging file whether or not the import ran.
-#[cfg(target_os = "windows")]
-fn write_policy_elevated(key: &str, app_data_dir: &Path) -> Result<(), String> {
-    let file = app_data_dir.join("extension-policy.reg");
-    if let Some(parent) = file.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    std::fs::write(&file, reg_import_text(key, &WINDOWS_POLICY_VALUES))
-        .map_err(|error| format!("cannot stage the policy file: {error}"))?;
-    let outcome = run_elevated_reg_import(&file);
-    let _ = std::fs::remove_file(&file);
-    outcome
-}
-
-/// Reads every value back from HKLM after the elevated import, so the report
+/// Reads every value back from HKLM after the elevated write, so the report
 /// proves the policy landed instead of trusting `reg.exe`'s exit code alone.
 #[cfg(target_os = "windows")]
 fn verify_windows_policy(key: &str) -> Result<(), String> {
@@ -1374,7 +1394,7 @@ pub fn detected_labels() -> Vec<String> {
 
 #[cfg(target_os = "windows")]
 fn install(
-    app_data_dir: &Path,
+    _app_data_dir: &Path,
     _body: &str,
     requested: Option<&str>,
 ) -> Result<PolicyReport, String> {
@@ -1395,7 +1415,7 @@ fn install(
     // `Software\Policies` denies writes to standard processes under HKCU just
     // as under HKLM, so the policy goes to HKLM through one UAC prompt and is
     // read back before the report calls it written.
-    let (ok, detail) = match write_policy_elevated(key, app_data_dir) {
+    let (ok, detail) = match write_policy_elevated(key) {
         Ok(()) => {
             report.elevated = true;
             match verify_windows_policy(key) {
@@ -1926,7 +1946,7 @@ pub fn remove_policy(app_data_dir: &Path) -> Result<RemovePolicyReport, String> 
 }
 
 #[cfg(target_os = "linux")]
-fn remove_policy_platform(app_data_dir: &Path) -> Result<RemovePolicyReport, String> {
+fn remove_policy_platform(_app_data_dir: &Path) -> Result<RemovePolicyReport, String> {
     let home = home_dir();
     let base = config_base();
     let mut report = RemovePolicyReport {
@@ -1965,7 +1985,8 @@ fn remove_policy_platform(app_data_dir: &Path) -> Result<RemovePolicyReport, Str
     // known dirs; if absent we report no-op below.
 
     if !pending.is_empty() {
-        match remove_elevated_linux(app_data_dir, &pending) {
+        let targets: Vec<PathBuf> = pending.iter().map(|(_, file)| file.clone()).collect();
+        match remove_elevated_linux(&targets) {
             Ok(()) => {
                 report.elevated = true;
                 for (label, file) in &pending {
@@ -2023,25 +2044,31 @@ fn remove_policy_platform(app_data_dir: &Path) -> Result<RemovePolicyReport, Str
     Ok(report)
 }
 
+/// Fixed root-side removal script. Target files are positional arguments, so
+/// root never executes a user-writable script and path characters stay literal.
+#[cfg(any(target_os = "linux", test))]
+fn elevated_remove_script() -> &'static str {
+    "set -eu\nfor file in \"$@\"; do\n  rm -f -- \"$file\"\ndone\n"
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn elevated_remove_shell_args(targets: &[PathBuf]) -> Vec<std::ffi::OsString> {
+    let mut args = vec![
+        std::ffi::OsString::from("-c"),
+        std::ffi::OsString::from(elevated_remove_script()),
+        std::ffi::OsString::from("sh"),
+    ];
+    args.extend(targets.iter().map(|file| file.as_os_str().to_os_string()));
+    args
+}
+
 #[cfg(target_os = "linux")]
-fn remove_elevated_linux(app_data_dir: &Path, targets: &[(String, PathBuf)]) -> Result<(), String> {
-    let staging = app_data_dir.join("extension-policy-remove.sh");
-    if let Some(parent) = staging.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let mut script = String::from("set -eu\n");
-    for (_, file) in targets {
-        // Remove only the exact Zylra policy file, never the directory.
-        script.push_str(&format!("rm -f '{}'\n", file.to_string_lossy()));
-    }
-    std::fs::write(&staging, &script)
-        .map_err(|error| format!("cannot stage policy removal: {error}"))?;
+fn remove_elevated_linux(targets: &[PathBuf]) -> Result<(), String> {
     let output = Command::new("pkexec")
         .arg("/bin/sh")
-        .arg(&staging)
+        .args(elevated_remove_shell_args(targets))
         .stdin(Stdio::null())
         .output();
-    let _ = std::fs::remove_file(&staging);
     match output {
         Ok(output) if output.status.success() => Ok(()),
         Ok(output) => {
