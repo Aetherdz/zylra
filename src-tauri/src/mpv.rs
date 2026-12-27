@@ -277,13 +277,17 @@ fn is_executable_file(path: &Path) -> bool {
     }
 }
 
-fn mpv_version(path: &Path) -> Option<String> {
-    let line = crate::ytdlp::version_of(path, &["--version"])?;
+fn parse_mpv_version_line(line: &str) -> Option<String> {
     let mut parts = line.split_whitespace();
     match (parts.next(), parts.next()) {
         (Some("mpv"), Some(version)) => Some(version.to_string()),
-        _ => Some(line),
+        _ => None,
     }
+}
+
+fn mpv_version(path: &Path) -> Option<String> {
+    let line = crate::ytdlp::version_of(path, &["--version"])?;
+    parse_mpv_version_line(&line)
 }
 
 /// Parses the numeric `major.minor.patch` prefix of an mpv version string
@@ -2775,6 +2779,20 @@ mod tests {
         assert!(mpv_version_supported("0.37.0"));
         assert!(!mpv_version_supported("0.33.9"));
         assert!(!mpv_version_supported("unknown"));
+    }
+
+    #[test]
+    fn version_line_must_identify_mpv() {
+        assert_eq!(
+            parse_mpv_version_line("mpv 0.38.0 Copyright (C) 2000-2024"),
+            Some("0.38.0".to_string())
+        );
+        assert_eq!(
+            parse_mpv_version_line("mpv v0.37.0"),
+            Some("v0.37.0".to_string())
+        );
+        assert_eq!(parse_mpv_version_line("Qt version 5.15.2"), None);
+        assert_eq!(parse_mpv_version_line(""), None);
     }
 
     #[test]
