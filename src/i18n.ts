@@ -21,6 +21,9 @@ export const en = {
   refresh: "Refresh",
   loading: "Loading…",
   close: "Close",
+  windowMinimize: "Minimize window",
+  windowMaximize: "Maximize window",
+  windowRestore: "Restore window",
   yes: "Yes",
   no: "No",
   none: "None",
@@ -218,6 +221,8 @@ export const en = {
   probeButton: 'Inspect',
   probing: 'Inspecting…',
   previewTitle: 'Link preview',
+  previewUnavailable: 'Preview unavailable',
+  previewUnavailableHint: 'You can still download this link directly.',
   previewSize: 'Size',
   previewType: 'Type',
   previewDuration: 'Duration',
@@ -724,6 +729,7 @@ export const en = {
   "error.checksum.mismatch": "The downloaded file did not match the expected checksum.",
   "error.player.mpv_unavailable": "mpv is not available on this computer. Play in the built-in player instead.",
   "error.player.mpv_failed": "mpv could not play this file. Try the built-in player or open it externally.",
+  "error.player.mpv_stopped": "Playback was stopped before it started.",
   "error.error.generic": "Something went wrong. Check the details and try again.",
 } as const;
 
@@ -750,6 +756,9 @@ const ar: Record<TranslationKey, string> = {
   refresh: "تحديث",
   loading: "جارٍ التحميل…",
   close: "إغلاق",
+  windowMinimize: "تصغير النافذة",
+  windowMaximize: "تكبير النافذة",
+  windowRestore: "استعادة النافذة",
   yes: "نعم",
   no: "لا",
   none: "بلا",
@@ -948,6 +957,8 @@ const ar: Record<TranslationKey, string> = {
   probeButton: 'فحص',
   probing: 'جارٍ الفحص…',
   previewTitle: 'معاينة الرابط',
+  previewUnavailable: 'المعاينة غير متاحة',
+  previewUnavailableHint: 'لا يزال بإمكانك تنزيل هذا الرابط مباشرة.',
   previewSize: 'الحجم',
   previewType: 'النوع',
   previewDuration: 'المدة',
@@ -1457,6 +1468,7 @@ const ar: Record<TranslationKey, string> = {
   "error.checksum.mismatch": "الملف المنزّل لا يطابق البصمة المتوقعة.",
   "error.player.mpv_unavailable": "mpv غير متوفر على هذا الجهاز. شغّل الملف في المشغل المدمج بدلاً منه.",
   "error.player.mpv_failed": "تعذّر على mpv تشغيل هذا الملف. جرّب المشغل المدمج أو افتحه بمشغل خارجي.",
+  "error.player.mpv_stopped": "توقف التشغيل قبل أن يبدأ.",
   "error.error.generic": "حدث خطأ ما. تحقق من التفاصيل وحاول مرة أخرى.",
 };
 

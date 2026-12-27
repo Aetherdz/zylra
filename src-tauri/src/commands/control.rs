@@ -688,10 +688,16 @@ pub async fn prepare_media_playback(
     let id = validate::validate_id(id)?;
     let source_kind = crate::models::MediaSourceKind::parse(&kind)
         .ok_or_else(|| "unknown media source".to_string())?;
+    let mpv = Arc::clone(&state.mpv);
+    let app_data_dir = state.app_data_dir.clone();
+    let mpv_available =
+        tauri::async_runtime::spawn_blocking(move || mpv.is_available(&app_data_dir))
+            .await
+            .map_err(|error| format!("player.mpv_failed: mpv detection failed: {error}"))?;
     let playback_backend = crate::mpv::choose_backend(
         backend.as_deref(),
         force_html5.unwrap_or(false),
-        crate::mpv::is_available(&state.app_data_dir),
+        mpv_available,
     )?;
     let Some((title, raw_path, thumbnail)) = state.db.get_playable_item(&kind, id)? else {
         return Err("media item not found".to_string());

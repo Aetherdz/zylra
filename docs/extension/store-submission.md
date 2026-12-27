@@ -58,6 +58,10 @@ action**: nothing in this repository or its scripts uploads to a store.
      menu.
    - `activeTab` — reads the current page URL/title only after the user invokes
      the extension (popup, context menu or keyboard shortcut).
+   - `scripting` — injects a self-contained reader into the already-open
+     TikTok tab after that same user gesture to find the active reel link on
+     feed/profile pages. No host permissions, no remote code, no page data
+     leaves the device.
    - `storage` — stores extension preferences, recent items and a short-lived
      probe cache locally.
    - `notifications` — reports job status, capture prompts and errors.
@@ -101,7 +105,7 @@ Notes:
    - No `key` in the Firefox manifest; the id comes from `gecko.id`.
 3. Permissions and review notes:
    - Base permissions match Chromium (`nativeMessaging`, `contextMenus`,
-     `activeTab`, `storage`, `notifications`, `alarms`).
+     `activeTab`, `scripting`, `storage`, `notifications`, `alarms`).
    - Optional permissions `downloads`, `cookies`, `http://*/*` and
      `https://*/*` are requested only when browser capture is enabled (host
      patterns sit in `optional_permissions` on Firefox for compatibility with

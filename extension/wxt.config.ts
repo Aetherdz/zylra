@@ -26,6 +26,7 @@ export default defineConfig({
       'nativeMessaging',
       'contextMenus',
       'activeTab',
+      'scripting',
       'storage',
       'notifications',
       'alarms',

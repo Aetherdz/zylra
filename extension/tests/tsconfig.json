@@ -22,6 +22,7 @@
     "../lib/settings.ts",
     "../lib/capture.ts",
     "../lib/download.ts",
+    "../lib/tiktok.ts",
     "../lib/autoconnect.ts",
     "../entrypoints/background.ts",
     "./wxt-paths.d.ts"

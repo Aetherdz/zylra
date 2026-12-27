@@ -16,6 +16,7 @@ import {
   type Settings,
 } from '../../lib/settings';
 import { isDownloadableUrl, resolveChoice } from '../../lib/download';
+import { normalizeTikTokUrl, resolveTikTokTabUrl } from '../../lib/tiktok';
 import { humanBytes, humanDuration, shortError } from '../../lib/format';
 import type {
   BackgroundEvent,
@@ -107,7 +108,7 @@ let noticeKind: NoticeKind = null;
 /// on the same page must not pay for the extraction again.
 const PROBE_CACHE_TTL = 10 * 60 * 1000;
 const PROBE_CACHE_LIMIT = 40;
-const probeKey = (url: string) => `probe:${url}`;
+const probeKey = (url: string) => `probe:${normalizeTikTokUrl(url) ?? url}`;
 
 async function rememberedProbe(url: string): Promise<ProbeResult | null> {
   try {
@@ -711,9 +712,9 @@ async function renderRecent() {
   }
 }
 
-async function currentTab(): Promise<{ url: string; title: string }> {
+async function currentTab(): Promise<{ id: number | undefined; url: string; title: string }> {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-  return { url: tab?.url ?? '', title: (tab?.title ?? '').trim() };
+  return { id: tab?.id, url: tab?.url ?? '', title: (tab?.title ?? '').trim() };
 }
 
 function isHttp(url: string): boolean {
@@ -960,6 +961,10 @@ async function init() {
   const tab = await currentTab();
   pageUrl = tab.url;
   pageTitle = tab.title;
+  if (isHttp(pageUrl)) {
+    const resolved = await resolveTikTokTabUrl(tab.id, pageUrl);
+    if (resolved) pageUrl = resolved;
+  }
   pageIsPlaylist = isHttp(pageUrl) && looksLikePlaylist(pageUrl);
   if (!isHttp(pageUrl)) {
     showNotice({

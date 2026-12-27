@@ -19,6 +19,7 @@ import { formatDate, truncateMiddle } from "../format";
 import type { TFunction } from "../i18n";
 import type { HistoryItem, Language } from "../types";
 import { ConfirmDialog } from "./Dialog";
+import { PlatformMark, platformOf } from "./PlatformMark";
 import { Thumb } from "./Thumb";
 
 type Notify = (kind: "info" | "error" | "success", text: string) => void;
@@ -71,9 +72,18 @@ const HistoryRow = memo(function HistoryRow({
         className="history-thumb"
         value={item.thumbnailUrl}
         fallback={
-          <span className="history-thumb-fallback" aria-hidden="true">
-            {historyMark(item)}
-          </span>
+          platformOf(item.url) ? (
+            <PlatformMark
+              id={platformOf(item.url)}
+              className={`platform-mark history-platform-mark${
+                platformOf(item.url) === "youtube" ? " is-wide" : ""
+              }`}
+            />
+          ) : (
+            <span className="history-thumb-fallback" aria-hidden="true">
+              {historyMark(item)}
+            </span>
+          )
         }
       />
       <div className="history-main">

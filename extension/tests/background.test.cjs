@@ -28,6 +28,8 @@ const alarmsCreated = [];
 const canceled = [];
 const erased = [];
 const openedTabs = [];
+const scriptingCalls = [];
+let scriptingImpl = async () => [];
 let cookieList = [];
 let currentTabs = [];
 let connectNativeImpl = () => {
@@ -112,6 +114,12 @@ const browser = {
     },
   },
   commands: { onCommand: { addListener: (fn) => listeners.command.push(fn) } },
+  scripting: {
+    async executeScript(injection) {
+      scriptingCalls.push(injection);
+      return scriptingImpl(injection);
+    },
+  },
 };
 
 globalThis.browser = browser;
@@ -206,6 +214,8 @@ function resetState() {
   canceled.length = 0;
   erased.length = 0;
   openedTabs.length = 0;
+  scriptingCalls.length = 0;
+  scriptingImpl = async () => [];
   cookieList = [];
   currentTabs = [];
   connectNativeImpl = () => {
@@ -624,6 +634,66 @@ test('context menu maps presets, ignores clicks without a URL and stays quiet wi
   assert.equal(notifications.length, 0);
 });
 
+test('context menu resolves the active TikTok reel on feed pages via scripting', async () => {
+  resetState();
+  localStore.settings = { defaultPlaylist: 'item' };
+  const posted = [];
+  usePort(
+    connectedPort({
+      enqueue: (msg, p) => {
+        posted.push(msg.payload);
+        respond(p, msg, { jobId: 21 });
+      },
+    }),
+  );
+  scriptingImpl = async () => [
+    {
+      result:
+        'https://www.tiktok.com/@creator/video/7300000000000000001?is_from_webapp=1&sender_device=pc',
+    },
+  ];
+  await listeners.menuClick[0](
+    {
+      menuItemId: 'zylra-best',
+      pageUrl: 'https://www.tiktok.com/foryou?lang=en',
+    },
+    { id: 77, url: 'https://www.tiktok.com/foryou?lang=en' },
+  );
+  await waitFor(() => posted.length === 1, 'TikTok feed enqueue');
+  assert.equal(scriptingCalls.length, 1);
+  assert.deepEqual(scriptingCalls[0].target, { tabId: 77 });
+  assert.equal(typeof scriptingCalls[0].func, 'function');
+  assert.deepEqual(posted[0], {
+    url: 'https://www.tiktok.com/@creator/video/7300000000000000001',
+    pageUrl: 'https://www.tiktok.com/foryou?lang=en',
+    preset: 'best',
+    playlist: 'item',
+  });
+});
+
+test('context menu normalizes direct TikTok video links without scripting', async () => {
+  resetState();
+  localStore.settings = { defaultPlaylist: 'item' };
+  const posted = [];
+  usePort(
+    connectedPort({
+      enqueue: (msg, p) => {
+        posted.push(msg.payload);
+        respond(p, msg, { jobId: 22 });
+      },
+    }),
+  );
+  await listeners.menuClick[0]({
+    menuItemId: 'zylra-best',
+    linkUrl:
+      'https://www.tiktok.com/@creator/video/7300000000000000002?is_from_webapp=1&web_id=9',
+    pageUrl: 'https://www.tiktok.com/foryou',
+  });
+  await waitFor(() => posted.length === 1, 'TikTok direct link enqueue');
+  assert.equal(scriptingCalls.length, 0);
+  assert.equal(posted[0].url, 'https://www.tiktok.com/@creator/video/7300000000000000002');
+});
+
 test('context menu reports enqueue failures through a notification', async () => {
   resetState();
   localStore.settings = { notifyOnComplete: true };
@@ -802,6 +872,44 @@ test('analyze-page command enqueues the active downloadable tab and ignores othe
   listeners.command[0]('other-command');
   await settle(25);
   assert.equal(enqueued.length, 1);
+});
+
+test('analyze-page command resolves the active TikTok reel on profile pages', async () => {
+  resetState();
+  localStore.settings = { defaultPreset: 'best', defaultPlaylist: 'item' };
+  currentTabs = [
+    {
+      id: 88,
+      url: 'https://www.tiktok.com/@creator?lang=en',
+      title: ' creator ',
+    },
+  ];
+  const enqueued = [];
+  usePort(
+    connectedPort({
+      enqueue: (msg, p) => {
+        enqueued.push(msg.payload);
+        respond(p, msg, { jobId: 3 });
+      },
+    }),
+  );
+  scriptingImpl = async () => [
+    {
+      result:
+        'https://www.tiktok.com/@creator/video/7300000000000000003?lang=en',
+    },
+  ];
+  listeners.command[0]('analyze-page');
+  await waitFor(() => enqueued.length === 1, 'enqueue from TikTok command');
+  assert.equal(scriptingCalls.length, 1);
+  assert.deepEqual(scriptingCalls[0].target, { tabId: 88 });
+  assert.deepEqual(enqueued[0], {
+    url: 'https://www.tiktok.com/@creator/video/7300000000000000003',
+    pageUrl: 'https://www.tiktok.com/@creator?lang=en',
+    preset: 'best',
+    playlist: 'item',
+    title: 'creator',
+  });
 });
 
 test('host job events notify, record recent items deduped/capped and broadcast', async () => {

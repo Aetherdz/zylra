@@ -367,7 +367,8 @@ fn build_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWind
     let mut builder =
         tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("/".into()))
             .title("Zylra")
-            .inner_size(1180.0, 800.0)
+            .decorations(false)
+            .inner_size(1536.0, 1024.0)
             .min_inner_size(820.0, 600.0);
     if saved.is_none() {
         builder = builder.center();
@@ -466,6 +467,7 @@ pub fn run() {
                 .app_data_dir()
                 .map_err(|error| std::io::Error::other(error.to_string()))?;
             logging::init(&app_data_dir);
+            crate::mpv::cleanup_stale_endpoints();
             logging::info(&format!(
                 "Zylra {} starting on {} {}",
                 app.package_info().version,
