@@ -2609,6 +2609,29 @@ mod tests {
             }
             None
         }
+
+        fn state_count(&self) -> usize {
+            lock(&self.states).len()
+        }
+
+        /// Waits for a matching state that was recorded after `start` so a
+        /// previous phase with the same status cannot satisfy the wait.
+        fn wait_for_state_after<F: Fn(&MpvSessionState) -> bool>(
+            &self,
+            start: usize,
+            predicate: F,
+        ) -> Option<MpvSessionState> {
+            let deadline = Instant::now() + Duration::from_secs(8);
+            while Instant::now() < deadline {
+                let states = lock(&self.states);
+                if let Some(state) = states.iter().skip(start).find(|state| predicate(state)) {
+                    return Some(state.clone());
+                }
+                drop(states);
+                thread::sleep(Duration::from_millis(25));
+            }
+            None
+        }
     }
 
     impl EventSink for RecordingSink {
@@ -2741,6 +2764,349 @@ mod tests {
         // Repeated stop after teardown is harmless and does not revive a session.
         manager.stop(&session_id);
         let _ = fs::remove_file(&wav);
+    }
+
+    static REAL_MPV_TEST_ID: AtomicUsize = AtomicUsize::new(1);
+
+    fn installed_mpv() -> Option<PathBuf> {
+        MpvManager::new()
+            .resolve_mpv(Path::new("/nonexistent-zylra-app-data"))
+            .0
+    }
+
+    fn test_media_path(suffix: &str) -> PathBuf {
+        let id = REAL_MPV_TEST_ID.fetch_add(1, Ordering::Relaxed);
+        std::env::temp_dir().join(format!(
+            "zylra-mpv-test-{}-{id}-{suffix}",
+            std::process::id()
+        ))
+    }
+
+    fn test_session_id(kind: &str) -> String {
+        let id = REAL_MPV_TEST_ID.fetch_add(1, Ordering::Relaxed);
+        format!("test-{kind}-{}-{id}", std::process::id())
+    }
+
+    fn null_output_args() -> Vec<String> {
+        vec![
+            "--vo=null".to_string(),
+            "--ao=null".to_string(),
+            "--audio-display=no".to_string(),
+        ]
+    }
+
+    fn playback_options(loop_playback: bool) -> MpvStartOptions {
+        MpvStartOptions {
+            start_seconds: 0.0,
+            volume: 50.0,
+            muted: true,
+            speed: 1.0,
+            loop_playback,
+        }
+    }
+
+    fn start_audio_session(
+        manager: &Arc<MpvManager>,
+        sink: &Arc<RecordingSink>,
+        mpv_path: &Path,
+        session_id: &str,
+        media: PathBuf,
+        loop_playback: bool,
+    ) -> MpvSessionState {
+        manager
+            .start(
+                sink.clone(),
+                session_id.to_string(),
+                source(MediaSourceKind::Queue, 1),
+                media,
+                "Test tone".to_string(),
+                true,
+                playback_options(loop_playback),
+                mpv_path.to_path_buf(),
+                Vec::new(),
+                null_output_args(),
+            )
+            .expect("mpv session starts")
+    }
+
+    #[cfg(unix)]
+    fn expected_endpoint_dir(session_id: &str) -> Option<PathBuf> {
+        let name = format!(
+            "zylra-mpv-{}-{}",
+            std::process::id(),
+            endpoint_token(session_id)
+        );
+        let mut dir = std::env::temp_dir().join(&name);
+        if dir.join("ipc.sock").as_os_str().len() > 90 {
+            dir = PathBuf::from("/tmp").join(&name);
+        }
+        Some(dir)
+    }
+
+    #[cfg(not(unix))]
+    fn expected_endpoint_dir(_session_id: &str) -> Option<PathBuf> {
+        None
+    }
+
+    #[cfg(target_os = "linux")]
+    fn process_uses_endpoint(endpoint_dir: &Path) -> bool {
+        let needle = endpoint_dir.to_string_lossy().into_owned();
+        let Ok(entries) = fs::read_dir("/proc") else {
+            return false;
+        };
+        for entry in entries.flatten() {
+            let is_pid = entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| !name.is_empty() && name.chars().all(|c| c.is_ascii_digit()));
+            if !is_pid {
+                continue;
+            }
+            let Ok(cmdline) = fs::read(entry.path().join("cmdline")) else {
+                continue;
+            };
+            if String::from_utf8_lossy(&cmdline).contains(&needle) {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn process_uses_endpoint(_endpoint_dir: &Path) -> bool {
+        false
+    }
+
+    #[test]
+    fn mpv_reaches_eof_and_replays_when_mpv_is_installed() {
+        let Some(mpv_path) = installed_mpv() else {
+            return;
+        };
+        let wav = test_media_path("eof-replay.wav");
+        write_test_wav(&wav, 2);
+        let manager = Arc::new(MpvManager::new());
+        let sink = RecordingSink::new();
+        let session_id = test_session_id("eof-replay");
+        let started =
+            start_audio_session(&manager, &sink, &mpv_path, &session_id, wav.clone(), false);
+        assert_eq!(started.session_id, session_id);
+
+        let loaded = sink
+            .wait_for_state(|state| {
+                state.status == MpvSessionStatus::Playing && state.duration > 0.0
+            })
+            .expect("mpv reports playing");
+        assert!(
+            loaded.duration > 1.5,
+            "duration observed: {}",
+            loaded.duration
+        );
+
+        let ended = sink
+            .wait_for_state(|state| state.status == MpvSessionStatus::Ended)
+            .expect("mpv reports ended at EOF");
+        assert!(ended.error.is_none(), "{:?}", ended.error);
+        assert!(
+            ended.position > 1.0,
+            "ended position should be near the end: {}",
+            ended.position
+        );
+
+        let before_replay = sink.state_count();
+        manager.control(&session_id, MpvControlAction::Replay {});
+        sink.wait_for_state_after(before_replay, |state| {
+            state.status == MpvSessionStatus::Playing && state.position < 0.5
+        })
+        .expect("replay restarts from the beginning");
+        let ended_again = sink
+            .wait_for_state_after(before_replay, |state| {
+                state.status == MpvSessionStatus::Ended
+            })
+            .expect("replayed playback reaches EOF again");
+        assert!(ended_again.error.is_none(), "{:?}", ended_again.error);
+        assert!(
+            ended_again.position > 1.0,
+            "replayed position should reach the end: {}",
+            ended_again.position
+        );
+
+        manager.stop(&session_id);
+        let exit = sink.wait_for_exit().expect("stopped exit emitted");
+        assert_eq!(exit.reason, MpvExitReason::Stopped);
+        let _ = fs::remove_file(&wav);
+    }
+
+    #[test]
+    fn mpv_loop_playback_crosses_eof_until_disabled_when_mpv_is_installed() {
+        let Some(mpv_path) = installed_mpv() else {
+            return;
+        };
+        let wav = test_media_path("loop-eof.wav");
+        write_test_wav(&wav, 1);
+        let manager = Arc::new(MpvManager::new());
+        let sink = RecordingSink::new();
+        let session_id = test_session_id("loop-eof");
+        start_audio_session(&manager, &sink, &mpv_path, &session_id, wav.clone(), true);
+        sink.wait_for_state(|state| {
+            state.status == MpvSessionStatus::Playing && state.duration > 0.0
+        })
+        .expect("mpv reports playing");
+
+        // The one-second clip must survive at least two end-of-file boundaries
+        // without entering Ended while loop playback is enabled.
+        let deadline = Instant::now() + Duration::from_millis(2600);
+        while Instant::now() < deadline {
+            let states = lock(&sink.states);
+            for state in states.iter() {
+                assert_ne!(
+                    state.status,
+                    MpvSessionStatus::Ended,
+                    "looping playback must not report ended"
+                );
+            }
+            drop(states);
+            thread::sleep(Duration::from_millis(40));
+        }
+        assert_eq!(
+            manager.session_state().map(|state| state.status),
+            Some(MpvSessionStatus::Playing)
+        );
+
+        let before_disable = sink.state_count();
+        manager.control(
+            &session_id,
+            MpvControlAction::SetLoop {
+                loop_playback: false,
+            },
+        );
+        let ended = sink
+            .wait_for_state_after(before_disable, |state| {
+                state.status == MpvSessionStatus::Ended
+            })
+            .expect("mpv ends once loop playback is disabled");
+        assert!(ended.error.is_none(), "{:?}", ended.error);
+
+        manager.stop(&session_id);
+        let exit = sink.wait_for_exit().expect("stopped exit emitted");
+        assert_eq!(exit.reason, MpvExitReason::Stopped);
+        let _ = fs::remove_file(&wav);
+    }
+
+    #[test]
+    fn mpv_corrupt_media_fails_with_structured_error_when_mpv_is_installed() {
+        let Some(mpv_path) = installed_mpv() else {
+            return;
+        };
+        let broken = test_media_path("broken.wav");
+        fs::write(&broken, b"this is not a playable wave file").unwrap();
+        let manager = Arc::new(MpvManager::new());
+        let sink = RecordingSink::new();
+        let session_id = test_session_id("broken");
+        let _ = start_audio_session(
+            &manager,
+            &sink,
+            &mpv_path,
+            &session_id,
+            broken.clone(),
+            false,
+        );
+
+        let failed = sink
+            .wait_for_state(|state| state.status == MpvSessionStatus::Error)
+            .expect("mpv reports a playback error");
+        let message = failed.error.unwrap_or_default();
+        assert!(
+            message.starts_with("player.mpv_failed:"),
+            "unexpected error: {message}"
+        );
+        let exit = sink.wait_for_exit().expect("failed mpv exits");
+        assert_eq!(exit.reason, MpvExitReason::Error);
+        assert!(
+            exit.error
+                .as_deref()
+                .unwrap_or_default()
+                .starts_with("player.mpv_failed:"),
+            "unexpected exit error: {:?}",
+            exit.error
+        );
+        assert!(manager.session_state().is_none());
+        if let Some(endpoint) = expected_endpoint_dir(&session_id) {
+            assert!(
+                !endpoint.exists(),
+                "failed session endpoint must be removed"
+            );
+        }
+        let _ = fs::remove_file(&broken);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mpv_replacement_and_immediate_stop_leave_no_orphans_when_mpv_is_installed() {
+        let Some(mpv_path) = installed_mpv() else {
+            return;
+        };
+        let manager = Arc::new(MpvManager::new());
+
+        let path_a = test_media_path("replace-a.wav");
+        write_test_wav(&path_a, 20);
+        let sink_a = RecordingSink::new();
+        let id_a = test_session_id("replace-a");
+        let state_a =
+            start_audio_session(&manager, &sink_a, &mpv_path, &id_a, path_a.clone(), false);
+        assert_eq!(state_a.session_id, id_a);
+        let endpoint_a = expected_endpoint_dir(&id_a).expect("unix endpoint dir");
+
+        let path_b = test_media_path("replace-b.wav");
+        write_test_wav(&path_b, 20);
+        let sink_b = RecordingSink::new();
+        let id_b = test_session_id("replace-b");
+        let _ = start_audio_session(&manager, &sink_b, &mpv_path, &id_b, path_b.clone(), false);
+        let replaced = sink_a.wait_for_exit().expect("replaced session stops");
+        assert_eq!(replaced.session_id, id_a);
+        assert_eq!(replaced.reason, MpvExitReason::Stopped);
+        assert!(
+            !endpoint_a.exists(),
+            "replaced session endpoint must be cleaned"
+        );
+        sink_b
+            .wait_for_state(|state| {
+                state.status == MpvSessionStatus::Playing && state.duration > 0.0
+            })
+            .expect("replacement session plays");
+        let endpoint_b = expected_endpoint_dir(&id_b).expect("unix endpoint dir");
+        manager.stop(&id_b);
+        let stopped_b = sink_b.wait_for_exit().expect("replacement stops");
+        assert_eq!(stopped_b.reason, MpvExitReason::Stopped);
+        assert!(manager.session_state().is_none());
+        assert!(!endpoint_b.exists());
+
+        let path_c = test_media_path("replace-c.wav");
+        write_test_wav(&path_c, 20);
+        let sink_c = RecordingSink::new();
+        let id_c = test_session_id("replace-c");
+        let state_c =
+            start_audio_session(&manager, &sink_c, &mpv_path, &id_c, path_c.clone(), false);
+        assert_eq!(state_c.session_id, id_c);
+        let endpoint_c = expected_endpoint_dir(&id_c).expect("unix endpoint dir");
+        manager.stop(&id_c);
+        let stopped_c = sink_c.wait_for_exit().expect("immediate stop exits");
+        assert_eq!(stopped_c.reason, MpvExitReason::Stopped);
+        assert!(!endpoint_c.exists());
+
+        for endpoint in [&endpoint_a, &endpoint_b, &endpoint_c] {
+            let deadline = Instant::now() + Duration::from_secs(4);
+            while process_uses_endpoint(endpoint) && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(30));
+            }
+            assert!(
+                !process_uses_endpoint(endpoint),
+                "mpv process for {} must be reaped",
+                endpoint.display()
+            );
+        }
+        let _ = fs::remove_file(&path_a);
+        let _ = fs::remove_file(&path_b);
+        let _ = fs::remove_file(&path_c);
     }
 
     #[test]
