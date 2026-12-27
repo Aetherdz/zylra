@@ -407,8 +407,8 @@ fn header_value(response: &reqwest::Response, name: reqwest::header::HeaderName)
     response
         .headers()
         .get(name)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("")
+        .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned())
+        .unwrap_or_default()
         .trim()
         .to_string()
 }
@@ -4930,6 +4930,31 @@ mod tests {
         assert_eq!(probe.etag, "\"v1\"");
         assert_eq!(probe.file_name, "probe.bin");
         assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[tokio::test]
+    async fn probe_keeps_raw_utf8_content_disposition_filename() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(4) {
+                let Ok(mut stream) = stream else { break };
+                let text = read_request(&mut stream);
+                assert!(text.to_ascii_lowercase().contains("range: bytes=0-0"));
+                let _ = stream.write_all(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-0/1\r\n\
+                     Content-Length: 1\r\nAccept-Ranges: bytes\r\n\
+                     Content-Disposition: attachment; filename=\"ملف.txt\"\r\n\r\nX"
+                        .as_bytes(),
+                );
+            }
+        });
+
+        let client = build_client().unwrap();
+        let probe = probe_direct_url(&client, &format!("http://{addr}/file.bin"))
+            .await
+            .unwrap();
+        assert_eq!(probe.file_name, "ملف.txt");
     }
 
     #[tokio::test]
