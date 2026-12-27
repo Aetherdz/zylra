@@ -3,16 +3,38 @@
 Baseline commit: `8af07a3` (branch `fix/perf-repair-v2`). Every line below states
 whether it was read from code (`file:item`) or not found.
 
+> **v0.7.1 audit delta** (verified against `b82a1c3` plus the audit patch):
+>
+> - `router::classify` now defaults unknown, extensionless, query-string, bot
+>   and CDN links to `Idm`; only `MEDIA_HOSTS` and streaming manifests
+>   (`m3u8`, `m3u`, `mpd`, `f4m`, `ism`, `isml`) route to `Ytdlp`.
+> - `open_probe_with_context` accepts a capped opening `206` (`start == 0`,
+>   partial `end`), and `download_started_with_client` reuses that prefix as
+>   segment zero before requesting the rest from its offset. Capped `206`
+>   replies to ordinary range requests are accepted and continued with new
+>   range requests in `download_chunk`; `single_stream_attempt` accepts and
+>   resumes capped ranges from its durable offset.
+> - The opening `bytes=0-` stream now occupies one `worker_limit` slot
+>   (`Shared::opening_active`, `worker_slot_limit`), so it cannot push a job or
+>   a remembered host cap one connection over its ceiling.
+> - The production ramp interval is `150 ms` per added connection (12
+>   connections reached in about 1.2 s), with `START_CONNECTIONS = 4` kept.
+> - Fresh databases inherit `idm_connections = 12` from the schema default, and
+>   migration v19 moves rows still on the accidental `8` default once.
+> - `probe_or_start` is now only exercised by a stall-handling unit test; the
+>   production transfer path calls `open_probe_with_context` / `open_or_start`.
+
 ## Engines
 
 Two engines exist and the router picks one per URL
 (`src-tauri/src/router.rs:classify`, default `auto`):
 
 - `idm` — pure-Rust direct-file engine, `src-tauri/src/idm_engine.rs`.
-  `commands.rs:run_idm` drives it. Used for URLs with a direct file extension or
-  when the user picks "idm".
+  `commands.rs:run_idm` drives it. Default for direct files, extensionless or
+  query-string links, and any URL not matched as a media host/manifest.
 - `ytdlp` — external tool wrapper, `src-tauri/src/ytdlp.rs`. Used for a fixed
-  list of media hosts (`MEDIA_HOSTS`). Spawns one `yt-dlp` child per job
+  list of media hosts (`MEDIA_HOSTS`) and streaming manifests
+  (`STREAM_EXTENSIONS`). Spawns one `yt-dlp` child per job
   (`ytdlp.rs:run_ytdlp` via `Command::new`) and passes `--ffmpeg-location` to an
   app-managed `ffmpeg`. No `aria2` anywhere.
 
@@ -39,13 +61,17 @@ main engine.
   splits the slowest active segment in half whenever a worker runs out of queue
   work, with `MIN_STEAL_BYTES = 256 KiB` (`download_chunk`,
   `LiveSegment::try_steal`). So the split is fixed initially and adaptive after.
-- **Range probe**: `probe_direct_url` sends `GET` with `Range: bytes=0-0` (not
-  HEAD), accepts ranges when the reply is `206` or `Accept-Ranges: bytes` plus a
+- **Range probe**: `probe_direct_url` (preview/metadata) sends `GET` with
+  `Range: bytes=0-0` (not HEAD), accepts ranges when the reply is `206` with a
   known content length; otherwise `accepts_ranges = false` and `download` falls
-  back to `single_stream`. Probe answers are cached 10 minutes
-  (`probe_or_start`, `PROBE_CACHE_TTL`); a failed probe falls back to
-  `minimal_probe` and lets the response report its own length.
-  `probe_or_start` is called from both the preview path and `run_idm`.
+  back to `single_stream`. Preview/metadata probes are cached 10 minutes
+  (`PROBE_CACHE_TTL`). The transfer path uses `open_probe_with_context` (or
+  `open_or_start` on the manual/captured split), which sends `Range: bytes=0-`
+  and keeps the response as the opening stream instead of discarding its bytes;
+  cached or minimal metadata is only a fallback when the opening request fails.
+  A capped `206` opening reply (`start == 0`, `end + 1 < total`) is accepted and
+  its prefix is written as segment zero, then completed with normal range
+  requests. `probe_or_start` is retained only for the stalled-host unit test.
 - **Resume metadata**: per-segment rows in SQLite (`db.rs:load_segments`,
   `replace_segments`, `update_segments`); written at most once per second from
   the progress callback and once on pause/completion

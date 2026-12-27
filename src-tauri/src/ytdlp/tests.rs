@@ -913,6 +913,7 @@ fn context_args_carry_referrer_user_agent_and_cookies() {
         referrer: "https://origin.example/page".to_string(),
         user_agent: "ZylraCapture/1.0".to_string(),
         cookie: "session=topsecret".to_string(),
+        captured_url: "https://origin.example/page".to_string(),
     };
     let cookies_file = Path::new("/tmp/zylra-capture-cookies.txt");
     let args = build_download_args_with_context(
@@ -947,6 +948,7 @@ fn context_args_carry_referrer_user_agent_and_cookies() {
         referrer: "  ".to_string(),
         user_agent: String::new(),
         cookie: String::new(),
+        captured_url: "https://origin.example/page".to_string(),
     };
     let args = build_download_args_with_context(
         &item,
@@ -977,6 +979,7 @@ fn context_rejects_header_injection_characters() {
             referrer: bad.to_string(),
             user_agent: "Agent".to_string(),
             cookie: String::new(),
+            captured_url: "https://origin.example/page".to_string(),
         };
         assert!(build_download_args_with_context(
             &item,
@@ -993,6 +996,7 @@ fn context_rejects_header_injection_characters() {
             referrer: "https://a.example".to_string(),
             user_agent: bad.to_string(),
             cookie: String::new(),
+            captured_url: "https://origin.example/page".to_string(),
         };
         assert!(build_download_args_with_context(
             &item,
@@ -1047,6 +1051,7 @@ fn manual_links_allow_browser_cookies_but_captured_jobs_ignore_them() {
         referrer: String::new(),
         user_agent: String::new(),
         cookie: "session=topsecret".to_string(),
+        captured_url: "https://origin.example/page".to_string(),
     };
     let args = build_download_args_with_context(
         &item,

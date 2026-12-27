@@ -96,8 +96,9 @@ pub(super) fn archive_json_for(options: &NormalizedOptions) -> String {
     }
 }
 
-/// Contexts are memory-only and keyed either by queue id (active/paused jobs)
-/// or by normalized URL (registered before the queue row exists).
+/// Contexts are cached in memory while the app runs and backed by an encrypted
+/// row so jobs survive restarts and failed attempts without plaintext cookies
+/// in the database. Lookup falls back to that encrypted row.
 pub(super) fn lookup_request_context(
     state: &AppState,
     id: i64,
@@ -114,12 +115,30 @@ pub(super) fn lookup_request_context(
         .ok()
         .and_then(|mut pending| pending.remove(url));
     if let Some(context) = pending {
+        persist_request_context(state, id, &context);
         if let Ok(mut contexts) = state.request_contexts.lock() {
             contexts.insert(id, context.clone());
         }
         return Some(context);
     }
-    None
+    let blob = state.db.load_request_context(id).ok().flatten()?;
+    let context = crate::request_context_store::open(&state.app_data_dir, &blob)?;
+    if let Ok(mut contexts) = state.request_contexts.lock() {
+        contexts.insert(id, context.clone());
+    }
+    Some(context)
+}
+
+/// Encrypts and stores a captured context for a queue row. Failures only log a
+/// generic warning (never context values) so a download can still proceed.
+fn persist_request_context(state: &AppState, id: i64, context: &RequestContext) {
+    let result = crate::request_context_store::seal(&state.app_data_dir, context)
+        .and_then(|blob| state.db.save_request_context(id, &blob));
+    if let Err(error) = result {
+        crate::logging::warn(&format!(
+            "cannot persist captured request context for job {id}: {error}"
+        ));
+    }
 }
 
 /// Moves a still-pending context to `id` after insertion, or cleans up when
@@ -131,12 +150,16 @@ pub(super) fn claim_pending_context(state: &AppState, id: i64, url: &str) {
         .ok()
         .and_then(|mut pending| pending.remove(url));
     if let Some(context) = pending {
+        persist_request_context(state, id, &context);
         if let Ok(mut contexts) = state.request_contexts.lock() {
             contexts.entry(id).or_insert(context);
         }
     }
 }
 
+/// Drops the in-memory copy only; the encrypted row remains so a retry after
+/// an error or an app restart still has the captured headers. Permanent
+/// removal happens with the queue row (completion, removal or clear).
 pub(super) fn clear_request_context(state: &AppState, id: i64) {
     if let Ok(mut contexts) = state.request_contexts.lock() {
         contexts.remove(&id);
@@ -155,8 +178,8 @@ pub(crate) fn download_options_from_settings(settings: &Settings) -> DownloadOpt
         sponsorblock_categories: settings.sponsorblock_categories.clone(),
         trim_start: String::new(),
         trim_end: String::new(),
-        proxy: String::new(),
-        rate_limit: String::new(),
+        proxy: settings.proxy.clone(),
+        rate_limit: settings.rate_limit.clone(),
         engine: "auto".to_string(),
         allow_playlist: false,
         download_subtitles: false,
@@ -177,13 +200,43 @@ pub(crate) fn download_options_from_settings(settings: &Settings) -> DownloadOpt
     }
 }
 
+/// Manual adds treat any queued row or a history file on disk as a duplicate.
+/// Browser capture only treats URLs with active queue work as duplicates so a
+/// failed or completed URL can be captured again.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DuplicatePolicy {
+    Manual,
+    Capture,
+}
+
+impl DuplicatePolicy {
+    pub(crate) fn find_url_duplicate(
+        self,
+        db: &db::Db,
+        url: &str,
+    ) -> Result<Option<String>, String> {
+        match self {
+            Self::Manual => db.find_duplicate_url(url),
+            Self::Capture => db.find_active_duplicate_url(url),
+        }
+    }
+}
+
 pub(crate) fn add_urls(
     app: &AppHandle,
     state: &AppState,
     urls: Vec<String>,
     options: DownloadOptions,
 ) -> Result<AddSummary, String> {
-    add_urls_with_context(app, state, urls, options, None, None)
+    add_urls_with_context(
+        app,
+        state,
+        urls,
+        options,
+        None,
+        None,
+        DuplicatePolicy::Manual,
+    )
 }
 
 /// Adds URLs while registering a browser-captured context for `context_url`
@@ -195,6 +248,7 @@ pub(crate) fn add_urls_with_context(
     options: DownloadOptions,
     context_url: Option<String>,
     context: Option<RequestContext>,
+    duplicate_policy: DuplicatePolicy,
 ) -> Result<AddSummary, String> {
     if let (Some(url), Some(context)) = (context_url.as_deref(), context) {
         if let Ok(parsed) = validate::validate_url(url) {
@@ -203,7 +257,8 @@ pub(crate) fn add_urls_with_context(
             }
         }
     }
-    let summary = add_urls_inner(app, state, urls, options).map_err(crate::errors::tag)?;
+    let summary =
+        add_urls_inner(app, state, urls, options, duplicate_policy).map_err(crate::errors::tag)?;
     if let Some(url) = context_url {
         let normalized = validate::validate_url(&url)
             .map(|parsed| parsed.to_string())
@@ -292,7 +347,11 @@ pub(crate) async fn capture_download(
         Err(message) => return CaptureOutcome::rejected("invalid", message),
     };
     let url_text = parsed.to_string();
-    if let Ok(Some(_)) = state.db.find_duplicate_url(&url_text) {
+    let mut context = context;
+    // The normalized capture URL is the only origin that may receive these
+    // headers; pin it here so every code path sees the same value.
+    context.captured_url = url_text.clone();
+    if let Ok(Some(_)) = state.db.find_active_duplicate_url(&url_text) {
         return CaptureOutcome {
             captured: true,
             reason: None,
@@ -316,12 +375,13 @@ pub(crate) async fn capture_download(
         Ok(client) => client,
         Err(message) => return CaptureOutcome::rejected("unavailable", message),
     };
-    let probe = match idm_engine::probe_direct_url(&client, &url_text).await {
-        Ok(probe) => probe,
-        Err(message) => {
-            return CaptureOutcome::rejected(capture_probe_error_reason(&message), message)
-        }
-    };
+    let probe =
+        match idm_engine::probe_direct_url_with_context(&client, &url_text, Some(&context)).await {
+            Ok(probe) => probe,
+            Err(message) => {
+                return CaptureOutcome::rejected(capture_probe_error_reason(&message), message)
+            }
+        };
     if let Some(reason) = capture_probe_rejection(&probe, min_size_bytes) {
         let message = match reason {
             "html" => "the server returned an HTML page instead of a file".to_string(),
@@ -346,6 +406,7 @@ pub(crate) async fn capture_download(
             options,
             Some(context_url),
             Some(context),
+            DuplicatePolicy::Capture,
         )
     })
     .await;
@@ -414,14 +475,53 @@ pub(super) fn options_target_audio(options: &NormalizedOptions) -> bool {
                     && matches!(options.preset.as_str(), "audio_mp3" | "audio_flac"))))
 }
 
+/// Inserts a queue row; browser capture may drop an extractor/video_id
+/// identity that only a failed or completed row still holds, because such
+/// rows must not block a new capture.
+fn insert_queue_for_policy(
+    state: &AppState,
+    item: &NewQueueItem,
+    duplicate_policy: DuplicatePolicy,
+) -> Result<i64, String> {
+    match state.db.insert_queue(item) {
+        Ok(id) => Ok(id),
+        Err(error)
+            if duplicate_policy == DuplicatePolicy::Capture
+                && error.contains("UNIQUE constraint failed") =>
+        {
+            if state
+                .db
+                .find_active_duplicate_identity(&item.extractor, &item.video_id)?
+                .is_some()
+            {
+                return Err(error);
+            }
+            let mut direct = item.clone();
+            direct.extractor.clear();
+            direct.video_id.clear();
+            state.db.insert_queue(&direct)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 pub(super) fn add_urls_inner(
     app: &AppHandle,
     state: &AppState,
     urls: Vec<String>,
     options: DownloadOptions,
+    duplicate_policy: DuplicatePolicy,
 ) -> Result<AddSummary, String> {
-    let normalized = normalize_options(options)?;
     let settings = state.db.get_settings().ok();
+    let options = match (options.connections, settings.as_ref()) {
+        (0, Some(settings)) => {
+            let mut options = options;
+            options.connections = settings.idm_connections;
+            options
+        }
+        _ => options,
+    };
+    let normalized = normalize_options(options)?;
 
     let mut summary = AddSummary {
         added: 0,
@@ -483,7 +583,9 @@ pub(super) fn add_urls_inner(
                 }
             };
             let url_text = url.to_string();
-            if let Some(existing_title) = state.db.find_duplicate_url(&url_text)? {
+            if let Some(existing_title) =
+                duplicate_policy.find_url_duplicate(&state.db, &url_text)?
+            {
                 summary.duplicates += 1;
                 let message = if existing_title.trim().is_empty() {
                     "duplicate download".to_string()
@@ -542,7 +644,7 @@ pub(super) fn add_urls_inner(
                     String::new(),
                     &archive_json,
                 );
-                match state.db.insert_queue(&item) {
+                match insert_queue_for_policy(state, &item, duplicate_policy) {
                     Ok(id) => {
                         if let Err(error) = state.db.mark_expanding(id) {
                             let _ = state.db.delete_queue(id);
@@ -607,7 +709,7 @@ pub(super) fn add_urls_inner(
                 &archive_json,
             );
 
-            match state.db.insert_queue(&item) {
+            match insert_queue_for_policy(state, &item, duplicate_policy) {
                 Ok(id) => {
                     summary.added += 1;
                     summary.results.push(AddResult {

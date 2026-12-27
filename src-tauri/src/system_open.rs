@@ -4,9 +4,10 @@
 //! rejects files such as downloaded media in the user's folders. This module
 //! goes through the native desktop default instead: `xdg-open` on Linux
 //! (with fallbacks when xdg-utils is missing), `open` on macOS and
-//! `cmd /C start` on Windows.
+//! `ShellExecuteW` on a file path on Windows.
 
 use std::path::Path;
+#[cfg(unix)]
 use std::process::{Command, Stdio};
 
 /// Opens `path` with the desktop default application for its file type.
@@ -56,28 +57,81 @@ fn open_macos(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The shell show state for a normal, foreground window (`SW_SHOWNORMAL`).
+#[cfg(target_os = "windows")]
+const SW_SHOWNORMAL: i32 = 1;
+
+#[cfg(target_os = "windows")]
+#[link(name = "shell32")]
+extern "system" {
+    fn ShellExecuteW(
+        hwnd: *mut std::ffi::c_void,
+        operation: *const u16,
+        file: *const u16,
+        parameters: *const u16,
+        directory: *const u16,
+        show_cmd: i32,
+    ) -> *mut std::ffi::c_void;
+}
+
+/// Strips the Windows verbatim (`\\?\`) prefix a canonicalized path carries,
+/// including the `\\?\UNC\` form, and returns a NUL-terminated UTF-16 string
+/// for the shell call. The path is passed as data, never through a command
+/// line, so characters such as `& ^ % ( )` and spaces stay literal.
+/// Platform-neutral so the conversion is testable on every host.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn wide_shell_path(path: &Path) -> Vec<u16> {
+    let text = path.to_string_lossy();
+    let plain = if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        text.to_string()
+    };
+    wide_null(&plain)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn wide_null(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// `ShellExecuteW` returns a value greater than 32 on success; anything else
+/// is an error code from `shellapi.h`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn describe_shell_execute_error(code: isize) -> String {
+    let reason = match code {
+        0 => "the system is out of memory or resources",
+        2 => "the file was not found",
+        3 => "the path was not found",
+        5 => "access was denied",
+        31 => "no application is associated with this file type",
+        _ => "the shell could not start a handler",
+    };
+    format!("cannot open file with the system default: {reason} (ShellExecuteW returned {code})")
+}
+
 #[cfg(target_os = "windows")]
 fn open_windows(path: &Path) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-    let mut child = Command::new("cmd")
-        .arg("/C")
-        .arg("start")
-        .arg("")
-        .arg(path)
-        .creation_flags(CREATE_NO_WINDOW)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|error| format!("cannot open file: {error}"))?;
-    let _ = std::thread::Builder::new()
-        .name("zylra-system-open".into())
-        .spawn(move || {
-            let _ = child.wait();
-        });
-    Ok(())
+    let operation = wide_null("open");
+    let file = wide_shell_path(path);
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            operation.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    let code = result as isize;
+    if code > 32 {
+        Ok(())
+    } else {
+        Err(describe_shell_execute_error(code))
+    }
 }
 
 /// Linux and other Unix desktops: prefer `xdg-open`, the standard XDG default
@@ -172,5 +226,64 @@ mod tests {
         let error = open_with_system_default(Path::new("/definitely/not/a/real/file"))
             .expect_err("missing file must fail");
         assert!(error.contains("does not exist"));
+    }
+
+    fn utf16_text(wide: &[u16]) -> Vec<u16> {
+        assert_eq!(
+            wide.last().copied(),
+            Some(0),
+            "wide string must be NUL terminated"
+        );
+        wide[..wide.len() - 1].to_vec()
+    }
+
+    #[test]
+    fn wide_shell_path_keeps_metacharacters_literal() {
+        let path = Path::new("/tmp/downloads/a&calc& ^ % ( ) file.mp4");
+        let expected: Vec<u16> = path
+            .to_string_lossy()
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        assert_eq!(wide_shell_path(path), expected);
+    }
+
+    #[test]
+    fn wide_shell_path_strips_verbatim_prefix() {
+        let path = Path::new(r"\\?\C:\Users\me\a&calc& ^ % ( ).mp4");
+        let text: String = String::from_utf16(&utf16_text(&wide_shell_path(path))).unwrap();
+        assert_eq!(text, r"C:\Users\me\a&calc& ^ % ( ).mp4");
+    }
+
+    #[test]
+    fn wide_shell_path_restores_verbatim_unc_prefix() {
+        let path = Path::new(r"\\?\UNC\server\share\folder name\a^b&c%.mp4");
+        let text: String = String::from_utf16(&utf16_text(&wide_shell_path(path))).unwrap();
+        assert_eq!(text, r"\\server\share\folder name\a^b&c%.mp4");
+    }
+
+    #[test]
+    fn wide_shell_path_leaves_plain_paths_unchanged() {
+        for text in [
+            r"C:\Users\me\video.mp4",
+            r"\\server\share\video.mp4",
+            "/home/me/video.mp4",
+        ] {
+            let wide = wide_shell_path(Path::new(text));
+            assert_eq!(
+                String::from_utf16(&utf16_text(&wide)).unwrap(),
+                text,
+                "plain path changed"
+            );
+        }
+    }
+
+    #[test]
+    fn shell_execute_failure_codes_are_described() {
+        let error = describe_shell_execute_error(31);
+        assert!(error.contains("no application"));
+        assert!(error.contains("31"));
+        let error = describe_shell_execute_error(0);
+        assert!(error.contains("returned 0"));
     }
 }

@@ -410,7 +410,7 @@ export const DownloadRow = memo(function DownloadRow({
 
       <div className="download-body">
         <div className="download-titles">
-          <strong title={item.title || item.url}>
+          <strong dir="auto" title={item.title || item.url}>
             {item.title || item.url}
           </strong>
           <span className="download-host" title={item.url}>

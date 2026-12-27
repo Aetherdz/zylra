@@ -244,6 +244,17 @@ fn expired_link_error_matches_http_statuses() {
     assert!(is_link_expired_error(
         "segment 2 failed with http status 410"
     ));
+    // Segmented chunks report a Refused/403 as `HTTP 403 Forbidden` without
+    // the word "status"; mirrors must still switch instead of failing.
+    assert!(is_link_expired_error(
+        "segment failed with HTTP 403 Forbidden"
+    ));
+    assert!(is_link_expired_error(
+        "download failed with HTTP 403 Forbidden"
+    ));
+    assert!(is_link_expired_error(
+        "segment failed with HTTP 451 Unavailable For Legal Reasons"
+    ));
     assert!(!is_link_expired_error(
         "download failed with HTTP status 500"
     ));

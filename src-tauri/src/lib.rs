@@ -19,10 +19,12 @@ mod idm_engine;
 pub mod logging;
 pub mod memory;
 mod models;
+mod mpv;
 mod native_text;
 mod player;
 mod progress;
 mod renderer_memory;
+mod request_context_store;
 mod router;
 mod system_open;
 mod thumbnails;
@@ -63,9 +65,13 @@ pub struct AppState {
     pub playlist_expansions: Arc<Mutex<HashSet<i64>>>,
     pub media_prep_cancels: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     pub player_children: Arc<Mutex<HashMap<String, ChildHandle>>>,
+    pub mpv: Arc<mpv::MpvManager>,
     pub progress: Arc<progress::ProgressHub>,
-    /// Captured browser request context for active/paused jobs, keyed by queue id.
-    /// Memory-only: never logged or persisted.
+    /// Captured browser request context cache for active/paused jobs, keyed by
+    /// queue id. Never logged; persisted only encrypted (see
+    /// `request_context_store`) so restarts and retries keep working. The cache
+    /// is evicted for terminal states while the encrypted row is removed with
+    /// the queue row.
     pub request_contexts: Arc<Mutex<HashMap<i64, crate::models::RequestContext>>>,
     /// Contexts registered before a queue row exists, keyed by normalized URL.
     /// Closes the race where the scheduler wakes before the row -> id mapping.
@@ -115,6 +121,7 @@ impl AppState {
             playlist_expansions: Arc::new(Mutex::new(HashSet::new())),
             media_prep_cancels: Arc::new(Mutex::new(HashMap::new())),
             player_children: Arc::new(Mutex::new(HashMap::new())),
+            mpv: Arc::new(mpv::MpvManager::new()),
             progress,
             request_contexts: Arc::new(Mutex::new(HashMap::new())),
             pending_contexts: Arc::new(Mutex::new(HashMap::new())),
@@ -317,6 +324,9 @@ fn persist_window_bounds(
 
 /// Saves bounds from a window event handler (`WindowEvent` carries a `Window`).
 fn save_window_bounds<R: tauri::Runtime>(window: &tauri::Window<R>) {
+    if window.is_fullscreen().unwrap_or(false) {
+        return;
+    }
     let Some(state) = window.try_state::<AppState>() else {
         return;
     };
@@ -332,6 +342,9 @@ fn save_window_bounds<R: tauri::Runtime>(window: &tauri::Window<R>) {
 /// Saves bounds from the `ExitRequested` handler (`get_webview_window` returns
 /// a `WebviewWindow`; `get_window` is behind Tauri's unstable feature).
 fn save_webview_window_bounds<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    if window.is_fullscreen().unwrap_or(false) {
+        return;
+    }
     let Some(state) = window.try_state::<AppState>() else {
         return;
     };
@@ -609,6 +622,11 @@ pub fn run() {
             WindowEvent::Resized(_) | WindowEvent::Focused(_) if window.label() == "main" => {
                 renderer_memory::sync_window_state(window);
             }
+            WindowEvent::Destroyed if window.label() == "main" => {
+                if let Some(state) = window.try_state::<AppState>() {
+                    state.mpv.shutdown();
+                }
+            }
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
@@ -657,6 +675,11 @@ pub fn run() {
             commands::prepare_media_playback,
             commands::cancel_media_preparation,
             commands::clear_playback_cache,
+            commands::set_player_fullscreen,
+            mpv::start_mpv_playback,
+            mpv::mpv_control,
+            mpv::stop_mpv_playback,
+            mpv::mpv_status,
             commands::check_app_update,
             commands::install_app_update,
             commands::list_archive_jobs,
@@ -691,6 +714,7 @@ pub fn run() {
                 commands::kill_all_children(&state);
                 archive::cancel_all(&state);
                 crate::player::kill_all_children(&state.player_children);
+                state.mpv.shutdown();
             }
         }
         _ => {}

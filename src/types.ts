@@ -471,6 +471,120 @@ export interface MediaStreamInfo {
   filePath: string;
   thumbnail: string;
   subtitles: SubtitleTrack[];
+  backend: PlaybackBackend;
+  source: MediaSourceRef | null;
+}
+
+export type PlaybackBackend = "mpv" | "html5";
+export type MediaSourceKind = "queue" | "history";
+export interface MediaSourceRef {
+  kind: MediaSourceKind;
+  id: number;
+}
+
+export interface PlayerPrefs {
+  /** 0..1 */
+  volume: number;
+  muted: boolean;
+  /** Picker value: "0.75" | "1" | "1.25" | "1.5" | "2" (or a custom numeric string) */
+  speed: string;
+  loop: boolean;
+}
+
+export interface MpvStartOptions {
+  startSeconds: number;
+  /** 0..100 */
+  volume: number;
+  muted: boolean;
+  /** 1 = normal speed */
+  speed: number;
+  loop: boolean;
+}
+
+export interface MpvStartRequest {
+  sessionId: string;
+  source: MediaSourceRef;
+  options: MpvStartOptions;
+}
+
+export type MpvSessionStatus = "starting" | "playing" | "paused" | "ended" | "error";
+
+export interface MpvSessionState {
+  sessionId: string;
+  source: MediaSourceRef;
+  isAudio: boolean;
+  hasWindow: boolean;
+  status: MpvSessionStatus;
+  /** Seconds; 0 when unknown. */
+  position: number;
+  /** Seconds; 0 when unknown. */
+  duration: number;
+  /** 0..100 */
+  volume: number;
+  muted: boolean;
+  speed: number;
+  loop: boolean;
+  fullscreen: boolean;
+  buffering: boolean;
+  /** "code: detail" only when status === "error". */
+  error: string | null;
+}
+
+export type MpvExitReason = "stopped" | "quit" | "eof" | "error";
+
+export interface MpvExitInfo {
+  sessionId: string;
+  reason: MpvExitReason;
+  position: number;
+  duration: number;
+  error: string | null;
+}
+
+export interface MpvStatus {
+  available: boolean;
+  path: string | null;
+  version: string | null;
+  session: MpvSessionState | null;
+}
+
+export type MpvControlAction =
+  | { type: "setPaused"; paused: boolean }
+  | { type: "seek"; seconds: number }
+  | { type: "setVolume"; volume: number }
+  | { type: "setMuted"; muted: boolean }
+  | { type: "setSpeed"; speed: number }
+  | { type: "setLoop"; loop: boolean }
+  | { type: "setFullscreen"; fullscreen: boolean }
+  | { type: "replay" }
+  | { type: "showWindow" };
+
+export type MpvPhase =
+  | "idle"
+  | "starting"
+  | "playing"
+  | "paused"
+  | "ended"
+  | "error"
+  | "closed";
+
+export interface MpvUiState {
+  phase: MpvPhase;
+  sessionId: string | null;
+  position: number;
+  duration: number;
+  buffering: boolean;
+  /** 0..1 UI scale */
+  volume: number;
+  muted: boolean;
+  /** Picker value */
+  speed: string;
+  loop: boolean;
+  fullscreen: boolean;
+  hasWindow: boolean;
+  isAudio: boolean;
+  restoredFrom: number;
+  error: string | null;
+  lastExit: MpvExitReason | null;
 }
 
 export interface PlayerRemuxProgress {

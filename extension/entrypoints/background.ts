@@ -154,6 +154,12 @@ async function handleCapturedDownload(item: Browser.downloads.DownloadItem) {
       }
       return;
     }
+    if (result.duplicate) {
+      // Zylra already has this URL active in its queue. Keep the browser
+      // download so the user still gets the file, and explain why.
+      await notify(t('appName'), t('duplicate'));
+      return;
+    }
     // Only cancel the browser download once Zylra confirmed the capture.
     try {
       await browser.downloads.cancel(item.id);

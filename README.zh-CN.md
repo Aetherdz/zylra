@@ -14,7 +14,7 @@
 
 <p align="center">
   <strong>面向直链文件与媒体页面的本地优先下载工作台。</strong><br />
-  分段式 Rust 引擎。原生 <code>yt-dlp</code>。桌面上一支安静的队列。
+  分段式 Rust 引擎 · 原生 <code>yt-dlp</code> · 一个 SQLite 队列。
 </p>
 
 <p align="center">
@@ -32,11 +32,11 @@
 
 <img src="docs/screenshots/zylra-downloads-dark.png" alt="Zylra 下载界面" width="100%" />
 
-**简要说明。** Zylra 先读懂链接：直链文件交给 Rust 引擎，拆分为最多 16 条 HTTP Range
-连接；媒体页面则交给原生 `yt-dlp` 管线。两者都向同一个 SQLite 队列汇报状态，队列旁边
-还有可搜索的历史记录、内置播放器和归档工具。基于 Tauri 2 + React 19，使用系统
-webview——没有 Electron 运行时，没有账号，没有遥测，MIT 许可。也可以在终端通过独立的
-`zylra-cli` 控制同一队列：Linux 和 macOS 运行
+**简要说明。** Zylra 先读懂链接：直链文件交给 Rust 引擎，拆分为 1–16 条 HTTP Range 连接
+——任务从四条开始，每 150 毫秒增加一条，直至你设定的数量——媒体页面则交给原生 `yt-dlp`
+管线。两者都向同一个 SQLite 队列汇报状态，队列旁边还有可搜索的历史记录、内置播放器和
+归档工具。基于 Tauri 2 + React 19，使用系统 webview：没有 Electron 运行时，没有账号，
+没有遥测，MIT 许可。也可以在终端通过独立的 `zylra-cli` 控制同一队列：Linux 和 macOS 运行
 `curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash`，Windows PowerShell 运行
 `irm https://zylra.aether-dz.cv/cli/install.ps1 | iex`（[详见](#cli)）。
 
@@ -44,19 +44,19 @@ webview——没有 Electron 运行时，没有账号，没有遥测，MIT 许�
 
 | | |
 | --- | --- |
-| **最多 16 条 Range 连接** | 有界探测把直链文件拆成多个分块；当某个工作线程提前完成时，它会接手最大剩余分块的一半，因此较慢的尾部会继续被拆分，而不会拖住整个队列。起始为四条连接，并能适应拒绝请求的服务器（429/503、403、`Retry-After`）。 |
+| **1–16 条 Range 连接** | 有界探测把直链文件拆成多个分块。任务从四条连接开始，每 150 毫秒增加一条，直至设定数量——12 条连接的任务约 1.2 秒即可达到全速——当某个工作线程提前完成时，它会接手最大剩余分块的一半，因此较慢的尾部会继续被拆分，而不会拖住整个队列。遇到 429/503、403 和 `Retry-After` 时引擎会退让。 |
 | **会自我校验的续传** | 各分块把偏移量保存在稀疏的 `.part.seg` 文件中，只有数据同步之后才提交。续传时通过 `If-Range` 校验大小、ETag 和 Last-Modified；若没有验证器，Zylra 会比较最后 64 KiB 并告知无法验证该文件。 |
 | **原生处理媒体页面** | 集成 `yt-dlp`：4K–360p 预设，MP3/M4A/Opus/FLAC/WAV 音频，播放列表、字幕、SponsorBlock、裁剪、代理和限速。 |
 | **批量、剪贴板、校验和** | `[start-end]` URL 模式最多可展开 200 条链接。可选的剪贴板监听（默认关闭）会发现新链接并提供明确的 **Add** 按钮——绝不静默下载。可选的 MD5、SHA-1 或 SHA-256 校验会把完成项标记为已验证。 |
 | **队列、历史、播放器、归档** | 持久队列支持按主机区分的重试，可搜索的历史记录，带 remux 缓存的回环流式播放器（支持 MKV/AVI/FLV/WMV/TS），以及支持可选密码和分卷的流式 ZIP/7z/tar.gz 归档。计划任务和限速均为内置。 |
 | **浏览器与终端** | 面向 Chrome、Edge、Brave、Chromium 和 Vivaldi 的 MV3 扩展（Firefox 作为临时附加组件）可把链接发送给应用；独立的 `zylra-cli` 可在终端中控制队列。 |
-| **本地优先，属于你** | 队列、历史和设置保存在同一个本地 SQLite 文件中。六种界面语言（含阿拉伯语 RTL）、默认近黑青绿色深色主题（珊瑚色操作强调、青色进度）、浅色主题、键盘快捷键和深链接。 |
+| **本地优先，属于你** | 队列、历史和设置保存在同一个本地 SQLite 文件中。六种界面语言（含阿拉伯语 RTL）、默认近黑青绿色深色主题（珊瑚色操作强调、青色进度）、浅色主题和键盘快捷键。 |
 
 <a id="compare"></a>
 ## Zylra 对比
 
-Zylra 并不打算替代所有下载工具。它是一个桌面队列，用于处理直链文件和媒体页面——不必
-依赖浏览器会话或一堆一次性脚本。浏览器和命令行的行为会因厂商、版本和配置而异；下表
+Zylra 并不打算替代所有下载工具。它是一个桌面队列，用于处理直链文件和媒体页面——不是
+浏览器会话，也不是一堆一次性脚本。浏览器和命令行的行为会因厂商、版本和配置而异；下表
 描述的是常见默认情况。
 
 | | **Zylra** | **典型浏览器内置下载器** | **原生 `yt-dlp` 命令行** |
@@ -68,29 +68,62 @@ Zylra 并不打算替代所有下载工具。它是一个桌面队列，用于�
 | 浏览器交接 | 通过本地桥的 MV3 扩展 | 内置于浏览器 | 把 URL 复制到命令中 |
 | 隐私 | 无账号、遥测或云端往返；文件留在本地 | 取决于浏览器厂商的同步与遥测设置 | 本地运行；网络行为取决于参数和目标站点 |
 | 平台 | Linux、Windows、macOS | 浏览器支持的平台 | Python 或独立二进制，加 `ffmpeg` |
-| 自动化 | GUI 预设、扩展、`zylra-cli`、深链接 | 受限于浏览器自身行为 | 可完整脚本化 |
+| 自动化 | GUI 预设、扩展、`zylra-cli` | 受限于浏览器自身行为 | 可完整脚本化 |
 | 许可证 | MIT | 因厂商而异 | Unlicense |
 
+## 速度实测
+
+<img src="docs/readme/ytdlp-fragments.svg" alt="限速链路上的 yt-dlp 并发分片：4 个分片 6.30 秒、1.10 MiB/s，8 个分片 3.51 秒、1.97 MiB/s，16 个分片 2.06 秒、3.36 MiB/s" width="860" />
+
+`yt-dlp` 以 `--concurrent-fragments` 运行（默认 16）。在本地 40 秒 HLS 样本上，每条连接限速
+300 KB/s，中位吞吐量从 4 个分片时的 **1.10 MiB/s** 升至 16 个分片时的 **3.36 MiB/s**——
+**快 3.06 倍**，9/9 次运行通过，每个取值重复 3 次。服务器观察到的连接数与设置完全一致。
+扫描方法与局限见 [`docs/perf/stage3-memory.md`](docs/perf/stage3-memory.md) §2。
+
+<a id="memory"></a>
 ## 内存实测
 
 <img src="docs/readme/memory-comparison.svg" alt="内存中位数（PSS，MiB）：Zylra 0.7.0 对比 Prism 1.4.3 —— 空闲 213.9 对 273.2，隐藏到托盘 47.7 对 154.6，三个活跃下载 231.9 对 305.8" width="860" />
 
-Zylra 0.7.0 发布版在同一台 Linux 虚拟机上测量（Xvfb、软件渲染、WebKitGTK 2.52.6）；
-Prism Download Manager 1.4.3 的数值取自该机器上未改动的 Phase 0 基线。数值越低越好。
-0.7.0 最终发布中位数（20 个 PSS 采样，单次运行）：空闲 213.85 MiB，隐藏到托盘 47.68 MiB，
-三个活跃下载 231.88 MiB 且 UI CPU 为 21.4%（Phase 0：108.8%），10,000 条历史记录为
-216.69 MiB，空标签页为 218.44 MiB（−1.75 MiB，在单次运行波动范围内），256 MiB 文件的
-7z 压缩为 240.08 MiB（−26.7%）。路线图中空闲 −20% 和活跃下载 −30% 的内存目标未达成
-（相对 Phase 0 为 −4.7% 和 −8.9%）；软件渲染时空闲内存的 61% 来自 WebKitGTK 的渲染与
-网络进程。发布版使用 `panic = "unwind"` 隔离工作线程 panic，使 Linux 二进制增加
-2.28 MB（+19.0%），详见 [`docs/perf/stage4-unwind.md`](docs/perf/stage4-unwind.md)。
-测量方法、分项拆解和局限见
+中位比例集大小（PSS），数值越低越好。Zylra 0.7.0 发布版，单次运行、20 个采样、间隔 0.5 秒；
+Prism Download Manager 1.4.3 取自未改动的 Phase 0 基线，三次运行的中位数。同一台 Linux
+虚拟机：Xvfb、软件渲染、WebKitGTK 2.52.6。
+
+| 场景 | Zylra 0.7.0 | Prism 1.4.3 | 相对 Prism |
+| --- | ---: | ---: | ---: |
+| 窗口打开，空闲 | 213.85 MiB | 273.2 MiB | −21.7% |
+| 隐藏到托盘（`--hidden`） | 47.68 MiB | 154.6 MiB | −69.2% |
+| 三个活跃下载 | 231.88 MiB | 305.8 MiB | −24.2% |
+
+<details>
+<summary><strong>0.7.0 对比 0.6.3、CPU、注意事项与来源</strong></summary>
+
+| 场景 | 0.6.3（Phase 0） | 0.7.0 | 变化 | 目标 |
+| --- | ---: | ---: | ---: | --- |
+| 窗口打开，空闲 | 224.4 MiB | 213.85 MiB | −4.70% | −20%：**未达成** |
+| 隐藏到托盘 | 49.5 MiB | 47.68 MiB | −3.68% | 无渲染进程：达成 |
+| 三个活跃下载（UI CPU） | 254.5 MiB，108.8% | 231.88 MiB，21.4% | −8.89%，−80.3% | 内存 −30% **未达成**；CPU 达成 |
+| 10,000 条历史记录（Phase 0：DOM） | 955.7 MiB | 216.69 MiB，空标签页 218.44 MiB | −1.75 MiB | 比空标签页 ≤ +30 MiB：达成 |
+| 3 个并发 yt-dlp 任务（2 个活跃） | 369.5 MiB | 333.61 MiB | −9.71% | 无 3.5 目标 |
+| 256 MiB 文件的 7z 压缩 | 327.6 MiB | 240.08 MiB | −26.72% | 无 3.5 目标 |
+
+- 空闲内存的 61%（213.85 MiB 中的 130.35 MiB）来自软件渲染下的 WebKitGTK 渲染与网络进程；
+  Rust/GTK 应用本身为 82.75 MiB。−20% 的空闲目标比实测中位数低 34.35 MiB，需要在 WebKit
+  内部削减才能达到。
+- 三个活跃下载比空闲多 18.03 MiB；−30% 的目标（178.15 MiB）低于空闲下限，仅靠下载路径的
+  改动无法达到。
+- 1 小时泄漏测试和 6 个下载的泄漏排查未测量。`panic = "unwind"` 用于隔离工作线程
+  panic，使 Linux 二进制相对 Stage 3 中间构建增加 2.28 MB（+19.0%）；该差值也包含 Linux
+  内存节省模式设置。
+- 进度数据来自单独的 debug 构建探测（追踪仅存在于开发模式，该次运行未重新构建发布版
+  二进制）：三个活跃下载时每秒 1.1 个更新批次，空闲时没有批次，客户端也没有 IPC 轮询。
+
+来源：[`docs/perf/release-0.7.0-memory.json`](docs/perf/release-0.7.0-memory.json)、
+[`docs/perf/stage4-unwind.md`](docs/perf/stage4-unwind.md)、
 [`docs/perf/memory-baseline.md`](docs/perf/memory-baseline.md)、
-[`docs/perf/stage4-unwind.md`](docs/perf/stage4-unwind.md) 与
-[`docs/perf/stage3-memory.md`](docs/perf/stage3-memory.md)。1 小时泄漏测试未测量。
-进度数据来自单独的 debug 构建探测（追踪和探测仅存在于开发模式，该次运行未重新构建发布版
-二进制）：三个活跃下载时应用每秒发出 1.1 个更新批次，空闲时不发出任何批次，客户端也没有
-任何 IPC 轮询调用（[`docs/perf/phase1-progress.md`](docs/perf/phase1-progress.md)）。
+[`docs/perf/stage3-memory.md`](docs/perf/stage3-memory.md)、
+[`docs/perf/phase1-progress.md`](docs/perf/phase1-progress.md)。
+</details>
 
 ## 安装
 
@@ -235,7 +268,7 @@ Windows 和 macOS 的操作系统代码签名使用可选的仓库密钥，配�
 
 - `yt-dlp`、`ffmpeg` 和 `deno` 是由应用管理的外部工具，绝不以源码形式打包。进程以
   参数数组启动，不使用 shell 字符串；URL 放在 `--` 之后。
-- 仅接受 HTTP(S) URL；深链接和所有用户输入均在 Rust 中校验。
+- 仅接受 HTTP(S) URL；所有用户输入均在 Rust 中校验。
 - 扩展从不发起 HTTP 请求。它通过按用户隔离的套接字或命名管道以及 `0600` 权限的令牌
   连接应用；除非显式启用浏览器捕获，否则不请求 Cookie、标签页访问或 `<all_urls>`。
 - 归档密码仅用于当前添加请求，绝不会存入队列。已有文件绝不会被覆盖；分卷归档在发布前

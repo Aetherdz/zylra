@@ -346,6 +346,16 @@ export const ru: Record<TranslationKey, string> = {
   playerCacheCleared: "Очищено {size} кэшированных файлов воспроизведения",
   playerKeysHint:
     "Пробел/K — играть или пауза · J/L — 10 с · ← → — 5 с (Shift: 10 с) · 0–9 — переход · [ ] — скорость · ↑ ↓ — громкость · M — без звука · F — полный экран",
+  playerMpv: "mpv",
+  playerMpvStarting: "Запуск mpv…",
+  playerMpvWindowPlaying: "Воспроизведение в окне mpv",
+  playerMpvWindowPaused: "Пауза в окне mpv",
+  playerMpvShowWindow: "Показать окно mpv",
+  playerMpvSubtitles: "Субтитры в окне mpv",
+  playerMpvFailed: "mpv не смог воспроизвести этот файл.",
+  playerMpvFallback: "Воспроизвести встроенным плеером",
+  playerFinished: "Воспроизведение завершено",
+  playerReplay: "Повторить",
   pickFolder: "Выбрать папку",
   aboutTitle: "О Zylra",
   aboutHint: "Локальный менеджер загрузок. Файлы не покидают ваш компьютер.",
@@ -713,5 +723,7 @@ export const ru: Record<TranslationKey, string> = {
   "error.checksum.invalid":
     "Контрольная сумма недопустима. Используйте 64 шестнадцатеричных символа для SHA-256, 40 для SHA-1 или 32 для MD5.",
   "error.checksum.mismatch": "Загруженный файл не соответствует ожидаемой контрольной сумме.",
+  "error.player.mpv_unavailable": "mpv не установлен на этом компьютере. Используйте встроенный плеер.",
+  "error.player.mpv_failed": "mpv не смог воспроизвести этот файл. Попробуйте встроенный плеер или откройте файл вовне.",
   "error.error.generic": "Что-то пошло не так. Проверьте детали и повторите попытку.",
 };

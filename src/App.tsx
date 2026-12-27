@@ -27,7 +27,7 @@ import { SpeedSparkline } from "./components/SpeedSparkline";
 import { AppWaves, SidebarWaves } from "./components/Waves";
 import { Toast, type ToastAction, type ToastState } from "./components/Toast";
 import { UpdateModal } from "./components/UpdateModal";
-import { errorMessage } from "./errors";
+import { errorFromParts, errorMessage } from "./errors";
 import { bumpDevCounter, probeHiddenClass } from "./devProbe";
 import {
   LANGUAGES,
@@ -41,6 +41,7 @@ import {
   type TFunction,
 } from "./i18n";
 import { demoSnapshot } from "./demo";
+import { defaultDownloadOptions } from "./downloadOptions";
 import { formatSpeed } from "./format";
 import {
   applyProgressBatch,
@@ -50,6 +51,7 @@ import {
   useTotals,
 } from "./live";
 import { readStoredTab, persistTab, type Tab } from "./tabs";
+import { useClipboardWatch } from "./useClipboardWatch";
 import type {
   Accent,
   ArchiveJob,
@@ -59,6 +61,7 @@ import type {
   HistoryCursor,
   HistoryItem,
   Language,
+  MediaSourceRef,
   MediaStreamInfo,
   Settings,
   Theme,
@@ -82,6 +85,11 @@ const ExtensionView = lazy(() =>
 const MediaPlayerModal = lazy(() =>
   import("./components/MediaPlayerModal").then((module) => ({
     default: module.MediaPlayerModal,
+  })),
+);
+const MpvPlayerModal = lazy(() =>
+  import("./components/MpvPlayerModal").then((module) => ({
+    default: module.MpvPlayerModal,
   })),
 );
 
@@ -278,15 +286,6 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
           <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" />
         </svg>
       );
-    case "turtle":
-      return (
-        <svg {...common}>
-          <path d="M12 6c4 0 7 2.7 7 6s-3 6-7 6-7-2.7-7-6 3-6 7-6Z" />
-          <path d="M12 6V4" />
-          <circle cx="17" cy="9.5" r=".8" fill="currentColor" stroke="none" />
-          <path d="M5 18l-1.5 2M8 19l-1 2M16 19l1 2M19 18l1.5 2" />
-        </svg>
-      );
     case "sun":
       return (
         <svg {...common}>
@@ -300,24 +299,11 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
           <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
         </svg>
       );
-    case "monitor":
-      return (
-        <svg {...common}>
-          <rect x="3" y="4" width="18" height="12" rx="2" />
-          <path d="M8 20h8M12 16v4" />
-        </svg>
-      );
     case "link":
       return (
         <svg {...common}>
           <path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1" />
           <path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1" />
-        </svg>
-      );
-    case "folder":
-      return (
-        <svg {...common}>
-          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
         </svg>
       );
     case "more":
@@ -372,13 +358,6 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
           <circle cx="8.5" cy="17" r="2.5" />
         </svg>
       );
-    case "pen":
-      return (
-        <svg {...common}>
-          <path d="m4 20 4.2-1 10.3-10.3a2.1 2.1 0 0 0-3-3L5.2 16 4 20Z" />
-          <path d="m13.6 7.6 2.9 2.9" />
-        </svg>
-      );
     case "check":
       return (
         <svg {...common}>
@@ -423,14 +402,6 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
           <path d="M6 10h1M10 10h1M14 10h1M18 10h.5M6 14h1M18 14h.5M9 14h6" />
         </svg>
       );
-    case "archive":
-      return (
-        <svg {...common}>
-          <rect x="3" y="4" width="18" height="5" rx="1.4" />
-          <path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9" />
-          <path d="M10 13h4" />
-        </svg>
-      );
     case "play":
       return (
         <svg {...common}>
@@ -448,63 +419,6 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
         <svg {...common}>
           <rect x="6.5" y="5" width="4" height="14" rx="1.6" fill="currentColor" stroke="none" />
           <rect x="13.5" y="5" width="4" height="14" rx="1.6" fill="currentColor" stroke="none" />
-        </svg>
-      );
-    case "plus":
-      return (
-        <svg {...common}>
-          <path d="M12 5v14M5 12h14" />
-        </svg>
-      );
-    case "clock":
-      return (
-        <svg {...common}>
-          <circle cx="12" cy="12" r="8.5" />
-          <path d="M12 7.5V12l3 2" />
-        </svg>
-      );
-    case "film":
-      return (
-        <svg {...common}>
-          <rect x="3" y="5" width="18" height="14" rx="2.2" />
-          <path d="M7 5v14M17 5v14M3 9.5h4M17 9.5h4M3 14.5h4M17 14.5h4" />
-        </svg>
-      );
-    case "music":
-      return (
-        <svg {...common}>
-          <path d="M9 18V6l9-2v12" />
-          <circle cx="6.5" cy="18" r="2.5" />
-          <circle cx="15.5" cy="16" r="2.5" />
-        </svg>
-      );
-    case "file":
-      return (
-        <svg {...common}>
-          <path d="M6 3h8l4 4v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" />
-          <path d="M14 3v5h5M8 13h7M8 17h5" />
-        </svg>
-      );
-    case "image":
-      return (
-        <svg {...common}>
-          <rect x="3" y="4" width="18" height="16" rx="2.2" />
-          <circle cx="9" cy="10" r="1.6" />
-          <path d="m4 18 5-5 4 4 3-2 4 3" />
-        </svg>
-      );
-    case "box":
-      return (
-        <svg {...common}>
-          <path d="m12 3 8 4.2v9.6L12 21l-8-4.2V7.2Z" />
-          <path d="m4 7.2 8 4.3 8-4.3M12 11.5V21" />
-        </svg>
-      );
-    case "disc":
-      return (
-        <svg {...common}>
-          <circle cx="12" cy="12" r="9" />
-          <circle cx="12" cy="12" r="2.6" />
         </svg>
       );
     case "info":
@@ -720,6 +634,47 @@ export default function App() {
     void refreshAll();
     if (tab === "history") void refreshHistory();
   }, [refreshAll, refreshHistory, tab]);
+
+  const addClipboardUrl = useCallback(
+    async (url: string) => {
+      if (!isTauri) return;
+      try {
+        const summary = await api.addDownloads(
+          [url],
+          defaultDownloadOptions(settings),
+        );
+        const firstInvalid = summary.results.find(
+          (result) => result.status === "invalid" && (result.code || result.message),
+        );
+        const parts = [
+          t("addSummaryAdded", { count: summary.added }),
+          t("addSummaryDuplicates", { count: summary.duplicates }),
+          t("addSummaryInvalid", { count: summary.invalid }),
+        ];
+        if (summary.invalid > 0 && firstInvalid) {
+          parts.push(errorFromParts(t, firstInvalid.code, firstInvalid.message));
+        }
+        notify(summary.added > 0 ? "success" : "info", parts.join(" · "));
+        void refreshAll();
+      } catch (error) {
+        notify("error", errorMessage(t, error));
+      }
+    },
+    [notify, refreshAll, settings, t],
+  );
+
+  useClipboardWatch({
+    enabled: isTauri && ready && settings.clipboardWatch,
+    onCandidate: (candidate) => {
+      notify("info", t("clipboardFoundToast"), {
+        label: t("clipboardFoundAdd"),
+        onClick: () => {
+          void addClipboardUrl(candidate);
+        },
+      });
+    },
+    onUnavailable: () => notify("error", t("clipboardUnavailable")),
+  });
 
   const tabRef = useRef(tab);
   useEffect(() => {
@@ -1047,13 +1002,17 @@ export default function App() {
   }, [language, notify]);
 
   const openPlayer = useCallback(
-    async (kind: "queue" | "history", id: number) => {
+    async (
+      kind: "queue" | "history",
+      id: number,
+      backend?: "auto" | "html5",
+    ) => {
       if (!isTauri) return;
       const request = prepareRequestRef.current + 1;
       prepareRequestRef.current = request;
       setPreparingMedia({ kind, id, percent: null });
       try {
-        const info = await api.prepareMediaPlayback(kind, id);
+        const info = await api.prepareMediaPlayback(kind, id, backend);
         if (prepareRequestRef.current !== request) return;
         setPreparingMedia(null);
         setPlayingMedia(info);
@@ -1064,6 +1023,13 @@ export default function App() {
       }
     },
     [notify, t],
+  );
+
+  const playInBuiltInPlayer = useCallback(
+    (source: MediaSourceRef) => {
+      void openPlayer(source.kind, source.id, "html5");
+    },
+    [openPlayer],
   );
 
   const playQueue = useCallback(
@@ -1457,7 +1423,6 @@ export default function App() {
                 archiveJobs={archiveJobs}
                 onChanged={refreshAll}
                 onPlay={playQueue}
-                onSaveSettings={saveSettings}
                 queueFilter={queueFilter}
                 onQueueFilterChange={setQueueFilter}
                 query={queueQuery}
@@ -1484,7 +1449,6 @@ export default function App() {
               <SettingsView
                 t={t}
                 settings={settings}
-                runtimeVersion={null}
                 onOpenExtension={() => setTab("extension")}
                 onSaved={(next) => {
                   setSettings(next);
@@ -1572,13 +1536,24 @@ export default function App() {
 
       {playingMedia && (
         <Suspense fallback={null}>
-          <MediaPlayerModal
-            key={playingMedia.url}
-            t={t}
-            media={playingMedia}
-            onClose={() => setPlayingMedia(null)}
-            notify={notify}
-          />
+          {playingMedia.backend === "mpv" ? (
+            <MpvPlayerModal
+              key={`mpv-${playingMedia.source?.kind ?? "media"}-${playingMedia.source?.id ?? playingMedia.filePath}`}
+              t={t}
+              media={playingMedia}
+              onClose={() => setPlayingMedia(null)}
+              notify={notify}
+              onRequestHtml5={playInBuiltInPlayer}
+            />
+          ) : (
+            <MediaPlayerModal
+              key={playingMedia.url}
+              t={t}
+              media={playingMedia}
+              onClose={() => setPlayingMedia(null)}
+              notify={notify}
+            />
+          )}
         </Suspense>
       )}
 

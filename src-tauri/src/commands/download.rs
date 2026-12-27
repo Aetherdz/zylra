@@ -443,6 +443,9 @@ pub(super) fn mirror_probe_compatible(
 }
 
 /// HTTP statuses that usually mean an expiring or revoked link went stale.
+/// Matches both `HTTP status 403` (probe/probe-style errors) and
+/// `HTTP 403 Forbidden` (segment/chunk `Refused` responses) so a 403 during a
+/// segmented transfer switches to the next mirror instead of failing.
 pub(super) fn is_link_expired_error(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
     [
@@ -454,6 +457,75 @@ pub(super) fn is_link_expired_error(message: &str) -> bool {
     ]
     .iter()
     .any(|needle| lower.contains(needle))
+        || [
+            "with http 401",
+            "with http 403",
+            "with http 404",
+            "with http 410",
+            "with http 451",
+        ]
+        .iter()
+        .any(|needle| lower.contains(needle))
+}
+
+/// Effective proxy for a direct download: the row's per-download proxy wins
+/// when set, otherwise the global setting applies. The chosen value is always
+/// validated, so an invalid proxy fails the job instead of silently connecting
+/// directly (or falling back to the other proxy).
+pub(super) fn effective_download_proxy(
+    row_proxy: &str,
+    settings_proxy: &str,
+) -> Result<String, String> {
+    let chosen = if row_proxy.trim().is_empty() {
+        settings_proxy
+    } else {
+        row_proxy
+    };
+    validate::validate_proxy(chosen)
+}
+
+/// Effective speed limit for a direct download. Without a row limit the shared
+/// global handle is reused so live turtle/global updates keep applying. With a
+/// row limit the job gets its own handle capped by the current global limit
+/// (zero means unlimited).
+pub(super) fn effective_download_rate(
+    global: &idm_engine::RateHandle,
+    row_rate_limit: &str,
+) -> Result<idm_engine::RateHandle, String> {
+    if row_rate_limit.trim().is_empty() {
+        return Ok(global.clone());
+    }
+    let normalized = validate::validate_rate_limit(row_rate_limit)?;
+    let row_bps = rate_limit_bps(&normalized);
+    let global_bps = global.load(Ordering::Relaxed);
+    let combined = if global_bps == 0 {
+        row_bps
+    } else {
+        global_bps.min(row_bps)
+    };
+    Ok(Arc::new(std::sync::atomic::AtomicU64::new(combined)))
+}
+
+/// Builds the direct-download client for one job, routing every probe and
+/// transfer request through the validated effective proxy.
+pub(super) fn build_direct_client(
+    proxy: &str,
+    context: Option<&crate::models::RequestContext>,
+    connections: u32,
+) -> Result<reqwest::Client, String> {
+    let proxy = proxy.trim();
+    let proxy = if proxy.is_empty() { None } else { Some(proxy) };
+    match context {
+        Some(context) => {
+            idm_engine::build_context_client(proxy, context, connections).map_err(|error| {
+                crate::errors::raise(
+                    "download.failed",
+                    format!("cannot use captured context: {error}"),
+                )
+            })
+        }
+        None => idm_engine::build_download_client(proxy, connections),
+    }
 }
 
 pub(super) async fn run_idm(
@@ -464,21 +536,9 @@ pub(super) async fn run_idm(
 ) -> Result<(), String> {
     let settings = state.db.get_settings()?;
     let ctx = lookup_request_context(state, id, &row.url);
-    let proxy = if settings.proxy.trim().is_empty() {
-        None
-    } else {
-        Some(settings.proxy.as_str())
-    };
-    let client = match ctx.as_ref() {
-        Some(context) => idm_engine::build_context_client(proxy, context, row.connections)
-            .map_err(|error| {
-                crate::errors::raise(
-                    "download.failed",
-                    format!("cannot use captured context: {error}"),
-                )
-            })?,
-        None => idm_engine::build_download_client(proxy, row.connections)?,
-    };
+    let effective_proxy = effective_download_proxy(&row.proxy, &settings.proxy)?;
+    let client = build_direct_client(&effective_proxy, ctx.as_ref(), row.connections)?;
+    let rate = effective_download_rate(&state.rate, &row.rate_limit)?;
     // Register the cancel flag before the network probe. A pause or removal
     // that lands while the probe is still in flight must be remembered so the
     // download never starts afterwards for a paused or deleted row.
@@ -501,65 +561,68 @@ pub(super) async fn run_idm(
     // consuming the `Range: bytes=0-` opening response as segment zero. When a
     // saved plan or mirrors exist, metadata probes decide which source matches
     // the saved file so a dead primary link never blocks or corrupts progress.
-    let (mut probe, authoritative, mut opening, mut next_candidate) =
-        if !has_saved && candidates.len() == 1 {
-            // Context jobs never touch the global probe cache.
-            let (probe, opening) = if ctx.is_some() {
-                match idm_engine::open_probe(&client, &row.url).await {
-                    Ok(result) => result,
-                    Err(_) => (idm_engine::minimal_probe(&row.url), None),
-                }
-            } else {
-                idm_engine::open_or_start(&client, &row.url).await
-            };
-            (probe, true, opening, candidates.len())
+    let (mut probe, authoritative, mut opening, mut next_candidate) = if !has_saved
+        && candidates.len() == 1
+    {
+        // Context jobs never touch the global probe cache.
+        let (probe, opening) = if ctx.is_some() {
+            match idm_engine::open_probe_with_retry(&client, &row.url, ctx.as_ref()).await {
+                Ok(result) => result,
+                Err(_) => (idm_engine::minimal_probe(&row.url), None),
+            }
         } else {
-            let mut chosen: Option<(usize, idm_engine::ProbeResult)> = None;
-            for (index, candidate) in candidates.iter().enumerate() {
-                let mut attempt = 0_u32;
-                let probed = loop {
-                    match idm_engine::probe_direct_url(&client, candidate).await {
-                        Ok(probe) => break Ok(probe),
-                        Err(_) if attempt == 0 => {
-                            attempt = 1;
-                            tokio::time::sleep(Duration::from_millis(250)).await;
-                        }
-                        Err(error) => break Err(error),
-                    }
-                };
-                let Ok(candidate_probe) = probed else {
-                    continue;
-                };
-                let is_primary = candidate.trim() == primary;
-                if !is_primary
-                    && has_progress
-                    && !mirror_probe_compatible(
-                        row.total_bytes,
-                        &row.etag,
-                        &row.last_modified,
-                        &candidate_probe,
-                    )
-                {
-                    continue;
-                }
-                if ctx.is_none() {
-                    idm_engine::remember_probe(&candidate_probe);
-                }
-                chosen = Some((index, candidate_probe));
-                break;
-            }
-            match chosen {
-                Some((index, probe)) => (probe, true, None, index + 1),
-                None => {
-                    let probe = if has_saved {
-                        stored_probe(&row)
-                    } else {
-                        idm_engine::minimal_probe(&row.url)
-                    };
-                    (probe, false, None, candidates.len())
-                }
-            }
+            idm_engine::open_or_start(&client, &row.url).await
         };
+        (probe, true, opening, candidates.len())
+    } else {
+        let mut chosen: Option<(usize, idm_engine::ProbeResult)> = None;
+        for (index, candidate) in candidates.iter().enumerate() {
+            let mut attempt = 0_u32;
+            let probed = loop {
+                match idm_engine::probe_direct_url_with_context(&client, candidate, ctx.as_ref())
+                    .await
+                {
+                    Ok(probe) => break Ok(probe),
+                    Err(_) if attempt == 0 => {
+                        attempt = 1;
+                        tokio::time::sleep(Duration::from_millis(250)).await;
+                    }
+                    Err(error) => break Err(error),
+                }
+            };
+            let Ok(candidate_probe) = probed else {
+                continue;
+            };
+            let is_primary = candidate.trim() == primary;
+            if !is_primary
+                && has_progress
+                && !mirror_probe_compatible(
+                    row.total_bytes,
+                    &row.etag,
+                    &row.last_modified,
+                    &candidate_probe,
+                )
+            {
+                continue;
+            }
+            if ctx.is_none() {
+                idm_engine::remember_probe(&candidate_probe);
+            }
+            chosen = Some((index, candidate_probe));
+            break;
+        }
+        match chosen {
+            Some((index, probe)) => (probe, true, None, index + 1),
+            None => {
+                let probe = if has_saved {
+                    stored_probe(&row)
+                } else {
+                    idm_engine::minimal_probe(&row.url)
+                };
+                (probe, false, None, candidates.len())
+            }
+        }
+    };
 
     // A captured browser download must never turn a login/HTML page into a
     // saved file. Reject before reserving a destination on disk.
@@ -689,8 +752,8 @@ pub(super) async fn run_idm(
             dest: dest.clone(),
             probe: probe.clone(),
             connections,
-            rate: state.rate.clone(),
-            proxy: settings.proxy.clone(),
+            rate: rate.clone(),
+            proxy: effective_proxy.clone(),
             expected_checksum: expected.clone(),
             resume: resume.clone(),
             cancel: cancel.clone(),
@@ -737,7 +800,13 @@ pub(super) async fn run_idm(
                     {
                         continue;
                     }
-                    let next_probe = match idm_engine::probe_direct_url(&client, candidate).await {
+                    let next_probe = match idm_engine::probe_direct_url_with_context(
+                        &client,
+                        candidate,
+                        ctx.as_ref(),
+                    )
+                    .await
+                    {
                         Ok(probe)
                             if !(ctx.is_some()
                                 && idm_engine::is_html_content_type(&probe.content_type)) =>
@@ -1062,6 +1131,8 @@ pub(super) fn run_ytdlp_with_cache(
     };
     if settings.turtle_mode && !settings.turtle_rate_limit.trim().is_empty() {
         row.rate_limit = settings.turtle_rate_limit.clone();
+    } else if row.rate_limit.trim().is_empty() {
+        row.rate_limit = settings.rate_limit.clone();
     }
     if row.proxy.trim().is_empty() {
         row.proxy = settings.proxy.clone();

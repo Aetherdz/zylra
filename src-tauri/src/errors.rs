@@ -80,6 +80,12 @@ pub fn classify(raw: &str) -> (String, String) {
         || lower.contains("http status 403")
         || lower.contains("http status 410")
         || lower.contains("http status 451")
+        // Chunk responses are reported as `... with HTTP 403 Forbidden`
+        // (no "status" word) and must still map to an expired/revoked link.
+        || lower.contains("with http 401")
+        || lower.contains("with http 403")
+        || lower.contains("with http 410")
+        || lower.contains("with http 451")
     {
         "download.link_expired"
     } else if lower.contains("yt-dlp exited")
@@ -261,6 +267,18 @@ mod tests {
         assert_eq!(classify("download not found").0, "download.not_found");
         assert_eq!(
             classify("download failed with HTTP status 410").0,
+            "download.link_expired"
+        );
+        assert_eq!(
+            classify("segment failed with HTTP 403 Forbidden").0,
+            "download.link_expired"
+        );
+        assert_eq!(
+            classify("download failed with HTTP 403 Forbidden").0,
+            "download.link_expired"
+        );
+        assert_eq!(
+            classify("segment 2 failed with HTTP 451 Unavailable For Legal Reasons").0,
             "download.link_expired"
         );
         assert_eq!(

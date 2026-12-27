@@ -90,6 +90,7 @@ mod models {
         pub referrer: String,
         pub user_agent: String,
         pub cookie: String,
+        pub captured_url: String,
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]

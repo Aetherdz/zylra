@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 316" width="860" height="316" role="img" aria-labelledby="t1 d1">
+  <title id="t1">yt-dlp concurrent_fragments: 4, 8 and 16 fragments in parallel on a capped link</title>
+  <desc id="d1">Median throughput on a local 40-second HLS fixture capped at 300 KB/s per connection: 4 fragments finish in 6.30 s at 1.10 MiB/s, 8 fragments in 3.51 s at 1.97 MiB/s, 16 fragments in 2.06 s at 3.36 MiB/s — 3.06 times the throughput of 4 fragments. Three repeats each, 9 of 9 runs passed. The default of 16 stays. Source: docs/perf/stage3-fragments-speed.json.</desc>
+  <defs>
+    <linearGradient id="b1" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#1C7B92" />
+      <stop offset="1" stop-color="#63C6D6" />
+    </linearGradient>
+    <linearGradient id="b2" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#3FB0C4" />
+      <stop offset="1" stop-color="#8EE3EF" />
+    </linearGradient>
+    <linearGradient id="b3" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#D9684F" />
+      <stop offset="1" stop-color="#F8A28D" />
+    </linearGradient>
+    <clipPath id="rows-reveal">
+      <rect x="0" y="0" width="860" height="316">
+        <animate attributeName="width" values="0;860" dur="0.9s" begin="0.1s" fill="freeze" />
+      </rect>
+    </clipPath>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="859" height="315" rx="16" fill="#020E14" stroke="#152E39" />
+
+  <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+    <text x="32" y="42" font-size="20" font-weight="600" fill="#EEF7FA">yt-dlp fragments, capped link: 16 in parallel finish 3.06× faster</text>
+    <text x="32" y="64" font-size="12" fill="#92B0BB">Median throughput, MiB/s · local 40 s HLS fixture at 300 KB/s per connection · 3 repeats each</text>
+
+    <!-- bar area x=196..606 for 0..4 MiB/s (102.5 px per MiB/s) -->
+    <text x="32" y="112" font-size="14" font-weight="600" fill="#C6DBE3">4 fragments</text>
+    <text x="32" y="130" font-size="11" fill="#7FA3B0">6.30 s</text>
+    <text x="32" y="172" font-size="14" font-weight="600" fill="#C6DBE3">8 fragments</text>
+    <text x="32" y="190" font-size="11" fill="#7FA3B0">3.51 s</text>
+    <text x="32" y="232" font-size="14" font-weight="600" fill="#C6DBE3">16 fragments</text>
+    <text x="32" y="250" font-size="11" fill="#7FA3B0">2.06 s</text>
+  </g>
+
+  <g clip-path="url(#rows-reveal)">
+    <!-- 4 fragments: 1.098 MiB/s -> 112.5 px -->
+    <rect x="196" y="98" width="112.5" height="26" rx="5" fill="url(#b1)" />
+    <!-- 8 fragments: 1.972 MiB/s -> 202.1 px -->
+    <rect x="196" y="158" width="202.1" height="26" rx="5" fill="url(#b2)" />
+    <!-- 16 fragments: 3.360 MiB/s -> 344.4 px -->
+    <rect x="196" y="218" width="344.4" height="26" rx="5" fill="url(#b3)" />
+  </g>
+
+  <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600">
+    <animate attributeName="opacity" values="0;0;1" keyTimes="0;0.55;1" dur="1.3s" begin="0.1s" fill="freeze" />
+    <text x="317" y="115" fill="#EEF7FA">1.10 MiB/s</text>
+    <text x="407" y="175" fill="#EEF7FA">1.97 MiB/s</text>
+    <text x="549" y="235" fill="#EEF7FA">3.36 MiB/s</text>
+    <text x="549" y="251" font-size="11" font-weight="400" fill="#F8A28D">3.06× the 4-fragment rate</text>
+  </g>
+
+  <!-- axis -->
+  <g stroke="#152E39" stroke-width="1">
+    <line x1="196" y1="268" x2="196" y2="278" />
+    <line x1="298.5" y1="268" x2="298.5" y2="278" />
+    <line x1="401" y1="268" x2="401" y2="278" />
+    <line x1="503.5" y1="268" x2="503.5" y2="278" />
+    <line x1="606" y1="268" x2="606" y2="278" />
+    <line x1="196" y1="273" x2="606" y2="273" />
+  </g>
+  <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#92B0BB" text-anchor="middle">
+    <text x="196" y="292">0</text>
+    <text x="298.5" y="292">1</text>
+    <text x="401" y="292">2</text>
+    <text x="503.5" y="292">3</text>
+    <text x="606" y="292">4</text>
+  </g>
+
+  <line x1="32" y1="298" x2="828" y2="298" stroke="#152E39" stroke-width="1" />
+  <text x="32" y="312" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#92B0BB">HLS fragment sweep, 9/9 runs passed · default concurrent_fragments stays 16 · Source: docs/perf/stage3-fragments-speed.json</text>
+</svg>

@@ -612,6 +612,44 @@ pub fn enforce_cache_limit(app_data_dir: &Path, limit_bytes: u64, protect: Optio
 /// Finds sidecar subtitle files next to a video (`movie.en.vtt`, `movie.ar.srt`)
 /// and converts them to WebVTT so the player can attach them as text tracks.
 pub fn discover_subtitles(source: &Path) -> Vec<SubtitleTrack> {
+    let mut tracks = Vec::new();
+    for (label, language, path) in scan_subtitle_sidecars(source) {
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        let text = decode_subtitle_bytes(&bytes);
+        let text = text.trim_start_matches('\u{feff}');
+        let extension = path
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let vtt = if extension == "srt" {
+            srt_to_vtt(text)
+        } else if text.trim_start().starts_with("WEBVTT") {
+            text.to_string()
+        } else {
+            format!("WEBVTT\n\n{text}")
+        };
+        tracks.push(SubtitleTrack {
+            label,
+            language,
+            vtt,
+        });
+    }
+    tracks
+}
+
+/// Validated sidecar subtitle file paths (regular files, no symlinks, bounded
+/// size) for handing to mpv via `--sub-file`. Never returns remote URLs.
+pub fn discover_subtitle_files(source: &Path) -> Vec<PathBuf> {
+    scan_subtitle_sidecars(source)
+        .into_iter()
+        .map(|(_, _, path)| path)
+        .collect()
+}
+
+fn scan_subtitle_sidecars(source: &Path) -> Vec<(String, String, PathBuf)> {
     let Some(parent) = source.parent() else {
         return Vec::new();
     };
@@ -631,6 +669,9 @@ pub fn discover_subtitles(source: &Path) -> Vec<SubtitleTrack> {
             continue;
         };
         if !meta.file_type().is_file() {
+            continue;
+        }
+        if meta.len() == 0 || meta.len() > MAX_SUBTITLE_BYTES {
             continue;
         }
         let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
@@ -690,7 +731,7 @@ pub fn discover_subtitles(source: &Path) -> Vec<SubtitleTrack> {
             found.insert(key, (rank, label, language, path));
         }
     }
-    let mut tracks = Vec::new();
+    let mut sidecars = Vec::new();
     for (_, (_, label, language, path)) in found.into_iter().take(MAX_SUBTITLE_TRACKS) {
         let Ok(metadata) = std::fs::symlink_metadata(&path) else {
             continue;
@@ -701,30 +742,9 @@ pub fn discover_subtitles(source: &Path) -> Vec<SubtitleTrack> {
         {
             continue;
         }
-        let Ok(bytes) = std::fs::read(&path) else {
-            continue;
-        };
-        let text = decode_subtitle_bytes(&bytes);
-        let text = text.trim_start_matches('\u{feff}');
-        let extension = path
-            .extension()
-            .and_then(|value| value.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        let vtt = if extension == "srt" {
-            srt_to_vtt(text)
-        } else if text.trim_start().starts_with("WEBVTT") {
-            text.to_string()
-        } else {
-            format!("WEBVTT\n\n{text}")
-        };
-        tracks.push(SubtitleTrack {
-            label,
-            language,
-            vtt,
-        });
+        sidecars.push((label, language, path));
     }
-    tracks
+    sidecars
 }
 
 /// Decodes UTF-8 (with optional BOM) and BOM-marked UTF-16 subtitle files.
@@ -1097,6 +1117,30 @@ mod tests {
         enforce_cache_limit(&dir, 80, Some(&keep));
         assert!(!old.exists());
         assert!(keep.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sidecar_scan_ignores_empty_and_oversized_files_before_dedup() {
+        let dir = std::env::temp_dir().join(format!("zylra-sidecars-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let video = dir.join("movie.mkv");
+        std::fs::write(&video, b"x").unwrap();
+        let valid = dir.join("movie.en.srt");
+        std::fs::write(&valid, "1\n00:00:01,000 --> 00:00:02,000\nHi\n").unwrap();
+        // A higher-ranked VTT with an invalid size must not shadow the SRT.
+        std::fs::write(
+            dir.join("movie.en.vtt"),
+            vec![b'x'; (MAX_SUBTITLE_BYTES + 1) as usize],
+        )
+        .unwrap();
+        std::fs::write(dir.join("movie.fr.srt"), b"").unwrap();
+
+        assert_eq!(discover_subtitle_files(&video), vec![valid]);
+        let tracks = discover_subtitles(&video);
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].label, "en");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

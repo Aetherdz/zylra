@@ -77,11 +77,13 @@ const HistoryRow = memo(function HistoryRow({
         }
       />
       <div className="history-main">
-        <strong title={item.title || item.url}>{item.title || item.url}</strong>
+        <strong dir="auto" title={item.title || item.url}>
+          {item.title || item.url}
+        </strong>
         <span className="muted small">
           {item.extractor || "—"} · {formatDate(item.completedAt, language)}
         </span>
-        <code className="path-chip" title={item.filePath}>
+        <code className="path-chip" dir="auto" title={item.filePath}>
           {item.filePath ? truncateMiddle(item.filePath, 36, 18) : "—"}
         </code>
       </div>

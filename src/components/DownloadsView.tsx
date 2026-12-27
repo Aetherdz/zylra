@@ -14,7 +14,7 @@ import {
 } from "@tanstack/react-virtual";
 import { api, isTauri } from "../api";
 import { batchSummary } from "../batch";
-import { clipboardCandidate, singleHttpUrl } from "../clipboard";
+import { singleHttpUrl } from "../clipboard";
 import { bumpDevCounter, probeEnabled, probeListSnapshot } from "../devProbe";
 import { errorFromParts, errorMessage } from "../errors";
 import { sampleFilename, TEMPLATE_STYLES, templateForStyle } from "../filename";
@@ -40,7 +40,6 @@ import type {
 } from "../types";
 import { ConfirmDialog } from "./Dialog";
 import { validateChecksumInput } from "../checksum";
-import { useVisibleInterval } from "../useVisibleInterval";
 import { LinksModal } from "./LinksModal";
 import { Icon } from "../App";
 import {
@@ -95,7 +94,6 @@ export function DownloadsView({
   archiveJobs,
   onChanged,
   onPlay,
-  onSaveSettings,
   queueFilter,
   onQueueFilterChange,
   query,
@@ -107,7 +105,6 @@ export function DownloadsView({
   archiveJobs: ArchiveJob[];
   onChanged: () => void;
   onPlay: (id: number) => void;
-  onSaveSettings: (next: Settings) => void | Promise<void>;
   queueFilter: QueueFilter;
   onQueueFilterChange: (next: QueueFilter) => void;
   query: string;
@@ -175,8 +172,6 @@ export function DownloadsView({
   const pendingTimers = useRef<number[]>([]);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const urlsRef = useRef(urls);
-  const clipboardSeen = useRef<string | null>(null);
-  const clipboardBlocked = useRef(false);
   const itemsRef = useRef(items);
   const listRef = useRef<HTMLUListElement | null>(null);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
@@ -198,13 +193,6 @@ export function DownloadsView({
   useEffect(() => {
     urlsRef.current = urls;
   }, [urls]);
-  // Enabling or disabling clipboard watching starts a fresh watch session:
-  // the next read establishes a new baseline and clipboard errors may report
-  // once more.
-  useEffect(() => {
-    clipboardSeen.current = null;
-    clipboardBlocked.current = false;
-  }, [settings.clipboardWatch]);
   useEffect(() => {
     itemsRef.current = items;
   }, [items]);
@@ -418,40 +406,6 @@ export function DownloadsView({
     },
     [settings.pasteStartsDownload, submitUrls],
   );
-
-  const pollClipboard = useCallback(async () => {
-    if (!isTauri || !settings.clipboardWatch) return;
-    if (clipboardBlocked.current) return;
-    if (
-      typeof document !== "undefined" &&
-      typeof document.hasFocus === "function" &&
-      !document.hasFocus()
-    ) {
-      return;
-    }
-    try {
-      if (!navigator.clipboard?.readText) throw new Error("unavailable");
-      const text = await navigator.clipboard.readText();
-      const previous = clipboardSeen.current;
-      const candidate = clipboardCandidate(previous, text, settings.clipboardWatch);
-      clipboardSeen.current = text;
-      if (!candidate) return;
-      notify("info", t("clipboardFoundToast"), {
-        label: t("clipboardFoundAdd"),
-        onClick: () => {
-          void submitUrls([candidate], false);
-        },
-      });
-    } catch {
-      if (clipboardBlocked.current) return;
-      clipboardBlocked.current = true;
-      notify("error", t("clipboardUnavailable"));
-    }
-  }, [notify, settings.clipboardWatch, submitUrls, t]);
-
-  useVisibleInterval(() => {
-    void pollClipboard();
-  }, 1500);
 
   const pasteFromClipboard = useCallback(async () => {
     try {
@@ -1093,12 +1047,13 @@ export function DownloadsView({
                 <div className="preview-head">
                   <span
                     className="preview-file"
+                    dir="auto"
                     title={preview.fileName || preview.url}
                   >
                     {preview.fileName || hostOf(preview.url)}
                   </span>
                 </div>
-                <strong className="preview-title">
+                <strong className="preview-title" dir="auto">
                   {preview.title || preview.fileName || firstUrl}
                 </strong>
                 <dl className="preview-grid">
@@ -1308,19 +1263,6 @@ export function DownloadsView({
                 )}
               </label>
 
-              <label className="checkbox" title={t("pasteStartsDownloadHint")}>
-                <input
-                  type="checkbox"
-                  checked={settings.pasteStartsDownload}
-                  onChange={(event) =>
-                    void onSaveSettings({
-                      ...settings,
-                      pasteStartsDownload: event.target.checked,
-                    })
-                  }
-                />
-                <span>{t("pasteStartsDownload")}</span>
-              </label>
             </div>
 
         {archiveEnabled && (
@@ -1477,7 +1419,7 @@ export function DownloadsView({
                 <span className="field-label">{t("filenamePreviewLabel")}</span>
                 <code
                   className="filename-preview-value"
-                  dir="ltr"
+                  dir="auto"
                   title={filenamePreview}
                 >
                   {filenamePreview}

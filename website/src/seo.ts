@@ -216,6 +216,26 @@ export function buildHelpJsonLd(
         publisher: { "@id": `${SITE_URL}/#organization` },
       },
       {
+        /* Defined in this graph too: the WebPage and TechArticle below point
+           `about` at #software, and an unresolved @id is a dangling reference. */
+        "@type": "SoftwareApplication",
+        "@id": `${SITE_URL}/#software`,
+        name: SITE_NAME,
+        alternateName: "Zylra download manager",
+        url: `${SITE_URL}/`,
+        applicationCategory: "UtilitiesApplication",
+        applicationSubCategory: "Download manager",
+        operatingSystem: "Windows, macOS, Linux",
+        license: "https://opensource.org/licenses/MIT",
+        isAccessibleForFree: true,
+        offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+        downloadUrl: `${REPO_URL}/releases/latest`,
+        codeRepository: REPO_URL,
+        inLanguage: LANGUAGE_HTML[lang],
+        publisher: { "@id": `${SITE_URL}/#organization` },
+        ...(VERSION ? { softwareVersion: VERSION } : {}),
+      },
+      {
         "@type": "WebPage",
         "@id": `${canonical}#webpage`,
         url: canonical,

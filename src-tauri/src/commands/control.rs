@@ -162,6 +162,22 @@ pub fn retry_download(app: AppHandle, state: State<'_, AppState>, id: i64) -> Re
     retry_download_internal(&app, &state, id)
 }
 
+/// Re-queues a failed or canceled row without discarding its saved progress,
+/// segment plan or destination. The engine resumes from the saved part when
+/// the server still supports it and restarts from zero on its own when it
+/// does not. Shared by the Tauri command and loopback bridge.
+pub(crate) fn requeue_for_retry(
+    db: &crate::db::Db,
+    row: &crate::models::QueueRow,
+) -> Result<(), String> {
+    if row.status == "error" || row.status == "canceled" {
+        db.mark_queued(row.id)?;
+        Ok(())
+    } else {
+        Err("only failed or canceled downloads can be retried".to_string())
+    }
+}
+
 /// Shared by the Tauri command and the loopback RPC bridge.
 pub(crate) fn retry_download_internal(
     app: &AppHandle,
@@ -173,14 +189,10 @@ pub(crate) fn retry_download_internal(
         .db
         .get_queue_row(id)?
         .ok_or_else(|| "download not found".to_string())?;
-    if row.status == "error" || row.status == "canceled" {
-        state.db.mark_retry(id)?;
-        state.scheduler.notify_one();
-        emit_queue(app);
-        Ok(())
-    } else {
-        Err("only failed or canceled downloads can be retried".to_string())
-    }
+    requeue_for_retry(state.db.as_ref(), &row)?;
+    state.scheduler.notify_one();
+    emit_queue(app);
+    Ok(())
 }
 
 /// Restarts an interrupted download from zero: stops any worker, deletes the
@@ -514,6 +526,13 @@ pub async fn replace_download_url(
         probe.content_length.unwrap_or(row.total_bytes),
         row.connections,
     )?;
+    if new_url != row.url {
+        // The captured cookies belonged to the old link; never let them follow
+        // a replacement URL to another origin. A protected new link needs a
+        // fresh browser capture.
+        clear_request_context(&state, id);
+        state.db.delete_request_context(id)?;
+    }
     emit_queue(&app);
     state.scheduler.notify_one();
     Ok(())
@@ -663,11 +682,17 @@ pub async fn prepare_media_playback(
     state: State<'_, AppState>,
     kind: String,
     id: i64,
+    backend: Option<String>,
+    force_html5: Option<bool>,
 ) -> Result<MediaStreamInfo, String> {
     let id = validate::validate_id(id)?;
-    if kind != "queue" && kind != "history" {
-        return Err("unknown media source".to_string());
-    }
+    let source_kind = crate::models::MediaSourceKind::parse(&kind)
+        .ok_or_else(|| "unknown media source".to_string())?;
+    let playback_backend = crate::mpv::choose_backend(
+        backend.as_deref(),
+        force_html5.unwrap_or(false),
+        crate::mpv::is_available(&state.app_data_dir),
+    )?;
     let Some((title, raw_path, thumbnail)) = state.db.get_playable_item(&kind, id)? else {
         return Err("media item not found".to_string());
     };
@@ -677,6 +702,27 @@ pub async fn prepare_media_playback(
     }
     if !crate::player::is_playable_extension(&source) {
         return Err("this file format is not playable as audio or video".to_string());
+    }
+    let source_ref = crate::models::MediaSourceRef {
+        kind: source_kind,
+        id,
+    };
+    if playback_backend == crate::models::PlaybackBackend::Mpv {
+        // mpv reads the downloaded file directly: no remux, no loopback
+        // stream, no WebView decoder and no subtitle conversion.
+        let (mime, is_audio) = crate::player::mime_for_path(&source);
+        return Ok(MediaStreamInfo {
+            url: String::new(),
+            mime: mime.to_string(),
+            title,
+            is_audio,
+            transcoded: false,
+            file_path: raw_path,
+            thumbnail,
+            subtitles: Vec::new(),
+            backend: crate::models::PlaybackBackend::Mpv,
+            source: Some(source_ref),
+        });
     }
     let bridge_port = state.bridge_port.load(std::sync::atomic::Ordering::Relaxed);
     if bridge_port == 0 {
@@ -754,6 +800,8 @@ pub async fn prepare_media_playback(
         file_path: raw_path,
         thumbnail,
         subtitles,
+        backend: crate::models::PlaybackBackend::Html5,
+        source: Some(source_ref),
     })
 }
 
