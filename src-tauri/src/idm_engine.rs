@@ -3164,8 +3164,8 @@ fn spawn_reporter(
             connections_active: shared.active.load(Ordering::Relaxed) as u32,
             segments: shared.telemetry(),
         });
-        let mut last_transferred = shared.transferred.load(Ordering::Relaxed);
-        let mut last_at = Instant::now();
+        let mut samples: VecDeque<(Instant, u64)> = VecDeque::new();
+        samples.push_back((Instant::now(), shared.transferred.load(Ordering::Relaxed)));
         loop {
             // Waking on completion removes the up-to-250 ms reporter tail
             // that dominated small files; periodic ticks stay at 250 ms.
@@ -3175,10 +3175,26 @@ fn spawn_reporter(
             }
             let downloaded = shared.downloaded.load(Ordering::Relaxed);
             let transferred = shared.transferred.load(Ordering::Relaxed);
-            let elapsed = last_at.elapsed().as_secs_f64().max(0.001);
-            let speed = (((transferred.saturating_sub(last_transferred)) as f64) / elapsed) as u64;
-            last_transferred = transferred;
-            last_at = Instant::now();
+            let now = Instant::now();
+            samples.push_back((now, transferred));
+            // Smooth throughput over a 4-second sliding window so periodic
+            // writes and short stalls do not show as spikes.
+            while samples.len() > 1
+                && now.duration_since(samples.front().unwrap().0) >= Duration::from_secs(4)
+            {
+                samples.pop_front();
+            }
+            let speed = match samples.front() {
+                Some((oldest_at, oldest_bytes)) => {
+                    let elapsed = now.duration_since(*oldest_at).as_secs_f64();
+                    if elapsed > 0.0 {
+                        ((transferred.saturating_sub(*oldest_bytes)) as f64 / elapsed) as u64
+                    } else {
+                        0
+                    }
+                }
+                None => 0,
+            };
             progress(IdmProgress {
                 downloaded_bytes: downloaded,
                 total_bytes: shared.total.load(Ordering::Relaxed),
@@ -8092,6 +8108,66 @@ mod tests {
             samples.iter().all(|sample| sample.downloaded_bytes == 0),
             "speed must come from the arrival counter, not fabricated durable progress"
         );
+    }
+
+    #[tokio::test]
+    async fn reporter_speeds_are_smoothed_over_a_sliding_window() {
+        let segment = Arc::new(LiveSegment::new(0, 0, u64::MAX, 0));
+        segment.active.store(true, Ordering::Relaxed);
+        let shared = Arc::new(Shared {
+            total: AtomicU64::new(0),
+            downloaded: AtomicU64::new(0),
+            transferred: AtomicU64::new(0),
+            active: AtomicU64::new(1),
+            segments: std::sync::Mutex::new(vec![segment]),
+            cancel: Arc::new(AtomicBool::new(false)),
+            done: AtomicBool::new(false),
+            done_notify: Notify::new(),
+            abort: AtomicBool::new(false),
+            worker_limit: AtomicUsize::new(1),
+            opening_active: AtomicBool::new(false),
+            ceiling: AtomicUsize::new(1),
+            limit_notify: Notify::new(),
+            overload_seq: AtomicU64::new(0),
+            writer_error: StdMutex::new(None),
+        });
+        let samples: Arc<StdMutex<Vec<(Instant, IdmProgress)>>> =
+            Arc::new(StdMutex::new(Vec::new()));
+        let collected = samples.clone();
+        let started = Instant::now();
+        let reporter = spawn_reporter(
+            shared.clone(),
+            Arc::new(move |progress| {
+                collected.lock().unwrap().push((Instant::now(), progress));
+            }),
+        );
+        // Constant 256 KiB/s arrival: 32 KiB every 125 ms.
+        for _ in 0..14 {
+            tokio::time::sleep(Duration::from_millis(125)).await;
+            shared.mark_written(0, 32 * 1024);
+        }
+        shared.done.store(true, Ordering::Relaxed);
+        shared.done_notify.notify_one();
+        reporter.await.unwrap();
+        let samples = samples.lock().unwrap().clone();
+        let after_warmup: Vec<u64> = samples
+            .iter()
+            .filter(|(at, _)| at.duration_since(started) >= Duration::from_millis(600))
+            .map(|(_, progress)| progress.speed_bps)
+            .filter(|speed| *speed > 0)
+            .collect();
+        assert!(
+            !after_warmup.is_empty(),
+            "reporter did not emit warmed-up speed samples: {samples:?}"
+        );
+        let target = 256.0 * 1024.0;
+        for speed in after_warmup {
+            let ratio = speed as f64 / target;
+            assert!(
+                (0.8..=1.2).contains(&ratio),
+                "smoothed speed {speed} is more than 20% away from 256 KiB/s"
+            );
+        }
     }
 
     #[tokio::test]

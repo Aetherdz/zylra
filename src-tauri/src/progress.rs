@@ -152,6 +152,18 @@ impl Default for ProgressHub {
     }
 }
 
+/// Formats an ETA in seconds the same way the yt-dlp path reports it.
+fn format_eta_seconds(seconds: u64) -> String {
+    let hours = seconds / 3600;
+    let minutes = (seconds % 3600) / 60;
+    let secs = seconds % 60;
+    if hours > 0 {
+        format!("{hours:02}:{minutes:02}:{secs:02}")
+    } else {
+        format!("{minutes:02}:{secs:02}")
+    }
+}
+
 impl ProgressHub {
     pub fn new() -> Self {
         Self {
@@ -217,13 +229,20 @@ impl ProgressHub {
         } else {
             0.0
         };
+        let eta = if total > progress.downloaded_bytes && progress.speed_bps > 0 {
+            let remaining = total.saturating_sub(progress.downloaded_bytes);
+            let seconds = (remaining as f64 / progress.speed_bps as f64).ceil() as u64;
+            format_eta_seconds(seconds)
+        } else {
+            String::new()
+        };
         let telemetry = DownloadTelemetry {
             id,
             downloaded_bytes: progress.downloaded_bytes,
             total_bytes: total,
             percent,
             speed_bps: progress.speed_bps,
-            eta: String::new(),
+            eta,
             connections_active: progress.connections_active,
             fragment_index: None,
             fragment_count: None,
@@ -598,7 +617,7 @@ mod tests {
         let first = hub.tick(&db, true).expect("first tick sends all items");
         assert_eq!(first.len(), 3);
         assert_eq!(first[0].percent, 10.0);
-        assert_eq!(first[0].eta, "");
+        assert_eq!(first[0].eta, "01:30");
         assert_eq!(first[0].connections_active, 4);
         // Unchanged items are not sent again.
         assert!(hub.tick(&db, true).is_none());
@@ -717,6 +736,30 @@ mod tests {
         assert_eq!(row.total_bytes, 1000);
         assert!((row.progress - 30.0).abs() < f64::EPSILON);
         assert_eq!(row.speed_bps, 0);
+    }
+
+    #[test]
+    fn idm_progress_reports_eta_when_size_and_speed_are_known() {
+        let (db, id) = task_db();
+        let hub = ProgressHub::new();
+        // 250 of 1000 bytes at 500 B/s leaves 750 bytes = 1.5 s, rounded up.
+        hub.record_idm(id, &idm_progress(250, 1000, 500));
+        make_flush_due(&hub);
+        let batch = hub.tick(&db, true).expect("idm progress is emitted");
+        assert_eq!(batch[0].eta, "00:02");
+        assert_eq!(db.get_queue_row(id).unwrap().unwrap().eta, "00:02");
+
+        // Unknown total, unknown speed and complete transfers have no ETA.
+        hub.record_idm(id, &idm_progress(250, 0, 500));
+        assert_eq!(hub.tick(&db, true).unwrap()[0].eta, "");
+        hub.record_idm(id, &idm_progress(250, 1000, 0));
+        assert_eq!(hub.tick(&db, true).unwrap()[0].eta, "");
+        hub.record_idm(id, &idm_progress(1000, 1000, 500));
+        assert_eq!(hub.tick(&db, true).unwrap()[0].eta, "");
+
+        // Long transfers include hours.
+        hub.record_idm(id, &idm_progress(0, 3600, 1));
+        assert_eq!(hub.tick(&db, true).unwrap()[0].eta, "01:00:00");
     }
 
     #[test]
