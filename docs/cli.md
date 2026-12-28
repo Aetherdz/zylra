@@ -29,9 +29,10 @@ The desktop app's installers ship `zylra-cli` (and `zy`):
 
 The standalone CLI installer installs into `~/.zylra/bin` on Linux/macOS or
 `%USERPROFILE%\.zylra\bin` on Windows, and also creates `zy` (`zy.exe`) next
-to `zylra-cli`. If a different `zy` already exists it is never overwritten; a
-notice is printed instead. For installing the desktop app with a one-line
-script, see [`install.md`](install.md).
+to `zylra-cli`. Installing the CLI does not require the desktop app; the app
+must be present only when you run commands that talk to it. If a different
+`zy` already exists it is never overwritten; a notice is printed instead. For
+installing the desktop app with a one-line script, see [`install.md`](install.md).
 
 Linux and macOS (requires bash and curl):
 
