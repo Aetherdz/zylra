@@ -889,6 +889,37 @@ trait RpcHost {
     fn resume(&self, id: i64) -> Result<(), String>;
     fn retry(&self, id: i64) -> Result<(), String>;
     fn remove(&self, id: i64) -> Result<(), String>;
+    fn ext_status(&self) -> Result<Value, String>;
+    fn ext_setup(&self, browser: Option<String>, force_policy: bool) -> Result<Value, String>;
+}
+
+/// Runs blocking extension work off the async worker thread.
+///
+/// `dispatch_rpc` is synchronous and called from the per-connection async task
+/// on Tauri's multi-threaded runtime, so `block_in_place` first hands this
+/// worker's queued tasks to another thread, then waits on the blocking pool
+/// through a plain channel (no nested `block_on`). Without a multi-threaded
+/// runtime (unit tests, or a caller outside Tokio) the closure runs inline.
+fn run_blocking<T, F>(work: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    let multi_thread = tokio::runtime::Handle::try_current()
+        .map(|handle| handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread)
+        .unwrap_or(false);
+    if !multi_thread {
+        return work();
+    }
+    tokio::task::block_in_place(|| {
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        tokio::task::spawn_blocking(move || {
+            let _ = sender.send(work());
+        });
+        receiver
+            .recv()
+            .map_err(|_| "extension task failed".to_string())?
+    })
 }
 
 struct AppRpcHost<'a> {
@@ -937,6 +968,34 @@ impl RpcHost for AppRpcHost<'_> {
 
     fn remove(&self, id: i64) -> Result<(), String> {
         crate::commands::remove_download_internal(self.app, self.state, id)
+    }
+
+    fn ext_status(&self) -> Result<Value, String> {
+        let app_data_dir = self.state.app_data_dir.clone();
+        // `force=false`: the CLI polls `ext_status` about every 1-2 s while it
+        // waits for a connection. Forcing a rescan would spawn processes
+        // (tasklist on Windows, ps on macOS) on every poll, and the installed
+        // scan already answers from a 15 s cache while the connection count is
+        // live; a manual "Check again" in the UI keeps the forcing path.
+        run_blocking(move || {
+            Ok(crate::commands::extension_status_value(
+                &app_data_dir,
+                false,
+            ))
+        })
+    }
+
+    fn ext_setup(&self, browser: Option<String>, force_policy: bool) -> Result<Value, String> {
+        let app_data_dir = self.state.app_data_dir.clone();
+        // The RPC layer always passes `force_policy = false`; running the whole
+        // setup (host install, process launch, file writes) on a blocking
+        // thread keeps the async workers free.
+        run_blocking(move || {
+            let report =
+                crate::commands::browser_setup_report(&app_data_dir, browser, force_policy);
+            serde_json::to_value(report)
+                .map_err(|error| format!("cannot serialize browser setup report: {error}"))
+        })
     }
 }
 
@@ -1009,6 +1068,20 @@ fn rpc_id(params: Option<&serde_json::Map<String, Value>>) -> Result<i64, String
     match value.as_i64() {
         Some(id) if id > 0 => Ok(id),
         _ => Err("id must be a positive integer".to_string()),
+    }
+}
+
+/// Optional `browser` parameter for `ext_setup`: absent -> `None`, a string is
+/// trimmed (empty becomes `None`), anything else is a bad request. A
+/// `force_policy` key is deliberately never read here.
+fn rpc_browser(params: Option<&serde_json::Map<String, Value>>) -> Result<Option<String>, String> {
+    match params.and_then(|map| map.get("browser")) {
+        None => Ok(None),
+        Some(Value::String(text)) => {
+            let trimmed = text.trim();
+            Ok((!trimmed.is_empty()).then(|| trimmed.to_string()))
+        }
+        Some(_) => Err("browser must be a string".to_string()),
     }
 }
 
@@ -1093,6 +1166,15 @@ fn dispatch_rpc<H: RpcHost>(host: &H, authorized: bool, body: &str) -> (u16, Str
         "resume" => rpc_mutation(params, |id| host.resume(id)),
         "retry" => rpc_mutation(params, |id| host.retry(id)),
         "remove" => rpc_mutation(params, |id| host.remove(id)),
+        "ext_status" => rpc_result(host.ext_status()),
+        "ext_setup" => {
+            let browser = match rpc_browser(params) {
+                Ok(browser) => browser,
+                Err(error) => return (400, rpc_error_body(&error)),
+            };
+            // `force_policy` is never accepted over RPC, whatever the params say.
+            rpc_result(host.ext_setup(browser, false))
+        }
         other => (400, rpc_error_body(&format!("unknown method: {other}"))),
     }
 }
@@ -1472,6 +1554,10 @@ mod tests {
         list_result: RefCell<Result<Value, String>>,
         status_result: RefCell<Result<Value, String>>,
         mutation_result: RefCell<Result<(), String>>,
+        ext_status_calls: RefCell<usize>,
+        ext_setup_calls: RefCell<Vec<(Option<String>, bool)>>,
+        ext_status_result: RefCell<Result<Value, String>>,
+        ext_setup_result: RefCell<Result<Value, String>>,
     }
 
     impl FakeHost {
@@ -1491,6 +1577,30 @@ mod tests {
                 list_result: RefCell::new(Ok(json!({ "items": [] }))),
                 status_result: RefCell::new(Ok(json!({ "item": null }))),
                 mutation_result: RefCell::new(Ok(())),
+                ext_status_calls: RefCell::new(0),
+                ext_setup_calls: RefCell::new(Vec::new()),
+                ext_status_result: RefCell::new(Ok(json!({
+                    "connected": true,
+                    "clients": 1,
+                    "installed": [{ "label": "Brave", "version": "1.2.3", "running": true }],
+                    "availableBrowsers": ["Brave"],
+                    "defaultBrowser": "Brave",
+                    "hostInstalled": true,
+                    "latestExtensionVersion": "1.2.3"
+                }))),
+                ext_setup_result: RefCell::new(Ok(json!({
+                    "host": null,
+                    "hostError": null,
+                    "policy": {
+                        "browsers": [],
+                        "elevated": false,
+                        "launched": null,
+                        "updated": [],
+                        "pageOpened": "Brave",
+                        "unpackedPath": "/tmp/extension-unpacked",
+                        "warnings": []
+                    }
+                }))),
             }
         }
     }
@@ -1537,6 +1647,18 @@ mod tests {
             self.method_calls.borrow_mut().push(("remove", id));
             self.mutation_result.borrow().clone()
         }
+
+        fn ext_status(&self) -> Result<Value, String> {
+            *self.ext_status_calls.borrow_mut() += 1;
+            self.ext_status_result.borrow().clone()
+        }
+
+        fn ext_setup(&self, browser: Option<String>, force_policy: bool) -> Result<Value, String> {
+            self.ext_setup_calls
+                .borrow_mut()
+                .push((browser, force_policy));
+            self.ext_setup_result.borrow().clone()
+        }
     }
 
     #[test]
@@ -1549,6 +1671,8 @@ mod tests {
         assert!(value["error"].as_str().unwrap().contains("token"));
         assert!(host.add_calls.borrow().is_empty());
         assert!(host.method_calls.borrow().is_empty());
+        assert_eq!(*host.ext_status_calls.borrow(), 0);
+        assert!(host.ext_setup_calls.borrow().is_empty());
     }
 
     #[test]
@@ -1813,5 +1937,151 @@ mod tests {
             assert_eq!(mode, 0o600);
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rpc_ext_status_returns_the_status_value() {
+        let host = FakeHost::new();
+        let expected = host.ext_status_result.borrow().clone().unwrap();
+        for request in [
+            r#"{"method":"ext_status"}"#,
+            r#"{"method":"ext_status","params":null}"#,
+            r#"{"method":"ext_status","params":{}}"#,
+            r#"{"method":"ext_status","params":{"ignored":true}}"#,
+        ] {
+            let (status, body) = dispatch_rpc(&host, true, request);
+            assert_eq!(status, 200, "{request}");
+            assert_eq!(
+                serde_json::from_str::<Value>(&body).unwrap(),
+                json!({ "ok": true, "result": expected }),
+                "{request}"
+            );
+        }
+        assert_eq!(*host.ext_status_calls.borrow(), 4);
+
+        for bad in [
+            r#"{"method":"ext_status","params":[]}"#,
+            r#"{"method":"ext_status","params":"nope"}"#,
+        ] {
+            let (status, body) = dispatch_rpc(&host, true, bad);
+            assert_eq!(status, 400, "{bad}");
+            let value: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(value["ok"], json!(false), "{bad}");
+            assert!(value["error"].as_str().unwrap().contains("params"), "{bad}");
+        }
+        assert_eq!(*host.ext_status_calls.borrow(), 4);
+
+        *host.ext_status_result.borrow_mut() = Err("status failed".to_string());
+        let (status, body) = dispatch_rpc(&host, true, r#"{"method":"ext_status"}"#);
+        assert_eq!(status, 400);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap(),
+            json!({ "ok": false, "error": "status failed" })
+        );
+    }
+
+    #[test]
+    fn rpc_ext_setup_forwards_browser_and_never_force_policy() {
+        let host = FakeHost::new();
+        let expected = host.ext_setup_result.borrow().clone().unwrap();
+        for (params, browser) in [
+            // No params at all.
+            (None, None),
+            (Some(json!({})), None),
+            (Some(json!({ "browser": "Brave" })), Some("Brave")),
+            (Some(json!({ "browser": "  " })), None),
+            (Some(json!({ "browser": "" })), None),
+            // `force_policy` is always ignored: even `true` stays false.
+            (Some(json!({ "browser": "", "force_policy": true })), None),
+            (
+                Some(json!({ "browser": "Chrome", "force_policy": true })),
+                Some("Chrome"),
+            ),
+            (Some(json!({ "force_policy": true })), None),
+        ] {
+            let request = match &params {
+                Some(params) => json!({ "method": "ext_setup", "params": params }).to_string(),
+                None => json!({ "method": "ext_setup" }).to_string(),
+            };
+            let (status, body) = dispatch_rpc(&host, true, &request);
+            assert_eq!(status, 200, "{request}");
+            assert_eq!(
+                serde_json::from_str::<Value>(&body).unwrap(),
+                json!({ "ok": true, "result": expected }),
+                "{request}"
+            );
+            let calls = host.ext_setup_calls.borrow();
+            let (passed_browser, passed_force) = calls.last().unwrap();
+            assert_eq!(passed_browser.as_deref(), browser, "{request}");
+            assert!(!*passed_force, "force_policy must stay false: {request}");
+        }
+
+        for bad in [
+            json!({ "method": "ext_setup", "params": { "browser": 5 } }),
+            json!({ "method": "ext_setup", "params": { "browser": ["Brave"] } }),
+            json!({ "method": "ext_setup", "params": { "browser": true } }),
+            json!({ "method": "ext_setup", "params": { "browser": null } }),
+        ] {
+            let before = host.ext_setup_calls.borrow().len();
+            let (status, body) = dispatch_rpc(&host, true, &bad.to_string());
+            assert_eq!(status, 400, "{bad}");
+            assert_eq!(
+                serde_json::from_str::<Value>(&body).unwrap(),
+                json!({ "ok": false, "error": "browser must be a string" }),
+                "{bad}"
+            );
+            assert_eq!(host.ext_setup_calls.borrow().len(), before, "{bad}");
+        }
+
+        *host.ext_setup_result.borrow_mut() = Err("setup failed".to_string());
+        let (status, body) = dispatch_rpc(&host, true, r#"{"method":"ext_setup","params":{}}"#);
+        assert_eq!(status, 400);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap(),
+            json!({ "ok": false, "error": "setup failed" })
+        );
+    }
+
+    #[test]
+    fn rpc_ext_methods_require_authorization_before_parsing() {
+        for request in [
+            r#"{"method":"ext_status","params":{}}"#,
+            r#"{"method":"ext_setup","params":{"browser":"Brave"}}"#,
+            "not-json",
+        ] {
+            let host = FakeHost::new();
+            let (status, body) = dispatch_rpc(&host, false, request);
+            assert_eq!(status, 401, "{request}");
+            let value: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(value["ok"], json!(false), "{request}");
+            assert_eq!(value["error"], "missing or invalid token", "{request}");
+            assert_eq!(*host.ext_status_calls.borrow(), 0, "{request}");
+            assert!(host.ext_setup_calls.borrow().is_empty(), "{request}");
+        }
+    }
+
+    #[test]
+    fn run_blocking_runs_inline_and_offloads_on_a_multi_thread_runtime() {
+        // No Tokio runtime: the closure runs inline.
+        let inline: Result<u32, String> = run_blocking(|| Ok(7));
+        assert_eq!(inline, Ok(7));
+
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let result = runtime.block_on(async {
+            let ok = tokio::spawn(async { run_blocking(|| Ok(9_u32)) })
+                .await
+                .unwrap();
+            let err =
+                tokio::spawn(async { run_blocking(|| Err::<u32, String>("boom".to_string())) })
+                    .await
+                    .unwrap();
+            (ok, err)
+        });
+        assert_eq!(result.0, Ok(9));
+        assert_eq!(result.1, Err("boom".to_string()));
     }
 }

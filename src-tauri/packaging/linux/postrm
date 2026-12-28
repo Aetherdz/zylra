@@ -1,0 +1,15 @@
+#!/bin/sh
+# Remove our /usr/bin/zy link only on remove/purge, not on upgrade.
+# Tauri copies this file verbatim to DEBIAN/postrm (mode 0755); dpkg passes
+# the maintainer-script action ("upgrade", "remove", "purge", ...) as $1.
+set -e
+case "$1" in
+  remove|purge)
+    if [ -L /usr/bin/zy ]; then
+      link="$(readlink /usr/bin/zy || true)"
+      if [ "$link" = "zylra-cli" ] || [ "$link" = "/usr/bin/zylra-cli" ]; then
+        rm -f /usr/bin/zy
+      fi
+    fi
+    ;;
+esac

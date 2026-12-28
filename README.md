@@ -159,37 +159,61 @@ See [`CHANGELOG.md`](CHANGELOG.md) for what changed in 0.7.0.
 <a id="cli"></a>
 ## Command-line client
 
-`zylra-cli` talks to the running app's authenticated loopback bridge. It is installed
-separately from the desktop app — its own installer and directory (`~/.zylra/bin`;
-`%USERPROFILE%\.zylra\bin` on Windows), not bundled in the app installer.
+`zylra-cli` (short name `zy`) talks to the running app's authenticated loopback bridge.
+It ships with the desktop app: the `.deb` installs `/usr/bin/zy -> zylra-cli`, and the
+Windows installer installs `zy.exe` next to `zylra-cli.exe` and adds that folder to your
+PATH. On macOS and AppImage, use the standalone CLI installer below; it also creates `zy`
+next to `zylra-cli` (never overwriting a different `zy`) and supports `--uninstall` /
+`-Uninstall`.
 
 ```bash
-# Linux / macOS
+# Linux / macOS standalone CLI installer
 curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash
 # Windows (PowerShell 5+)
 irm https://zylra.aether-dz.cv/cli/install.ps1 | iex
 
+# Easy mode: the desktop app starts automatically (hidden)
+zy https://example.com/file.zip
+zy                       # paste one or more links interactively
+zy -b https://example.com/file.zip
+zy -f links.txt          # one URL per line; # comments and blank lines skipped
+zy --json https://example.com/file.zip
+zy ext                   # set up the browser extension
+zy ext --browser Brave
+```
+
+Classic commands (`add`, `list`, `status`, `pause`, `resume`, `retry`, `remove`, `version`)
+keep their existing output, JSON contract and exit codes, and still require the app to be
+running unless you pass `--launch`:
+
+```bash
 zylra-cli add https://example.com/file.zip --checksum <hex>
 zylra-cli list
 zylra-cli --json status 12
 zylra-cli --launch add https://example.com/archive.tar.gz
 ```
 
-Commands: `add`, `list`, `status`, `pause`, `resume`, `retry`, `remove`, `version`; global
-options include `--json`, `--launch`, `--port` and `--app-data`. The desktop app must be
-running unless you pass `--launch`. Installer options, exit codes and the JSON contract are in
-[`docs/cli.md`](docs/cli.md).
+Global options include `--json`, `--launch`, `--port` and `--app-data`; URL and `-f` modes
+also accept `--dir`, `--limit`, `--checksum`, `--checksum-algo` and `--engine`. Exit codes are
+`0` ok, `1` at least one followed item failed/canceled/removed/invalid or `zy ext` did not
+finish (and bad `-f` lines; classic `add` keeps its original exit codes), `2` usage, `3` app
+not running/cannot start, `4` RPC error, `5` transport. Installer options, progress display
+and the JSON contract are in [`docs/cli.md`](docs/cli.md).
 
 <a id="browser-extension"></a>
 ## Browser extension
 
-Open Zylra → **Extension** → **Add to browser**. By default no browser policy is written: the
-app registers the local bridge for one chosen Chromium browser (Chrome by default, Brave when
-Chrome is absent), stages the bundled extension (1.0.5, native host 1.0.4) under the app data
-folder and opens that browser's extensions page for a one-time **Load unpacked**. Tick
-**Force-install policy (advanced)** first if you want the app to write a system policy (asks
-for administrator approval once); **Remove policy** removes it again. The default path needs
-no administrator rights.
+Set it up from the terminal with `zy ext [--browser NAME]` (or type `ext` on the interactive
+`zy` screen), or in the app with **Extension** → **Add to browser**. No port, token, pairing
+code or administrator rights are needed: the app registers the native messaging host for one
+chosen Chromium browser (your default browser — Chrome by default, Brave when Chrome is absent
+— or `--browser NAME`), stages the bundled extension (1.0.5, native host 1.0.4) under the app
+data folder, copies the unpacked extension path to your clipboard and opens that browser's
+extensions page for a one-time **Load unpacked** (enable **Developer mode**, click
+**Load unpacked**, paste the folder path). `zy ext` then waits for the browser to connect and
+prints `√ Browser connected`. Ticking **Force-install policy (advanced)** in the app writes a
+system policy instead (asks for administrator approval once); **Remove policy** removes it
+again. The default path writes no browser policy.
 
 The extension never downloads anything or makes HTTP requests: it probes the page or video and
 sends the job to `zylra-host` over native messaging. Capture is opt-in and requests optional

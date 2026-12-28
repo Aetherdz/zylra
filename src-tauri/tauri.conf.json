@@ -36,7 +36,14 @@
     ],
     "linux": {
       "deb": {
-        "depends": []
+        "depends": [],
+        "postInstallScript": "./packaging/linux/postinst",
+        "postRemoveScript": "./packaging/linux/postrm"
+      }
+    },
+    "windows": {
+      "nsis": {
+        "installerHooks": "./windows/hooks.nsh"
       }
     }
   },

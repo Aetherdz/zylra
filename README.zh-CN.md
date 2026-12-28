@@ -155,34 +155,56 @@ irm https://zylra.aether-dz.cv/install.ps1 | iex
 <a id="cli"></a>
 ## 命令行客户端
 
-`zylra-cli` 与正在运行的应用的认证回环桥通信。它独立于桌面应用安装——有自己的安装
-脚本和目录（`~/.zylra/bin`；Windows 为 `%USERPROFILE%\.zylra\bin`），并不包含在应用安装包中。
+`zylra-cli`（短名 `zy`）与正在运行的应用的认证回环桥通信。它随桌面应用一起提供：
+`.deb` 会安装 `/usr/bin/zy -> zylra-cli`，Windows 安装程序会把 `zy.exe` 安装到
+`zylra-cli.exe` 旁边并把该目录加入 PATH。在 macOS 和 AppImage 上请使用下面的独立 CLI
+安装脚本；它也会在 `zylra-cli` 旁边创建 `zy`（不会覆盖其他 `zy`），并支持 `--uninstall` /
+`-Uninstall`。
 
 ```bash
-# Linux / macOS
+# Linux / macOS — 独立 CLI 安装脚本
 curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash
 # Windows (PowerShell 5+)
 irm https://zylra.aether-dz.cv/cli/install.ps1 | iex
 
+# 简单模式：桌面应用会自动（隐藏）启动
+zy https://example.com/file.zip
+zy                       # 交互式粘贴一个或多个链接
+zy -b https://example.com/file.zip
+zy -f links.txt          # 每行一个 URL；跳过 # 注释和空行
+zy --json https://example.com/file.zip
+zy ext                   # 设置浏览器扩展
+zy ext --browser Brave
+```
+
+经典命令（`add`、`list`、`status`、`pause`、`resume`、`retry`、`remove`、`version`）
+保持原有的输出、JSON 约定和退出码，并且除非传入 `--launch`，否则仍要求应用正在运行：
+
+```bash
 zylra-cli add https://example.com/file.zip --checksum <hex>
 zylra-cli list
 zylra-cli --json status 12
 zylra-cli --launch add https://example.com/archive.tar.gz
 ```
 
-命令：`add`、`list`、`status`、`pause`、`resume`、`retry`、`remove`、`version`；全局
-选项包括 `--json`、`--launch`、`--port` 和 `--app-data`。除非传入 `--launch`，否则桌面
-应用必须正在运行。安装脚本选项、退出码和 JSON 约定见 [`docs/cli.md`](docs/cli.md)。
+全局选项包括 `--json`、`--launch`、`--port` 和 `--app-data`；URL 和 `-f` 模式还接受
+`--dir`、`--limit`、`--checksum`、`--checksum-algo` 和 `--engine`。退出码：`0` 成功，
+`1` 至少一个被跟踪项失败/取消/已移除/无效、`zy ext` 未能完成或 `-f` 中存在无效行（经典
+`add` 保留原有退出码），`2` 用法错误，`3` 应用未运行/无法启动，`4` RPC 错误，
+`5` 传输错误。安装脚本选项、进度显示和 JSON 约定见 [`docs/cli.md`](docs/cli.md)。
 
 <a id="browser-extension"></a>
 ## 浏览器扩展
 
-打开 Zylra → **Extension** → **Add to browser**。默认不写入任何浏览器策略：应用仅为
-选定的一个 Chromium 浏览器注册本地桥（默认 Chrome，Chrome 不存在时为 Brave），把随附
-的扩展（1.0.5，原生宿主 1.0.4）暂存到应用数据目录，并打开该浏览器的扩展程序页面，供
-一次性 **Load unpacked** 使用。如果希望应用写入系统策略，请先勾选
-**Force-install policy (advanced)**（会请求一次管理员批准）；**Remove policy** 可再次
-将其移除。默认路径不需要管理员权限。
+在终端运行 `zy ext [--browser NAME]`（或在 `zy` 交互界面输入 `ext`）进行设置，也可以在
+应用里打开 **Extension** → **Add to browser**。无需端口、令牌、配对码或管理员权限：应用仅为
+选定的一个 Chromium 浏览器注册 native messaging 宿主（默认浏览器——默认 Chrome，无 Chrome
+时为 Brave——或 `--browser NAME`），把随附的扩展（1.0.5，原生宿主 1.0.4）暂存到应用数据
+目录，把解压后的扩展路径复制到剪贴板，并打开该浏览器的扩展程序页面供一次性
+**Load unpacked** 使用（启用 **Developer mode**，点击 **Load unpacked**，粘贴文件夹路径）。
+随后 `zy ext` 等待浏览器连接并打印 `√ Browser connected`。勾选应用里的
+**Force-install policy (advanced)** 则会改为写入系统策略（会请求一次管理员批准）；
+**Remove policy** 可再次将其移除。默认路径不写入任何浏览器策略。
 
 扩展自身从不下载任何内容，也不发起 HTTP 请求：它只探测页面或视频，并通过 native
 messaging 把任务交给 `zylra-host`。捕获功能为主动开启，仅在被启用时才请求可选的下载、

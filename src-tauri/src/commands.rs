@@ -302,35 +302,45 @@ pub fn prime_rate(state: &AppState) {
     }
 }
 
+/// Snapshot shared by the in-app "Browser integration" card and the bridge RPC
+/// `ext_status` method. Needs only the app data directory so both callers can
+/// use the exact same values.
+pub fn extension_status_value(app_data_dir: &Path, force: bool) -> serde_json::Value {
+    let clients = crate::ext_bridge::client_count();
+    // Background polls pass force=false and spawn no process (D12); only the
+    // manual "Check again" sets force=true to rescan the process list.
+    let installed = crate::ext_policy::installed_versions(force);
+    let available_browsers = crate::ext_policy::detected_labels();
+    let default_browser = available_browsers.first().cloned();
+    let host_source = crate::ext_install::find_host_source(app_data_dir)
+        .map(|path| path.to_string_lossy().to_string());
+    serde_json::json!({
+        "connected": clients > 0,
+        "clients": clients,
+        "installed": installed,
+        "availableBrowsers": available_browsers,
+        "defaultBrowser": default_browser,
+        "socket": crate::ext_bridge::socket_description(app_data_dir),
+        "appDataDir": app_data_dir.to_string_lossy(),
+        "extensionId": crate::ext_install::CHROME_EXTENSION_ID,
+        "edgeExtensionId": crate::ext_install::EDGE_ADDONS_EXTENSION_ID,
+        "geckoId": crate::ext_install::GECKO_ID,
+        "hostInstalled": crate::ext_bridge::host_binary_present(app_data_dir),
+        "hostSource": host_source,
+        "latestExtensionVersion": crate::ext_policy::latest_version(),
+    })
+}
+
 /// Snapshot for the in-app "Browser integration" card.
 #[tauri::command]
 pub fn extension_status(
     state: State<'_, AppState>,
     force: Option<bool>,
 ) -> Result<serde_json::Value, String> {
-    let clients = crate::ext_bridge::client_count();
-    // Background polls pass force=false and spawn no process (D12); only the
-    // manual "Check again" sets force=true to rescan the process list.
-    let installed = crate::ext_policy::installed_versions(force.unwrap_or(false));
-    let available_browsers = crate::ext_policy::detected_labels();
-    let default_browser = available_browsers.first().cloned();
-    let host_source = crate::ext_install::find_host_source(&state.app_data_dir)
-        .map(|path| path.to_string_lossy().to_string());
-    Ok(serde_json::json!({
-        "connected": clients > 0,
-        "clients": clients,
-        "installed": installed,
-        "availableBrowsers": available_browsers,
-        "defaultBrowser": default_browser,
-        "socket": crate::ext_bridge::socket_description(&state.app_data_dir),
-        "appDataDir": state.app_data_dir.to_string_lossy(),
-        "extensionId": crate::ext_install::CHROME_EXTENSION_ID,
-        "edgeExtensionId": crate::ext_install::EDGE_ADDONS_EXTENSION_ID,
-        "geckoId": crate::ext_install::GECKO_ID,
-        "hostInstalled": crate::ext_bridge::host_binary_present(&state.app_data_dir),
-        "hostSource": host_source,
-        "latestExtensionVersion": crate::ext_policy::latest_version(),
-    }))
+    Ok(extension_status_value(
+        &state.app_data_dir,
+        force.unwrap_or(false),
+    ))
 }
 
 /// Registers the bundled native host for every browser on this computer.
@@ -366,6 +376,45 @@ pub struct BrowserSetupReport {
     pub policy: crate::ext_policy::PolicyReport,
 }
 
+/// Does the work of `install_browser_extension`: resolves one browser, installs
+/// the native-messaging host for it, prepares the extension (unpacked folder
+/// unless `force_policy` is set) and reports both results. Plain function so
+/// the bridge RPC can share it with the Tauri command.
+pub fn browser_setup_report(
+    app_data_dir: &Path,
+    browser: Option<String>,
+    force_policy: bool,
+) -> BrowserSetupReport {
+    let browser = browser
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    // Resolve the one browser before touching the machine so the host
+    // manifest and the extension policy always target the same product.
+    let selected = crate::ext_policy::select_browser(browser.as_deref());
+    let (host, host_error) = match selected.as_deref() {
+        Ok(label) => match crate::ext_install::install_for(app_data_dir, None, Some(label)) {
+            Ok(report) => (Some(report), None),
+            Err(error) => (None, Some(error)),
+        },
+        Err(error) => (None, Some(error.clone())),
+    };
+    let policy = match selected.as_deref() {
+        Ok(label) => crate::ext_policy::install_extension(app_data_dir, Some(label), force_policy),
+        Err(error) => Err(error.clone()),
+    }
+    .unwrap_or_else(|error| crate::ext_policy::PolicyReport {
+        warnings: vec![error],
+        ..Default::default()
+    });
+    BrowserSetupReport {
+        host,
+        host_error,
+        policy,
+    }
+}
+
 /// Installs the bridge and prepares the browser extension for one browser.
 ///
 /// By default (`force_policy` false/omitted) no machine/admin policy is
@@ -381,38 +430,9 @@ pub async fn install_browser_extension(
     force_policy: Option<bool>,
 ) -> Result<BrowserSetupReport, String> {
     let app_data_dir = state.app_data_dir.clone();
-    let browser = browser
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string);
     let force_policy = force_policy.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || {
-        // Resolve the one browser before touching the machine so the host
-        // manifest and the extension policy always target the same product.
-        let selected = crate::ext_policy::select_browser(browser.as_deref());
-        let (host, host_error) = match selected.as_deref() {
-            Ok(label) => match crate::ext_install::install_for(&app_data_dir, None, Some(label)) {
-                Ok(report) => (Some(report), None),
-                Err(error) => (None, Some(error)),
-            },
-            Err(error) => (None, Some(error.clone())),
-        };
-        let policy = match selected.as_deref() {
-            Ok(label) => {
-                crate::ext_policy::install_extension(&app_data_dir, Some(label), force_policy)
-            }
-            Err(error) => Err(error.clone()),
-        }
-        .unwrap_or_else(|error| crate::ext_policy::PolicyReport {
-            warnings: vec![error],
-            ..Default::default()
-        });
-        BrowserSetupReport {
-            host,
-            host_error,
-            policy,
-        }
+        browser_setup_report(&app_data_dir, browser, force_policy)
     })
     .await
     .map_err(|error| format!("install task failed: {error}"))

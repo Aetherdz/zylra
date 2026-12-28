@@ -5,8 +5,9 @@
 #
 # The CLI is installed separately from the desktop app into
 # %USERPROFILE%\.zylra\bin (or $env:ZYLRA_INSTALL_DIR) as zylra-cli.exe.
-# It talks to the running app over the local bridge, so the desktop app must
-# be running (or pass --launch to the CLI).
+# It talks to the running app over the local bridge: the zy entry points
+# start the desktop app automatically when needed, while the classic
+# commands need it running (or --launch).
 #
 # On an interactive console the installer shows the Zylra wordmark and a
 # sixteen-cell transfer bar (one cell per download connection) while the
@@ -17,6 +18,7 @@ param(
   [string]$Version = "",
   [string]$Binary = "",
   [switch]$NoModifyPath,
+  [switch]$Uninstall,
   [Alias("h")]
   [switch]$Help
 )
@@ -28,35 +30,82 @@ if ($Help) {
 Install zylra-cli, the Zylra desktop app's command-line client.
 
 Usage:
-  install.ps1 [-Version <version>] [-Binary <path>] [-NoModifyPath] [-Help]
+  install.ps1 [-Version <version>] [-Binary <path>] [-NoModifyPath] [-Uninstall] [-Help]
 
   -Version <version>   Install a specific release (for example 0.7.0 or v0.7.0).
   -Binary <path>       Install a local zylra-cli.exe instead of downloading.
   -NoModifyPath        Do not add the install directory to your user PATH.
+  -Uninstall           Remove zylra-cli.exe, our zy.exe copy and the PATH entry.
   -Help                Show this help and exit.
 
 Environment:
   ZYLRA_INSTALL_DIR    Install directory (default: %USERPROFILE%\.zylra\bin).
   NO_COLOR             Disable colour in the installer output.
 
-The desktop app must be running, or pass --launch to start it:
+zy.exe is installed next to zylra-cli.exe; it starts the desktop app as needed:
+  zy https://example.com/file.zip
+  zy
+  zy ext
   zylra-cli --help
-  zylra-cli add https://example.com/file.zip
-  zylra-cli --launch add https://example.com/file.zip
 Docs: https://github.com/Aetherdz/zylra/blob/main/docs/cli.md
 "@ | Write-Host
   return
 }
 
-$script:UseColor = -not $env:NO_COLOR
-$script:Animate = $false
-try {
-  if (-not [Console]::IsOutputRedirected) {
-    $script:Animate = $true
+$repo = "Aetherdz/zylra"
+$installDir = if ($env:ZYLRA_INSTALL_DIR) { $env:ZYLRA_INSTALL_DIR } else { Join-Path $env:USERPROFILE ".zylra\bin" }
+$target = Join-Path $installDir "zylra-cli.exe"
+$zy = Join-Path $installDir "zy.exe"
+
+if ($Uninstall) {
+  $removed = $false
+  if ((Test-Path -LiteralPath $zy -PathType Leaf) -and (Test-Path -LiteralPath $target -PathType Leaf)) {
+    $zyHash = (Get-FileHash -LiteralPath $zy -Algorithm SHA256).Hash
+    $targetHash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash
+    if ($zyHash -eq $targetHash) {
+      Remove-Item -LiteralPath $zy -Force
+      Write-Host "Removed $zy"
+      $removed = $true
+    } else {
+      Write-Host "zy.exe already exists and was left unchanged"
+    }
+  } elseif (Test-Path -LiteralPath $zy) {
+    Write-Host "zy.exe already exists and was left unchanged"
   }
+  if (Test-Path -LiteralPath $target) {
+    Remove-Item -LiteralPath $target -Force
+    Write-Host "Removed $target"
+    $removed = $true
+  }
+  try {
+    $needle = $installDir.TrimEnd('\')
+    $current = [Environment]::GetEnvironmentVariable("Path", "User")
+    if ($current) {
+      $entries = @($current -split ';' | Where-Object { $_ -ne "" })
+      $kept = @($entries | Where-Object { $_.Trim().TrimEnd('\') -ine $needle })
+      if ($kept.Count -ne $entries.Count) {
+        [Environment]::SetEnvironmentVariable("Path", ($kept -join ';'), "User")
+        Write-Host "Removed $installDir from your user PATH"
+      }
+    }
+    $env:Path = (@($env:Path -split ';' | Where-Object { $_.Trim().TrimEnd('\') -ine $needle }) -join ';')
+  } catch {
+    Write-Warning "Could not update PATH automatically: $($_.Exception.Message)"
+  }
+  if (-not $removed) {
+    Write-Host "zylra-cli was not installed in $installDir"
+  }
+  return
+}
+
+$script:Redirected = $false
+try {
+  $script:Redirected = [Console]::IsOutputRedirected
 } catch {
   # Some hosts (for example ISE) do not expose a console handle.
 }
+$script:UseColor = (-not $env:NO_COLOR) -and (-not $script:Redirected)
+$script:Animate = -not $script:Redirected
 
 function Write-ColorText {
   param(
@@ -218,10 +267,7 @@ function Save-WithProgress {
   }
 }
 
-$repo = "Aetherdz/zylra"
-$installDir = if ($env:ZYLRA_INSTALL_DIR) { $env:ZYLRA_INSTALL_DIR } else { Join-Path $env:USERPROFILE ".zylra\bin" }
 $asset = "zylra-cli-windows-x86_64.exe"
-$target = Join-Path $installDir "zylra-cli.exe"
 $releaseVersion = $Version.Trim() -replace '^[vV]', ''
 if ($releaseVersion -and $releaseVersion -notmatch '^[0-9A-Za-z._-]+$') {
   throw "Invalid version: $Version"
@@ -296,6 +342,30 @@ try {
 }
 
 Write-Host "Installed zylra-cli to $target"
+# Windows symlinks need privileges: use a copy instead. Refresh only when
+# zy.exe is byte-identical to the installed zylra-cli.exe.
+$zyIsOurs = $false
+if (Test-Path -LiteralPath $zy -PathType Leaf) {
+  try {
+    $zyIsOurs = ((Get-FileHash -LiteralPath $zy -Algorithm SHA256).Hash -eq
+                 (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash)
+  } catch {
+    $zyIsOurs = $false
+  }
+}
+if ($zyIsOurs) {
+  Copy-Item -LiteralPath $target -Destination $zy -Force
+  Write-Host "Refreshed zy.exe (short name for zylra-cli.exe)"
+} elseif (Test-Path -LiteralPath $zy) {
+  Write-Host "zy.exe already exists and was left unchanged"
+} else {
+  try {
+    Copy-Item -LiteralPath $target -Destination $zy
+    Write-Host "Installed zy.exe (short name for zylra-cli.exe)"
+  } catch {
+    Write-Warning "Could not create zy.exe: $($_.Exception.Message)"
+  }
+}
 try {
   & $target --version
 } catch {
@@ -331,14 +401,15 @@ if ($NoModifyPath) {
 @"
 
 zylra-cli is installed separately from the Zylra desktop app.
-The desktop app must be running, or pass --launch to let the CLI start it.
+Use zy to download right away: the desktop app starts automatically.
 
 Next steps:
+  zy https://example.com/file.zip
+  zy                      paste links interactively
+  zy -b https://example.com/file.zip
+  zy -f links.txt
+  zy ext                  set up the browser extension
   zylra-cli --help
-  zylra-cli add https://example.com/file.zip
-  zylra-cli --json list
-  zylra-cli --launch add https://example.com/file.zip
-  zylra-cli status 1
 
 Open a new terminal for PATH changes to take effect.
 Docs: https://github.com/Aetherdz/zylra/blob/main/docs/cli.md

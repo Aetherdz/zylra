@@ -6,8 +6,9 @@
 #
 # The CLI is installed separately from the desktop app into
 # $ZYLRA_INSTALL_DIR (default: ~/.zylra/bin). It talks to the running app
-# over the local bridge, so the desktop app must be running (or the CLI can
-# start it with --launch).
+# over the local bridge: the zy entry points start the desktop app
+# automatically when needed, while the classic commands need it running
+# (or --launch).
 #
 # On a terminal the installer shows the Zylra wordmark and a sixteen-cell
 # transfer bar (one cell per download connection) while the binary downloads.
@@ -20,6 +21,7 @@ INSTALL_DIR="${ZYLRA_INSTALL_DIR:-$HOME/.zylra/bin}"
 VERSION=""
 BINARY=""
 MODIFY_PATH=1
+UNINSTALL=0
 
 usage() {
   cat <<'EOF'
@@ -32,17 +34,19 @@ Options:
   -v, --version <version>  Install a specific release (for example 0.7.0 or v0.7.0).
   -b, --binary <path>      Install a local zylra-cli binary instead of downloading.
       --no-modify-path     Do not add the install directory to PATH in your shell rc file.
+      --uninstall          Remove the zylra-cli binary, our zy link/copy and PATH line.
   -h, --help               Show this help and exit.
 
 Environment:
   ZYLRA_INSTALL_DIR        Install directory (default: $HOME/.zylra/bin).
   NO_COLOR                 Disable colour in the installer output.
 
-The binary is installed as zylra-cli (zylra-cli.exe in Windows shells).
-The desktop app must be running, or pass --launch to start it:
+The binary is installed as zylra-cli (zylra-cli.exe in Windows shells), with
+a zy (zy.exe) alias next to it. The desktop app starts automatically for zy:
+  zy https://example.com/file.zip
+  zy
+  zy ext
   zylra-cli --help
-  zylra-cli add https://example.com/file.zip
-  zylra-cli --launch add https://example.com/file.zip
 Docs: https://github.com/Aetherdz/zylra/blob/main/docs/cli.md
 EOF
 }
@@ -90,6 +94,10 @@ while [ $# -gt 0 ]; do
       MODIFY_PATH=0
       shift
       ;;
+    --uninstall)
+      UNINSTALL=1
+      shift
+      ;;
     --)
       shift
       if [ $# -gt 0 ]; then
@@ -106,6 +114,81 @@ if [ -n "$VERSION" ]; then
   case "$VERSION" in
     *[!0-9A-Za-z._-]*) die "invalid version: $VERSION" ;;
   esac
+fi
+
+# Uninstall (no network, no downloads) ---------------------------------------
+
+if [ "$UNINSTALL" -eq 1 ]; then
+  OS_RAW="$(uname -s 2>/dev/null || echo unknown)"
+  case "$OS_RAW" in
+    Linux*) OS="linux" ;;
+    Darwin*) OS="macos" ;;
+    MINGW*|MSYS*|CYGWIN*) OS="windows" ;;
+    *) OS="unsupported" ;;
+  esac
+  if [ "$OS" = "windows" ]; then
+    BIN_NAME="zylra-cli.exe"
+    ZY_NAME="zy.exe"
+  else
+    BIN_NAME="zylra-cli"
+    ZY_NAME="zy"
+  fi
+  TARGET="$INSTALL_DIR/$BIN_NAME"
+  ZY="$INSTALL_DIR/$ZY_NAME"
+  removed=0
+
+  if [ -L "$ZY" ]; then
+    link="$(readlink "$ZY" 2>/dev/null || true)"
+    if [ "$link" = "$BIN_NAME" ] || [ "$link" = "$TARGET" ]; then
+      rm -f "$ZY" && printf 'Removed %s\n' "$ZY"
+      removed=1
+    else
+      printf 'zy already exists (%s) and was left unchanged\n' "$ZY"
+    fi
+  elif [ -e "$ZY" ]; then
+    if [ -f "$TARGET" ] && cmp -s "$ZY" "$TARGET"; then
+      rm -f "$ZY" && printf 'Removed %s\n' "$ZY"
+      removed=1
+    else
+      printf 'zy already exists (%s) and was left unchanged\n' "$ZY"
+    fi
+  fi
+
+  if [ -e "$TARGET" ] || [ -L "$TARGET" ]; then
+    rm -f "$TARGET" && printf 'Removed %s\n' "$TARGET"
+    removed=1
+  fi
+
+  remove_path_line() {
+    local rc=$1 line=$2 tmp
+    [ -f "$rc" ] && [ -w "$rc" ] || return 0
+    if ! grep -Fqx -- "$line" "$rc" 2>/dev/null; then
+      return 0
+    fi
+    tmp="$(mktemp "${rc}.zylra.XXXXXX")" || return 0
+    if grep -Fxv -- "$line" "$rc" > "$tmp"; then :; fi
+    if cmp -s "$rc" "$tmp"; then
+      rm -f "$tmp"
+      return 0
+    fi
+    # Rewrite in place so the rc file keeps its permissions and inode.
+    if cat "$tmp" > "$rc" 2>/dev/null; then
+      rm -f "$tmp"
+      printf 'Removed PATH line from %s\n' "$rc"
+    else
+      rm -f "$tmp"
+    fi
+  }
+
+  bash_line="export PATH=\"$INSTALL_DIR:\$PATH\""
+  remove_path_line "$HOME/.bashrc" "$bash_line"
+  remove_path_line "$HOME/.zshrc" "$bash_line"
+  remove_path_line "$HOME/.config/fish/config.fish" "fish_add_path \"$INSTALL_DIR\""
+
+  if [ "$removed" -eq 0 ]; then
+    printf 'zylra-cli was not installed in %s\n' "$INSTALL_DIR"
+  fi
+  exit 0
 fi
 
 # Presentation ---------------------------------------------------------------
@@ -147,6 +230,37 @@ print_banner() {
   printf '\n%s%s\n%s\n' "$BOLD$ACCENT" "$art" "$RESET"
   printf '  %szylra-cli installer%s  ·  %sEvery site. One downloader.%s\n\n' \
     "$BOLD" "$RESET" "$DIM" "$RESET"
+}
+
+# Create the short `zy` alias next to zylra-cli. Never overwrite a different
+# zy: only replace a symlink to zylra-cli or a byte-identical copy.
+install_zy() {
+  local target=$1 zy=$2 bin_name=$3 os=$4
+  local link
+  if [ -L "$zy" ]; then
+    link="$(readlink "$zy" 2>/dev/null || true)"
+    if [ "$link" != "$bin_name" ] && [ "$link" != "$target" ]; then
+      printf 'zy already exists (%s) and was left unchanged\n' "$zy"
+      return 0
+    fi
+  elif [ -e "$zy" ]; then
+    if ! cmp -s "$zy" "$target"; then
+      printf 'zy already exists (%s) and was left unchanged\n' "$zy"
+      return 0
+    fi
+  fi
+
+  if [ "$os" != "windows" ]; then
+    if ln -sfn "$bin_name" "$zy" 2>/dev/null; then
+      printf 'Installed zy (short name for zylra-cli)\n'
+      return 0
+    fi
+  fi
+  if cp -f "$target" "$zy" 2>/dev/null; then
+    printf 'Installed zy (short name for zylra-cli)\n'
+  else
+    printf 'zylra-cli installer: could not create %s\n' "$zy" >&2
+  fi
 }
 
 fmt_bytes() {
@@ -358,6 +472,12 @@ mv -f "$TMP" "$TARGET" || die "cannot move the CLI into place at $TARGET"
 TMP=""
 
 printf 'Installed zylra-cli to %s\n' "$TARGET"
+if [ "$OS" = "windows" ]; then
+  ZY_NAME="zy.exe"
+else
+  ZY_NAME="zy"
+fi
+install_zy "$TARGET" "$INSTALL_DIR/$ZY_NAME" "$BIN_NAME" "$OS"
 "$TARGET" --version || true
 
 shell_name="$(basename "${SHELL:-}")"
@@ -410,14 +530,15 @@ fi
 cat <<'EOF'
 
 zylra-cli is installed separately from the Zylra desktop app.
-The desktop app must be running, or pass --launch to let the CLI start it.
+Use zy to download right away: the desktop app starts automatically.
 
 Next steps:
+  zy https://example.com/file.zip
+  zy                      paste links interactively
+  zy -b https://example.com/file.zip
+  zy -f links.txt
+  zy ext                  set up the browser extension
   zylra-cli --help
-  zylra-cli add https://example.com/file.zip
-  zylra-cli --json list
-  zylra-cli --launch add https://example.com/file.zip
-  zylra-cli status 1
 
 Docs: https://github.com/Aetherdz/zylra/blob/main/docs/cli.md
 EOF

@@ -1,0 +1,16 @@
+#!/bin/sh
+# Create /usr/bin/zy -> zylra-cli unless a different zy already exists.
+# Tauri copies this file verbatim to DEBIAN/postinst (mode 0755); dpkg passes
+# its usual maintainer-script argument as $1, which we do not need here.
+set -e
+if [ -e /usr/bin/zy ] || [ -L /usr/bin/zy ]; then
+  # Existing zy: only replace if it already points to zylra-cli.
+  if [ -L /usr/bin/zy ]; then
+    link="$(readlink /usr/bin/zy || true)"
+    if [ "$link" = "zylra-cli" ] || [ "$link" = "/usr/bin/zylra-cli" ]; then
+      ln -sf zylra-cli /usr/bin/zy
+    fi
+  fi
+else
+  ln -s zylra-cli /usr/bin/zy
+fi

@@ -1,7 +1,7 @@
-// Builds the standalone command-line client and stages it for release or local
-// use at src-tauri/binaries/zylra-cli-<target-triple>[.exe]. The CLI is not
-// bundled: `src-tauri/tauri.conf.json` lists only `binaries/zylra-host` in
-// `bundle.externalBin`.
+// Builds a standalone copy of the command-line client for release assets or
+// local use at src-tauri/binaries/zylra-cli-<target-triple>[.exe]. The desktop
+// installers pick up the Cargo bin target `src/bin/zylra-cli/` directly;
+// `bundle.externalBin` only lists the native-messaging sidecar (zylra-host).
 //
 // The desktop app is `zylra`; this script only builds `zylra-cli` and never
 // touches the staged native-messaging host (`zylra-host-*`).

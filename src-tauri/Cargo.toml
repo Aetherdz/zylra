@@ -42,6 +42,10 @@ flate2 = "1"
 sevenz-rust = { version = "0.6", features = ["compress", "aes256"] }
 fs2 = "0.4"
 lzma-rs = "0.3"
+# CLI (`zylra-cli` / `zy`). Versions chosen to keep MSRV 1.77.
+crossterm = "0.28.1"
+arboard = { version = "3.4.1", default-features = false }
+unicode-width = "0.2.3"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -61,7 +65,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_IO",
     "Win32_System_JobObjects",
     "Win32_System_Pipes",
+    "Win32_System_Registry",
     "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [profile.release]

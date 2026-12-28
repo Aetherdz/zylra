@@ -450,8 +450,11 @@ pub fn run() {
     };
     tauri::async_runtime::set(runtime.handle().clone());
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            focus_main_window(app);
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            let hidden = args.iter().any(|argument| argument == "--hidden");
+            if !hidden {
+                focus_main_window(app);
+            }
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
