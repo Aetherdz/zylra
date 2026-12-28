@@ -179,6 +179,7 @@ struct RangeServer {
     requests: Arc<Mutex<Vec<String>>>,
     denied: Arc<AtomicUsize>,
     served_bytes: Arc<AtomicU64>,
+    data_ranges: Arc<Mutex<Vec<(u64, u64)>>>,
     stop: Arc<AtomicBool>,
     accept: Option<JoinHandle<()>>,
     handlers: Arc<Mutex<Vec<JoinHandle<()>>>>,
@@ -197,6 +198,7 @@ impl RangeServer {
         let requests = Arc::new(Mutex::new(Vec::new()));
         let denied = Arc::new(AtomicUsize::new(0));
         let served_bytes = Arc::new(AtomicU64::new(0));
+        let data_ranges = Arc::new(Mutex::new(Vec::new()));
         let stop = Arc::new(AtomicBool::new(false));
         let handlers: Arc<Mutex<Vec<JoinHandle<()>>>> = Arc::new(Mutex::new(Vec::new()));
         let data_requests = Arc::new(AtomicUsize::new(0));
@@ -205,6 +207,7 @@ impl RangeServer {
         let loop_requests = requests.clone();
         let loop_denied = denied.clone();
         let loop_served_bytes = served_bytes.clone();
+        let loop_data_ranges = data_ranges.clone();
         let loop_stop = stop.clone();
         let loop_handlers = handlers.clone();
         let loop_data_requests = data_requests;
@@ -217,6 +220,7 @@ impl RangeServer {
                         let requests = loop_requests.clone();
                         let denied = loop_denied.clone();
                         let served_bytes = loop_served_bytes.clone();
+                        let data_ranges = loop_data_ranges.clone();
                         let data_requests = loop_data_requests.clone();
                         let handle = std::thread::spawn(move || {
                             let _ = stream.set_nonblocking(false);
@@ -268,6 +272,9 @@ impl RangeServer {
                             }
                             let slice = &body[start as usize..=end as usize];
                             if !is_probe {
+                                if let Ok(mut ranges) = data_ranges.lock() {
+                                    ranges.push((start, end));
+                                }
                                 served_bytes.fetch_add(slice.len() as u64, Ordering::Relaxed);
                             }
                             let header = format!(
@@ -295,6 +302,7 @@ impl RangeServer {
             requests,
             denied,
             served_bytes,
+            data_ranges,
             stop,
             accept: Some(accept),
             handlers,
@@ -311,6 +319,10 @@ impl RangeServer {
 
     fn served_bytes(&self) -> u64 {
         self.served_bytes.load(Ordering::Relaxed)
+    }
+
+    fn data_ranges(&self) -> Vec<(u64, u64)> {
+        self.data_ranges.lock().unwrap().clone()
     }
 }
 
@@ -603,6 +615,11 @@ async fn mid_transfer_403_switches_to_mirror_and_keeps_progress() {
         "expected durable progress before the 403: {:?}",
         last.segments
     );
+    let kept_prefixes: Vec<(u64, u64)> = resume
+        .iter()
+        .filter(|segment| segment.downloaded > 0)
+        .map(|segment| (segment.start, segment.start + segment.downloaded))
+        .collect();
 
     let mirror_probe = idm_engine::probe_direct_url_with_context(&client, &mirror_url, None)
         .await
@@ -649,11 +666,24 @@ async fn mid_transfer_403_switches_to_mirror_and_keeps_progress() {
     }
     assert_eq!(std::fs::read(&dest).unwrap(), body);
     let mirror_served = mirror.served_bytes() - mirror_before;
-    assert_eq!(
-        mirror_served,
-        body.len() as u64 - kept,
-        "mirror must fetch only the bytes the primary did not deliver"
+    let remaining = body.len() as u64 - kept;
+    // Work stealing can duplicate an in-flight tail request, so wire bytes may
+    // exceed the needed remainder; what matters is that the mirror fetches at
+    // least the missing bytes and never asks for a durable prefix again.
+    assert!(
+        mirror_served >= remaining,
+        "mirror must fetch at least the bytes the primary did not deliver: \
+         served {mirror_served}, remaining {remaining}"
     );
+    for (range_start, range_end) in mirror.data_ranges() {
+        for &(kept_start, kept_end) in &kept_prefixes {
+            assert!(
+                range_end < kept_start || range_start >= kept_end,
+                "mirror re-requested durable bytes {kept_start}..={kept_end} \
+                 with range {range_start}..={range_end}"
+            );
+        }
+    }
     assert!(!primary.request_lines().is_empty());
     assert!(!mirror.request_lines().is_empty());
     let _ = std::fs::remove_dir_all(&dir);
