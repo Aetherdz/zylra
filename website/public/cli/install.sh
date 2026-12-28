@@ -2,7 +2,7 @@
 # Installs zylra-cli, the command-line client for the Zylra desktop app.
 #
 #   curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash
-#   curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash -s -- --version 0.9.0
+#   curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash -s -- --version 0.9.1
 #
 # The CLI is installed separately from the desktop app into
 # $ZYLRA_INSTALL_DIR (default: ~/.zylra/bin). It talks to the running app
@@ -31,7 +31,7 @@ Usage:
   install.sh [options]
 
 Options:
-  -v, --version <version>  Install a specific release (for example 0.9.0 or v0.9.0).
+  -v, --version <version>  Install a specific release (for example 0.9.1 or v0.9.1).
   -b, --binary <path>      Install a local zylra-cli binary instead of downloading.
       --no-modify-path     Do not add the install directory to PATH in your shell rc file.
       --uninstall          Remove the zylra-cli binary, our zy link/copy and PATH line.

@@ -5,6 +5,51 @@ All notable changes to Zylra are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/). The desktop app, browser extension
 and native messaging host are versioned separately.
 
+## [0.9.1] - 2026-12-28
+
+### Added
+
+- **Sidebar collapse**: a chevron beside the sidebar brand collapses the
+  navigation rail to 72 px and leaves icons only, with hover titles, compact
+  badge counters and the way back. The choice persists under
+  `zylra-sidebar-collapsed`, mirrors in right-to-left layouts and stays
+  desktop-only so the mobile drawer is unchanged.
+- **Title-bar minimize to tray**: the frameless minimize button now calls a
+  `minimize_window` command that honours the `minimize_to_tray` setting when
+  a tray exists and falls back to a normal minimize otherwise, instead of
+  hiding the window through the webview API.
+
+### Changed
+
+- **Website**: rebuilt on the navy-cyan direction from the target mockups —
+  the folded-ribbon header mark, a real 3D-tilted app window in the hero with
+  light and dark captures, vivid cyan wave bands behind the hero and footer,
+  one signal palette (ice `#F4FAFC` / navy-black `#061116` grounds, cyan
+  `#0F7C9C` light / `#3FC7E8` dark, coral `#FF8F78` reserved for primary
+  downloads), Instrument Sans and Alexandria type, fresh app and extension
+  screenshots and translated hero and feature copy in all six languages.
+  `website/DESIGN.md` and `scripts/check-contrast.mjs` describe and verify
+  the palette; the Fraunces and Aref Ruqaa fonts and the four-palette switcher
+  (`hum`, `folio`, `tenth`, `argot`) are gone.
+- **Download studio layout**: the topbar scrolls with the page, the composer
+  keeps a one-line height while empty, its actions sit on a single row and
+  the queue cards use tighter spacing. The duplicate speed total was removed
+  from the queue cards.
+- **Browser extension popup**: light-mode header arrows are painted cyan on
+  soft cyan discs while connected stays green and paused stays amber. The
+  light and dark popup captures were refreshed and the 1.0.6 Chrome, Firefox
+  and CRX archives rebuilt.
+
+### Fixed
+
+- **Floating Downloads heading**: the Studio topbar was still `position:
+  sticky` with a transparent background, so the page title hovered over
+  scrolled rows; it is now `relative` again.
+
+- **Version note**: the desktop app is 0.9.1. The browser extension remains
+  1.0.6 (rebuilt with brighter light-mode header arrows) and the native
+  messaging host stays 1.0.5.
+
 ## [0.9.0] - 2026-12-28
 
 ### Added
