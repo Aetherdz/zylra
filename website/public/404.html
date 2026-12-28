@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex, follow" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f4fafc" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#061116" media="(prefers-color-scheme: dark)" />
     <title>Page not found — Zylra</title>
     <script>
       (() => {
@@ -48,16 +48,6 @@
               ? "dark"
               : "light"
             : theme;
-        let palette = params.get("palette");
-        if (palette !== "hum" && palette !== "folio" && palette !== "tenth" && palette !== "argot") {
-          try {
-            palette = localStorage.getItem("zylra-palette");
-          } catch {
-            palette = null;
-          }
-        }
-        root.dataset.accent =
-          palette === "folio" || palette === "tenth" || palette === "argot" ? palette : "hum";
         window.__ZYLRA_404__ = { lang };
       })();
     </script>
@@ -75,27 +65,6 @@
         font-weight: 100 900;
         font-display: swap;
         src: url("/fonts/alexandria-arabic.woff2") format("woff2");
-      }
-      @font-face {
-        font-family: "Fraunces";
-        font-style: normal;
-        font-weight: 400 700;
-        font-display: swap;
-        src: url("/fonts/fraunces-normal-latin.woff2") format("woff2");
-      }
-      @font-face {
-        font-family: "Fraunces";
-        font-style: italic;
-        font-weight: 400 700;
-        font-display: swap;
-        src: url("/fonts/fraunces-italic-latin.woff2") format("woff2");
-      }
-      @font-face {
-        font-family: "Aref Ruqaa";
-        font-style: normal;
-        font-weight: 700;
-        font-display: swap;
-        src: url("/fonts/aref-ruqaa-arabic-700.woff2") format("woff2");
       }
       @font-face {
         font-family: "Noto Sans";
@@ -120,100 +89,53 @@
       }
 
       :root {
-        --bg: #ffffff;
-        --bg-soft: #f5f5f5;
+        --bg: #f4fafc;
+        --bg-soft: #e9f3f7;
         --surface: #ffffff;
-        --surface-2: #fafafa;
-        --ink: #0a0b0b;
-        --ink-2: #414544;
-        --ink-3: #6b706e;
-        --line: #e8e9e8;
-        --line-strong: #d6d9d7;
-        --accent: #077b5b;
-        --accent-hover: #055f46;
+        --surface-2: #f5fbfd;
+        --ink: #071a22;
+        --ink-2: #294d5a;
+        --ink-3: #4a6e7a;
+        --line: #cfe3e9;
+        --line-strong: #b3d3dc;
+        --accent: #1b6b80;
+        --accent-hover: #155666;
         --accent-ink: #ffffff;
-        --accent-soft: #eaf7f1;
-        --accent-bright: #0b9e72;
-        --accent-2: #d92d20;
-        --accent-3: #6d4aff;
-        --shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 30px 70px -38px rgba(0, 0, 0, 0.4);
+        --accent-soft: #eaf6f9;
+        --accent-bright: #1b6b80;
+        --accent-2: #b23a20;
+        --accent-3: #155666;
+        --cta: #ff8f78;
+        --cta-hover: #ffc7b8;
+        --cta-ink: #061116;
+        --shadow: 0 1px 2px rgba(7, 26, 34, 0.05), 0 30px 70px -38px rgba(7, 26, 34, 0.36);
         --sans: "Instrument Sans", "Alexandria", "Noto Sans", "Noto Sans SC",
           "Noto Sans Devanagari", "PingFang SC", "Microsoft YaHei", "Nirmala UI",
           system-ui, -apple-system, "Segoe UI", sans-serif;
-        --display: "Fraunces", "Aref Ruqaa", "Instrument Sans", "Alexandria",
-          "Noto Sans", "Noto Sans SC", "Noto Sans Devanagari", system-ui, sans-serif;
+        --display: "Instrument Sans", "Alexandria", "Noto Sans", "Noto Sans SC",
+          "Noto Sans Devanagari", "PingFang SC", "Microsoft YaHei", "Nirmala UI",
+          system-ui, -apple-system, "Segoe UI", sans-serif;
         color-scheme: light;
       }
-      :root[data-accent="folio"] {
-        --accent: #0f7a54;
-        --accent-hover: #0a5c3f;
-        --accent-bright: #0f9b6c;
-        --accent-soft: #e9f6f0;
-        --accent-2: #a16207;
-        --accent-3: #6d4aff;
-      }
-      :root[data-accent="tenth"] {
-        --accent: #5c2c73;
-        --accent-hover: #401d52;
-        --accent-bright: #8b4aa8;
-        --accent-soft: #f4edf7;
-        --accent-2: #a16207;
-        --accent-3: #c2478f;
-      }
-      :root[data-accent="argot"] {
-        --accent: #101113;
-        --accent-hover: #000000;
-        --accent-bright: #101113;
-        --accent-soft: #f0f0ee;
-        --accent-2: #0d7854;
-        --accent-3: #6d4aff;
-      }
       :root[data-theme="dark"] {
-        --bg: #000000;
-        --bg-soft: #0a0b0b;
-        --surface: #0b0c0c;
-        --surface-2: #131514;
-        --ink: #fafafa;
-        --ink-2: #c9cdcb;
-        --ink-3: #919694;
-        --line: #232625;
-        --line-strong: #353938;
-        --accent: #3ddc97;
-        --accent-hover: #7ce9bc;
-        --accent-ink: #04150e;
-        --accent-soft: #0f2a1f;
-        --accent-bright: #3ddc97;
-        --accent-2: #ff6b6b;
-        --accent-3: #a78bfa;
+        --bg: #061116;
+        --bg-soft: #040e13;
+        --surface: #0a1b23;
+        --surface-2: #0d2530;
+        --ink: #eef7f9;
+        --ink-2: #b7d0d8;
+        --ink-3: #84a6b0;
+        --line: #17343f;
+        --line-strong: #234957;
+        --accent: #3fa7b8;
+        --accent-hover: #63c6d6;
+        --accent-ink: #04151b;
+        --accent-soft: #0d2c36;
+        --accent-bright: #63c6d6;
+        --accent-2: #ff8f78;
+        --accent-3: #63c6d6;
         --shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 40px 90px -46px rgba(0, 0, 0, 0.95);
         color-scheme: dark;
-      }
-      :root[data-theme="dark"][data-accent="folio"] {
-        --accent: #4ade9f;
-        --accent-hover: #86efc2;
-        --accent-ink: #04150e;
-        --accent-soft: #0f2a20;
-        --accent-bright: #4ade9f;
-        --accent-2: #e0b25c;
-        --accent-3: #a78bfa;
-      }
-      :root[data-theme="dark"][data-accent="tenth"] {
-        --accent: #d8a6f0;
-        --accent-hover: #ecc9ff;
-        --accent-ink: #1c0d24;
-        --accent-soft: #2a1a33;
-        --accent-bright: #d8a6f0;
-        --accent-2: #e0b25c;
-        --accent-3: #f0a6cf;
-      }
-      :root[data-theme="dark"][data-accent="argot"] {
-        --accent: #f5f5f2;
-        --accent-hover: #ffffff;
-        --accent-ink: #000000;
-        --accent-soft: #1d1e20;
-        --accent-bright: #f5f5f2;
-        --accent-2: #34d399;
-        --accent-3: #a78bfa;
       }
 
       * {
@@ -253,9 +175,8 @@
         position: absolute;
         inset: 0;
         background:
-          radial-gradient(46% 58% at 82% 2%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 72%),
-          radial-gradient(36% 46% at 12% 88%, color-mix(in srgb, var(--accent-3) 10%, transparent), transparent 74%),
-          radial-gradient(30% 38% at 70% 96%, color-mix(in srgb, var(--accent-2) 7%, transparent), transparent 72%);
+          radial-gradient(48% 58% at 82% 2%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 72%),
+          radial-gradient(36% 46% at 12% 88%, color-mix(in srgb, var(--accent-bright) 10%, transparent), transparent 74%);
       }
       .s-accent { stop-color: var(--accent); }
       .s-bright { stop-color: var(--accent-bright); }
@@ -271,8 +192,8 @@
         border: 1px solid var(--line);
         border-radius: 28px;
         background:
-          radial-gradient(52% 46% at 0% 0%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 70%),
-          radial-gradient(46% 44% at 100% 100%, color-mix(in srgb, var(--accent-3) 10%, transparent), transparent 72%),
+          radial-gradient(52% 46% at 0% 0%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%),
+          radial-gradient(46% 44% at 100% 100%, color-mix(in srgb, var(--accent-bright) 8%, transparent), transparent 72%),
           color-mix(in srgb, var(--surface) 92%, transparent);
         box-shadow: var(--shadow);
         backdrop-filter: blur(14px);
@@ -288,9 +209,9 @@
         background: linear-gradient(
           90deg,
           transparent,
-          var(--accent-bright) 22%,
-          var(--accent-3) 50%,
-          var(--accent-2) 78%,
+          var(--accent) 24%,
+          var(--accent-bright) 52%,
+          var(--accent) 78%,
           transparent
         );
         opacity: 0.7;
@@ -359,10 +280,8 @@
         user-select: none;
       }
       .digit {
-        font-family: "Fraunces", var(--display);
-        font-weight: 600;
-        font-style: italic;
-        font-variation-settings: "opsz" 144, "SOFT" 100, "WONK" 1;
+        font-family: var(--display);
+        font-weight: 700;
         font-size: clamp(108px, 21vw, 196px);
         line-height: 0.76;
         letter-spacing: -0.04em;
@@ -376,20 +295,18 @@
         margin: 0 auto;
         max-width: 15ch;
         font-family: var(--display);
-        font-weight: 600;
-        font-variation-settings: "opsz" 144, "SOFT" 100, "WONK" 1;
+        font-weight: 700;
         font-size: clamp(29px, 4.4vw, 46px);
         line-height: 1.1;
         letter-spacing: -0.02em;
         text-wrap: balance;
       }
       [lang="ar"] h1 {
-        font-family: "Aref Ruqaa", var(--display);
+        font-family: "Alexandria", var(--display);
         font-weight: 700;
         font-size: clamp(27px, 4.1vw, 43px);
         line-height: 1.42;
         letter-spacing: 0;
-        font-variation-settings: normal;
       }
       .lead {
         margin: 14px auto 0;
@@ -432,10 +349,12 @@
         transform: scaleX(-1);
       }
       .btn-primary {
-        background: var(--ink);
-        color: var(--bg);
+        background: var(--cta);
+        color: var(--cta-ink);
+        font-weight: 700;
       }
       .btn-primary:hover {
+        background: var(--cta-hover);
         transform: translateY(-1px);
       }
       .btn-ghost {

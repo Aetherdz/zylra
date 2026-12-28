@@ -1,6 +1,6 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { BrandMark } from "./BrandMark";
-import { CountUp, SpotlightCard, TiltedPreview } from "./Motion";
+import { SpotlightCard, TiltedPreview } from "./Motion";
 import { PerfSection } from "./Perf";
 import HelpPage from "./HelpPage";
 import { applyDocumentSeo } from "./seo";
@@ -27,15 +27,6 @@ import {
 } from "./i18n";
 type Theme = "light" | "dark";
 type ThemePref = Theme | "system";
-type Palette = "hum" | "folio" | "tenth" | "argot";
-
-const PALETTES: { id: Palette; name: string }[] = [
-  { id: "hum", name: "Hum" },
-  { id: "folio", name: "Folio" },
-  { id: "tenth", name: "Tenth" },
-  { id: "argot", name: "Argot" },
-];
-
 interface ReleaseAsset {
   name: string;
   browser_download_url: string;
@@ -425,23 +416,6 @@ function initialThemePref(): ThemePref {
   return storedTheme() ?? "light";
 }
 
-function storedPalette(): Palette {
-  if (typeof window === "undefined") return "hum";
-  const query = new URLSearchParams(window.location.search).get("palette");
-  if (query === "hum" || query === "folio" || query === "tenth" || query === "argot") {
-    return query;
-  }
-  try {
-    const saved = window.localStorage.getItem("zylra-palette");
-    if (saved === "hum" || saved === "folio" || saved === "tenth" || saved === "argot") {
-      return saved;
-    }
-  } catch {
-    // Storage can be unavailable; the default palette still applies.
-  }
-  return "hum";
-}
-
 function resolveTheme(pref: ThemePref): Theme {
   if (pref !== "system") return pref;
   if (typeof window === "undefined") return "light";
@@ -577,7 +551,6 @@ export default function App({
   );
   const [themePref, setThemePref] = useState<ThemePref>(initialThemePref);
   const [theme, setTheme] = useState<Theme>(() => resolveTheme(initialThemePref()));
-  const [palette, setPalette] = useState<Palette>(storedPalette);
   const [copied, setCopied] = useState(false);
   const [appCopied, setAppCopied] = useState(false);
   const [cliCopied, setCliCopied] = useState(false);
@@ -668,16 +641,6 @@ export default function App({
       media?.removeEventListener("change", onMedia);
     };
   }, [menuOpen]);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    root.dataset.accent = palette;
-    try {
-      window.localStorage.setItem("zylra-palette", palette);
-    } catch {
-      // Storage can be unavailable; the palette still applies for this visit.
-    }
-  }, [palette]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -830,23 +793,6 @@ export default function App({
               ) : null}
             </a>
 
-            <div className="palette-toggle" role="group" aria-label={t.paletteLabel}>
-              {PALETTES.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={palette === item.id ? "active" : ""}
-                  data-palette={item.id}
-                  onClick={() => setPalette(item.id)}
-                  aria-label={`${t.paletteLabel}: ${item.name}`}
-                  aria-pressed={palette === item.id}
-                  title={item.name}
-                >
-                  <span />
-                </button>
-              ))}
-            </div>
-
             <button
               type="button"
               className="icon-btn"
@@ -952,22 +898,6 @@ export default function App({
                 <span>{t.navDownload}</span>
               </a>
               <div className="mobile-nav-tools">
-                <div className="palette-toggle" role="group" aria-label={t.paletteLabel}>
-                  {PALETTES.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={palette === item.id ? "active" : ""}
-                      data-palette={item.id}
-                      onClick={() => setPalette(item.id)}
-                      aria-label={`${t.paletteLabel}: ${item.name}`}
-                      aria-pressed={palette === item.id}
-                      title={item.name}
-                    >
-                      <span />
-                    </button>
-                  ))}
-                </div>
                 <button
                   type="button"
                   className="icon-btn"
@@ -995,7 +925,6 @@ export default function App({
             <div className="hero-copy">
               <a className="eyebrow announce" href="#download">
                 <span className="ping" aria-hidden="true" />
-                <span className="announce-badge">{t.heroBadge}</span>
                 <span className="announce-text">{t.heroEyebrow}</span>
                 <span className="announce-arrow" aria-hidden="true">
                   <ArrowGlyph />
@@ -1061,107 +990,58 @@ export default function App({
                 <span className="trust-note">{t.heroLicenseNote}</span>
               </div>
 
-              <p className="hero-note">{t.heroPlatformNote}</p>
-
-              <dl className="hero-stats">
-                <div>
-                  <dt className="mono" dir="ltr">
-                    <CountUp to={16} />
-                  </dt>
-                  <dd>{t.heroStat1}</dd>
-                </div>
-                <div>
-                  <dt className="mono" dir="ltr">
-                    <CountUp to={0} />
-                  </dt>
-                  <dd>{t.heroStat2}</dd>
-                </div>
-                <div>
-                  <dt className="mono" dir="ltr">
-                    <CountUp to={1} />
-                  </dt>
-                  <dd>{t.heroStat3}</dd>
-                </div>
-              </dl>
             </div>
 
-            <div className="hero-plate">
-              <SpotlightCard className="plate">
-                <span className="plate-sheen shimmer" aria-hidden="true" />
-                <div className="plate-head">
-                  <p className="plate-label">{t.heroReleaseLabel}</p>
-                  <span className="plate-state">
-                    <i aria-hidden="true" />
-                    {t.heroReleaseState}
-                  </span>
-                </div>
-                <p className="plate-title">{t.heroPlateTitle}</p>
+            <div className="hero-app">
+              <figure className="app-window">
+                <img
+                  className="app-shot app-shot--dark"
+                  src={`${BASE}screenshots/hero-app-dark.webp`}
+                  width={1800}
+                  height={1200}
+                  alt={t.heroAppAlt}
+                  fetchPriority="high"
+                  decoding="async"
+                />
+                <img
+                  className="app-shot app-shot--light"
+                  src={`${BASE}screenshots/hero-app-light.webp`}
+                  width={1800}
+                  height={1200}
+                  alt={t.heroAppAlt}
+                  decoding="async"
+                />
+              </figure>
+            </div>
 
-                <div className="plate-queue" aria-hidden="true">
-                  <div className="pq">
-                    <div className="pq-top">
-                      <span className="pq-name" dir="ltr">
-                        archive.tar.zst
-                      </span>
-                      <span className="pq-pct" dir="ltr">
-                        72%
-                      </span>
-                    </div>
-                    <div className="pq-track">
-                      <i style={{ width: "72%", "--i": 0 } as CSSProperties} />
-                    </div>
-                    <div className="pq-meta">
-                      <span dir="ltr">8.4 MB/s</span>
-                      <span dir="ltr">2.1 GB</span>
-                    </div>
-                  </div>
-                  <div className="pq">
-                    <div className="pq-top">
-                      <span className="pq-name" dir="ltr">
-                        training-set.zip
-                      </span>
-                      <span className="pq-pct" dir="ltr">
-                        46%
-                      </span>
-                    </div>
-                    <div className="pq-track">
-                      <i style={{ width: "46%", "--i": 1 } as CSSProperties} />
-                    </div>
-                    <div className="pq-meta">
-                      <span dir="ltr">5.1 MB/s</span>
-                      <span dir="ltr">890 MB</span>
-                    </div>
-                  </div>
+            <div className="hero-features">
+              <div className="hero-feature">
+                <span className="hero-feature-icon" aria-hidden="true">
+                  <Glyph name="bolt" size={15} />
+                </span>
+                <div>
+                  <h3>{t.heroFeature1Title}</h3>
+                  <p>{t.heroFeature1Body}</p>
                 </div>
-
-                <dl className="plate-list">
-                  <div className="plate-row">
-                    <dt>{t.platformLinux}</dt>
-                    <dd className="mono" dir="ltr">
-                      .deb · AppImage
-                    </dd>
-                  </div>
-                  <div className="plate-row">
-                    <dt>{t.platformWindows}</dt>
-                    <dd className="mono" dir="ltr">
-                      .exe
-                    </dd>
-                  </div>
-                  <div className="plate-row">
-                    <dt>{t.platformMac}</dt>
-                    <dd className="mono" dir="ltr">
-                      .dmg
-                    </dd>
-                  </div>
-                </dl>
-                <div className="plate-foot">
-                  <a href={REPO_URL} target="_blank" rel="noreferrer">
-                    <GitHubGlyph size={14} />
-                    {t.heroSource}
-                  </a>
-                  <span>{t.heroLicenseNote}</span>
+              </div>
+              <div className="hero-feature">
+                <span className="hero-feature-icon" aria-hidden="true">
+                  <Glyph name="lock" size={15} />
+                </span>
+                <div>
+                  <h3>{t.heroFeature2Title}</h3>
+                  <p>{t.heroFeature2Body}</p>
                 </div>
-              </SpotlightCard>
+              </div>
+              <div className="hero-feature">
+                <span className="hero-feature-icon" aria-hidden="true">
+                  <Glyph name="puzzle" size={15} />
+                </span>
+                <div>
+                  <h3>{t.heroFeature3Title}</h3>
+                  <p>{t.heroFeature3Body}</p>
+                </div>
+              </div>
             </div>
           </div>
         </section>

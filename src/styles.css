@@ -53,19 +53,19 @@
   --info-800: #011794; --info-900: #01006c; --info-950: #00003b;
 
   /* Shared light plane — the same family, washed out for daylight. */
-  --bg: #eff9fa;
-  --bg-deep: #e3f1f4;
-  --sidebar-bg: #e8f4f6;
+  --bg: #f4fafc;
+  --bg-deep: #e8f3f7;
+  --sidebar-bg: #eaf5f9;
   --surface: #ffffff;
-  --surface-2: #f5fbfc;
-  --surface-3: #e6f2f5;
+  --surface-2: #f5fbfd;
+  --surface-3: #e3f1f6;
   --input-bg: #ffffff;
-  --border: #cfe3e8;
+  --border: #cfe3e9;
   --border-strong: #a9ccd5;
-  --text: #0b1f2a;
-  --text-soft: #234553;
-  --muted: #3f6270;
-  --muted-2: #527580;
+  --text: #071a22;
+  --text-soft: #294d5a;
+  --muted: #446875;
+  --muted-2: #567985;
   /* Semantic colours — aliases into the shared 50–950 ramps. */
   --danger: var(--danger-600);
   --warning: var(--warning-600);
@@ -73,16 +73,16 @@
   --info: var(--info-600);
 
   /* Cyan — progress, telemetry and status. */
-  --cyan: var(--cyan-600);
+  --cyan: #1b6b80;
 
   /* Coral — the action signal. */
-  --accent: var(--coral-600);
-  --accent-strong: var(--coral-700);
-  --accent-contrast: #ffffff;
+  --accent: #ff8f78;
+  --accent-strong: #ffa48f;
+  --accent-contrast: #061116;
 
   /* Derived tokens follow --accent and --text. */
   --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
-  --accent-ink: color-mix(in srgb, var(--accent) 74%, var(--text));
+  --accent-ink: #7d3423;
   --hairline: color-mix(in srgb, var(--border) 76%, transparent);
   --wave-opacity: 0.5;
 
@@ -91,13 +91,42 @@
   --shadow-control: 0 1px 2px rgba(11, 31, 42, 0.06), 0 3px 8px -6px rgba(11, 31, 42, 0.18);
   --page-bg: var(--bg);
   color-scheme: light;
+  /* Light studio surfaces — daylight companions of the dark studio tokens. */
+  --studio-nav-active: #d9f0f6;
+  --studio-tab: #ffffff;
+  --studio-tab-active: #d9f0f6;
+  --studio-queue-pill: #e6f2f6;
+  --studio-track: #cfe4ea;
+  --studio-progress: #3fa7b8;
+  --studio-badge: #d7eff5;
+  --studio-badge-hi: #c4e6ef;
+  --studio-queued: #e8f3f7;
+  --studio-control: #ffffff;
+  --studio-knob: #1b6b80;
+  --studio-switch: #cfe3e9;
+  --studio-status: #e0f1f5;
+  --studio-composer: #f4fafc;
+  --studio-card: #ffffff;
+  --studio-card-hover: #f8fcfd;
+  --studio-card-border: #d3e6eb;
+  --studio-card-border-hover: #b5d6df;
+  --studio-search: #ffffff;
+  --studio-icon-btn: #ffffff;
+  --studio-action: #eef7fa;
+  --studio-action-strong: #e2f1f6;
+  --studio-row-action: #eef7fa;
+  --studio-telemetry: #f7fbfd;
+  --studio-input: #ffffff;
+  --studio-play-bg: #eaf4f8;
+  --studio-divider: #cfe3e9;
 }
 
 /* Coral light — the action signal on the washed navy plane. */
 :root[data-accent="coral"] {
-  --accent: var(--coral-600);
-  --accent-strong: var(--coral-700);
-  --accent-contrast: #ffffff;
+  --accent: #ff8f78;
+  --accent-strong: #ffa48f;
+  --accent-contrast: #061116;
+  --accent-ink: #7d3423;
 }
 
 /* Dark planes — deep navy, teal cards, coral signal, cyan telemetry. ------- */
@@ -125,18 +154,19 @@
   --shadow-float: 0 26px 60px -24px rgba(2, 9, 13, 0.92);
   --shadow-control: 0 1px 2px rgba(2, 9, 13, 0.5), 0 3px 8px -6px rgba(2, 9, 13, 0.55);
   --page-bg: var(--bg);
-  --cyan: var(--cyan-300);
+  --cyan: #3fa7b8;
   /* Coral — bright signal on the deep teal plane (the only palette). */
-  --accent: var(--coral-400);
-  --accent-strong: var(--coral-300);
-  --accent-contrast: #0a1f29;
+  --accent: #ff8f78;
+  --accent-strong: #ffa48f;
+  --accent-contrast: #061116;
+  --accent-ink: color-mix(in srgb, var(--accent) 74%, var(--text));
   --wave-opacity: 0.45;
   --studio-nav-active: #0a2531;
   --studio-tab: #04171d;
   --studio-tab-active: #04303d;
   --studio-queue-pill: #091c24;
   --studio-track: #122937;
-  --studio-progress: #38bcd3;
+  --studio-progress: #3fa7b8;
   --studio-badge: #082f3c;
   --studio-badge-hi: #0f3b4b;
   --studio-queued: #0d2631;
@@ -170,9 +200,10 @@
 
 /* Coral dark — the action signal on the deep teal plane. */
 :root[data-theme="dark"][data-accent="coral"] {
-  --accent: var(--coral-400);
-  --accent-strong: var(--coral-300);
-  --accent-contrast: #0a1f29;
+  --accent: #ff8f78;
+  --accent-strong: #ffa48f;
+  --accent-contrast: #061116;
+  --accent-ink: color-mix(in srgb, var(--accent) 74%, var(--text));
 }
 
 /* System theme: the light plane applies unless the OS asks for dark. */
@@ -199,17 +230,18 @@
     --shadow-float: 0 26px 60px -24px rgba(2, 9, 13, 0.92);
     --shadow-control: 0 1px 2px rgba(2, 9, 13, 0.5), 0 3px 8px -6px rgba(2, 9, 13, 0.55);
     --page-bg: var(--bg);
-    --cyan: var(--cyan-300);
-    --accent: var(--coral-400);
-    --accent-strong: var(--coral-300);
-    --accent-contrast: #0a1f29;
+    --cyan: #3fa7b8;
+    --accent: #ff8f78;
+    --accent-strong: #ffa48f;
+    --accent-contrast: #061116;
+    --accent-ink: color-mix(in srgb, var(--accent) 74%, var(--text));
   --wave-opacity: 0.45;
     --studio-nav-active: #0a2531;
     --studio-tab: #04171d;
     --studio-tab-active: #04303d;
     --studio-queue-pill: #091c24;
     --studio-track: #122937;
-    --studio-progress: #38bcd3;
+    --studio-progress: #3fa7b8;
     --studio-badge: #082f3c;
     --studio-badge-hi: #0f3b4b;
     --studio-queued: #0d2631;
@@ -241,9 +273,10 @@
     color-scheme: dark;
   }
   :root[data-theme="system"][data-accent="coral"] {
-    --accent: var(--coral-400);
-    --accent-strong: var(--coral-300);
-    --accent-contrast: #0a1f29;
+    --accent: #ff8f78;
+    --accent-strong: #ffa48f;
+    --accent-contrast: #061116;
+    --accent-ink: color-mix(in srgb, var(--accent) 74%, var(--text));
   }
 }
 
