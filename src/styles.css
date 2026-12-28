@@ -4794,6 +4794,116 @@ select.text-input.extension-browser-select {
   border-inline-end: 1px solid var(--border);
 }
 
+.sidebar-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.sidebar-head .brand {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.sidebar-toggle {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-top: 8px;
+  margin-inline-end: -2px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--studio-control, var(--surface));
+  color: var(--text-soft);
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+.sidebar-toggle:hover {
+  background: var(--surface-2);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+.sidebar-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.sidebar-toggle svg {
+  display: block;
+  transition: transform 180ms ease;
+}
+html[dir="rtl"] .sidebar-toggle svg {
+  transform: scaleX(-1);
+}
+
+/* Collapsed rail: icon-only sidebar with the arrow as the way back. */
+@media (min-width: 861px) {
+  .app-shell.sidebar-collapsed {
+    --sidebar: 72px;
+  }
+  .app-shell.sidebar-collapsed .sidebar {
+    align-items: center;
+    padding: 20px 10px 16px;
+  }
+  .app-shell.sidebar-collapsed .sidebar-head {
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+  }
+  .app-shell.sidebar-collapsed .sidebar-head .brand {
+    flex: none;
+    width: 100%;
+    align-items: center;
+    padding-inline-start: 0;
+  }
+  .app-shell.sidebar-collapsed .brand-text {
+    display: none;
+  }
+  .app-shell.sidebar-collapsed .sidebar-toggle {
+    margin: 0;
+  }
+  .app-shell.sidebar-collapsed .sidebar-toggle svg {
+    transform: rotate(180deg);
+  }
+  html[dir="rtl"] .app-shell.sidebar-collapsed .sidebar-toggle svg {
+    transform: scaleX(-1) rotate(180deg);
+  }
+  .app-shell.sidebar-collapsed .nav {
+    width: 100%;
+    margin: 12px 0 0;
+  }
+  .app-shell.sidebar-collapsed .nav-item {
+    position: relative;
+    justify-content: center;
+    gap: 0;
+    padding-inline: 0;
+  }
+  .app-shell.sidebar-collapsed .nav-item > span {
+    display: none;
+  }
+  .app-shell.sidebar-collapsed .nav-item .nav-badge {
+    position: absolute;
+    top: 3px;
+    inset-inline-end: 2px;
+    min-width: 16px;
+    height: 16px;
+    margin: 0;
+    padding: 0 4px;
+    font-size: 10px;
+  }
+  .app-shell.sidebar-collapsed .sidebar-panel {
+    display: none;
+  }
+}
+@media (max-width: 860px) {
+  .sidebar-toggle {
+    display: none;
+  }
+}
+
 .brand {
   flex-direction: column;
   align-items: flex-start;
@@ -5093,7 +5203,7 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
 }
 .window-control {
   width: 34px;
-  height: 28px;
+  height: 32px;
   display: grid;
   place-items: center;
   padding: 0;
@@ -5128,6 +5238,7 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
 }
 
 .topbar {
+  position: relative;
   padding: 44px 0 4px;
   margin-bottom: 14px;
   gap: 14px;
@@ -5228,7 +5339,7 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   position: relative;
   padding-block: 13px 12px;
   padding-inline: 18px;
-  gap: 2px;
+  gap: 0;
   border-radius: 16px;
   border-color: var(--border);
   background: var(--studio-composer, var(--surface));
@@ -5328,7 +5439,7 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
 .link-bench {
   position: relative;
   gap: 0;
-  padding-top: 6px;
+  padding-top: 0;
 }
 .url-input {
   width: 100%;
@@ -5353,6 +5464,9 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
 }
 .url-input::placeholder {
   color: var(--muted-2);
+}
+.url-input:placeholder-shown {
+  overflow-y: hidden;
 }
 .composer-clear {
   position: absolute;
@@ -5385,7 +5499,7 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   align-items: center;
   justify-content: space-between;
   gap: 4px 10px;
-  margin-top: 6px;
+  margin-top: 2px;
   padding-inline-end: 2px;
 }
 .link-bench-foot .field-hint {
@@ -5633,7 +5747,7 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   grid-template-columns: 56px minmax(0, 1fr);
   align-items: start;
   gap: 0 16px;
-  padding-block: 8px 7px;
+  padding-block: 7px 6px;
   padding-inline: 18px 12px;
   border-radius: 14px;
   border: 1px solid var(--studio-card-border, var(--border));
@@ -5679,7 +5793,7 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
 .download-card.queued,
 .download-card.preparing {
   align-items: center;
-  padding-block: 8px 7px;
+  padding-block: 7px 6px;
 }
 .download-thumb {
   width: 56px;

@@ -198,6 +198,19 @@ describe("Tauri event bridge", () => {
     });
   });
 
+  it("routes the title-bar minimize through Rust so minimize-to-tray is honoured", async () => {
+    const api = await loadApi(true);
+    bridge.invoke.mockResolvedValueOnce(undefined);
+    await api.minimizeWindow();
+    expect(bridge.invoke).toHaveBeenLastCalledWith("minimize_window", undefined);
+  });
+
+  it("does not call the backend to minimize outside Tauri", async () => {
+    const api = await loadApi(false);
+    await api.minimizeWindow();
+    expect(bridge.invoke).not.toHaveBeenCalled();
+  });
+
   it("maps media preparation and player wrappers to IPC payloads", async () => {
     const api = await loadApi(true);
 

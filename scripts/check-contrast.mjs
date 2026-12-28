@@ -171,7 +171,7 @@ const base = declarationsFor(rules, (selector) => selector === ":root");
 const siteRules = parseRootRules(siteCss);
 const siteBase = declarationsFor(siteRules, (selector) => selector === ":root");
 const appAccents = ["coral"];
-const siteAccents = ["hum", "folio", "tenth", "argot"];
+const siteAccents = ["signal"];
 const failures = [];
 
 // Every primitive ramp must carry all 11 steps and get strictly darker from
@@ -323,8 +323,8 @@ if (failures.length) {
 }
 console.log("\nContrast check passed for dark and light themes across all accents.");
 
-// Website tokens: neutral ground, ink text, mint primary, red download accent,
-// violet extension accent, plus the dark release plate.
+// Website tokens: navy-black or ice-blue ground, ink text, cyan interaction,
+// coral primary action, plus the dark terminal plate.
 const siteFailures = [];
 const siteRows = [];
 for (const theme of ["dark", "light"]) {
@@ -374,6 +374,8 @@ for (const theme of ["dark", "light"]) {
       ["accent-2/tag-bg", accent2, versionBg, 4.5],
       ["accent-3/surface", accent3, surface, 4.5],
       ["accent-3/bg", accent3, bg, 4.5],
+      ["cta-ink/cta", resolve("var(--cta-ink)", vars), resolve("var(--cta)", vars), 4.5],
+      ["cta-ink/cta-hover", resolve("var(--cta-ink)", vars), resolve("var(--cta-hover)", vars), 4.5],
       ["plate ink/dark", resolve("var(--dark-ink)", vars), dark, 7],
       ["plate ink-2/dark", resolve("var(--dark-ink-2)", vars), dark, 4.5],
       ["plate ink-3/dark", resolve("var(--dark-ink-3)", vars), dark, 4.5],

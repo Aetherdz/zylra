@@ -205,6 +205,35 @@ pub fn set_window_hidden(state: State<'_, AppState>, hidden: bool) {
     state.progress.set_hidden(hidden);
 }
 
+/// Title-bar minimize. Honours the saved `minimize_to_tray` setting: when it
+/// is on and a tray exists the window is destroyed (reopenable from the tray,
+/// same as close-to-tray); otherwise a normal minimize is used.
+#[tauri::command]
+pub fn minimize_window(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "main window is not available".to_string())?;
+    let minimize_to_tray = state
+        .db
+        .get_settings()
+        .map(|settings| settings.minimize_to_tray)
+        .unwrap_or(false);
+    let tray_available = app.tray_by_id("main").is_some();
+    match crate::minimize_action(minimize_to_tray, tray_available) {
+        crate::MinimizeAction::MinimizeToTray => {
+            crate::save_webview_window_bounds(&window);
+            window
+                .destroy()
+                .map_err(|error| format!("could not minimize to tray: {error}"))?;
+            crate::memory::trim_allocator();
+        }
+        crate::MinimizeAction::Minimize => window
+            .minimize()
+            .map_err(|error| format!("could not minimize the window: {error}"))?,
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn get_segments(state: State<'_, AppState>, id: i64) -> Result<Vec<SegmentRecord>, String> {
     let id = validate::validate_id(id)?;

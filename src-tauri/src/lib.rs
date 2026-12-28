@@ -144,6 +144,24 @@ pub(crate) fn close_action(minimize_to_tray: bool, active_downloads: u64) -> Clo
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MinimizeAction {
+    MinimizeToTray,
+    Minimize,
+}
+
+/// The title-bar minimize button follows the same setting as close-to-tray:
+/// with a tray available it destroys the window (freeing the WebView) and the
+/// tray reopens it. Without a tray it falls back to a normal minimize so the
+/// window can never become unreachable.
+pub(crate) fn minimize_action(minimize_to_tray: bool, tray_available: bool) -> MinimizeAction {
+    if minimize_to_tray && tray_available {
+        MinimizeAction::MinimizeToTray
+    } else {
+        MinimizeAction::Minimize
+    }
+}
+
 /// `ExitRequested` is only prevented while the app must stay alive with no
 /// windows (close-to-tray). A missing tray means we cannot keep the process
 /// reachable, so exit is allowed to avoid an orphan process.
@@ -338,7 +356,7 @@ fn save_window_bounds<R: tauri::Runtime>(window: &tauri::Window<R>) {
 
 /// Saves bounds from the `ExitRequested` handler (`get_webview_window` returns
 /// a `WebviewWindow`; `get_window` is behind Tauri's unstable feature).
-fn save_webview_window_bounds<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+pub(crate) fn save_webview_window_bounds<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
     if window.is_fullscreen().unwrap_or(false) {
         return;
     }
@@ -635,6 +653,7 @@ pub fn run() {
             commands::get_telemetry,
             commands::get_segments,
             commands::set_window_hidden,
+            commands::minimize_window,
             commands::detect_binaries,
             commands::add_downloads,
             commands::handle_deep_link,
@@ -720,7 +739,10 @@ fn _assert_state_send(state: &AppState) {
 
 #[cfg(test)]
 mod download_dir_tests {
-    use super::{close_action, default_download_dir, should_prevent_exit, CloseAction};
+    use super::{
+        close_action, default_download_dir, minimize_action, should_prevent_exit, CloseAction,
+        MinimizeAction,
+    };
     use std::path::{Path, PathBuf};
 
     #[test]
@@ -744,6 +766,14 @@ mod download_dir_tests {
         assert_eq!(close_action(true, 3), CloseAction::MinimizeToTray);
         assert_eq!(close_action(false, 0), CloseAction::Exit);
         assert_eq!(close_action(false, 2), CloseAction::ConfirmExit);
+    }
+
+    #[test]
+    fn minimize_action_uses_the_tray_only_when_enabled_and_available() {
+        assert_eq!(minimize_action(true, true), MinimizeAction::MinimizeToTray);
+        assert_eq!(minimize_action(true, false), MinimizeAction::Minimize);
+        assert_eq!(minimize_action(false, true), MinimizeAction::Minimize);
+        assert_eq!(minimize_action(false, false), MinimizeAction::Minimize);
     }
 
     #[test]

@@ -1,8 +1,7 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
-import { BrandMark } from "./BrandMark";
-import { FooterWaves, SiteWaves } from "./Waves";
-import { ArabesqueRule, GirihField } from "./Ornaments";
-import { CountUp, SpotlightCard, TiltedPreview } from "./Motion";
+import { BrandMark, ZylraGlyph } from "./BrandMark";
+import { FooterWaves, HeroWaves } from "./Backdrop";
+import { HeroTiltWindow, SpotlightCard, TiltedPreview } from "./Motion";
 import { PerfSection } from "./Perf";
 import HelpPage from "./HelpPage";
 import { applyDocumentSeo } from "./seo";
@@ -29,15 +28,6 @@ import {
 } from "./i18n";
 type Theme = "light" | "dark";
 type ThemePref = Theme | "system";
-type Palette = "hum" | "folio" | "tenth" | "argot";
-
-const PALETTES: { id: Palette; name: string }[] = [
-  { id: "hum", name: "Hum" },
-  { id: "folio", name: "Folio" },
-  { id: "tenth", name: "Tenth" },
-  { id: "argot", name: "Argot" },
-];
-
 interface ReleaseAsset {
   name: string;
   browser_download_url: string;
@@ -104,15 +94,7 @@ const CHROMIUM_PATHS = [
 
 const FIREFOX_PATH = "about:debugging#/runtime/this-firefox";
 
-const SECTION_IDS = [
-  "how",
-  "app",
-  "extension",
-  "download",
-  "cli",
-  "benchmarks",
-  "faq",
-] as const;
+const SECTION_IDS = ["how", "app", "extension", "download", "cli", "faq"] as const;
 type SectionId = (typeof SECTION_IDS)[number];
 
 const NAV: Array<{ id: SectionId; key: keyof Copy }> = [
@@ -120,27 +102,29 @@ const NAV: Array<{ id: SectionId; key: keyof Copy }> = [
   { id: "app", key: "navApp" },
   { id: "extension", key: "navExtension" },
   { id: "cli", key: "navCli" },
-  { id: "benchmarks", key: "navBench" },
   { id: "faq", key: "navQuestions" },
 ];
 
-/* Real captures of the desktop app and the extension popup, taken from the
-   live demo and the built extension on the dark studio identity. */
+/* Real captures of the desktop app and the extension popup, mirrored for the
+   dark and light planes so the previews match the active theme. */
 const SURFACE_PREVIEWS = [
   {
     src: "screenshots/preview-queue.webp",
+    srcLight: "screenshots/preview-queue-light.webp",
     width: 1600,
     height: 1000,
     popup: false,
   },
   {
     src: "screenshots/preview-popup.webp",
+    srcLight: "screenshots/preview-popup-light.webp",
     width: 768,
     height: 1160,
     popup: true,
   },
   {
     src: "screenshots/preview-history.webp",
+    srcLight: "screenshots/preview-history-light.webp",
     width: 1600,
     height: 1000,
     popup: false,
@@ -376,10 +360,8 @@ function useActiveSection(ids: readonly string[]): string {
           if (entry.isIntersecting) visible.add(entry.target.id);
           else visible.delete(entry.target.id);
         }
-        // Two sections can share the thin probe band during a scroll; the one
-        // further down the page is what the reader is looking at.
-        const current = [...ids].reverse().find((id) => visible.has(id));
-        if (current) setActive(current);
+        const first = ids.find((id) => visible.has(id));
+        if (first) setActive(first);
       },
       { rootMargin: "-18% 0px -70% 0px", threshold: 0 },
     );
@@ -436,23 +418,6 @@ function storedTheme(): ThemePref | null {
 
 function initialThemePref(): ThemePref {
   return storedTheme() ?? "light";
-}
-
-function storedPalette(): Palette {
-  if (typeof window === "undefined") return "hum";
-  const query = new URLSearchParams(window.location.search).get("palette");
-  if (query === "hum" || query === "folio" || query === "tenth" || query === "argot") {
-    return query;
-  }
-  try {
-    const saved = window.localStorage.getItem("zylra-palette");
-    if (saved === "hum" || saved === "folio" || saved === "tenth" || saved === "argot") {
-      return saved;
-    }
-  } catch {
-    // Storage can be unavailable; the default palette still applies.
-  }
-  return "hum";
 }
 
 function resolveTheme(pref: ThemePref): Theme {
@@ -561,17 +526,33 @@ function ThemeGlyph({ pref }: { pref: ThemePref }) {
   );
 }
 
+/* Splits a section heading into its lead copy and the accent phrase that the
+   palette paints in cyan. Falls back to the full title when the locale does
+   not carry the exact phrase. */
+function splitTitleAccent(title: string, accent: string): [string, string] {
+  const index = accent ? title.indexOf(accent) : -1;
+  if (index === -1) return [title, ""];
+  return [title.slice(0, index), title.slice(index)];
+}
+
 function SurfacePreview({ index, alt }: { index: number; alt: string }) {
   const shot = SURFACE_PREVIEWS[index];
   return (
     <figure className={`preview-stage${shot.popup ? " preview-stage--popup" : ""}`}>
       <img
-        className="preview-shot"
+        className="preview-shot preview-shot--dark"
         src={`${BASE}${shot.src}`}
         width={shot.width}
         height={shot.height}
         alt={alt}
-        loading="lazy"
+        decoding="async"
+      />
+      <img
+        className="preview-shot preview-shot--light"
+        src={`${BASE}${shot.srcLight}`}
+        width={shot.width}
+        height={shot.height}
+        alt={alt}
         decoding="async"
       />
     </figure>
@@ -590,7 +571,6 @@ export default function App({
   );
   const [themePref, setThemePref] = useState<ThemePref>(initialThemePref);
   const [theme, setTheme] = useState<Theme>(() => resolveTheme(initialThemePref()));
-  const [palette, setPalette] = useState<Palette>(storedPalette);
   const [copied, setCopied] = useState(false);
   const [appCopied, setAppCopied] = useState(false);
   const [cliCopied, setCliCopied] = useState(false);
@@ -684,16 +664,6 @@ export default function App({
 
   useEffect(() => {
     const root = document.documentElement;
-    root.dataset.accent = palette;
-    try {
-      window.localStorage.setItem("zylra-palette", palette);
-    } catch {
-      // Storage can be unavailable; the palette still applies for this visit.
-    }
-  }, [palette]);
-
-  useEffect(() => {
-    const root = document.documentElement;
     const media = window.matchMedia?.("(prefers-color-scheme: dark)");
     const apply = () => {
       const next = resolveTheme(themePref);
@@ -760,6 +730,11 @@ export default function App({
     [t.surface3Title, t.surface3Body],
   ];
 
+  const [surfacesTitleLead, surfacesTitleAccent] = splitTitleAccent(
+    t.surfacesTitle,
+    t.surfacesTitleAccent,
+  );
+
   const benefitIcons: GlyphName[] = ["bolt", "queue", "resume", "lock"];
   const surfaceIcons: GlyphName[] = ["window", "cursor", "grid"];
 
@@ -800,16 +775,17 @@ export default function App({
       <header ref={headerRef} className={`site-header${scrolled ? " is-scrolled" : ""}`}>
         <div className="wrap header-inner">
           <a className="brand" href={homeHref} aria-label="Zylra" onClick={() => setMenuOpen(false)}>
-            <BrandMark size={34} className="brand-mark" title={null} />
+            <ZylraGlyph size={40} className="brand-glyph" title={null} />
             <span className="brand-name">Zylra</span>
           </a>
+          <span className="header-divider" aria-hidden="true" />
 
           <nav className="nav-links" aria-label={t.navLabel}>
             {NAV.map((item) => (
               <a
                 key={item.id}
                 href={anchor(`#${item.id}`)}
-                aria-current={active === item.id ? "location" : undefined}
+                aria-current={active === item.id ? "true" : undefined}
               >
                 {t[item.key]}
               </a>
@@ -843,31 +819,20 @@ export default function App({
               ) : null}
             </a>
 
-            <div className="palette-toggle" role="group" aria-label={t.paletteLabel}>
-              {PALETTES.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={palette === item.id ? "active" : ""}
-                  data-palette={item.id}
-                  onClick={() => setPalette(item.id)}
-                  aria-label={`${t.paletteLabel}: ${item.name}`}
-                  aria-pressed={palette === item.id}
-                  title={item.name}
-                >
-                  <span />
-                </button>
-              ))}
-            </div>
-
             <button
               type="button"
-              className="icon-btn"
+              className="theme-pill"
               onClick={cycleTheme}
+              data-pref={themePref}
               aria-label={`${t.themeLabel}: ${themeLabel}`}
               title={`${t.themeLabel}: ${themeLabel}`}
             >
-              <ThemeGlyph pref={themePref} />
+              <span className="theme-pill-icon" aria-hidden="true">
+                <ThemeGlyph pref={themePref} />
+              </span>
+              <span className="theme-pill-track" aria-hidden="true">
+                <span className="theme-pill-knob" />
+              </span>
             </button>
 
             <div
@@ -947,7 +912,7 @@ export default function App({
                 <a
                   key={item.id}
                   href={anchor(`#${item.id}`)}
-                  aria-current={active === item.id ? "location" : undefined}
+                  aria-current={active === item.id ? "true" : undefined}
                   onClick={() => setMenuOpen(false)}
                 >
                   <span>{t[item.key]}</span>
@@ -965,22 +930,6 @@ export default function App({
                 <span>{t.navDownload}</span>
               </a>
               <div className="mobile-nav-tools">
-                <div className="palette-toggle" role="group" aria-label={t.paletteLabel}>
-                  {PALETTES.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={palette === item.id ? "active" : ""}
-                      data-palette={item.id}
-                      onClick={() => setPalette(item.id)}
-                      aria-label={`${t.paletteLabel}: ${item.name}`}
-                      aria-pressed={palette === item.id}
-                      title={item.name}
-                    >
-                      <span />
-                    </button>
-                  ))}
-                </div>
                 <button
                   type="button"
                   className="icon-btn"
@@ -1003,8 +952,7 @@ export default function App({
           <>
         <section className="hero" id="top">
           <div className="hero-bg" aria-hidden="true">
-            <SiteWaves />
-            <GirihField />
+            <HeroWaves />
           </div>
 
           <div className="wrap hero-inner">
@@ -1012,10 +960,8 @@ export default function App({
               <a className="eyebrow announce" href="#download">
                 <span className="ping" aria-hidden="true" />
                 <span className="announce-badge">{t.heroBadge}</span>
+                <span className="announce-divider" aria-hidden="true" />
                 <span className="announce-text">{t.heroEyebrow}</span>
-                <span className="announce-arrow" aria-hidden="true">
-                  <ArrowGlyph />
-                </span>
               </a>
 
               <h1>
@@ -1024,8 +970,6 @@ export default function App({
               </h1>
 
               <p className="hero-lead">{t.heroLead}</p>
-
-              <ArabesqueRule className="hero-flourish" />
 
               <div className="hero-actions">
                 <a
@@ -1046,7 +990,7 @@ export default function App({
                 </a>
                 <a className="btn-secondary" href="#extension">
                   <span className="btn-disc">
-                    <ArrowGlyph />
+                    <Glyph name="puzzle" size={17} />
                   </span>
                   <span>{t.addToBrowser}</span>
                 </a>
@@ -1063,124 +1007,84 @@ export default function App({
                       : t.repoAria
                   }
                 >
-                  <GitHubGlyph size={14} />
-                  {t.heroSource}
-                  {stars !== null ? (
-                    <span className="trust-stars" dir="ltr">
-                      <StarGlyph size={11} />
-                      {formatStars(stars)}
-                    </span>
-                  ) : null}
-                  <span className="ext-arrow" aria-hidden="true">
-                    <ArrowGlyph />
-                  </span>
+                  <GitHubGlyph size={16} />
+                  <span>{t.heroSource}</span>
                 </a>
+                {stars !== null ? (
+                  <>
+                    <span className="trust-sep" aria-hidden="true" />
+                    <a
+                      className="trust-stars-link"
+                      href={`${REPO_URL}/stargazers`}
+                      target="_blank"
+                      rel="noreferrer"
+                      dir="ltr"
+                      aria-label={`${t.repoStarsLabel}: ${stars}`}
+                    >
+                      <StarGlyph size={13} />
+                      <span>{formatStars(stars)}</span>
+                    </a>
+                  </>
+                ) : null}
                 <span className="trust-sep" aria-hidden="true" />
                 <span className="trust-note">{t.heroLicenseNote}</span>
               </div>
 
-              <p className="hero-note">{t.heroPlatformNote}</p>
-
-              <dl className="hero-stats">
-                <div>
-                  <dt className="mono" dir="ltr">
-                    <CountUp to={16} />
-                  </dt>
-                  <dd>{t.heroStat1}</dd>
-                </div>
-                <div>
-                  <dt className="mono" dir="ltr">
-                    0
-                  </dt>
-                  <dd>{t.heroStat2}</dd>
-                </div>
-                <div>
-                  <dt className="mono" dir="ltr">
-                    1
-                  </dt>
-                  <dd>{t.heroStat3}</dd>
-                </div>
-              </dl>
-            </div>
-
-            <div className="hero-plate">
-              <SpotlightCard className="plate">
-                <div className="plate-head">
-                  <p className="plate-label">{t.heroReleaseLabel}</p>
-                  <span className="plate-state">
-                    <i aria-hidden="true" />
-                    {t.heroReleaseState}
+              <div className="hero-features">
+                <div className="hero-feature">
+                  <span className="hero-feature-icon" aria-hidden="true">
+                    <Glyph name="bolt" size={22} />
                   </span>
-                </div>
-                <p className="plate-title">{t.heroPlateTitle}</p>
-
-                <div className="plate-queue" aria-hidden="true">
-                  <div className="pq">
-                    <div className="pq-top">
-                      <span className="pq-name" dir="ltr">
-                        archive.tar.zst
-                      </span>
-                      <span className="pq-pct" dir="ltr">
-                        72%
-                      </span>
-                    </div>
-                    <div className="pq-track">
-                      <i style={{ width: "72%", "--i": 0 } as CSSProperties} />
-                    </div>
-                    <div className="pq-meta">
-                      <span dir="ltr">8.4 MB/s</span>
-                      <span dir="ltr">2.1 GB</span>
-                    </div>
-                  </div>
-                  <div className="pq">
-                    <div className="pq-top">
-                      <span className="pq-name" dir="ltr">
-                        training-set.zip
-                      </span>
-                      <span className="pq-pct" dir="ltr">
-                        46%
-                      </span>
-                    </div>
-                    <div className="pq-track">
-                      <i style={{ width: "46%", "--i": 1 } as CSSProperties} />
-                    </div>
-                    <div className="pq-meta">
-                      <span dir="ltr">5.1 MB/s</span>
-                      <span dir="ltr">890 MB</span>
-                    </div>
+                  <div>
+                    <h3>{t.heroFeature1Title}</h3>
+                    <p>{t.heroFeature1Body}</p>
                   </div>
                 </div>
-
-                <dl className="plate-list">
-                  <div className="plate-row">
-                    <dt>{t.platformLinux}</dt>
-                    <dd className="mono" dir="ltr">
-                      .deb · AppImage
-                    </dd>
+                <div className="hero-feature">
+                  <span className="hero-feature-icon" aria-hidden="true">
+                    <Glyph name="shield" size={22} />
+                  </span>
+                  <div>
+                    <h3>{t.heroFeature2Title}</h3>
+                    <p>{t.heroFeature2Body}</p>
                   </div>
-                  <div className="plate-row">
-                    <dt>{t.platformWindows}</dt>
-                    <dd className="mono" dir="ltr">
-                      .exe
-                    </dd>
-                  </div>
-                  <div className="plate-row">
-                    <dt>{t.platformMac}</dt>
-                    <dd className="mono" dir="ltr">
-                      .dmg
-                    </dd>
-                  </div>
-                </dl>
-                <div className="plate-foot">
-                  <a href={REPO_URL} target="_blank" rel="noreferrer">
-                    <GitHubGlyph size={14} />
-                    {t.heroSource}
-                  </a>
-                  <span>{t.heroLicenseNote}</span>
                 </div>
-              </SpotlightCard>
+                <div className="hero-feature">
+                  <span className="hero-feature-icon" aria-hidden="true">
+                    <Glyph name="puzzle" size={22} />
+                  </span>
+                  <div>
+                    <h3>{t.heroFeature3Title}</h3>
+                    <p>{t.heroFeature3Body}</p>
+                  </div>
+                </div>
+              </div>
             </div>
+
+            <HeroTiltWindow>
+              <img
+                className="app-shot app-shot--dark"
+                src={`${BASE}screenshots/hero-app-dark.webp`}
+                width={1800}
+                height={1200}
+                alt={t.heroAppAlt}
+                fetchPriority="high"
+                decoding="async"
+              />
+              <img
+                className="app-shot app-shot--light"
+                src={`${BASE}screenshots/hero-app-light.webp`}
+                width={1800}
+                height={1200}
+                alt={t.heroAppAlt}
+                decoding="async"
+              />
+            </HeroTiltWindow>
           </div>
+
+          <a className="hero-down" href={anchor("#how")} aria-label={t.navHow}>
+            <span aria-hidden="true">↓</span>
+          </a>
         </section>
 
         <div className="ticker-band">
@@ -1195,14 +1099,9 @@ export default function App({
                     aria-hidden={group === 1 ? "true" : undefined}
                     aria-label={group === 0 ? t.tickerLabel : undefined}
                   >
-                    {TICKER[lang].map((item, index) => (
+                    {TICKER[lang].map((item) => (
                       <li key={item}>
-                        <span
-                          className={`ticker-star ticker-star--${(index % 3) + 1}`}
-                          aria-hidden="true"
-                        >
-                          ✦
-                        </span>
+                        <span className="ticker-dot" aria-hidden="true" />
                         {item}
                       </li>
                     ))}
@@ -1254,7 +1153,10 @@ export default function App({
                   <Glyph name="window" />
                   {t.folioApp}
                 </span>
-                <h2 id="app-title">{t.surfacesTitle}</h2>
+                <h2 id="app-title">
+                  {surfacesTitleLead}
+                  <span className="title-accent">{surfacesTitleAccent}</span>
+                </h2>
                 <p className="panel-lead">{t.surfacesLead}</p>
               </header>
 
@@ -1276,8 +1178,9 @@ export default function App({
                     <div className="preview-wrap">
                       <TiltedPreview
                         className="preview"
-                        baseRotateY={index % 2 === 1 ? 5 : -5}
-                        baseRotateX={2}
+                        baseRotateY={index === 1 ? 5 : -4}
+                        baseRotateX={index === 1 ? 2 : 1.5}
+                        perspective={index === 1 ? 900 : 1300}
                       >
                         <SurfacePreview index={index} alt={title} />
                       </TiltedPreview>

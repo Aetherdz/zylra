@@ -203,8 +203,12 @@ export function DownloadsView({
   useLayoutEffect(() => {
     const input = urlsInputRef.current;
     if (!input) return;
+    const hadValue = input.value !== "";
     input.style.height = "auto";
-    const next = Math.min(Math.max(input.scrollHeight + 2, 45), 72);
+    // An empty field always rests at one line; the placeholder itself must not
+    // stretch it (a wrapped placeholder used to inflate scrollHeight to 72px).
+    const measured = hadValue ? input.scrollHeight + 2 : 45;
+    const next = Math.min(Math.max(measured, 45), 72);
     input.style.height = `${next}px`;
   }, [urls]);
   useEffect(() => {

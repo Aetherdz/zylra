@@ -4,7 +4,7 @@ import { bumpDevCounter } from "../../devProbe";
 import { errorDetail, errorFromParts } from "../../errors";
 import { formatBytes, formatPercentOf, formatSpeed } from "../../format";
 import type { TFunction } from "../../i18n";
-import { useLive, useSparkline, useTotals } from "../../live";
+import { useLive, useSparkline } from "../../live";
 import type { ArchiveJob, DownloadItem } from "../../types";
 import { Icon } from "../../App";
 import { Thumb } from "../Thumb";
@@ -709,8 +709,3 @@ export const DownloadRow = memo(function DownloadRow({
     </li>
   );
 });
-
-export function QueueSpeedTotal() {
-  const totals = useTotals();
-  return <span dir="ltr">{formatSpeed(totals.totalSpeedBps)}</span>;
-}

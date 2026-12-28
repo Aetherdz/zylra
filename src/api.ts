@@ -326,8 +326,15 @@ async function mainWindow() {
 
 /** Frameless title bar: the app draws its own window buttons. */
 export async function minimizeWindow(): Promise<void> {
-  const window = await mainWindow();
-  if (window) await window.minimize();
+  if (!isTauri) return;
+  try {
+    // Rust decides between a normal minimize and the minimize-to-tray
+    // setting, so the button honours the saved preference.
+    await call<void>("minimize_window");
+  } catch {
+    const window = await mainWindow();
+    if (window) await window.minimize();
+  }
 }
 
 export async function toggleMaximizeWindow(): Promise<void> {

@@ -1,160 +1,169 @@
-# Zylra site — design direction "Signal on a neutral ground"
+# Zylra site — design direction "Navy, cyan, coral"
 
-The live site is a neutral product page: white in light, pure black in dark. Four
-palettes (Hum, Folio, Tenth, Argot) change only the accent signals — primary
-signal, download action, and extension/violet accent — while the ground, ink and
-lines stay neutral. Hero washes, the progress rail, pills, chips and buttons pull
-from those accents. Fraunces for Latin display, Aref Ruqaa for Arabic display,
-Instrument Sans and Alexandria for body text, JetBrains Mono for data. Ornament
-is spent only on the opening hero — a faint girih field behind the washes and a
-single arabesque rule under the lead — so the rest of the page stays quiet.
+One palette for the whole site: a navy-black ground in dark mode (`#061116`) and an
+ice-blue daylight ground (`#F4FAFC`) in light mode. Cyan (`#0F7C9C` light /
+`#3FC7E8` dark) carries interaction, links, focus, progress and detail; coral
+(`#FF8F78`) is reserved for the primary download action. The hero puts copy on the
+left and a real capture of the desktop app window on the right, tilted in 3D and
+responding to the pointer. Instrument Sans and Alexandria carry both display and
+body text; JetBrains Mono holds data. Broad, soft cyan bands sit behind the hero
+and footer — no lattices, arabesques or dot fields.
 
 ## Palette
 
-Each palette has three accents, all aliased from 50–950 OKLCH primitive ramps in
-`src/styles.css`. Light mode maps semantic tokens to mid ramp steps; dark mode
-remaps them to lighter steps (and darker soft/ink steps). Only these semantic
-tokens are used by components:
+Two primitive ramps live in `src/styles.css`: `--site-cyan-50…950` and
+`--site-coral-50…950`. Semantic tokens alias into those ramps; components only use
+the semantic tokens.
 
 | Token | Role |
 | --- | --- |
-| `--accent` / `--accent-hover` | primary signal, pill borders, links |
-| `--accent-bright` | gradient start, progress rail |
+| `--accent` / `--accent-hover` | primary signal: links, pills, focus, icons |
+| `--accent-bright` | gradient start, progress rail, glows |
 | `--accent-soft` | tinted chips and active states |
 | `--accent-ink` | text on accent fills |
-| `--accent-2` | download accent (red / gold / green) |
-| `--accent-3` | extension accent (violet / rose) |
-
-Defaults (Hum, mint / red / violet):
+| `--accent-2` | alias for coral text emphasis (danger, version) |
+| `--accent-3` | alias for a deeper cyan step |
+| `--cta` / `--cta-hover` / `--cta-ink` | coral call to action, its hover, its ink |
+| `--hero-line-a` / `--hero-line-b` | hero accent line gradient (`#0E86AC → #1CB4D8`) |
 
 | Token | Light | Dark |
 | --- | --- | --- |
-| `--bg` | `#FFFFFF` | `#000000` |
-| `--bg-soft` | `#F5F5F5` | `#0A0B0B` |
-| `--surface` | `#FFFFFF` | `#0B0C0C` |
-| `--surface-2` | `#FAFAFA` | `#131514` |
-| `--ink` / `--ink-2` / `--ink-3` | `#0A0B0B` / `#414544` / `#6B706E` | `#FAFAFA` / `#C9CDCB` / `#919694` |
-| `--line` / `--line-strong` | `#E8E9E8` / `#D6D9D7` | `#232625` / `#353938` |
-| `--accent` | `var(--site-mint-500)` `#077B5B` | `var(--site-mint-300)` `#3DDC97` |
-| `--accent-hover` | `var(--site-mint-600)` `#055F46` | `var(--site-mint-200)` `#7CE9BC` |
-| `--accent-bright` | `var(--site-mint-400)` `#0B9E72` | `var(--site-mint-300)` `#3DDC97` |
-| `--accent-soft` | `var(--site-mint-50)` `#EAF7F1` | `var(--site-mint-900)` `#0F2A1F` |
-| `--accent-ink` | `#FFFFFF` | `var(--site-mint-950)` `#04150E` |
-| `--accent-2` | `var(--site-red-500)` `#D92D20` | `var(--site-red-400)` `#FF6B6B` |
-| `--accent-3` | `var(--site-violet-500)` `#6D4AFF` | `var(--site-violet-400)` `#A78BFA` |
-| `--dark` / `--dark-2` | `#0B0C0C` / `#151717` | `#0E1010` / `#181A1A` |
+| `--bg` | `#F4FAFC` | `#061116` |
+| `--bg-soft` | `#E9F3F7` | `#040E13` |
+| `--surface` | `#FFFFFF` | `#0A1B23` |
+| `--surface-2` | `#E9F3F7` | `#0D2530` |
+| `--ink` / `--ink-2` / `--ink-3` | `#071A22` / `#31545F` / `#4F717C` | `#EEF7F9` / `#B7D0D8` / `#84A6B0` |
+| `--line` / `--line-strong` | `#D5E6EC` / `#B9D7E0` | `#17343F` / `#234957` |
+| `--accent` | `#0F7C9C` | `#3FC7E8` |
+| `--accent-hover` | `#0B6480` | `#62D2F1` |
+| `--accent-bright` | `#1287AB` | `#22B5DC` |
+| `--accent-soft` | `#E9F8FD` | `#0C3140` |
+| `--accent-ink` | `#FFFFFF` | `#04151B` |
+| `--accent-2` | `var(--site-coral-600)` `#B23A20` | `var(--site-coral-300)` `#FF8F78` |
+| `--accent-3` | `#0B6480` | `#62D2F1` |
+| `--cta` / `--cta-hover` / `--cta-ink` | `--site-coral-300` `#FF8F78` / `#FFA591` / `#061116` | same |
+| `--dark` / `--dark-2` | `#071A22` / `#0A2530` | same |
 
-Other palettes (light → dark):
-
-- **Folio** — emerald `500→300` (`#0F7A54` → `#4ADE9F`), hover `600→200`,
-  bright `400→300`, soft `50→900`, ink `#FFF → emerald-950`; gold `500→300`,
-  shared violet `500→400`.
-- **Tenth** — plum `700→300` (`#5C2C73` → `#D8A6F0`), hover `800→200`, bright
-  `500→300`, soft `50→900`, ink `#FFF → plum-950`; gold `500→300`, rose
-  `500→300`.
-- **Argot** — monochrome ink `900→100` (`#101113` → `#F5F5F2`), hover
-  `950→50`, bright `900→100`, soft `200→800`, ink `#FFF → ink-950`; green
-  `500→300`, shared violet `500→400`.
-
-Dark ground and lines are shared across palettes; only the accent vars change
-under `:root[data-theme="dark"][data-accent]`. Swatch dots in `.palette-toggle`
-reuse the ramp primitives.
+- The cyan ramp is `#E9F8FD` (50) through `#052431` (950) and stays strictly
+  darker from step 50 to 950: `50 #E9F8FD, 100 #CBF1FB, 200 #9BE4F7,
+  300 #62D2F1, 400 #3FC7E8, 500 #22B5DC, 600 #19A4C7, 700 #0F7C9C,
+  800 #0B6480, 900 #0A4E65, 950 #052431`. Light `--accent` is `#0F7C9C`
+  (white ink 4.79:1, on bg 4.55:1) with `--accent-bright` `#1287AB`;
+  `--ink-3` is `#4F717C` so it clears 4.5:1 on `bg-soft`.
+- `--dark*` tokens style the terminal-style command blocks and are intentionally
+  dark in both themes.
+- There is exactly one palette. The old four-palette switcher (`hum`, `folio`,
+  `tenth`, `argot`), `data-accent` rules, `zylra-palette` storage and `?palette=`
+  parameter are gone.
+- `scripts/check-contrast.mjs` checks the single `signal` palette in both themes,
+  including `cta-ink/cta >= 4.5`, `cta-ink/cta-hover >= 4.5`,
+  `accent-ink/accent >= 4.5`, `accent-2/surface` and `accent-2/tag-bg >= 4.5`,
+  `ink-3` on bg/surface/bg-soft `>= 4.5`, and the dark terminal plate.
 
 ## Type
 
-- Display: **Fraunces** 400–700 (variable, normal + italic) for Latin headings;
-  **Aref Ruqaa** 700 for Arabic headings and the Arabic footer wordmark
-  (`زيلرا` instead of `Zylra`). `--font-display` stacks
-  `"Fraunces", "Aref Ruqaa", "Instrument Sans", "Alexandria", ...`, so Arabic
-  glyphs fall through to Aref Ruqaa while Latin stays Fraunces.
-- Body: **Instrument Sans** 400–700 for Latin, **Alexandria** 100–900 for Arabic;
-  `--font-sans` is unchanged.
-- Data: **JetBrains Mono** 400 for versions, paths, sizes, counters.
-- Fraunces ignores the italic-only axis in RTL: the hero accent line stays
-  upright in Arabic and italic in Latin. Display headings set Fraunces'
-  `opsz 144, SOFT 100, WONK 1` for the soft, slightly wonky editorial cut.
-- Arabic: body stays Alexandria; headings and the wordmark use Aref Ruqaa 700
-  with looser line-height (1.3 hero, 1.34 headings) and `letter-spacing: 0`.
-- All fonts are self-hosted in `src/fonts/` and fingerprinted by Vite; the
-  standalone `public/404.html` loads the same files from `/fonts/`.
-- Headings use tight tracking (`-0.02em` to `-0.045em`) and weights 600–700.
+- Display and body: **Instrument Sans** 400–800 for Latin, **Alexandria** 100–900
+  for Arabic; `--font-display` is an alias of `--font-sans`.
+- Data: **JetBrains Mono** 400–800 for versions, paths, sizes, counters.
+- Cyrillic, Simplified Chinese and Devanagari use self-hosted Noto Sans subsets.
+- No serif display face: Fraunces and Aref Ruqaa were removed along with their
+  `@font-face` rules and font files, including on the standalone 404 page.
+- Headings use tight tracking (`-0.045em` hero, `-0.02em` section heads) and
+  weight 800 in the hero. Arabic headings drop the negative tracking and open
+  line-height; the Arabic footer wordmark uses Alexandria 700.
 
 ## Layout
 
-- Wrap `min(1200px, 100% - 48px)` (`calc(100% - 32px)` below 680px); page has
-  `overflow-x: clip`.
-- Reading progress: 2px fixed top rail with `--accent-bright` → `--accent-2`
+- Wrap: content box `1320px` with a responsive `--gutter` (`clamp(20px, 4.2vw,
+  60px)`); page has `overflow-x: clip`.
+- Reading progress: 2px fixed top rail with an `--accent-bright` → `--accent`
   gradient, mirrored origin in RTL.
-- Header: sticky 64px bar, blurred translucent ground, bottom hairline, deepens
-  shadow after scroll. Contains brand, section nav (hidden ≤1024px), GitHub
-  chip, palette toggle (four swatches), theme toggle (light/dark/system),
-  language toggle (EN/AR), and download CTA.
-- Hero: two columns, copy + dark release plate. Behind it: palette-tinted wave
-  sheets (`src/Waves.tsx`), a faint girih star lattice (`GirihField`), DotField
-  canvas plus three blurred accent washes (`--accent`, `--accent-2`,
-  `--accent-3`) and a soft radial overlay. Copy: announce pill, display
-  headline with italic second line in `--accent`, lead, one arabesque rule
-  (`ArabesqueRule`), segmented primary download button, secondary button,
-  trust row, platform note, three-column stat strip. Plate: dark gradient,
-  shimmer sheen, label + state chip, title, two queue rows with accent bars,
-  key/value list, source/license footer.
-- Ticker band: scrolling highlights strip, pauses on hover/focus; static and
-  scrollable under reduced motion.
-- Sections are rounded panels (28px radius) with a pill eyebrow, h2, lead, then:
-  spec-grid (2×2 → 2 cols → 1), alternating app preview rows with screenshots,
-  extension steps + browser matrix + managed-install command panel, download
-  panel with `--accent-2` heading accent and platform list, the Benchmarks
-  panel (see below), compare table with tinted Zylra column, FAQ details
-  cards, and a four-column footer with large low-opacity wordmark.
-- Folios run 01 How it works, 02 The app, 03 Extension, 04 Download,
-  05 CLI, 06 Benchmarks, 07 Compared, 08 Questions (Section nav omits the
-  download section, which is the header CTA).
-- Benchmarks (`src/Perf.tsx` + `src/perfData.ts`): jcode-style printed data
-  sheet inside the standard panel. Two cards — memory race (paired Zylra 0.7.0
-  vs Prism 1.4.3 horizontal bars per scenario, winner in accent) and fragment
-  sweep (three vertical columns, 4 / 8 / 16 connections, height = MiB/s, time
-  under each) — then the full six-scenario 0.6.3 → 0.7.0 table and an evidence
-  footer linking the four `docs/perf/` files. Every value is copied from the
-  measured JSON/MD in `docs/perf/`; nothing is estimated. Bars grow via
-  `transform: scaleX/Y` with staggered `--d` delays once `.is-in` lands; the
-  values stay in text next to the bars. Responsive: two columns → one at
-  1024px, table scrolls horizontally at 460px min-width. RTL mirrors bar
-  origin. No motion under `prefers-reduced-motion`.
-- `#extension` carries `--accent-3` in its pill, icon chips and step numerals;
-  `#download` carries `--accent-2`.
+- Header: sticky 72px bar, transparent over the hero at rest and blurred glass
+  (`color-mix` + `backdrop-filter`) with a hairline after scroll. Contains the
+  official app ribbon mark (`ZylraGlyph`: folded teal Z + coral arrow, same
+  geometry as `src/components/BrandMark.tsx`) and wordmark, a vertical divider, section nav (hidden ≤1024px), GitHub pill with star count, theme pill
+  (icon + switch for light/dark/system), language pill (six locales), and a
+  coral Download pill. No palette toggle exists anywhere.
+- Hero: full-width `.hero-inner` grid at `45fr / 55fr`, copy and the app window
+  side by side; the feature strip lives inside the left column below the trust
+  row. `min-height: calc(100vh - 72px)` lets a small down-arrow link sit at the
+  bottom center. Decorative `HeroWaves` (broad soft cyan bands, `aria-hidden`)
+  fill `.hero-bg`.
+  - Copy: eyebrow pill with a pulsing cyan dot, "Open Source" badge, divider and
+    "Fast · Secure · Lightweight"; h1 "Fast downloads." with the italic cyan
+    gradient second line "Keep on your own disk."; lead; coral `.btn-primary`
+    "Download for …" pill and outlined `.btn-secondary` "Add to browser" pill
+    with a puzzle icon; trust row `Source on GitHub | ★ count | MIT License`
+    with hairline vertical separators; three-column feature strip separated by
+    hairlines — Ultra Fast (`bolt`), Secure (`shield`), Extensible (`puzzle`)
+    with plain cyan icons.
+  - `.hero-app`: `HeroTiltWindow` wraps a real `.app-window` frame (20px radius,
+    glass border, cyan glow behind, 3:2 capture). Two images are shipped —
+    `screenshots/hero-app-dark.webp` and `hero-app-light.webp` — swapped on
+    `:root[data-theme]`. The window bleeds past the content edge toward the
+    viewport edge (`margin-inline-end`, mirrored in RTL) and carries `dir="ltr"`
+    so the app screenshot never flips. A perspective wrapper and a rAF lerp
+    loop rotate/translate/scale the window toward the pointer (rest tilt
+    `rotateY(-8deg)`), shifting the glow with it; motion is disabled on touch
+    and under `prefers-reduced-motion`.
+- Ticker band: scrolling highlights strip separated by cyan dots, pauses on
+  hover/focus; static and scrollable under reduced motion.
+- Sections are rounded panels (28px radius) with a cyan-tinted top-left/soft
+  bottom-right wash, a pill eyebrow, h2, lead, then: spec-grid (4→2→1),
+  alternating app preview rows with real screenshots, extension steps + browser
+  matrix + managed-install command panel, download panel with coral primary
+  action, compare table with tinted Zylra column, FAQ details cards, and a
+  four-column footer with `FooterWaves` cyan bands and a light wordmark.
+- `#app` heading reads `surfacesTitle` with the `surfacesTitleAccent` phrase
+  (every locale) painted by `.title-accent` in an `--accent-bright` → `--accent`
+  gradient. Icon chips are tinted glass with a cyan glyph in dark mode and a
+  solid cyan tile with dark ink in light mode.
+- `#app` rows: copy 0.8fr / preview 1.2fr (reversed 1.2fr / 0.8fr) with
+  `.preview-stage` 16:10 frames, a cyan-tinted border and a soft cyan halo; the
+  frames carry a subtle 4–5° tilt with a closer perspective on the popup row.
+  Each surface ships dark and light captures (`preview-queue`, `preview-history`,
+  and `preview-popup` with `-light` twins) swapped on `:root[data-theme]`. The
+  popup is a portrait card that hugs the capture over a cyan/coral glow; below
+  860px the previews stack.
+- All screenshots are recaptured from the current 0.9.0 app (190px sidebar,
+  single Total Speed card, integrated composer, ~85px rows with 56px thumbs).
+- `#extension` and every other section stay in the cyan family (pill, icon chips,
+  step numerals). `#download` has no separate accent; only its primary button is
+  coral. `.accent-red` is an alias that resolves to `--accent` (cyan).
 - Responsive: 1120px spec-grid/footer collapse; 1024px nav hides and extension
-  stacks; 900px hero stacks; 860px feature rows stack; 680px and below tighten
-  wrap, typography and tables.
-- Motion: reveal-on-scroll, spotlight cards, tilt previews, ticker, signal-flow
-  button sheen; all disabled under `prefers-reduced-motion`. Reveal and bar
-  fills are gated on the `has-js` class set by the inline boot script in
-  `index.html` (removed on a window error), so the prerendered page is fully
-  visible without JavaScript; no reveal delay or spinner is added before first
-  paint. Infinite ornament loops (hero accent flow, badge flow, ping, sheen,
-  plate pulse) are off — the hero keeps one static gradient line.
-- Palette swatches are 28px hit targets (32px in the mobile sheet).
+  stacks; 900px hero stacks, the app window centres and the down arrow hides;
+  860px feature rows stack; 680px tightens set gutter 16px and the feature strip;
+  600px hides the header GitHub pill, theme pill and divider (theme stays in the
+  mobile nav) and collapses the Download CTA to its icon; 480px stacks hero
+  features into icon + copy rows.
+- Motion: reveal-on-scroll, spotlight cards, tilt previews, hero window 3D
+  pointer tilt, ticker; all disabled under `prefers-reduced-motion`.
 
 ## Rules
 
-- Colour is reserved for accents and signals: primary buttons, download arrow,
-  chips, progress rail, washes, pill accents. Ground and text stay neutral.
-- Radii scale from tokens (`7 / 10 / 13 / 18 / 24px`); panels use 28px. Pills
-  are reserved for eyebrows, badges and toggles.
-- Depth is one soft shadow per surface (`--shadow-1/2/3`). The release plate and
-  command panel are the dark plates; light mode keeps them dark as contrast.
-- Primary button: segmented bar (icon cell, label, optional arrow) on `--ink`
-  fill; hover reveals an accent → violet gradient sheen. In dark mode it
-  inverts to light ink on black ground.
+- Coral is reserved for the primary action: `.btn-primary`, `.header-cta`,
+  `.mobile-nav-cta`. Never use coral for decoration, washes or secondary UI.
+- Cyan carries everything else: links, focus rings, icons, pills, progress bars,
+  glows, chart accents, table highlights, selection states.
+- Radii scale from tokens (`7 / 10 / 13 / 18 / 24px`); panels use 28px. Header
+  controls, primary buttons and the hero eyebrow are full pills.
+- Depth is one soft shadow per surface (`--shadow-1/2/3`) plus the cyan glow
+  behind the hero window.
+- Primary button: flat coral fill with dark ink, download icon, label and arrow;
+  hover lightens to `--cta-hover` and lifts. Secondary buttons stay outlined.
 - Arrows mirror in RTL with `scaleX(-1)`; filenames, paths, versions, commands
-  carry `dir="ltr"`.
-- Live previews are real app screenshots in `public/` with `alt`; decorative
-  hero ornaments are `aria-hidden`.
-- Ornament lives in the hero only (girih field + one arabesque rule); section
-  headers, panels, help and footer stay free of motifs. The standalone 404 page
-  is the one exception: its error card carries its own rosette, rule and corner
-  flourishes.
-- Theme and palette persist in `localStorage` and are applied by an inline
-  pre-paint script (`zylra-theme`, `zylra-palette`, `?theme=`, `?palette=`) to
-  avoid a flash of the wrong theme.
-- No invented claims: every number on the page comes from the app or the
-  release (16 connections, 0 accounts, 1 database, MIT, version).
+  carry `dir="ltr"`. The hero app window stays LTR in RTL layouts; its accent
+  line keeps the cyan gradient with upright Arabic type.
+- Live previews are real app screenshots in `public/screenshots/` with localized
+  `alt` text; the three `#app` previews load eagerly so no frame stays blank.
+  Decorative waves, washes and inner list markup are `aria-hidden`.
+- No ornamental motifs anywhere: hero, sections, help, footer and the standalone
+  404 page (clean `404` digits over the recolored cyan wash) stay free of
+  lattices, vines, rosettes, dots and old angular wave sheets. Soft cyan bands
+  and hairline borders are the only decoration.
+- Theme persists in `localStorage` (`zylra-theme`, `?theme=`) and is applied by
+  the inline pre-paint script to avoid a flash of the wrong theme. The inline
+  script also adds `has-js` for reveal-on-scroll and is removed on error.
+- No invented claims: every number on the page comes from the app or the release
+  (16 connections, 0 accounts, 1 database, MIT, version). Benchmarks come from
+  `docs/perf/` via `Perf.tsx` / `perfData.ts`.

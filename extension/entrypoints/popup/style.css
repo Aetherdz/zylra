@@ -751,3 +751,41 @@ html[dir="rtl"] .bar-fill {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Light theme: the header action arrows used to fade to grey on the ice
+   ground (muted ink at 55% for the off capture button). Keep the icons in
+   strong cyan ink on a soft cyan disc so the download and open-app arrows
+   stay clearly visible and prominent. */
+@media (prefers-color-scheme: light) {
+  .ghost {
+    color: var(--cyan);
+    background: color-mix(in srgb, var(--cyan) 9%, var(--surface));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cyan) 24%, transparent);
+  }
+  .ghost svg {
+    stroke-width: 2;
+  }
+  .ghost[data-state="off"] {
+    color: var(--cyan);
+    opacity: 0.92;
+  }
+  .ghost path[opacity=".45"] {
+    opacity: 0.78;
+  }
+  .ghost:hover {
+    color: var(--text);
+    background: color-mix(in srgb, var(--cyan) 16%, var(--surface));
+  }
+  .ghost[data-state="on"],
+  .ghost[data-state="on"]:hover {
+    color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 10%, var(--surface));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 28%, transparent);
+  }
+  .ghost[data-state="paused"],
+  .ghost[data-state="paused"]:hover {
+    color: var(--warn);
+    background: color-mix(in srgb, var(--warn) 10%, var(--surface));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 28%, transparent);
+  }
+}

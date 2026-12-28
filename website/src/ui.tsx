@@ -26,6 +26,7 @@ export type GlyphName =
   | "queue"
   | "resume"
   | "lock"
+  | "shield"
   | "window"
   | "cursor"
   | "grid"
@@ -77,6 +78,13 @@ export function Glyph({ name, size = 16 }: { name: GlyphName; size?: number }) {
         <svg {...common}>
           <rect x="5" y="10.5" width="14" height="10.5" rx="2.2" />
           <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v2.5" />
+        </svg>
+      );
+    case "shield":
+      return (
+        <svg {...common}>
+          <path d="M12 3.2 5 6v5.4c0 4.3 2.9 7.5 7 9.4 4.1-1.9 7-5.1 7-9.4V6l-7-2.8Z" />
+          <path d="m8.8 11.9 2.2 2.2 4.2-4.4" />
         </svg>
       );
     case "window":

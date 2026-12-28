@@ -172,6 +172,12 @@ const storedDensity = (): Density => {
 const storedTab = (): Tab =>
   typeof window === "undefined" ? "downloads" : readStoredTab(window.localStorage);
 
+const SIDEBAR_STORAGE_KEY = "zylra-sidebar-collapsed";
+
+const storedSidebarCollapsed = (): boolean =>
+  typeof window !== "undefined" &&
+  window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1";
+
 // Seed the sidebar sparkline with the combined throughput of every queue row,
 // aligned to the most recent samples.
 export function totalSeries(sparklines: Record<number, number[]>): number[] {
@@ -536,6 +542,7 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>(storedTheme);
   const [density, setDensity] = useState<Density>(storedDensity);
   const [navOpen, setNavOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(storedSidebarCollapsed);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
   const [queueFilter, setQueueFilter] = useState<QueueFilter>("all");
@@ -1075,6 +1082,14 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [langOpen]);
 
+  const toggleSidebarCollapsed = useCallback(() => {
+    setSidebarCollapsed((current) => {
+      const next = !current;
+      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "1" : "0");
+      return next;
+    });
+  }, []);
+
   const toggleTurtle = useCallback(async () => {
     if (!isTauri) return;
     try {
@@ -1275,7 +1290,7 @@ export default function App() {
   }, [refreshCurrent, playerOverlayOpen]);
 
   return (
-    <div className="app-shell">
+    <div className={sidebarCollapsed ? "app-shell sidebar-collapsed" : "app-shell"}>
       {navOpen && (
         <button
           type="button"
@@ -1284,24 +1299,53 @@ export default function App() {
           onClick={() => setNavOpen(false)}
         />
       )}
-      <aside className={navOpen ? "sidebar open" : "sidebar"}>
+      <aside
+        className={`sidebar${navOpen ? " open" : ""}${sidebarCollapsed ? " collapsed" : ""}`}
+      >
         <SidebarWaves />
-        <div className="brand" data-tauri-drag-region>
-          <span className="brand-mark">
-            <BrandMark size={80} />
-          </span>
-          <div className="brand-text">
-            <strong>{t("appName")}</strong>
-            <span>{t("tagline")}</span>
+        <div className="sidebar-head">
+          <div className="brand" data-tauri-drag-region>
+            <span className="brand-mark">
+              <BrandMark size={80} />
+            </span>
+            <div className="brand-text">
+              <strong>{t("appName")}</strong>
+              <span>{t("tagline")}</span>
+            </div>
           </div>
+          <button
+            type="button"
+            className="sidebar-toggle"
+            onClick={toggleSidebarCollapsed}
+            aria-label={t(sidebarCollapsed ? "sidebarExpand" : "sidebarCollapse")}
+            title={t(sidebarCollapsed ? "sidebarExpand" : "sidebarCollapse")}
+            aria-expanded={!sidebarCollapsed}
+            aria-controls="sidebar-nav"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m14 6-6 6 6 6" />
+            </svg>
+          </button>
         </div>
 
-        <nav className="nav" aria-label={t("appName")}>
+        <nav id="sidebar-nav" className="nav" aria-label={t("appName")}>
           {navItems.map((item) => (
             <button
               key={item.key}
               type="button"
               className={tab === item.key ? "nav-item active" : "nav-item"}
+              title={sidebarCollapsed ? item.label : undefined}
+              aria-label={sidebarCollapsed ? item.label : undefined}
               onClick={() => {
                 setTab(item.key);
                 setNavOpen(false);
