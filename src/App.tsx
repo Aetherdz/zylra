@@ -66,7 +66,6 @@ import type {
   HistoryCursor,
   HistoryItem,
   Language,
-  MediaSourceRef,
   MediaStreamInfo,
   Settings,
   Theme,
@@ -90,11 +89,6 @@ const ExtensionView = lazy(() =>
 const MediaPlayerModal = lazy(() =>
   import("./components/MediaPlayerModal").then((module) => ({
     default: module.MediaPlayerModal,
-  })),
-);
-const MpvPlayerModal = lazy(() =>
-  import("./components/MpvPlayerModal").then((module) => ({
-    default: module.MpvPlayerModal,
   })),
 );
 
@@ -1096,34 +1090,39 @@ export default function App() {
   }, [language, notify]);
 
   const openPlayer = useCallback(
-    async (
-      kind: "queue" | "history",
-      id: number,
-      backend?: "auto" | "html5",
-    ) => {
+    async (kind: "queue" | "history", id: number) => {
       if (!isTauri) return;
       const request = prepareRequestRef.current + 1;
       prepareRequestRef.current = request;
       setPreparingMedia({ kind, id, percent: null });
       try {
-        const info = await api.prepareMediaPlayback(kind, id, backend);
+        const info = await api.prepareMediaPlayback(kind, id);
         if (prepareRequestRef.current !== request) return;
         setPreparingMedia(null);
         setPlayingMedia(info);
       } catch (error) {
         if (prepareRequestRef.current !== request) return;
         setPreparingMedia(null);
-        notify("error", errorMessage(t, error));
+        const message = errorMessage(t, error);
+        // If the in-app player can't handle this file, fall back to the OS
+        // default player so the user can still open it.
+        const raw = String(error ?? "");
+        if (
+          raw.includes("not playable as audio or video") ||
+          raw.includes("downloaded file is missing on disk")
+        ) {
+          try {
+            if (kind === "queue") await api.openDownloadedFile(id);
+            else await api.openHistoryFile(id);
+            return;
+          } catch {
+            // Fall through to the error toast below.
+          }
+        }
+        notify("error", message);
       }
     },
     [notify, t],
-  );
-
-  const playInBuiltInPlayer = useCallback(
-    (source: MediaSourceRef) => {
-      void openPlayer(source.kind, source.id, "html5");
-    },
-    [openPlayer],
   );
 
   const playQueue = useCallback(
@@ -1631,24 +1630,13 @@ export default function App() {
 
       {playingMedia && (
         <Suspense fallback={null}>
-          {playingMedia.backend === "mpv" ? (
-            <MpvPlayerModal
-              key={`mpv-${playingMedia.source?.kind ?? "media"}-${playingMedia.source?.id ?? playingMedia.filePath}`}
-              t={t}
-              media={playingMedia}
-              onClose={() => setPlayingMedia(null)}
-              notify={notify}
-              onRequestHtml5={playInBuiltInPlayer}
-            />
-          ) : (
-            <MediaPlayerModal
-              key={playingMedia.url}
-              t={t}
-              media={playingMedia}
-              onClose={() => setPlayingMedia(null)}
-              notify={notify}
-            />
-          )}
+          <MediaPlayerModal
+            key={playingMedia.url}
+            t={t}
+            media={playingMedia}
+            onClose={() => setPlayingMedia(null)}
+            notify={notify}
+          />
         </Suspense>
       )}
 

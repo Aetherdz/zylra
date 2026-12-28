@@ -7,6 +7,7 @@ import {
   type CSSProperties,
   type SyntheticEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import { api, isTauri, thumbnailSource } from "../api";
 import { errorMessage } from "../errors";
 import type { TFunction } from "../i18n";
@@ -386,6 +387,8 @@ export function MediaPlayerModal({
   const [fullscreen, setFullscreen] = useState(false);
   const fullscreenRef = useRef(false);
   const [playing, setPlaying] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const hideControlsTimerRef = useRef<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -396,6 +399,8 @@ export function MediaPlayerModal({
   const [subtitleTracks, setSubtitleTracks] = useState<
     { label: string; language: string; url: string }[]
   >([]);
+  // -1 disables captions; otherwise the index of the active sidecar track.
+  const [activeSubtitle, setActiveSubtitle] = useState(-1);
 
   const canPip =
     !media.isAudio &&
@@ -552,6 +557,7 @@ export function MediaPlayerModal({
     const tracks = media.isAudio ? [] : (media.subtitles ?? []);
     if (tracks.length === 0) {
       setSubtitleTracks([]);
+      setActiveSubtitle(-1);
       return;
     }
     const created = tracks.map((track, index) => ({
@@ -560,15 +566,43 @@ export function MediaPlayerModal({
       url: URL.createObjectURL(new Blob([track.vtt], { type: "text/vtt" })),
     }));
     setSubtitleTracks(created);
+    setActiveSubtitle(0);
     return () => {
       for (const track of created) URL.revokeObjectURL(track.url);
     };
   }, [media.url, media.isAudio, media.subtitles]);
 
+  // Keep the HTML5 text track modes in sync with the captions selector.
+  useEffect(() => {
+    const el = mediaRef.current;
+    if (!(el instanceof HTMLVideoElement)) return;
+    const tracks = el.textTracks;
+    for (let index = 0; index < tracks.length; index += 1) {
+      tracks[index].mode = index === activeSubtitle ? "showing" : "disabled";
+    }
+  }, [subtitleTracks, activeSubtitle, media.url, errored]);
+
   useEffect(() => {
     const onVisibility = () => setDocumentVisible(!document.hidden);
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+
+  // Lock page scrolling and move focus into the full-screen player. Restore
+  // both when the player closes.
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const previousFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    shellRef.current?.focus({ preventScroll: true });
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      if (previousFocus && previousFocus.isConnected) {
+        previousFocus.focus({ preventScroll: true });
+      }
+    };
   }, []);
 
   // Apply playback settings to whichever media element is mounted.
@@ -652,6 +686,14 @@ export function MediaPlayerModal({
     applyFullscreen(!fullscreenRef.current);
   }, [applyFullscreen, media.isAudio]);
 
+  const cycleCaptions = useCallback(() => {
+    setActiveSubtitle((current) => {
+      if (subtitleTracks.length === 0) return -1;
+      if (current >= subtitleTracks.length - 1) return -1;
+      return current + 1;
+    });
+  }, [subtitleTracks.length]);
+
   useEffect(() => {
     if (isTauri || typeof document === "undefined") return;
     const onFullscreenChange = () => {
@@ -693,6 +735,37 @@ export function MediaPlayerModal({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
+      if (event.key === "Tab") {
+        // Keep keyboard focus inside the player screen. When a Picker menu is
+        // open in its portal, let the Picker manage focus itself.
+        if (document.querySelector(".picker-menu")) return;
+        const shell = shellRef.current;
+        if (!shell) return;
+        const focusable = Array.from(
+          shell.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusable.length === 0) {
+          event.preventDefault();
+          shell.focus({ preventScroll: true });
+          return;
+        }
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        const inside = active !== null && shell.contains(active);
+        if (event.shiftKey) {
+          if (!inside || active === first) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (!inside || active === last) {
+          event.preventDefault();
+          first.focus();
+        }
+        return;
+      }
       if (event.key === "Escape") {
         if (fullscreenRef.current) {
           applyFullscreen(false);
@@ -771,6 +844,9 @@ export function MediaPlayerModal({
         toggleMute();
       } else if (key === "f") {
         toggleFullscreen();
+      } else if (key === "c" && subtitleTracks.length > 0) {
+        event.preventDefault();
+        cycleCaptions();
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -778,23 +854,75 @@ export function MediaPlayerModal({
   }, [
     applyFullscreen,
     closePlayer,
+    cycleCaptions,
     cycleSpeed,
     muted,
     seekBy,
     seekToFraction,
+    subtitleTracks.length,
     toggleFullscreen,
     toggleMute,
     togglePlay,
     volume,
   ]);
 
-  const openExternal = async () => {
+  const openWithDefaultPlayer = async () => {
     try {
-      await api.openExternalPath(media.filePath);
+      const source = media.source;
+      if (source?.kind === "queue") {
+        await api.openDownloadedFile(source.id);
+      } else if (source?.kind === "history") {
+        await api.openHistoryFile(source.id);
+      } else {
+        await api.openExternalPath(media.filePath);
+      }
     } catch (error) {
       notify("error", errorMessage(t, error));
     }
   };
+
+  const revealControls = useCallback(() => {
+    setControlsVisible(true);
+    if (hideControlsTimerRef.current !== null) {
+      window.clearTimeout(hideControlsTimerRef.current);
+      hideControlsTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleHideControls = useCallback(() => {
+    if (hideControlsTimerRef.current !== null) {
+      window.clearTimeout(hideControlsTimerRef.current);
+    }
+    hideControlsTimerRef.current = window.setTimeout(() => {
+      hideControlsTimerRef.current = null;
+      setControlsVisible(false);
+    }, 2500);
+  }, []);
+
+  useEffect(() => {
+    const shouldAutoHide = playing && !errored && !loading;
+    if (!shouldAutoHide) {
+      revealControls();
+      return;
+    }
+    scheduleHideControls();
+    const show = () => {
+      revealControls();
+      scheduleHideControls();
+    };
+    window.addEventListener("pointermove", show);
+    window.addEventListener("keydown", show);
+    window.addEventListener("touchstart", show, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", show);
+      window.removeEventListener("keydown", show);
+      window.removeEventListener("touchstart", show);
+      if (hideControlsTimerRef.current !== null) {
+        window.clearTimeout(hideControlsTimerRef.current);
+        hideControlsTimerRef.current = null;
+      }
+    };
+  }, [playing, errored, loading, revealControls, scheduleHideControls]);
 
   const handleLoadedMetadata = (event: SyntheticEvent<HTMLMediaElement>) => {
     const el = event.currentTarget;
@@ -995,9 +1123,9 @@ export function MediaPlayerModal({
               </div>
   );
 
-  return (
+  const content = (
     <div
-      className="modal-backdrop"
+      className="modal-backdrop player-screen-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label={heading}
@@ -1006,10 +1134,15 @@ export function MediaPlayerModal({
       }}
     >
       <div
-        className={
-          fullscreen ? "modal player-modal is-fullscreen" : "modal player-modal"
-        }
+        className={[
+          "modal player-modal player-screen",
+          fullscreen ? "is-fullscreen" : "",
+          controlsVisible ? "controls-visible" : "controls-hidden",
+        ]
+          .filter(Boolean)
+          .join(" ")}
         ref={shellRef}
+        tabIndex={-1}
         onPointerUp={(event) => {
           // A mouse click would leave the control focused, so the next Space
           // would press that button again instead of toggling playback.
@@ -1074,6 +1207,26 @@ export function MediaPlayerModal({
                 <PlayerIcon name="fullscreen" size={17} />
               </button>
             )}
+            {!media.isAudio && subtitleTracks.length > 0 && (
+              <button
+                type="button"
+                className={
+                  activeSubtitle >= 0
+                    ? "icon-button player-captions on"
+                    : "icon-button player-captions"
+                }
+                onClick={cycleCaptions}
+                aria-label={t("playerCaptions")}
+                aria-pressed={activeSubtitle >= 0}
+                title={
+                  activeSubtitle >= 0
+                    ? `${t("playerCaptions")}: ${subtitleTracks[activeSubtitle]?.label ?? ""}`
+                    : t("playerCaptionsOff")
+                }
+              >
+                CC
+              </button>
+            )}
             <Picker
               value={speed}
               options={SPEEDS}
@@ -1084,9 +1237,10 @@ export function MediaPlayerModal({
             <button
               type="button"
               className="btn ghost small"
-              onClick={() => void openExternal()}
+              onClick={() => void openWithDefaultPlayer()}
+              title={t("openWithDefaultPlayer")}
             >
-              {t("openExternal")}
+              {t("openWithDefaultPlayer")}
             </button>
             <button
               type="button"
@@ -1103,7 +1257,15 @@ export function MediaPlayerModal({
         <div className="player-stage">
           {errored ? (
             <div className="player-fallback">
-              <p>{t("cannotPlay")}</p>
+              <p>{t("cannotPlayInApp")}</p>
+              <p className="player-fallback-sub">{t("cannotPlay")}</p>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => void openWithDefaultPlayer()}
+              >
+                {t("openWithDefaultPlayer")}
+              </button>
             </div>
           ) : media.isAudio ? (
             <div className="audio-stage">
@@ -1157,7 +1319,14 @@ export function MediaPlayerModal({
                 autoPlay
                 playsInline
                 className="video-element"
-                onClick={togglePlay}
+                onClick={() => {
+                  revealControls();
+                  togglePlay();
+                }}
+                onDoubleClick={() => {
+                  revealControls();
+                  toggleFullscreen();
+                }}
                 {...mediaEvents}
               >
                 {subtitleTracks.map((track, index) => (
@@ -1171,6 +1340,21 @@ export function MediaPlayerModal({
                   />
                 ))}
               </video>
+              {!playing && !loading && !errored && (
+                <button
+                  type="button"
+                  className="player-center-play"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    revealControls();
+                    togglePlay();
+                  }}
+                  aria-label={t("playerPlay")}
+                  title={t("playerPlay")}
+                >
+                  <PlayerIcon name="play" size={40} />
+                </button>
+              )}
             </div>
           )}
           {!errored && loading && (
@@ -1197,4 +1381,7 @@ export function MediaPlayerModal({
       </div>
     </div>
   );
+
+  if (typeof document === "undefined") return content;
+  return createPortal(content, document.body);
 }

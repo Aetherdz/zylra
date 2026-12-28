@@ -696,10 +696,11 @@ pub struct SubtitleTrack {
     pub vtt: String,
 }
 
+/// Playback always runs in the in-app HTML5 player. The field stays on
+/// `MediaStreamInfo` so the wire format is unchanged for existing clients.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PlaybackBackend {
-    Mpv,
     Html5,
 }
 
@@ -716,13 +717,6 @@ impl MediaSourceKind {
             "queue" => Some(Self::Queue),
             "history" => Some(Self::History),
             _ => None,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Queue => "queue",
-            Self::History => "history",
         }
     }
 }
@@ -747,128 +741,6 @@ pub struct MediaStreamInfo {
     pub subtitles: Vec<SubtitleTrack>,
     pub backend: PlaybackBackend,
     pub source: Option<MediaSourceRef>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MpvStartOptions {
-    #[serde(default)]
-    pub start_seconds: f64,
-    #[serde(default = "default_mpv_volume")]
-    pub volume: f64,
-    #[serde(default)]
-    pub muted: bool,
-    #[serde(default = "default_mpv_speed")]
-    pub speed: f64,
-    #[serde(default, rename = "loop")]
-    pub loop_playback: bool,
-}
-
-fn default_mpv_volume() -> f64 {
-    100.0
-}
-
-fn default_mpv_speed() -> f64 {
-    1.0
-}
-
-impl Default for MpvStartOptions {
-    fn default() -> Self {
-        Self {
-            start_seconds: 0.0,
-            volume: 100.0,
-            muted: false,
-            speed: 1.0,
-            loop_playback: false,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum MpvSessionStatus {
-    Starting,
-    Playing,
-    Paused,
-    Ended,
-    Error,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MpvSessionState {
-    pub session_id: String,
-    pub source: MediaSourceRef,
-    pub is_audio: bool,
-    pub has_window: bool,
-    pub status: MpvSessionStatus,
-    pub position: f64,
-    pub duration: f64,
-    pub volume: f64,
-    pub muted: bool,
-    pub speed: f64,
-    #[serde(rename = "loop")]
-    pub loop_playback: bool,
-    pub fullscreen: bool,
-    pub buffering: bool,
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum MpvExitReason {
-    Stopped,
-    Quit,
-    Eof,
-    Error,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MpvExitInfo {
-    pub session_id: String,
-    pub reason: MpvExitReason,
-    pub position: f64,
-    pub duration: f64,
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MpvStatus {
-    pub available: bool,
-    pub path: Option<String>,
-    pub version: Option<String>,
-    pub session: Option<MpvSessionState>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum MpvControlAction {
-    SetPaused {
-        paused: bool,
-    },
-    Seek {
-        seconds: f64,
-    },
-    SetVolume {
-        volume: f64,
-    },
-    SetMuted {
-        muted: bool,
-    },
-    SetSpeed {
-        speed: f64,
-    },
-    SetLoop {
-        #[serde(rename = "loop")]
-        loop_playback: bool,
-    },
-    SetFullscreen {
-        fullscreen: bool,
-    },
-    Replay {},
-    ShowWindow {},
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -3548,6 +3548,201 @@ html[dir="rtl"] .switch-row input[type="checkbox"]:checked::after {
   display: none;
 }
 
+/* Telegram-style immersive player screen */
+.player-screen-backdrop {
+  padding: 0;
+  align-items: stretch;
+  justify-content: stretch;
+  background: #000;
+}
+.player-screen.modal {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+  background: #000;
+  box-shadow: none;
+  position: relative;
+  overflow: hidden;
+}
+.player-screen .player-head {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  background: linear-gradient(to bottom, rgba(0,0,0,0.72), rgba(0,0,0,0));
+  color: #fff;
+  padding: 16px 18px 28px;
+}
+.player-screen .player-head .player-title,
+.player-screen .player-head .player-file,
+.player-screen .player-head .player-chip,
+.player-screen .player-head .engine-badge { color: #fff; }
+.player-screen .player-head .player-file,
+.player-screen .player-head .player-chip { opacity: 0.82; }
+.player-screen .player-head .icon-button,
+.player-screen .player-head .btn.ghost { color: #fff; border-color: rgba(255,255,255,0.22); background: rgba(255,255,255,0.08); }
+.player-screen .player-head .icon-button:hover,
+.player-screen .player-head .btn.ghost:hover { background: rgba(255,255,255,0.16); }
+.player-screen .player-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  justify-content: stretch;
+  background: #000;
+  position: relative;
+}
+.player-screen .video-frame {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  min-height: 0;
+}
+.player-screen .video-element {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+  object-position: center;
+  background: #000;
+}
+.player-screen .video-controls {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 5;
+  background: linear-gradient(to top, rgba(0,0,0,0.78), rgba(0,0,0,0));
+  padding: 28px 18px 16px;
+  color: #fff;
+}
+.player-screen .video-controls .player-controls { color: #fff; }
+.player-screen .video-controls .player-time,
+.player-screen .video-controls .player-toggle,
+.player-screen .video-controls .player-skip,
+.player-screen .video-controls .player-play { color: #fff; }
+.player-screen .video-controls .player-range { accent-color: #fff; }
+.player-screen .player-hint {
+  position: absolute;
+  left: 0; right: 0; bottom: 84px;
+  z-index: 4;
+  color: rgba(255,255,255,0.72);
+  text-align: center;
+  padding: 0 16px;
+  pointer-events: none;
+}
+.player-screen .audio-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 96px 24px 140px;
+  color: #fff;
+  background: radial-gradient(ellipse at center, #1a1f2e 0%, #000 70%);
+}
+.player-screen .audio-title, .player-screen .audio-file { color: #fff; }
+.player-screen .audio-file { opacity: 0.72; }
+.player-screen .player-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #fff;
+  background: rgba(0,0,0,0.18);
+  z-index: 3;
+}
+.player-screen .player-fallback {
+  margin: auto;
+  color: #fff;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 24px;
+}
+.player-screen .player-fallback-sub { color: rgba(255,255,255,0.72); font-size: 13px; margin: 0; }
+.player-screen-backdrop { z-index: 100; }
+.player-screen.modal:focus { outline: none; }
+.player-screen .player-center-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 84px;
+  height: 84px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: transform 160ms ease, background 160ms ease;
+}
+.player-screen .player-center-play:hover {
+  transform: translate(-50%, -50%) scale(1.06);
+  background: rgba(0, 0, 0, 0.7);
+}
+.player-screen .player-captions {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.player-screen .player-captions.on {
+  background: rgba(255, 255, 255, 0.28);
+  border-color: rgba(255, 255, 255, 0.55);
+}
+.player-screen button:focus-visible,
+.player-screen input:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.player-screen .player-head,
+.player-screen .video-controls,
+.player-screen .player-hint {
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+.player-screen.controls-hidden .player-head {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-10px);
+}
+.player-screen.controls-hidden .video-controls,
+.player-screen.controls-hidden .player-hint {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(10px);
+}
+.player-screen.controls-hidden .video-frame,
+.player-screen.controls-hidden .audio-stage { cursor: none; }
+@media (prefers-reduced-motion: reduce) {
+  .player-screen .player-head,
+  .player-screen .video-controls,
+  .player-screen .player-hint,
+  .player-screen .player-center-play { transition: none; }
+}
+
+
 .player-head {
   display: flex;
   align-items: center;

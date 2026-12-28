@@ -19,7 +19,6 @@ mod idm_engine;
 pub mod logging;
 pub mod memory;
 mod models;
-mod mpv;
 mod native_text;
 mod player;
 mod progress;
@@ -65,7 +64,6 @@ pub struct AppState {
     pub playlist_expansions: Arc<Mutex<HashSet<i64>>>,
     pub media_prep_cancels: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     pub player_children: Arc<Mutex<HashMap<String, ChildHandle>>>,
-    pub mpv: Arc<mpv::MpvManager>,
     pub progress: Arc<progress::ProgressHub>,
     /// Captured browser request context cache for active/paused jobs, keyed by
     /// queue id. Never logged; persisted only encrypted (see
@@ -121,7 +119,6 @@ impl AppState {
             playlist_expansions: Arc::new(Mutex::new(HashSet::new())),
             media_prep_cancels: Arc::new(Mutex::new(HashMap::new())),
             player_children: Arc::new(Mutex::new(HashMap::new())),
-            mpv: Arc::new(mpv::MpvManager::new()),
             progress,
             request_contexts: Arc::new(Mutex::new(HashMap::new())),
             pending_contexts: Arc::new(Mutex::new(HashMap::new())),
@@ -467,7 +464,6 @@ pub fn run() {
                 .app_data_dir()
                 .map_err(|error| std::io::Error::other(error.to_string()))?;
             logging::init(&app_data_dir);
-            crate::mpv::cleanup_stale_endpoints();
             logging::info(&format!(
                 "Zylra {} starting on {} {}",
                 app.package_info().version,
@@ -624,11 +620,6 @@ pub fn run() {
             WindowEvent::Resized(_) | WindowEvent::Focused(_) if window.label() == "main" => {
                 renderer_memory::sync_window_state(window);
             }
-            WindowEvent::Destroyed if window.label() == "main" => {
-                if let Some(state) = window.try_state::<AppState>() {
-                    state.mpv.shutdown();
-                }
-            }
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
@@ -678,10 +669,6 @@ pub fn run() {
             commands::cancel_media_preparation,
             commands::clear_playback_cache,
             commands::set_player_fullscreen,
-            mpv::start_mpv_playback,
-            mpv::mpv_control,
-            mpv::stop_mpv_playback,
-            mpv::mpv_status,
             commands::check_app_update,
             commands::install_app_update,
             commands::list_archive_jobs,
@@ -716,7 +703,6 @@ pub fn run() {
                 commands::kill_all_children(&state);
                 archive::cancel_all(&state);
                 crate::player::kill_all_children(&state.player_children);
-                state.mpv.shutdown();
             }
         }
         _ => {}

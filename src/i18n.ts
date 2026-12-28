@@ -350,16 +350,12 @@ export const en = {
     'Remuxed playback copies are kept here (up to 512 MB) so videos reopen instantly.',
   playerCacheCleared: 'Cleared {size} of cached playback files',
   playerKeysHint:
-    'Space/K play or pause · J/L seek 10s · ← → seek 5s (Shift: 10s) · 0–9 jump · [ ] speed · ↑ ↓ volume · M mute · F fullscreen',
-  playerMpv: "mpv",
-  playerMpvStarting: "Starting mpv…",
-  playerMpvWindowPlaying: "Playing in the mpv window",
-  playerMpvWindowPaused: "Paused in the mpv window",
-  playerMpvShowWindow: "Show mpv window",
-  playerMpvSubtitles: "Subtitles in the mpv window",
-  playerMpvFailed: "mpv could not play this file.",
-  playerMpvFallback: "Play in the built-in player",
+    "Space/K play or pause · J/L seek 10s · ← → seek 5s (Shift: 10s) · 0–9 jump · [ ] speed · ↑ ↓ volume · M mute · F fullscreen · C captions",
   playerFinished: "Finished",
+  openWithDefaultPlayer: "Open with default player",
+  cannotPlayInApp: "This file can't be played in the built-in player.",
+  playerCaptions: "Captions",
+  playerCaptionsOff: "Captions off",
   playerReplay: "Replay",
   pickFolder: 'Choose folder',
   aboutTitle: 'About Zylra',
@@ -727,9 +723,6 @@ export const en = {
   "error.checksum.invalid":
     "The checksum is not valid. Use 64 hex characters for SHA-256, 40 for SHA-1 or 32 for MD5.",
   "error.checksum.mismatch": "The downloaded file did not match the expected checksum.",
-  "error.player.mpv_unavailable": "mpv is not available on this computer. Play in the built-in player instead.",
-  "error.player.mpv_failed": "mpv could not play this file. Try the built-in player or open it externally.",
-  "error.player.mpv_stopped": "Playback was stopped before it started.",
   "error.error.generic": "Something went wrong. Check the details and try again.",
 } as const;
 
@@ -1086,16 +1079,12 @@ const ar: Record<TranslationKey, string> = {
     'تُحفظ هنا نسخ التشغيل المجهّزة (حتى 512 ميغابايت) لتفتح الفيديوهات فوراً.',
   playerCacheCleared: 'تم تفريغ {size} من ملفات التشغيل المؤقتة',
   playerKeysHint:
-    'مسافة أو K للتشغيل والإيقاف · J/L للتنقل 10 ثوانٍ · ← → للتنقل 5 ثوانٍ (مع Shift: 10) · 0–9 للانتقال بالنسبة المئوية · [ ] للسرعة · ↑ ↓ للصوت · M للكتم · F لملء الشاشة',
-  playerMpv: "mpv",
-  playerMpvStarting: "جارٍ تشغيل mpv…",
-  playerMpvWindowPlaying: "التشغيل جارٍ في نافذة mpv",
-  playerMpvWindowPaused: "التشغيل متوقف مؤقتاً في نافذة mpv",
-  playerMpvShowWindow: "إظهار نافذة mpv",
-  playerMpvSubtitles: "الترجمات في نافذة mpv",
-  playerMpvFailed: "تعذّر على mpv تشغيل هذا الملف.",
-  playerMpvFallback: "التشغيل في المشغل المدمج",
+    'مسافة أو K للتشغيل والإيقاف · J/L للتنقل 10 ثوانٍ · ← → للتنقل 5 ثوانٍ (مع Shift: 10) · 0–9 للانتقال بالنسبة المئوية · [ ] للسرعة · ↑ ↓ للصوت · M للكتم · F لملء الشاشة · C للترجمات',
   playerFinished: "انتهى التشغيل",
+  openWithDefaultPlayer: "فتح بالمشغل الافتراضي",
+  cannotPlayInApp: "لا يمكن تشغيل هذا الملف في المشغل المدمج.",
+  playerCaptions: "الترجمات",
+  playerCaptionsOff: "الترجمات مغلقة",
   playerReplay: "إعادة التشغيل",
   pickFolder: 'اختيار مجلد',
   aboutTitle: 'عن زيلرا',
@@ -1466,9 +1455,6 @@ const ar: Record<TranslationKey, string> = {
   "error.checksum.invalid":
     "البصمة غير صالحة. استخدم 64 حرفاً سداسياً لـ SHA-256، أو 40 لـ SHA-1، أو 32 لـ MD5.",
   "error.checksum.mismatch": "الملف المنزّل لا يطابق البصمة المتوقعة.",
-  "error.player.mpv_unavailable": "mpv غير متوفر على هذا الجهاز. شغّل الملف في المشغل المدمج بدلاً منه.",
-  "error.player.mpv_failed": "تعذّر على mpv تشغيل هذا الملف. جرّب المشغل المدمج أو افتحه بمشغل خارجي.",
-  "error.player.mpv_stopped": "توقف التشغيل قبل أن يبدأ.",
   "error.error.generic": "حدث خطأ ما. تحقق من التفاصيل وحاول مرة أخرى.",
 };
 

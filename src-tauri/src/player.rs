@@ -640,15 +640,6 @@ pub fn discover_subtitles(source: &Path) -> Vec<SubtitleTrack> {
     tracks
 }
 
-/// Validated sidecar subtitle file paths (regular files, no symlinks, bounded
-/// size) for handing to mpv via `--sub-file`. Never returns remote URLs.
-pub fn discover_subtitle_files(source: &Path) -> Vec<PathBuf> {
-    scan_subtitle_sidecars(source)
-        .into_iter()
-        .map(|(_, _, path)| path)
-        .collect()
-}
-
 fn scan_subtitle_sidecars(source: &Path) -> Vec<(String, String, PathBuf)> {
     let Some(parent) = source.parent() else {
         return Vec::new();
@@ -1137,10 +1128,15 @@ mod tests {
         .unwrap();
         std::fs::write(dir.join("movie.fr.srt"), b"").unwrap();
 
-        assert_eq!(discover_subtitle_files(&video), vec![valid]);
         let tracks = discover_subtitles(&video);
         assert_eq!(tracks.len(), 1);
         assert_eq!(tracks[0].label, "en");
+        assert_eq!(tracks[0].language, "en");
+        assert!(tracks[0].vtt.contains("Hi"));
+        assert_eq!(
+            tracks[0].vtt,
+            srt_to_vtt("1\n00:00:01,000 --> 00:00:02,000\nHi\n")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

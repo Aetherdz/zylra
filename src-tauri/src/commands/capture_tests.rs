@@ -186,7 +186,6 @@ fn request_context_moves_from_pending_to_queue_and_survives_cache_clear() {
         playlist_expansions: Default::default(),
         media_prep_cancels: Default::default(),
         player_children: Default::default(),
-        mpv: Default::default(),
         progress: Default::default(),
         request_contexts: Default::default(),
         pending_contexts: Default::default(),

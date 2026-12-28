@@ -682,23 +682,15 @@ pub async fn prepare_media_playback(
     state: State<'_, AppState>,
     kind: String,
     id: i64,
+    // Kept for wire compatibility with older frontends; playback is always
+    // the in-app HTML5 player now.
     backend: Option<String>,
     force_html5: Option<bool>,
 ) -> Result<MediaStreamInfo, String> {
+    let _ = (backend, force_html5);
     let id = validate::validate_id(id)?;
     let source_kind = crate::models::MediaSourceKind::parse(&kind)
         .ok_or_else(|| "unknown media source".to_string())?;
-    let mpv = Arc::clone(&state.mpv);
-    let app_data_dir = state.app_data_dir.clone();
-    let mpv_available =
-        tauri::async_runtime::spawn_blocking(move || mpv.is_available(&app_data_dir))
-            .await
-            .map_err(|error| format!("player.mpv_failed: mpv detection failed: {error}"))?;
-    let playback_backend = crate::mpv::choose_backend(
-        backend.as_deref(),
-        force_html5.unwrap_or(false),
-        mpv_available,
-    )?;
     let Some((title, raw_path, thumbnail)) = state.db.get_playable_item(&kind, id)? else {
         return Err("media item not found".to_string());
     };
@@ -713,23 +705,6 @@ pub async fn prepare_media_playback(
         kind: source_kind,
         id,
     };
-    if playback_backend == crate::models::PlaybackBackend::Mpv {
-        // mpv reads the downloaded file directly: no remux, no loopback
-        // stream, no WebView decoder and no subtitle conversion.
-        let (mime, is_audio) = crate::player::mime_for_path(&source);
-        return Ok(MediaStreamInfo {
-            url: String::new(),
-            mime: mime.to_string(),
-            title,
-            is_audio,
-            transcoded: false,
-            file_path: raw_path,
-            thumbnail,
-            subtitles: Vec::new(),
-            backend: crate::models::PlaybackBackend::Mpv,
-            source: Some(source_ref),
-        });
-    }
     let bridge_port = state.bridge_port.load(std::sync::atomic::Ordering::Relaxed);
     if bridge_port == 0 {
         return Err("media server is not ready yet".to_string());

@@ -19,11 +19,6 @@ import type {
   HistoryPage,
   MediaSourceKind,
   MediaStreamInfo,
-  MpvControlAction,
-  MpvExitInfo,
-  MpvSessionState,
-  MpvStartRequest,
-  MpvStatus,
   PlayerRemuxProgress,
   RuntimeInfo,
   SegmentRecord,
@@ -196,21 +191,11 @@ export const api = {
   prepareMediaPlayback: (
     kind: MediaSourceKind,
     id: number,
-    backend?: "auto" | "html5",
+    _backend?: "auto" | "html5",
   ) =>
-    call<MediaStreamInfo>(
-      "prepare_media_playback",
-      backend === "html5" ? { kind, id, backend } : { kind, id },
-    ),
+    call<MediaStreamInfo>("prepare_media_playback", { kind, id }),
   cancelMediaPreparation: (kind: MediaSourceKind, id: number) =>
     call<void>("cancel_media_preparation", { kind, id }),
-  startMpvPlayback: (request: MpvStartRequest) =>
-    call<MpvSessionState>("start_mpv_playback", { ...request }),
-  mpvControl: (sessionId: string, action: MpvControlAction) =>
-    call<void>("mpv_control", { sessionId, action }),
-  stopMpvPlayback: (sessionId: string) =>
-    call<void>("stop_mpv_playback", { sessionId }),
-  mpvStatus: () => call<MpvStatus>("mpv_status"),
   setPlayerFullscreen: (fullscreen: boolean) =>
     call<void>("set_player_fullscreen", { fullscreen }),
   clearPlaybackCache: () => call<number>("clear_playback_cache"),
@@ -333,15 +318,6 @@ export async function listenPlayerRemuxProgress(
   );
 }
 
-export async function listenMpvState(
-  handler: (payload: MpvSessionState) => void,
-): Promise<UnlistenFn> {
-  if (!isTauri) return () => undefined;
-  return listen<MpvSessionState>("mpv-state", (event) =>
-    handler(event.payload),
-  );
-}
-
 async function mainWindow() {
   if (!isTauri) return null;
   const { getCurrentWindow } = await import("@tauri-apps/api/window");
@@ -374,11 +350,4 @@ export async function listenWindowResized(
 ): Promise<UnlistenFn> {
   if (!isTauri) return () => undefined;
   return listen("tauri://resize", () => handler());
-}
-
-export async function listenMpvExit(
-  handler: (payload: MpvExitInfo) => void,
-): Promise<UnlistenFn> {
-  if (!isTauri) return () => undefined;
-  return listen<MpvExitInfo>("mpv-exit", (event) => handler(event.payload));
 }
