@@ -240,7 +240,7 @@
         color: inherit;
       }
 
-      /* Backdrop: wave sheets, girih lattice, dot field and a soft palette wash. */
+      /* Backdrop: soft palette wash. */
       .backdrop {
         position: fixed;
         inset: 0;
@@ -257,66 +257,6 @@
           radial-gradient(36% 46% at 12% 88%, color-mix(in srgb, var(--accent-3) 10%, transparent), transparent 74%),
           radial-gradient(30% 38% at 70% 96%, color-mix(in srgb, var(--accent-2) 7%, transparent), transparent 72%);
       }
-      .backdrop::after {
-        content: "";
-        position: absolute;
-        inset: 0;
-        background-image: radial-gradient(
-          color-mix(in srgb, var(--ink) 12%, transparent) 1px,
-          transparent 1px
-        );
-        background-size: 24px 24px;
-        opacity: 0.5;
-        -webkit-mask-image: radial-gradient(72% 72% at 50% 46%, #000 10%, transparent 78%);
-        mask-image: radial-gradient(72% 72% at 50% 46%, #000 10%, transparent 78%);
-      }
-      .backdrop .waves {
-        position: absolute;
-        top: 0;
-        inset-inline-end: 0;
-        width: min(94vw, 1180px);
-        aspect-ratio: 900 / 340;
-        opacity: 0.75;
-        -webkit-mask-image:
-          linear-gradient(to left, #000 45%, transparent 100%),
-          linear-gradient(to bottom, #000 50%, transparent 100%);
-        -webkit-mask-composite: source-in;
-        mask-image:
-          linear-gradient(to left, #000 45%, transparent 100%),
-          linear-gradient(to bottom, #000 50%, transparent 100%);
-        mask-composite: intersect;
-        animation: wave-drift 18s ease-in-out infinite alternate;
-      }
-      [dir="rtl"] .backdrop .waves {
-        -webkit-mask-image:
-          linear-gradient(to right, #000 45%, transparent 100%),
-          linear-gradient(to bottom, #000 50%, transparent 100%);
-        mask-image:
-          linear-gradient(to right, #000 45%, transparent 100%),
-          linear-gradient(to bottom, #000 50%, transparent 100%);
-        transform: scaleX(-1);
-      }
-      :root[data-theme="dark"] .backdrop .waves {
-        opacity: 0.9;
-      }
-      .backdrop .girih {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        color: var(--accent);
-        opacity: 0.12;
-        -webkit-mask-image: radial-gradient(58% 66% at 18% 18%, #000 0%, transparent 78%);
-        mask-image: radial-gradient(58% 66% at 18% 18%, #000 0%, transparent 78%);
-      }
-      [dir="rtl"] .backdrop .girih {
-        -webkit-mask-image: radial-gradient(58% 66% at 82% 18%, #000 0%, transparent 78%);
-        mask-image: radial-gradient(58% 66% at 82% 18%, #000 0%, transparent 78%);
-      }
-      :root[data-theme="dark"] .backdrop .girih {
-        opacity: 0.2;
-      }
-
       .s-accent { stop-color: var(--accent); }
       .s-bright { stop-color: var(--accent-bright); }
       .s-third { stop-color: var(--accent-3); }
@@ -354,29 +294,6 @@
           transparent
         );
         opacity: 0.7;
-      }
-      .corner {
-        position: absolute;
-        width: clamp(42px, 6vw, 62px);
-        height: clamp(42px, 6vw, 62px);
-        color: var(--accent);
-        opacity: 0.5;
-        pointer-events: none;
-      }
-      .corner--top {
-        top: 14px;
-        inset-inline-end: 14px;
-      }
-      .corner--bottom {
-        bottom: 14px;
-        inset-inline-start: 14px;
-        transform: rotate(180deg);
-      }
-      [dir="rtl"] .corner--top {
-        transform: scaleX(-1);
-      }
-      [dir="rtl"] .corner--bottom {
-        transform: rotate(180deg) scaleX(-1);
       }
 
       .brand-row {
@@ -436,7 +353,7 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        gap: clamp(8px, 1.8vw, 22px);
+        gap: clamp(0px, 0.8vw, 10px);
         margin: clamp(22px, 3.6vw, 38px) 0 clamp(10px, 2vw, 20px);
         direction: ltr;
         user-select: none;
@@ -453,20 +370,6 @@
         background: linear-gradient(180deg, var(--ink) 18%, color-mix(in srgb, var(--ink) 42%, var(--accent)) 96%);
         -webkit-background-clip: text;
         background-clip: text;
-      }
-      .rosette {
-        width: clamp(84px, 16vw, 152px);
-        height: auto;
-        flex: none;
-        filter: drop-shadow(0 0 22px color-mix(in srgb, var(--accent) 28%, transparent));
-      }
-      .rosette .spin {
-        transform-origin: 100px 100px;
-        animation: rosette-spin 46s linear infinite;
-      }
-      .rosette .pulse {
-        transform-origin: 100px 100px;
-        animation: rosette-pulse 6s ease-in-out infinite;
       }
 
       h1 {
@@ -498,14 +401,6 @@
       }
       [lang="ar"] .lead {
         line-height: 1.85;
-      }
-      .rule {
-        display: block;
-        width: min(250px, 74%);
-        height: auto;
-        margin: clamp(16px, 2.4vw, 24px) auto clamp(18px, 2.8vw, 28px);
-        color: var(--accent);
-        opacity: 0.85;
       }
 
       .actions {
@@ -611,37 +506,6 @@
         outline-offset: 3px;
       }
 
-      @keyframes rosette-spin {
-        to {
-          transform: rotate(360deg);
-        }
-      }
-      @keyframes rosette-pulse {
-        0%,
-        100% {
-          transform: scale(0.94);
-          opacity: 0.75;
-        }
-        50% {
-          transform: scale(1.04);
-          opacity: 1;
-        }
-      }
-      @keyframes wave-drift {
-        from {
-          translate: 0 0;
-        }
-        to {
-          translate: 0 10px;
-        }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .rosette .spin,
-        .rosette .pulse,
-        .backdrop .waves {
-          animation: none;
-        }
-      }
       @media (max-width: 520px) {
         .card {
           border-radius: 22px;
@@ -665,95 +529,9 @@
   </head>
   <body>
     <div class="backdrop" aria-hidden="true">
-      <svg class="waves" viewBox="0 0 900 340" preserveAspectRatio="xMaxYMin slice" focusable="false">
-        <defs>
-          <linearGradient id="e-glow" x1="1" y1="0" x2="0" y2="1">
-            <stop offset="0" class="s-accent" stop-opacity="0.2" />
-            <stop offset="0.55" class="s-accent" stop-opacity="0.05" />
-            <stop offset="1" class="s-accent" stop-opacity="0" />
-          </linearGradient>
-          <linearGradient id="e-a" x1="0" y1="1" x2="1" y2="0">
-            <stop offset="0" class="s-third" stop-opacity="0" />
-            <stop offset="0.5" class="s-third" stop-opacity="0.16" />
-            <stop offset="0.86" class="s-bright" stop-opacity="0.22" />
-            <stop offset="1" class="s-bright" stop-opacity="0.04" />
-          </linearGradient>
-          <linearGradient id="e-b" x1="0" y1="1" x2="1" y2="0">
-            <stop offset="0" class="s-accent" stop-opacity="0" />
-            <stop offset="0.42" class="s-accent" stop-opacity="0.2" />
-            <stop offset="0.82" class="s-bright" stop-opacity="0.3" />
-            <stop offset="1" class="s-bright" stop-opacity="0.05" />
-          </linearGradient>
-          <linearGradient id="e-c" x1="0" y1="1" x2="1" y2="0">
-            <stop offset="0" class="s-third" stop-opacity="0" />
-            <stop offset="0.5" class="s-third" stop-opacity="0.16" />
-            <stop offset="0.88" class="s-second" stop-opacity="0.2" />
-            <stop offset="1" class="s-second" stop-opacity="0.03" />
-          </linearGradient>
-          <linearGradient id="e-d" x1="0" y1="1" x2="1" y2="0">
-            <stop offset="0" class="s-third" stop-opacity="0" />
-            <stop offset="0.55" class="s-accent" stop-opacity="0.22" />
-            <stop offset="1" class="s-bright" stop-opacity="0.05" />
-          </linearGradient>
-          <linearGradient id="e-streak" x1="0" y1="1" x2="1" y2="0">
-            <stop offset="0" class="s-bright" stop-opacity="0" />
-            <stop offset="0.5" class="s-accent" stop-opacity="0.5" />
-            <stop offset="1" class="s-accent" stop-opacity="0" />
-          </linearGradient>
-        </defs>
-        <rect width="900" height="340" fill="url(#e-glow)" />
-        <polygon points="20,340 285,0 415,0 150,340" fill="url(#e-a)" />
-        <polygon points="200,340 465,0 625,0 360,340" fill="url(#e-b)" />
-        <polygon points="430,340 695,0 865,0 600,340" fill="url(#e-c)" />
-        <polygon points="700,340 900,83 900,263 840,340" fill="url(#e-d)" opacity="0.7" />
-        <polygon points="300,340 570,0 578,0 308,340" fill="url(#e-streak)" />
-        <g fill="none" stroke="var(--accent-bright)" stroke-width="1">
-          <circle cx="742" cy="52" r="86" opacity="0.12" />
-          <circle cx="742" cy="52" r="132" opacity="0.09" />
-          <circle cx="742" cy="52" r="184" opacity="0.06" />
-          <circle cx="742" cy="52" r="244" opacity="0.04" />
-        </g>
-      </svg>
-      <svg class="girih" focusable="false">
-        <defs>
-          <pattern id="e-girih" width="96" height="96" patternUnits="userSpaceOnUse">
-            <g fill="none" stroke="currentColor" stroke-width="1">
-              <rect x="26" y="26" width="44" height="44" rx="2" opacity="0.8" />
-              <rect x="26" y="26" width="44" height="44" rx="2" transform="rotate(45 48 48)" opacity="0.8" />
-              <circle cx="48" cy="48" r="5" opacity="0.7" />
-              <path d="M48 0v22M48 74v22M0 48h22M74 48h22" opacity="0.45" />
-              <path d="M6 6l14 14M90 6L76 20M6 90l14-14M90 90L76 76" opacity="0.4" />
-              <path d="M48 72l7 7-7 7-7-7zM48 10l7 7-7 7-7-7zM10 48l7-7 7 7-7 7zM90 48l7-7 7 7-7 7z" opacity="0.55" />
-            </g>
-          </pattern>
-        </defs>
-        <rect width="100%" height="100%" fill="url(#e-girih)" />
-      </svg>
     </div>
 
     <main class="card">
-      <svg class="corner corner--top" viewBox="0 0 64 64" fill="none" aria-hidden="true" focusable="false">
-        <g stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
-          <path d="M60 4C45 4 32 9 25 20c-5 9-1 18 8 18 8 0 11-8 5-12-5-3-11 0-10 6" />
-          <path d="M53 4c-3 9-9 15-18 18" stroke-width="1.3" opacity="0.8" />
-          <path d="M60 12c-9 0-17 4-22 10" stroke-width="1.1" opacity="0.65" />
-        </g>
-        <g fill="currentColor">
-          <path d="M42 4l3.2 3.2L42 10.4 38.8 7.2z" />
-          <circle cx="60" cy="4" r="2.2" />
-        </g>
-      </svg>
-      <svg class="corner corner--bottom" viewBox="0 0 64 64" fill="none" aria-hidden="true" focusable="false">
-        <g stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
-          <path d="M60 4C45 4 32 9 25 20c-5 9-1 18 8 18 8 0 11-8 5-12-5-3-11 0-10 6" />
-          <path d="M53 4c-3 9-9 15-18 18" stroke-width="1.3" opacity="0.8" />
-          <path d="M60 12c-9 0-17 4-22 10" stroke-width="1.1" opacity="0.65" />
-        </g>
-        <g fill="currentColor">
-          <path d="M42 4l3.2 3.2L42 10.4 38.8 7.2z" />
-          <circle cx="60" cy="4" r="2.2" />
-        </g>
-      </svg>
 
       <div class="brand-row">
         <a class="brand" href="/" data-home>
@@ -804,35 +582,7 @@
 
       <div class="error-art" role="img" aria-label="404">
         <span class="digit">4</span>
-        <svg class="rosette" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
-          <defs>
-            <linearGradient id="e-ro" x1="14" y1="12" x2="188" y2="190" gradientUnits="userSpaceOnUse">
-              <stop offset="0" class="s-bright" />
-              <stop offset="0.52" class="s-third" />
-              <stop offset="1" class="s-second" />
-            </linearGradient>
-            <radialGradient id="e-ro-fill" cx="0.5" cy="0.5" r="0.5">
-              <stop offset="0" class="s-accent" stop-opacity="0.24" />
-              <stop offset="1" class="s-accent" stop-opacity="0" />
-            </radialGradient>
-          </defs>
-          <circle cx="100" cy="100" r="97" fill="url(#e-ro-fill)" />
-          <g class="spin" fill="none" stroke="url(#e-ro)" stroke-linejoin="round">
-            <circle cx="100" cy="100" r="92" stroke-width="1.8" opacity="0.5" />
-            <rect x="40" y="40" width="120" height="120" rx="6" stroke-width="3" />
-            <rect x="40" y="40" width="120" height="120" rx="6" stroke-width="3" transform="rotate(45 100 100)" />
-            <path
-              d="M100 12l7 17-7 17-7-17zM100 154l7 17-7 17-7-17zM12 100l17-7 17 7-17 7zM154 100l17-7 17 7-17 7z"
-              fill="url(#e-ro)"
-              stroke="none"
-            />
-          </g>
-          <g class="pulse" fill="none" stroke="url(#e-ro)" stroke-width="2.4">
-            <rect x="74" y="74" width="52" height="52" rx="4" transform="rotate(45 100 100)" />
-            <rect x="74" y="74" width="52" height="52" rx="4" />
-          </g>
-          <circle cx="100" cy="100" r="10" fill="url(#e-ro)" />
-        </svg>
+        <span class="digit">0</span>
         <span class="digit">4</span>
       </div>
 
@@ -840,30 +590,6 @@
       <p class="lead" data-i18n="body">
         The link may be old or mistyped. Zylra itself is still right where you left it.
       </p>
-
-      <svg class="rule" viewBox="0 0 320 28" fill="none" aria-hidden="true" focusable="false">
-        <g stroke="currentColor" stroke-width="1.1" stroke-linecap="round" fill="none">
-          <path d="M112 14c-9 0-12-7-21-7-7 0-10 5-6 8 4 2.5 9-1 7-5" opacity="0.85" />
-          <path d="M93 7c-2-6-9-7-12-3" opacity="0.7" />
-          <path d="M122 14c-5-5-10-7-16-7" opacity="0.5" />
-          <path d="M108 14H34" opacity="0.4" />
-        </g>
-        <g transform="translate(320 0) scale(-1 1)" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" fill="none">
-          <path d="M112 14c-9 0-12-7-21-7-7 0-10 5-6 8 4 2.5 9-1 7-5" opacity="0.85" />
-          <path d="M93 7c-2-6-9-7-12-3" opacity="0.7" />
-          <path d="M122 14c-5-5-10-7-16-7" opacity="0.5" />
-          <path d="M108 14H34" opacity="0.4" />
-        </g>
-        <g fill="currentColor">
-          <path d="M10 14l4-4 4 4-4 4zM302 14l4-4 4 4-4 4z" opacity="0.6" />
-        </g>
-        <g transform="translate(160 14)">
-          <circle r="13" stroke="currentColor" stroke-width="0.9" opacity="0.35" />
-          <rect x="-8.5" y="-8.5" width="17" height="17" rx="2" stroke="currentColor" stroke-width="1.2" />
-          <rect x="-8.5" y="-8.5" width="17" height="17" rx="2" stroke="currentColor" stroke-width="1.2" transform="rotate(45)" />
-          <circle r="2.3" fill="currentColor" />
-        </g>
-      </svg>
 
       <div class="actions">
         <a class="btn btn-primary" href="/" data-home>

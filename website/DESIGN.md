@@ -5,9 +5,9 @@ palettes (Hum, Folio, Tenth, Argot) change only the accent signals — primary
 signal, download action, and extension/violet accent — while the ground, ink and
 lines stay neutral. Hero washes, the progress rail, pills, chips and buttons pull
 from those accents. Fraunces for Latin display, Aref Ruqaa for Arabic display,
-Instrument Sans and Alexandria for body text, JetBrains Mono for data. Ornament
-is spent only on the opening hero — a faint girih field behind the washes and a
-single arabesque rule under the lead — so the rest of the page stays quiet.
+Instrument Sans and Alexandria for body text, JetBrains Mono for data. The page
+carries no ornamental motifs — no girih lattice, arabesque rule, dot field or
+wave sheet; depth comes from soft palette-tinted washes only.
 
 ## Palette
 
@@ -89,17 +89,15 @@ reuse the ramp primitives.
   shadow after scroll. Contains brand, section nav (hidden ≤1024px), GitHub
   chip, palette toggle (four swatches), theme toggle (light/dark/system),
   language toggle (EN/AR), and download CTA.
-- Hero: two columns, copy + dark release plate. Behind it: palette-tinted wave
-  sheets (`src/Waves.tsx`), a faint girih star lattice (`GirihField`), DotField
-  canvas plus three blurred accent washes (`--accent`, `--accent-2`,
-  `--accent-3`) and a soft radial overlay. Copy: announce pill, display
-  headline with italic second line in `--accent`, lead, one arabesque rule
-  (`ArabesqueRule`), segmented primary download button, secondary button,
+- Hero: two columns, copy + dark release plate. Behind it: three blurred accent
+  washes (`--accent`, `--accent-2`, `--accent-3`) and a soft radial overlay.
+  Copy: announce pill, display headline with italic second line in `--accent`,
+  lead, segmented primary download button, secondary button,
   trust row, platform note, three-column stat strip. Plate: dark gradient,
   shimmer sheen, label + state chip, title, two queue rows with accent bars,
   key/value list, source/license footer.
-- Ticker band: scrolling highlights strip, pauses on hover/focus; static and
-  scrollable under reduced motion.
+- Ticker band: scrolling highlights strip separated by small accent dots,
+  pauses on hover/focus; static and scrollable under reduced motion.
 - Sections are rounded panels (28px radius) with a pill eyebrow, h2, lead, then:
   spec-grid (2×2 → 2 cols → 1), alternating app preview rows with screenshots,
   extension steps + browser matrix + managed-install command panel, download
@@ -128,11 +126,11 @@ reuse the ramp primitives.
 - Arrows mirror in RTL with `scaleX(-1)`; filenames, paths, versions, commands
   carry `dir="ltr"`.
 - Live previews are real app screenshots in `public/` with `alt`; decorative
-  hero ornaments are `aria-hidden`.
-- Ornament lives in the hero only (girih field + one arabesque rule); section
-  headers, panels, help and footer stay free of motifs. The standalone 404 page
-  is the one exception: its error card carries its own rosette, rule and corner
-  flourishes.
+  hero washes are `aria-hidden`.
+- No ornamental motifs anywhere: hero, sections, help, footer and the standalone
+  404 page (clean `404` digits over the palette wash) stay free of lattices,
+  vines, rosettes, dots and wave sheets. Accent washes and hairline borders are
+  the only decoration.
 - Theme and palette persist in `localStorage` and are applied by an inline
   pre-paint script (`zylra-theme`, `zylra-palette`, `?theme=`, `?palette=`) to
   avoid a flash of the wrong theme.

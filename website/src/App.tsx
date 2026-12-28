@@ -1,8 +1,5 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
-import DotField from "./DotField";
 import { BrandMark } from "./BrandMark";
-import { FooterWaves, SiteWaves } from "./Waves";
-import { ArabesqueRule, GirihField } from "./Ornaments";
 import { CountUp, SpotlightCard, TiltedPreview } from "./Motion";
 import { PerfSection } from "./Perf";
 import HelpPage from "./HelpPage";
@@ -992,11 +989,7 @@ export default function App({
         ) : (
           <>
         <section className="hero" id="top">
-          <div className="hero-bg" aria-hidden="true">
-            <SiteWaves />
-            <GirihField />
-            <DotField />
-          </div>
+          <div className="hero-bg" aria-hidden="true" />
 
           <div className="wrap hero-inner">
             <div className="hero-copy">
@@ -1015,8 +1008,6 @@ export default function App({
               </h1>
 
               <p className="hero-lead">{t.heroLead}</p>
-
-              <ArabesqueRule className="hero-flourish" />
 
               <div className="hero-actions">
                 <a
@@ -1187,14 +1178,9 @@ export default function App({
                     aria-hidden={group === 1 ? "true" : undefined}
                     aria-label={group === 0 ? t.tickerLabel : undefined}
                   >
-                    {TICKER[lang].map((item, index) => (
+                    {TICKER[lang].map((item) => (
                       <li key={item}>
-                        <span
-                          className={`ticker-star ticker-star--${(index % 3) + 1}`}
-                          aria-hidden="true"
-                        >
-                          ✦
-                        </span>
+                        <span className="ticker-dot" aria-hidden="true" />
                         {item}
                       </li>
                     ))}
@@ -1790,7 +1776,6 @@ export default function App({
       </main>
 
       <footer className="site-footer">
-        <FooterWaves />
         <div className="wrap footer-grid">
           <div className="footer-brand">
             <BrandMark size={36} className="brand-mark" title={null} />
