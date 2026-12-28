@@ -107,7 +107,7 @@ Installer options, exit codes and the JSON contract are in [`docs/cli.md`](docs/
 
 Run `zy ext [--browser NAME]` (or **Extension** → **Add to browser** in the app). No port,
 token, pairing code or admin rights are needed: the app registers the native messaging host
-for one Chromium browser, stages the bundled extension (1.0.5, host 1.0.4) and opens that
+for one Chromium browser, stages the bundled extension (1.0.5, host 1.0.5) and opens that
 browser's extensions page for a one-time **Load unpacked** (enable **Developer mode**, click
 **Load unpacked**, paste the path copied to your clipboard). The optional **Force-install
 policy (advanced)** in the app writes a system policy instead. The extension never downloads

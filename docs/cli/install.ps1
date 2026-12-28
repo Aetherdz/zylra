@@ -1,7 +1,7 @@
 # Installs zylra-cli, the command-line client for the Zylra desktop app.
 #
 #   irm https://zylra.aether-dz.cv/cli/install.ps1 | iex
-#   & ([scriptblock]::Create((irm https://zylra.aether-dz.cv/cli/install.ps1))) -Version 0.7.0
+#   & ([scriptblock]::Create((irm https://zylra.aether-dz.cv/cli/install.ps1))) -Version 0.8.0
 #
 # The CLI is installed separately from the desktop app into
 # %USERPROFILE%\.zylra\bin (or $env:ZYLRA_INSTALL_DIR) as zylra-cli.exe.
@@ -32,7 +32,7 @@ Install zylra-cli, the Zylra desktop app's command-line client.
 Usage:
   install.ps1 [-Version <version>] [-Binary <path>] [-NoModifyPath] [-Uninstall] [-Help]
 
-  -Version <version>   Install a specific release (for example 0.7.0 or v0.7.0).
+  -Version <version>   Install a specific release (for example 0.8.0 or v0.8.0).
   -Binary <path>       Install a local zylra-cli.exe instead of downloading.
   -NoModifyPath        Do not add the install directory to your user PATH.
   -Uninstall           Remove zylra-cli.exe, our zy.exe copy and the PATH entry.

@@ -1,7 +1,7 @@
 # Installs the Zylra desktop app from the latest release.
 #
 #   irm https://zylra.aether-dz.cv/install.ps1 | iex
-#   & ([scriptblock]::Create((irm https://zylra.aether-dz.cv/install.ps1))) -Version 0.7.0
+#   & ([scriptblock]::Create((irm https://zylra.aether-dz.cv/install.ps1))) -Version 0.8.0
 #
 # Downloads the NSIS installer (Zylra_<version>_x64-setup.exe) from GitHub
 # Releases and runs it silently for the current user.
@@ -26,7 +26,7 @@ Install the Zylra desktop app for the current user.
 Usage:
   install.ps1 [-Version <version>] [-Installer <path>] [-Help]
 
-  -Version <version>   Install a specific release (for example 0.7.0 or v0.7.0).
+  -Version <version>   Install a specific release (for example 0.8.0 or v0.8.0).
   -Installer <path>    Run a local Zylra setup .exe instead of downloading.
   -Help                Show this help and exit.
 

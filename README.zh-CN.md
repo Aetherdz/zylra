@@ -105,7 +105,7 @@ zy ext [--browser Brave]             # 设置浏览器扩展
 
 运行 `zy ext [--browser NAME]`，或在应用中打开 **Extension** → **Add to browser**。无需
 端口、令牌、配对码或管理员权限：应用仅为选定的一个 Chromium 浏览器注册 native messaging
-宿主，暂存随附的扩展（1.0.5，原生宿主 1.0.4），并打开该浏览器的扩展程序页面供一次性
+宿主，暂存随附的扩展（1.0.5，原生宿主 1.0.5），并打开该浏览器的扩展程序页面供一次性
 **Load unpacked** 使用（启用 **Developer mode**，点击 **Load unpacked**，粘贴已复制的
 路径）。应用里的 **Force-install policy (advanced)** 为可选项，会改为写入系统策略。
 扩展自身从不下载任何内容，也不发起 HTTP 请求。

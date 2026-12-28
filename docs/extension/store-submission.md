@@ -8,19 +8,21 @@ action**: nothing in this repository or its scripts uploads to a store.
 
 ## Versions and artifacts
 
-- Source version: **1.0.5** (`extension/package.json`, `extension/release.json`
-  `source`). The published version is also `1.0.5` (`release.json` `published`).
-  `source` may run ahead of `published` while a release is being prepared; the
-  update manifests advertise `published`.
+- Source version: **1.0.6** (`extension/package.json`, `extension/release.json`
+  `source`). The published version is **1.0.5** (`release.json` `published`):
+  the update manifests and the signed 1.0.5 CRX stay at 1.0.5 until the owner
+  signs and publishes 1.0.6 with `extension/keys/zylra.pem`. `source` may run
+  ahead of `published` while a release is being prepared; the update manifests
+  advertise `published`.
 - Build and package with `./scripts/package-extension.sh` (or `npm run zip`
   from `extension/`). The build runs `npx wxt zip` and
   `npx wxt zip -b firefox --mv3`.
 
-  Output under `dist/extension/1.0.5/`:
+  Output under `dist/extension/1.0.6/`:
 
-  - `zylra-extension-1.0.5-chrome.zip` — Chromium MV3 package (Chrome, Edge,
+  - `zylra-extension-1.0.6-chrome.zip` — Chromium MV3 package (Chrome, Edge,
     Brave, Opera, Vivaldi, Chromium)
-  - `zylra-extension-1.0.5-firefox.zip` — Firefox MV3 package (Firefox 121+)
+  - `zylra-extension-1.0.6-firefox.zip` — Firefox MV3 package (Firefox 121+)
   - `zylra-host-<os>-<arch>`, `policy/`, `README.txt`, `SHA256SUMS.txt`
 
 - `--crx` additionally packs a signed `zylra-extension-<version>.crx` with the
@@ -48,7 +50,7 @@ action**: nothing in this repository or its scripts uploads to a store.
 ## Chrome Web Store (Chromium package)
 
 1. In the Chrome Web Store developer dashboard, create the item and upload
-   `dist/extension/1.0.5/zylra-extension-1.0.5-chrome.zip`.
+   `dist/extension/1.0.6/zylra-extension-1.0.6-chrome.zip`.
 2. Fill in **Privacy practices** and permission justifications:
    - `nativeMessaging` — talks only to the local Zylra native host
      `com.zylra.bridge`, which is installed by the Zylra desktop app (or by the
@@ -96,7 +98,7 @@ Notes:
 ## Firefox Add-ons (AMO)
 
 1. In the AMO developer hub, upload
-   `dist/extension/1.0.5/zylra-extension-1.0.5-firefox.zip`.
+   `dist/extension/1.0.6/zylra-extension-1.0.6-firefox.zip`.
 2. Confirm the manifest metadata:
    - Gecko id: `zylra@zylra.app`
    - `strict_min_version`: `121.0`

@@ -2,7 +2,7 @@
 # Installs the Zylra desktop app from the latest release.
 #
 #   curl -fsSL https://zylra.aether-dz.cv/install.sh | bash
-#   curl -fsSL https://zylra.aether-dz.cv/install.sh | bash -s -- --version 0.7.0
+#   curl -fsSL https://zylra.aether-dz.cv/install.sh | bash -s -- --version 0.8.0
 #
 # Linux: downloads the AppImage into ~/.local/bin/zylra (or $ZYLRA_INSTALL_DIR)
 # and adds a desktop launcher and icon under ~/.local/share.
@@ -31,7 +31,7 @@ Usage:
   install.sh [options]
 
 Options:
-  -v, --version <version>  Install a specific release (for example 0.7.0 or v0.7.0).
+  -v, --version <version>  Install a specific release (for example 0.8.0 or v0.8.0).
   -p, --package <path>     Install a local AppImage (Linux) or DMG (macOS) instead of downloading.
       --no-modify-path     Do not add the install directory to PATH in your shell rc file.
       --no-desktop-entry   Do not create the Linux desktop launcher and icon.

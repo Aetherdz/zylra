@@ -502,6 +502,6 @@ mod tests {
 
     #[test]
     fn render_compact_format() {
-        assert_eq!(render_compact("0.7.0"), "Z↓ Zylra 0.7.0");
+        assert_eq!(render_compact("0.8.0"), "Z↓ Zylra 0.8.0");
     }
 }

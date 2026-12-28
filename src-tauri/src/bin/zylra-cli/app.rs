@@ -463,7 +463,7 @@ mod tests {
         let server = ScriptedServer::start(move |request| {
             let value = request_value(request);
             match value["method"].as_str().unwrap_or("") {
-                "health" => Some(ok(json!({ "status": "ok", "version": "0.7.0" }))),
+                "health" => Some(ok(json!({ "status": "ok", "version": "0.8.0" }))),
                 "add" => Some(ok(json!({
                     "added": 1, "duplicates": 0, "invalid": 0,
                     "results": [{"url": "https://e.com/u.iso", "status": "added",

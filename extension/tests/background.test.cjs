@@ -40,7 +40,7 @@ const browser = {
   runtime: {
     id: 'test-extension',
     lastError: undefined,
-    getManifest: () => ({ version: '1.0.5' }),
+    getManifest: () => ({ version: '1.0.6' }),
     getURL: (pathname) => `chrome-extension://test-extension${pathname}`,
     connectNative: (name) => connectNativeImpl(name),
     sendMessage: async (message) => {

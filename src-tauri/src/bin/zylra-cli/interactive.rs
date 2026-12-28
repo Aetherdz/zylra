@@ -1378,21 +1378,21 @@ mod tests {
 
     #[test]
     fn header_lines_compact_when_narrow_or_dumb() {
-        let compact = vec![logo::render_compact("0.7.0")];
+        let compact = vec![logo::render_compact("0.8.0")];
         assert_eq!(
-            header_lines("0.7.0", "status", logo::ColorMode::Ansi256, 59),
+            header_lines("0.8.0", "status", logo::ColorMode::Ansi256, 59),
             compact
         );
         assert_eq!(
-            header_lines("0.7.0", "status", logo::ColorMode::TrueColor, 40),
+            header_lines("0.8.0", "status", logo::ColorMode::TrueColor, 40),
             compact
         );
         assert_eq!(
-            header_lines_for("0.7.0", "status", logo::ColorMode::Ansi256, 100, true),
+            header_lines_for("0.8.0", "status", logo::ColorMode::Ansi256, 100, true),
             compact
         );
         assert_eq!(
-            header_lines_for("0.7.0", "status", logo::ColorMode::None, 100, true),
+            header_lines_for("0.8.0", "status", logo::ColorMode::None, 100, true),
             compact
         );
     }
@@ -1400,7 +1400,7 @@ mod tests {
     #[test]
     fn header_lines_wide_shows_logo_and_three_text_lines() {
         let lines = header_lines(
-            "0.7.0",
+            "0.8.0",
             "● Browser extension connected",
             logo::ColorMode::None,
             100,
@@ -1416,7 +1416,7 @@ mod tests {
             lines[0]
         );
         assert!(
-            lines[HEADER_TEXT_START].contains("Zylra 0.7.0"),
+            lines[HEADER_TEXT_START].contains("Zylra 0.8.0"),
             "{:?}",
             lines[HEADER_TEXT_START]
         );
@@ -1435,13 +1435,13 @@ mod tests {
             assert!(!line.ends_with(' '), "trailing space: {line:?}");
         }
         // Hidden status line (older app): no extension text in the header.
-        let hidden = header_lines("0.7.0", "", logo::ColorMode::None, 100);
+        let hidden = header_lines("0.8.0", "", logo::ColorMode::None, 100);
         assert!(!hidden
             .iter()
             .any(|line| line.contains("Browser extension") || line.contains("not set up")));
 
         // Coloured header keeps the same visible text and alignment.
-        let colored = header_lines("0.7.0", "status", logo::ColorMode::TrueColor, 100);
+        let colored = header_lines("0.8.0", "status", logo::ColorMode::TrueColor, 100);
         assert_eq!(colored.len(), logo::LINES);
         assert!(
             colored[HEADER_TEXT_START].contains("\x1b[38;2;"),
@@ -1449,14 +1449,14 @@ mod tests {
             colored[HEADER_TEXT_START]
         );
         let plain = strip_ansi(&colored[HEADER_TEXT_START]);
-        assert!(plain.contains("Zylra 0.7.0"), "{plain:?}");
+        assert!(plain.contains("Zylra 0.8.0"), "{plain:?}");
         assert!(display_width(&plain) <= 100, "{plain:?}");
     }
 
     #[test]
     fn header_keeps_full_hint_at_sixty_columns() {
         let lines = header_lines(
-            "0.7.0",
+            "0.8.0",
             "● Browser extension connected",
             logo::ColorMode::TrueColor,
             60,
@@ -1799,7 +1799,7 @@ mod tests {
     #[test]
     fn status_line_mapping_updates_and_outdated_notice() {
         let mut screen = Screen::new(
-            "0.7.0".to_string(),
+            "0.8.0".to_string(),
             Some("○ Browser extension not set up. Type ext and press Enter.".to_string()),
             false,
             logo::ColorMode::None,
@@ -1833,7 +1833,7 @@ mod tests {
 
         // Outdated from startup shows the notice immediately.
         let screen = Screen::new(
-            "0.7.0".to_string(),
+            "0.8.0".to_string(),
             None,
             true,
             logo::ColorMode::None,
@@ -1849,7 +1849,7 @@ mod tests {
     #[test]
     fn frame_respects_height_and_shows_plus_more() {
         let mut screen = Screen::new(
-            "0.7.0".to_string(),
+            "0.8.0".to_string(),
             Some("● Browser extension connected".to_string()),
             false,
             logo::ColorMode::Ansi256,
@@ -1877,7 +1877,7 @@ mod tests {
     #[test]
     fn frame_shows_clipboard_hint_only_for_empty_input() {
         let mut screen = Screen::new(
-            "0.7.0".to_string(),
+            "0.8.0".to_string(),
             None,
             false,
             logo::ColorMode::None,
@@ -1900,7 +1900,7 @@ mod tests {
     #[test]
     fn input_line_uses_coral_prompt_and_fits_width() {
         let mut screen = Screen::new(
-            "0.7.0".to_string(),
+            "0.8.0".to_string(),
             None,
             false,
             logo::ColorMode::TrueColor,
@@ -1919,7 +1919,7 @@ mod tests {
         assert!(plain.starts_with('›'));
 
         let screen = Screen::new(
-            "0.7.0".to_string(),
+            "0.8.0".to_string(),
             None,
             false,
             logo::ColorMode::None,

@@ -5,7 +5,36 @@ All notable changes to Zylra are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/). The desktop app, browser extension
 and native messaging host are versioned separately.
 
-## [Unreleased] — Navy studio rebrand
+## [0.8.0] - 2026-12-28
+
+### Added
+
+- **One-line desktop installers**: `https://zylra.aether-dz.cv/install.sh`
+  (Linux x86_64 AppImage, macOS Apple silicon DMG) and
+  `https://zylra.aether-dz.cv/install.ps1` (Windows x64 PowerShell) download
+  the latest release for the current user, install it, add a launcher, and
+  show the Zylra wordmark and a sixteen-cell transfer bar while it downloads.
+  Options and behaviour are in `docs/install.md`; the website download section,
+  READMEs and `llms.txt`/`llms-full.txt` document the commands.
+- **Bundled `zy` CLI**: `zylra-cli` (short name `zy`) gains URL follow mode
+  (`zy <url>` starts the app hidden and follows progress), batch files (`-f`),
+  interactive paste screen, `--json` summaries, `zy ext` to set up the browser
+  extension over RPC, and a Windows `__path` helper. The `.deb` postinst/postrm
+  and NSIS installer hooks add `/usr/bin/zy` and the `zy` alias; both install
+  scripts gain `--uninstall` and a PATH-safe `zy` entry.
+- **Built-in HTML5 player only**: every queue and history item plays in the
+  in-app HTML5 player with captions, auto-hiding controls, double-click
+  fullscreen and an "Open with default player" fallback; the external mpv
+  backend and its commands were dropped before release.
+- **Extension TikTok support**: the extension recognizes TikTok reels, reads
+  the active reel link from an already-open TikTok tab after a user gesture and
+  normalizes shared links; popup, options and onboarding pickers are localized
+  in all six languages.
+- **Encrypted captured browser contexts**: browser download capture stores
+  cookies, referrer and user agent encrypted at rest (AES-256-GCM, key file
+  `0600`) and keeps them across restarts until the queue row is removed or the
+  URL replaced; each request's cookies, referrer and user agent stay scoped to
+  the captured origin.
 
 ### Changed
 
@@ -22,45 +51,69 @@ and native messaging host are versioned separately.
   once; the settings validator still accepts legacy names and stores `coral`.
 - **Website**: the six-language marketing site ships dark navy and light ice
   themes (`?theme=`, `zylra-theme`) with a vivid sky-cyan accent (`#36C1E5`
-  dark / `#0B6E8A` light), coral primary download CTAs, and a `#app` section
-  with three live captures (queue, browser button, history) in alternating
-  rows. The three captures include dark/light twins, the extension popup is a
-  portrait card fitted to its frame, and the `#app` heading highlights its
-  accent phrase in a cyan gradient. No palette picker.
+  dark / `#0B6E8A` light), coral primary download CTAs, editorial display
+  typography, hero waves, and a `#app` section with three live captures (queue,
+  browser button, history) in alternating rows. The three captures include
+  dark/light twins, the extension popup is a portrait card fitted to its frame,
+  and the `#app` heading highlights its accent phrase in a cyan gradient. No
+  palette picker.
 - **Browser extension**: popup and options recoloured to the same sky-cyan
   palette with coral actions and matching light-mode values.
 - **Installers**: desktop and CLI scripts (bash and PowerShell) print the
   wordmark in coral (`#FF8F78`, 256-colour 209) and the transfer bar in cyan
   (`#36C1E5`, 256-colour 80) instead of mint green; flags, detection and
-  install behaviour are unchanged.
+  install behaviour are unchanged apart from the new `zy` and `--uninstall`
+  support.
 - **Brand assets**: brand marks, favicons, app/extension/Tauri icons, Open
   Graph images, screenshots and README images were regenerated on the
-  sky-cyan palette.
+  sky-cyan palette with the folded-ribbon Z mark; the memory comparison chart
+  is animated and the documentation palette copy matches.
+- **App shell and UI**: frameless window chrome with custom window controls,
+  a sidebar downloads badge, the ribbon logo, Inter and JetBrains Mono
+  typography, a single-row queue toolbar, refined status pills, an area
+  sparkline with wave bands, and platform brand marks for preview fallback,
+  queue rows and history thumbnails.
+- **Docs**: READMEs trimmed and updated with standalone CLI install commands;
+  unsupported deep-link claims removed from the README translations.
+- **Version note**: the desktop app is 0.8.0. The browser extension source is
+  1.0.6 (zips rebuilt with the new palette and TikTok support); the published
+  signed CRX and update manifests remain 1.0.5 until `extension/keys/zylra.pem`
+  signs 1.0.6. The native messaging host is 1.0.5 so the app refreshes an older
+  installed host at startup.
 
-## [Unreleased]
+### Fixed
 
-### Added
-
-- **One-line desktop installers**: `https://zylra.aether-dz.cv/install.sh`
-  (Linux x86_64 AppImage, macOS Apple silicon DMG) and
-  `https://zylra.aether-dz.cv/install.ps1` (Windows x64 PowerShell) download
-  the latest release for the current user, install it, add a launcher, and
-  show the Zylra wordmark and a sixteen-cell transfer bar while it downloads.
-  Options and behaviour are in `docs/install.md`; the website download section,
-  READMEs and `llms.txt`/`llms-full.txt` document the commands.
-
-### Changed
-
-- **Desktop app accent**: mint replaces amber as the single shipped palette
-  (`data-accent="mint"`, light mint-500 and dark mint-300). Database migration
-  v17 maps every stored accent to `mint`; the settings validator still accepts
-  legacy palette names and stores `mint`. The brand mark returns to its
-  pre-amber version.
-- **CLI installer colour**: the wordmark and transfer bar now use mint.
-- **Website**: restores the "Signal on a neutral ground" design from the 0.7.0
-  release commit (four switchable palettes with Hum mint as the default, hero
-  dot field, ticker and numbered section pills), keeping the accessible mobile
-  menu, the corrected help copy and the 0.7.0 facts in `llms.txt`.
+- **Publishing and queue state**: finished downloads publish through an
+  exclusive-copy fallback when hard links are unavailable (exFAT/FAT32) and
+  keep numbered collision retries; duplicate URL detection ignores completed
+  or history files deleted from disk; browser capture is kept in the browser
+  when the URL is already active.
+- **Resume and engine**: retry re-queues failed or canceled jobs without
+  discarding saved progress or segment plans (only restart-from-zero resets
+  them); stray range replies are retried instead of wiping progress; resumed
+  200 responses with unknown length restart cleanly; partial files are kept on
+  checksum read errors; mid-transfer 403 mirror failover is classified; raw
+  UTF-8 header values are preserved when parsing file names.
+- **Rate, limits and progress**: per-download proxy and speed limit are honored
+  for direct jobs; one global rate budget is shared across jobs; rate sleeps
+  and stalled reads are cancellable; the whole-job retry budget resets when
+  segments progress; connect failures are treated as transient; speed is
+  smoothed over a window with an ETA.
+- **Capture safety**: HTML responses are rejected for captured jobs, including
+  mid-transfer, with `download.html_page` while preserving loaded partial data.
+- **Storage and validation**: segment sets are replaced transactionally on plan
+  changes; file names are truncated by bytes with reserved suffixes and the
+  fuzz limits aligned.
+- **Bridge and host**: the native host authenticates the app connection before
+  forwarding jobs; the Windows named pipe restricts its DACL and verifies the
+  pipe owner; Windows elevated extension-policy commands are self-contained.
+- **Platform**: opening files on Windows uses `ShellExecuteW` instead of
+  `cmd.exe`; the macOS ffmpeg build is pinned with a verified SHA-256.
+- **UI details**: dynamic titles and file names get `dir=auto`; preview probe
+  failures no longer raise an error toast; Escape is captured for open Picker
+  menus so dialogs and the player modal stay open; duplicate starting/error
+  labels and audio-only fullscreen hints are removed; Instagram brand marks
+  use unique gradient ids.
 
 ## [0.7.0] - 2026-12-25
 
