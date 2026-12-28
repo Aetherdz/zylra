@@ -474,9 +474,14 @@ mod tests {
 
     #[test]
     fn color_mode_from_matrix() {
+        let native = if cfg!(windows) {
+            ColorMode::TrueColor
+        } else {
+            ColorMode::Ansi256
+        };
         assert_eq!(color_mode_from(true, false, None), ColorMode::None);
         assert_eq!(color_mode_from(false, true, None), ColorMode::None);
-        assert_eq!(color_mode_from(false, false, None), ColorMode::Ansi256);
+        assert_eq!(color_mode_from(false, false, None), native);
         assert_eq!(
             color_mode_from(false, false, Some("truecolor")),
             ColorMode::TrueColor
@@ -491,7 +496,7 @@ mod tests {
         );
         assert_eq!(
             color_mode_from(false, false, Some("xterm-256color")),
-            ColorMode::Ansi256
+            native
         );
         // NO_COLOR wins over COLORTERM.
         assert_eq!(
