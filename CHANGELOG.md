@@ -5,6 +5,65 @@ All notable changes to Zylra are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/). The desktop app, browser extension
 and native messaging host are versioned separately.
 
+## [0.9.0] - 2026-12-28
+
+### Added
+
+- **Adaptive high-resolution playback**: the HTML5 player probes the first
+  video stream once (codec, width, height) and only prepares a copy when
+  needed. H.264 up to 1080p in a web container streams straight from disk;
+  anything taller, or a non-H.264 codec, is transcoded once into a box capped
+  at 1080p (720p on machines with four or fewer logical cores) with a
+  `scale='min(1920,iw)':'min(<cap>,ih)'` filter, `superfast` preset, CRF 24
+  and 160k AAC, so 4K sources decode at a resolution the webview can handle.
+  The video element uses `preload="metadata"` and the buffering spinner only
+  appears while playing.
+- **Renewed extension signing key**: the Chromium extension ID is now
+  `dhfhlcilgilbljmnfnoikfedcnmgopmn` (was `ddohmgenibpfpkokfihlndlbdmohchip`);
+  the Edge ID `copoalgejiimjkgkfbomhcmlpjkipobb` and Firefox ID
+  `zylra@zylra.app` are unchanged. Extension 1.0.6 Chromium/Firefox zips, the
+  CRX, `updates.xml`, policy templates, native-host installers, help pages and
+  installer scripts carry the new ID, and the WXT sources zip excludes
+  `keys/**` so the private key never ships.
+- **Braille installer banner**: the CLI installers (bash and PowerShell) print
+  the folded-ribbon mark in teal with the coral download arrow instead of the
+  old ASCII wordmark.
+
+### Changed
+
+- **Compact desktop layout**: the title bar uses an 18×22 window icon and
+  drops the subtitle, the queue summary no longer repeats the total speed,
+  the link bench grows from one line to two as links are pasted, and the
+  virtualized queue list uses 84 px rows (8 px gap, 6 px compact). The
+  sidebar, composer, window controls and queue cards were restyled for the
+  denser studio layout.
+- **Website**: returns to the editorial "Signal on a neutral ground" design
+  from the 0.7.x branch — Fraunces and Aref Ruqaa display type, the "Free ·
+  Desktop app" hero badge, italic gradient headline, the dark "One queue."
+  hero plate with its queue preview, hero stats, highlights ticker, girih
+  field and arabesque rule, the Benchmarks section, and the four-palette
+  (Hum, Folio, Tenth, Argot) accent switcher stored under `zylra-palette` —
+  now carrying the 0.9.0 copy, 0.9.0 screenshots and the 1.0.6 extension
+  help text.
+- **Brand assets**: site icons, logo, Open Graph images, README SVGs and the
+  404 page follow the restored identity; docs and `llms.txt` /
+  `llms-full.txt` describe 0.9.0 (extension 1.0.6, native host 1.0.5).
+
+### Fixed
+
+- **AppImage tool environment**: processes spawned for yt-dlp and its helpers
+  drop leaked Python variables (`PYTHONHOME`, `PYTHONPATH`,
+  `PYTHONSTARTUP`, `PYTHONUSERBASE`, `PYTHONEXECUTABLE`, `PYTHONNOUSERSITE`,
+  `__PYVENV_LAUNCHER__`), and inside an AppImage also the runtime's
+  `LD_LIBRARY_PATH`, `LD_PRELOAD` and GStreamer plugin paths, so external
+  tools resolve the host's libraries instead of the read-only mount.
+- **Player spinner**: seeking while paused no longer shows the buffering
+  overlay.
+
+- **Version note**: the desktop app is 0.9.0. The browser extension is 1.0.6
+  (signed and published with the renewed key); the native messaging host
+  stays 1.0.5.
+
 ## [0.8.0] - 2026-12-28
 
 ### Added

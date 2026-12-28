@@ -4,7 +4,7 @@
   "path": "/usr/local/bin/zylra-host",
   "type": "stdio",
   "allowed_origins": [
-    "chrome-extension://ddohmgenibpfpkokfihlndlbdmohchip/",
+    "chrome-extension://dhfhlcilgilbljmnfnoikfedcnmgopmn/",
     "chrome-extension://copoalgejiimjkgkfbomhcmlpjkipobb/"
   ]
 }

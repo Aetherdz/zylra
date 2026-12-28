@@ -15,6 +15,11 @@ export default defineConfig({
   srcDir: '.',
   outDir: '.output',
   modules: [],
+  // Keep the signing key and its private material out of the published
+  // sources zip; only the manifest key (keys/extension-id.json) is public.
+  zip: {
+    excludeSources: ['keys/**'],
+  },
   manifest: ({ browser }) => ({
     name: '__MSG_appName__',
     description: '__MSG_appDesc__',

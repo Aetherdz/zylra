@@ -2,7 +2,7 @@
 # Installs zylra-cli, the command-line client for the Zylra desktop app.
 #
 #   curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash
-#   curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash -s -- --version 0.8.0
+#   curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash -s -- --version 0.9.0
 #
 # The CLI is installed separately from the desktop app into
 # $ZYLRA_INSTALL_DIR (default: ~/.zylra/bin). It talks to the running app
@@ -10,7 +10,7 @@
 # automatically when needed, while the classic commands need it running
 # (or --launch).
 #
-# On a terminal the installer shows the Zylra wordmark and a sixteen-cell
+# On a terminal the installer shows the Zylra Braille mark and a sixteen-cell
 # transfer bar (one cell per download connection) while the binary downloads.
 # Colour is skipped when NO_COLOR is set or the output is not a terminal.
 
@@ -31,7 +31,7 @@ Usage:
   install.sh [options]
 
 Options:
-  -v, --version <version>  Install a specific release (for example 0.8.0 or v0.8.0).
+  -v, --version <version>  Install a specific release (for example 0.9.0 or v0.9.0).
   -b, --binary <path>      Install a local zylra-cli binary instead of downloading.
       --no-modify-path     Do not add the install directory to PATH in your shell rc file.
       --uninstall          Remove the zylra-cli binary, our zy link/copy and PATH line.
@@ -221,14 +221,31 @@ FAIL_CODE=""
 FAIL_CURL=0
 
 print_banner() {
-  local art
-  art='  █████ █   █ █     ████   ███
-     █  █   █ █     █   █ █   █
-    █    █ █  █     ████  █████
-   █      █   █     █  █  █   █
-  █████   █   █████ █   █ █   █'
-  printf '\n%s%s\n%s\n' "$BOLD$ACCENT" "$art" "$RESET"
-  printf '  %szylra-cli installer%s  ·  %sEvery site. One downloader.%s\n\n' \
+  # Folded-ribbon mark from src-tauri/src/bin/zylra-cli/logo.rs: 10 lines,
+  # 21 terminal cells. Each line is "ribbon|arrow"; the ribbon is teal and the
+  # download arrow is coral. With colours off the escapes are empty, so the
+  # plain Braille mark still prints with no ANSI sequences.
+  local teal arrow
+  printf '\n'
+  while IFS='|' read -r teal arrow; do
+    if [ -n "$arrow" ]; then
+      printf '%s%s%s%s%s\n' "$BAR" "$teal" "$ACCENT" "$arrow" "$RESET"
+    else
+      printf '%s%s%s\n' "$BAR" "$teal" "$RESET"
+    fi
+  done <<'EOF'
+⠈⠛⠿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠃|
+    ⠉⠛⠿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠋|
+        ⠉⢻⣿⣿⣿⡿⠋ ⡠⠂|
+        ⢠⣾⣿⡿⠋ ⣠⠞|
+       ⣠⣿⡿⠋ ⣠⡾⠃|
+      ⣰⣿⠟⠁⣠⣾⠟⠁   |⣴⡇
+    ⢀⣼⠟⠁⣠⣾⡿⠋    |⢸⣿⡇
+   ⢀⠞⠁⢀⣴⣿⣿⡁   |⣀⣀⣸⣿⣇⣀⡀
+   ⠁⢀⣴⣿⣿⣿⣿⣿⣶⣄⡀|⠈⠻⣿⣿⣿⠟⠁
+   ⣴⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⡄|⠘⠿⠃
+EOF
+  printf '\n  %szylra-cli installer%s  ·  %sEvery site. One downloader.%s\n\n' \
     "$BOLD" "$RESET" "$DIM" "$RESET"
 }
 

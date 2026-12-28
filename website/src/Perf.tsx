@@ -170,6 +170,8 @@ export function PerfSection({ t }: { t: Copy }) {
             </table>
           </div>
 
+          <p className="perf-caveat">{t.perfCaveat}</p>
+
           <footer className="perf-foot">
             <span className="perf-foot-label">{t.perfEvidence}</span>
             <ul className="perf-sources">

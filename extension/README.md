@@ -56,7 +56,7 @@ setups.
 | `extension/entrypoints/popup/*` | Probe, format/preset picker, playlist choice, live queue |
 | `extension/entrypoints/options/*` | Defaults + diagnostics (host, app, protocol, last error) |
 | `extension/entrypoints/onboarding/*` | Three-step connection guide shown on install |
-| `extension/keys/extension-id.json` | Public key that pins the extension ID (private key is gitignored) |
+| `extension/keys/extension-id.json` | Public key that pins the extension ID; the matching `zylra.pem` private key is gitignored and kept out of git as a local secret |
 | `native-host/src/main.rs` | Native messaging ⇄ local socket bridge, launch-on-demand |
 | `scripts/build-sidecar.mjs` | Builds `zylra-host` and stages it as `src-tauri/binaries/zylra-host-<triple>` so every installer ships it |
 | `native-host/install.sh` | Headless host install for Linux/macOS (alternative to the in-app button) |
@@ -233,7 +233,7 @@ Chromium browser:
 
 - Linux writes `zylra-extension.json` into that browser's policy directories
   and may ask once through `pkexec`.
-- Windows writes `HKLM\Software\Policies\<browser>\ExtensionSettings\ddohmgenibpfpkokfihlndlbdmohchip`
+- Windows writes `HKLM\Software\Policies\<browser>\ExtensionSettings\dhfhlcilgilbljmnfnoikfedcnmgopmn`
   through one UAC `reg import`.
 - macOS stages and opens a `.mobileconfig` configuration profile that must be
   approved in System Settings.
@@ -283,7 +283,7 @@ Firefox: `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on** �
 `extension/.output/firefox-mv3/manifest.json`. Temporary add-ons disappear when
 Firefox exits; a permanent install needs a signed XPI.
 
-Chromium keeps the ID `ddohmgenibpfpkokfihlndlbdmohchip` because the manifest
+Chromium keeps the ID `dhfhlcilgilbljmnfnoikfedcnmgopmn` because the manifest
 carries the pinned public key. The Edge Add-ons listing is a separate store
 item with id `copoalgejiimjkgkfbomhcmlpjkipobb`; native host manifests allow
 both Chromium origins. Firefox uses `zylra@zylra.app`.
@@ -369,9 +369,13 @@ install path and the card layout are green.
 - **Multiple app instances**: the first instance binds the socket, a second
   instance logs and skips the bridge. A single-instance plugin is the long-term
   guard and is not wired in yet.
-- **`extension/keys/zylra.pem` is gitignored.** Losing it means a new extension
-  id and re-registering every browser. Keep a backup; only the public half in
-  `extension/keys/extension-id.json` belongs in the repository.
+- **`extension/keys/zylra.pem` is the signing key.** It exists locally and is
+  gitignored; keep a backup outside the repository. Losing it means a new
+  extension id and re-registering every browser. Only the public half in
+  `extension/keys/extension-id.json` belongs in git. The previous pinned key
+  was lost and renewed for Zylra 0.9.0 / extension 1.0.6; the pinned Chromium
+  id is now `dhfhlcilgilbljmnfnoikfedcnmgopmn`. Users still on the old key must
+  reinstall the extension, and the update manifests carry the new `appid`.
 - **The in-app button needs the host binary on disk.** Release archives place it
   next to the app; a source checkout finds it under `native-host/target`. If
   neither is true, the card offers a manual path.

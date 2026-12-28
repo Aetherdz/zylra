@@ -68,7 +68,6 @@ import {
 } from "./downloads/helpers";
 import {
   DownloadRow,
-  QueueSpeedTotal,
   StatusPill,
 } from "./downloads/DownloadRow";
 
@@ -176,6 +175,7 @@ export function DownloadsView({
   const [menuUp, setMenuUp] = useState(false);
   const pendingTimers = useRef<number[]>([]);
   const fileInput = useRef<HTMLInputElement | null>(null);
+  const urlsInputRef = useRef<HTMLTextAreaElement | null>(null);
   const urlsRef = useRef(urls);
   const itemsRef = useRef(items);
   const listRef = useRef<HTMLUListElement | null>(null);
@@ -197,6 +197,15 @@ export function DownloadsView({
   }, [scroller]);
   useEffect(() => {
     urlsRef.current = urls;
+  }, [urls]);
+
+  // The link bench grows from one line to two as the user pastes, then scrolls.
+  useLayoutEffect(() => {
+    const input = urlsInputRef.current;
+    if (!input) return;
+    input.style.height = "auto";
+    const next = Math.min(Math.max(input.scrollHeight + 2, 45), 72);
+    input.style.height = `${next}px`;
   }, [urls]);
   useEffect(() => {
     itemsRef.current = items;
@@ -686,11 +695,11 @@ export function DownloadsView({
     }
     return indices;
   }, []);
-  const rowGap = settings.density === "compact" ? 6 : 12;
+  const rowGap = settings.density === "compact" ? 6 : 8;
   const virtualizer = useVirtualizer({
     count: totalRows,
     getScrollElement: () => scroller,
-    estimateSize: () => 132,
+    estimateSize: () => 84,
     overscan: 6,
     gap: rowGap,
     scrollMargin,
@@ -936,9 +945,10 @@ export function DownloadsView({
           <div className="link-bench">
             <textarea
               id="composer-urls"
+              ref={urlsInputRef}
               className="url-input"
               dir="ltr"
-              rows={5}
+              rows={1}
               spellCheck={false}
               value={urls}
               placeholder={t("urlsPlaceholder2")}
@@ -1597,11 +1607,6 @@ export function DownloadsView({
             ))}
           </div>
           <div className="queue-summary">
-            <span className="queue-speed">
-              <Icon name="gauge" size={21} />
-              <QueueSpeedTotal />
-            </span>
-            <span className="queue-divider" aria-hidden="true" />
             <button
               type="button"
               className="queue-action"

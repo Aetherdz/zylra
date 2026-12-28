@@ -132,6 +132,21 @@ fn is_final_cache_file(path: &Path) -> bool {
     })
 }
 
+/// Native playback ceiling for high-resolution sources (1080p, or 720p on
+/// low-core machines).
+const MAX_PLAYBACK_HEIGHT: u32 = 1080;
+const LOW_CORE_PLAYBACK_HEIGHT: u32 = 720;
+const LOW_CORE_THRESHOLD: usize = 4;
+
+/// Codec and dimensions of the first video stream, read in one ffprobe call.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct VideoProbe {
+    codec: Option<String>,
+    #[allow(dead_code)]
+    width: Option<u32>,
+    height: Option<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 struct RemuxPlan {
     has_video: bool,
@@ -139,6 +154,8 @@ struct RemuxPlan {
     has_audio: bool,
     copy_audio: bool,
     aac_adtstoasc: bool,
+    /// Height cap applied by the scale filter when video is transcoded.
+    height_cap: u32,
 }
 
 impl RemuxPlan {
@@ -151,7 +168,48 @@ impl RemuxPlan {
             has_audio: true,
             copy_audio: false,
             aac_adtstoasc: false,
+            height_cap: MAX_PLAYBACK_HEIGHT,
         }
+    }
+}
+
+/// Height the webview should decode at. Sources at or below 1080p keep their
+/// native height; taller sources are capped at 1080p, or 720p on low-core
+/// machines (four or fewer logical cores).
+fn playback_cap(height: u32, cores: usize) -> u32 {
+    let ceiling = if cores <= LOW_CORE_THRESHOLD {
+        LOW_CORE_PLAYBACK_HEIGHT
+    } else {
+        MAX_PLAYBACK_HEIGHT
+    };
+    if height == 0 || height > MAX_PLAYBACK_HEIGHT {
+        ceiling
+    } else {
+        height
+    }
+}
+
+fn available_cores() -> usize {
+    std::thread::available_parallelism()
+        .map(|value| value.get())
+        .unwrap_or(1)
+}
+
+fn exceeds_playback_cap(video: &VideoProbe, cores: usize) -> bool {
+    video.codec.is_some()
+        && video
+            .height
+            .is_some_and(|height| height > playback_cap(height, cores))
+}
+
+/// True when a video already in a web container still needs an adaptive copy:
+/// its codec is not H.264, or its height is above the playback cap (for
+/// example 4K H.264 in an `.mp4`).
+fn needs_adaptive_prepare(video: &VideoProbe, cores: usize) -> bool {
+    match video.codec.as_deref() {
+        None => false,
+        Some("h264") => exceeds_playback_cap(video, cores),
+        Some(_) => true,
     }
 }
 
@@ -169,7 +227,29 @@ fn plan_remux(video_codec: Option<&str>, audio_codec: Option<&str>, extension: &
         has_audio,
         copy_audio,
         aac_adtstoasc: copy_audio && extension == "ts",
+        height_cap: MAX_PLAYBACK_HEIGHT,
     }
+}
+
+/// Full preparation plan: like [`plan_remux`] for codecs, plus adaptive video
+/// transcoding when the source is taller than the playback cap. A 4K H.264
+/// file is re-encoded (and downscaled) once instead of being copied and
+/// decoded at full resolution by the webview.
+fn plan_remux_for(
+    video_codec: Option<&str>,
+    audio_codec: Option<&str>,
+    extension: &str,
+    height: Option<u32>,
+    cores: usize,
+) -> RemuxPlan {
+    let cap = playback_cap(height.unwrap_or(0), cores);
+    let over_cap = video_codec.is_some() && height.is_some_and(|value| value > cap);
+    let mut plan = plan_remux(video_codec, audio_codec, extension);
+    plan.height_cap = cap;
+    if over_cap {
+        plan.copy_video = false;
+    }
+    plan
 }
 
 fn remux_args(source: &Path, output: &Path, plan: &RemuxPlan) -> Vec<String> {
@@ -194,15 +274,24 @@ fn remux_args(source: &Path, output: &Path, plan: &RemuxPlan) -> Vec<String> {
     } else if plan.copy_video {
         args.extend(["-c:v".into(), "copy".into()]);
     } else {
+        // Downscale into a 1920 x cap box (never upscaling) so a 4K source is
+        // decoded at a resolution weak machines can handle. `superfast`/CRF 24
+        // keeps the one-time conversion quick while staying visually clean.
+        let scale = format!(
+            "scale='min(1920,iw)':'min({},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+            plan.height_cap
+        );
         args.extend([
             "-c:v".into(),
             "libx264".into(),
             "-preset".into(),
-            "veryfast".into(),
+            "superfast".into(),
             "-crf".into(),
-            "23".into(),
+            "24".into(),
             "-pix_fmt".into(),
             "yuv420p".into(),
+            "-vf".into(),
+            scale,
         ]);
     }
     if !plan.has_audio {
@@ -213,7 +302,7 @@ fn remux_args(source: &Path, output: &Path, plan: &RemuxPlan) -> Vec<String> {
             args.extend(["-bsf:a".into(), "aac_adtstoasc".into()]);
         }
     } else {
-        args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "192k".into()]);
+        args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "160k".into()]);
     }
     args.extend([
         "-movflags".into(),
@@ -260,13 +349,59 @@ fn probe_stream_codec(ffprobe: &Path, source: &Path, selector: &str) -> Option<O
     Some(codec)
 }
 
-fn probe_codecs(ffprobe: &Path, source: &Path) -> Option<(Option<String>, Option<String>)> {
-    let video = probe_stream_codec(ffprobe, source, "v:0");
+fn parse_dimension(value: &str) -> Option<u32> {
+    value.parse::<u32>().ok().filter(|dimension| *dimension > 0)
+}
+
+/// Parses `key=value` lines from a single `ffprobe -show_entries
+/// stream=codec_name,width,height` call.
+fn parse_video_probe(stdout: &str) -> VideoProbe {
+    let mut probe = VideoProbe::default();
+    for line in stdout.lines() {
+        let Some((key, value)) = line.trim().split_once('=') else {
+            continue;
+        };
+        let value = value.trim();
+        match key.trim() {
+            "codec_name" => {
+                if !value.is_empty() && !value.eq_ignore_ascii_case("n/a") {
+                    probe.codec = Some(value.to_ascii_lowercase());
+                }
+            }
+            "width" => probe.width = parse_dimension(value),
+            "height" => probe.height = parse_dimension(value),
+            _ => {}
+        }
+    }
+    probe
+}
+
+fn probe_video_stream(ffprobe: &Path, source: &Path) -> Option<VideoProbe> {
+    let args = vec![
+        "-v".to_string(),
+        "error".to_string(),
+        "-select_streams".to_string(),
+        "v:0".to_string(),
+        "-show_entries".to_string(),
+        "stream=codec_name,width,height".to_string(),
+        "-of".to_string(),
+        "default=noprint_wrappers=1".to_string(),
+        source.to_string_lossy().into_owned(),
+    ];
+    let output = ytdlp::run_with_timeout(ffprobe, &args, PROBE_TIMEOUT)?;
+    if !output.status.success() {
+        return None;
+    }
+    Some(parse_video_probe(&String::from_utf8_lossy(&output.stdout)))
+}
+
+fn probe_streams(ffprobe: &Path, source: &Path) -> Option<(VideoProbe, Option<String>)> {
+    let video = probe_video_stream(ffprobe, source);
     let audio = probe_stream_codec(ffprobe, source, "a:0");
     if video.is_none() && audio.is_none() {
         return None;
     }
-    Some((video.flatten(), audio.flatten()))
+    Some((video.unwrap_or_default(), audio.flatten()))
 }
 
 fn probe_duration(ffprobe: &Path, source: &Path) -> Option<f64> {
@@ -344,15 +479,14 @@ pub fn prepare_remux_if_needed<F: FnMut(Option<u8>)>(
     children: Option<&Arc<Mutex<HashMap<String, ChildHandle>>>>,
     mut on_progress: F,
 ) -> (PathBuf, bool) {
-    if !needs_remux(source) {
+    // Audio files stream straight from disk; never probe or cache them.
+    if mime_for_path(source).1 || !is_playable_extension(source) {
         return (source.to_path_buf(), false);
     }
+    let non_web_container = needs_remux(source);
     let cached = remux_cache_path(app_data_dir, kind, id);
     if cache_is_current(&cached, source) {
         return (cached, true);
-    }
-    if cached.is_file() {
-        let _ = std::fs::remove_file(&cached);
     }
     let Some(ffmpeg) = ytdlp::resolve_ffmpeg(app_data_dir) else {
         return (source.to_path_buf(), false);
@@ -360,26 +494,46 @@ pub fn prepare_remux_if_needed<F: FnMut(Option<u8>)>(
     if cancellation_requested(cancel) {
         return (source.to_path_buf(), false);
     }
-    if let Some(parent) = cached.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    cleanup_stale_remux_parts(&app_data_dir.join("playback-cache"));
     let extension = source
         .extension()
         .and_then(|value| value.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
     let ffprobe = ffprobe_for(&ffmpeg);
-    let plan = match probe_codecs(&ffprobe, source) {
-        Some((video, audio)) => plan_remux(video.as_deref(), audio.as_deref(), &extension),
-        None => RemuxPlan::legacy(),
+    let cores = available_cores();
+    let plan = match probe_streams(&ffprobe, source) {
+        Some((video, audio)) => {
+            if !non_web_container && !needs_adaptive_prepare(&video, cores) {
+                // Already H.264 in a web container and within the playback
+                // cap: stream the original directly.
+                return (source.to_path_buf(), false);
+            }
+            plan_remux_for(
+                video.codec.as_deref(),
+                audio.as_deref(),
+                &extension,
+                video.height,
+                cores,
+            )
+        }
+        // Legacy container path when ffprobe is unavailable or fails.
+        None if non_web_container => RemuxPlan::legacy(),
+        // Outside a known container, unknown streams keep playing directly.
+        None => return (source.to_path_buf(), false),
     };
+    if cached.is_file() {
+        let _ = std::fs::remove_file(&cached);
+    }
     if cancellation_requested(cancel) {
         return (source.to_path_buf(), false);
     }
     if !plan.has_video && !plan.has_audio {
         return (source.to_path_buf(), false);
     }
+    if let Some(parent) = cached.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    cleanup_stale_remux_parts(&app_data_dir.join("playback-cache"));
     let duration = probe_duration(&ffprobe, source);
     if cancellation_requested(cancel) {
         return (source.to_path_buf(), false);
@@ -1047,6 +1201,106 @@ mod tests {
         let args = remux_args(Path::new("in.mkv"), Path::new("out.mp4"), &audio_only);
         assert!(args.contains(&"-vn".to_string()));
         assert!(args.contains(&"-an".to_string()));
+    }
+
+    #[test]
+    fn playback_cap_keeps_native_height_up_to_1080p() {
+        assert_eq!(playback_cap(480, 2), 480);
+        assert_eq!(playback_cap(720, 2), 720);
+        assert_eq!(playback_cap(1080, 2), 1080);
+        assert_eq!(playback_cap(1080, 8), 1080);
+        // Above 1080p: 1080p normally, 720p on low-core machines.
+        assert_eq!(playback_cap(1440, 8), 1080);
+        assert_eq!(playback_cap(2160, 8), 1080);
+        assert_eq!(playback_cap(2160, 5), 1080);
+        assert_eq!(playback_cap(2160, 4), 720);
+        assert_eq!(playback_cap(2160, 1), 720);
+        // Unknown height falls back to the ceiling.
+        assert_eq!(playback_cap(0, 8), 1080);
+        assert_eq!(playback_cap(0, 2), 720);
+    }
+
+    #[test]
+    fn parses_video_probe_entries() {
+        let probe = parse_video_probe("codec_name=HEVC\nwidth=3840\nheight=2160\n");
+        assert_eq!(probe.codec.as_deref(), Some("hevc"));
+        assert_eq!(probe.width, Some(3840));
+        assert_eq!(probe.height, Some(2160));
+        assert_eq!(parse_video_probe(""), VideoProbe::default());
+        let unknown = parse_video_probe("codec_name=N/A\nwidth=N/A\nheight=0\n");
+        assert_eq!(unknown, VideoProbe::default());
+    }
+
+    #[test]
+    fn adaptive_prepare_targets_unsupported_or_oversized_video_only() {
+        let h264_1080 = VideoProbe {
+            codec: Some("h264".into()),
+            width: Some(1920),
+            height: Some(1080),
+        };
+        assert!(!needs_adaptive_prepare(&h264_1080, 2));
+        assert!(!needs_adaptive_prepare(&h264_1080, 8));
+
+        let h264_4k = VideoProbe {
+            codec: Some("h264".into()),
+            width: Some(3840),
+            height: Some(2160),
+        };
+        assert!(needs_adaptive_prepare(&h264_4k, 8));
+        assert!(needs_adaptive_prepare(&h264_4k, 2));
+
+        let hevc_720 = VideoProbe {
+            codec: Some("hevc".into()),
+            width: Some(1280),
+            height: Some(720),
+        };
+        assert!(needs_adaptive_prepare(&hevc_720, 8));
+
+        // No video stream (audio-only file or failed probe).
+        assert!(!needs_adaptive_prepare(&VideoProbe::default(), 8));
+    }
+
+    #[test]
+    fn adaptive_plan_downscales_and_transcodes_over_cap_h264() {
+        let plan = plan_remux_for(Some("h264"), Some("aac"), "mp4", Some(2160), 8);
+        assert!(plan.has_video);
+        assert!(!plan.copy_video);
+        assert!(plan.copy_audio);
+        assert_eq!(plan.height_cap, 1080);
+        let args = remux_args(Path::new("in.mp4"), Path::new("out.mp4"), &plan);
+        assert!(args.windows(2).any(|pair| pair == ["-c:v", "libx264"]));
+        assert!(args.windows(2).any(|pair| pair == ["-preset", "superfast"]));
+        assert!(args.windows(2).any(|pair| pair == ["-crf", "24"]));
+        assert!(args.windows(2).any(|pair| pair == ["-pix_fmt", "yuv420p"]));
+        assert!(args.windows(2).any(|pair| pair == ["-c:a", "copy"]));
+        assert!(args.contains(&"+faststart".to_string()));
+        assert!(args.iter().any(|arg| {
+            arg
+                == "scale='min(1920,iw)':'min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
+        }));
+
+        let weak = plan_remux_for(Some("h264"), Some("opus"), "mp4", Some(2160), 2);
+        assert!(!weak.copy_video);
+        assert!(!weak.copy_audio);
+        assert_eq!(weak.height_cap, 720);
+        let args = remux_args(Path::new("in.mp4"), Path::new("out.mp4"), &weak);
+        assert!(args.iter().any(|arg| {
+            arg
+                == "scale='min(1920,iw)':'min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
+        }));
+        assert!(args.windows(2).any(|pair| pair == ["-c:a", "aac"]));
+        assert!(args.windows(2).any(|pair| pair == ["-b:a", "160k"]));
+    }
+
+    #[test]
+    fn adaptive_plan_keeps_stream_copy_within_cap() {
+        let plan = plan_remux_for(Some("h264"), Some("aac"), "mkv", Some(1080), 2);
+        assert!(plan.copy_video);
+        assert!(plan.copy_audio);
+        assert_eq!(plan.height_cap, 1080);
+        let args = remux_args(Path::new("in.mkv"), Path::new("out.mp4"), &plan);
+        assert!(args.windows(2).any(|pair| pair == ["-c:v", "copy"]));
+        assert!(!args.contains(&"-vf".to_string()));
     }
 
     #[test]

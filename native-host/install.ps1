@@ -17,7 +17,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 $HostName = "com.zylra.bridge"
-$ChromeExtensionId = "ddohmgenibpfpkokfihlndlbdmohchip"
+$ChromeExtensionId = "dhfhlcilgilbljmnfnoikfedcnmgopmn"
 $EdgeExtensionId = "copoalgejiimjkgkfbomhcmlpjkipobb"
 $GeckoId = "zylra@zylra.app"
 

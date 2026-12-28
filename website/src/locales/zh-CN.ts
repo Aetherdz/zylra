@@ -15,27 +15,29 @@ export const zhCN: Copy = {
   menuClose: "关闭菜单",
 
   themeLabel: "主题",
+  paletteLabel: "配色",
   light: "浅色",
   dark: "深色",
   system: "跟随系统",
   langLabel: "语言",
   tickerLabel: "亮点",
 
-  heroEyebrow: "开源 · 快速 · 安全 · 轻量",
+  heroEyebrow: "桌面应用 · Linux、Windows、macOS",
+  heroBadge: "免费",
   heroTitle1: "下载更快。",
-  heroTitle2: "默认保护隐私。",
-  heroLead: "Zylra 是适用于 Windows、Linux 和 macOS 的本地优先下载管理器。它用最多十六个连接抓取文件，把所有下载集中在一个队列，并让数据留在你的电脑上。无需账号，不经过云端。",
+  heroTitle2: "文件留在你的磁盘上。",
+  heroLead: "Zylra 是你电脑上的下载管理器。它把直链下载放进同一个队列，用最多十六个连接抓取大文件，并从中断处继续。无需账号，不经过云端。",
   downloadFor: "下载适用于",
   addToBrowser: "添加到浏览器",
+  heroPlatformNote: "从 GitHub Releases 获取安装包即可开始。",
+  heroStat1: "每文件连接数",
+  heroStat2: "所需账号",
+  heroStat3: "电脑上的文件夹",
+  heroReleaseLabel: "应用内",
+  heroReleaseState: "预览",
+  heroPlateTitle: "一个队列。",
   heroSource: "在 GitHub 查看源码",
   heroLicenseNote: "MIT · 免费使用",
-  heroAppAlt: "Zylra 桌面应用及其下载队列",
-  heroFeature1Title: "极速",
-  heroFeature1Body: "最多 16 个并行连接，可从最后一个字节断点续传。",
-  heroFeature2Title: "安全",
-  heroFeature2Body: "历史仅保存在本地，无账号、无遥测。开源。",
-  heroFeature3Title: "可扩展",
-  heroFeature3Body: "本地 CLI、浏览器扩展和脚本共用同一个队列。",
   repoAria: "在 GitHub 上打开 Zylra",
   repoStarsLabel: "GitHub 星标",
 
@@ -55,7 +57,6 @@ export const zhCN: Copy = {
 
   folioApp: "02 · 应用界面",
   surfacesTitle: "同一个队列的三种视图。",
-  surfacesTitleAccent: "三种视图。",
   surfacesLead: "下载队列、浏览器按钮和历史记录。",
   surface1Title: "图 1 — 下载队列",
   surface1Body:
@@ -250,7 +251,7 @@ export const zhCNHelp: HelpCopy = {
   eyebrow: "Windows · 扩展安装",
   title: "Windows 提示“未写入”？扩展安装报错的原因与修复",
   lead: "在 Windows 上，Zylra 0.6.0 尝试把扩展添加到 Brave、Chrome 或 Edge 时停在“未写入”。Zylra 0.6.1 会在 Windows 允许的位置写入策略，并在个人电脑上准备好文件夹，供一次性“加载已解压的扩展程序”。",
-  updated: "适用于 Zylra 0.6.1 及更高版本 · 扩展 1.0.5",
+  updated: "适用于 Zylra 0.6.1 及更高版本 · 扩展 1.0.6",
   shotAlt:
     "Zylra 0.6.0 在 Windows 上的浏览器安装卡片：Brave、未写入、HKCU 下的注册表路径，以及“无法写入注册表项”的提示。",
   shotCaption: "Zylra 0.6.0 在 Windows 上使用 Brave 时收到的报错卡片。",
@@ -268,7 +269,7 @@ export const zhCNHelp: HelpCopy = {
   fixLead:
     "写入策略时请求一次管理员批准，并回读每一项写入的值。如果浏览器仍未加载扩展，应用会准备好已发布的 Chromium 版本供手动加载，这一步不需要任何额外权限。",
   step1Title: "更新桌面应用",
-  step1Body: "从下载区安装 Zylra 0.6.1 或更新版本。扩展仍是 1.0.5，只有桌面应用有变化。",
+  step1Body: "从下载区安装 Zylra 0.6.1 或更新版本。扩展仍是 1.0.6，只有桌面应用有变化。",
   step2Title: "先安装桥接",
   step2Body:
     "在 Zylra 中打开“扩展”，点击“安装桥接”。它会把 zylra-host.exe 复制到用户文件夹，并为检测到的每个浏览器注册本机消息宿主。这一步从不需要管理员权限。",
@@ -277,7 +278,7 @@ export const zhCNHelp: HelpCopy = {
     "选择浏览器并点击“添加到浏览器”。Windows 会弹出一次管理员批准提示。Zylra 将策略导入 HKLM\\Software\\Policies\\<browser>\\ExtensionSettings，并回读全部三个值以确认写入成功。如果取消提示，卡片现在会说明已取消，而不是给出笼统错误。",
   step4Title: "受管理电脑：重启浏览器",
   step4Body:
-    "浏览器下次启动时会按策略安装并固定扩展。磁盘上的浏览器配置证实扩展存在后，卡片会变为“已安装 · v1.0.5”。",
+    "浏览器下次启动时会按策略安装并固定扩展。磁盘上的浏览器配置证实扩展存在后，卡片会变为“已安装 · v1.0.6”。",
   step5Title: "个人电脑：手动“加载已解压的扩展程序”一次",
   step5Body:
     "如果几秒后扩展仍未出现，Zylra 会把内置的 Chromium 版本解压到 %APPDATA%\\app.zylra.desktop\\extension-unpacked，并打开浏览器的扩展页面。开启开发者模式，点击“加载已解压的扩展程序”（Load unpacked），选择卡片上显示的文件夹；旁边有“复制路径”和“在文件夹中显示”。解压后的副本在重启后仍会保持加载。",

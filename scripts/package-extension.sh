@@ -122,7 +122,7 @@ if [[ $pack_crx -eq 1 ]]; then
   key_file="$extension_dir/keys/zylra.pem"
   if [[ ! -f "$key_file" ]]; then
     echo "extension/keys/zylra.pem is missing; cannot pack a signed .crx." >&2
-    echo "Manual step: export the extension private key from the original key pair as" >&2
+    echo "Restore the pinned signing key from your backup as" >&2
     echo "  extension/keys/zylra.pem (PKCS#8, kept out of git), then re-run:" >&2
     echo "  ./scripts/package-extension.sh --release" >&2
     if [[ $release_mode -eq 1 ]]; then

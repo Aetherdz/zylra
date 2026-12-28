@@ -1,7 +1,7 @@
 # Installs zylra-cli, the command-line client for the Zylra desktop app.
 #
 #   irm https://zylra.aether-dz.cv/cli/install.ps1 | iex
-#   & ([scriptblock]::Create((irm https://zylra.aether-dz.cv/cli/install.ps1))) -Version 0.8.0
+#   & ([scriptblock]::Create((irm https://zylra.aether-dz.cv/cli/install.ps1))) -Version 0.9.0
 #
 # The CLI is installed separately from the desktop app into
 # %USERPROFILE%\.zylra\bin (or $env:ZYLRA_INSTALL_DIR) as zylra-cli.exe.
@@ -9,7 +9,7 @@
 # start the desktop app automatically when needed, while the classic
 # commands need it running (or --launch).
 #
-# On an interactive console the installer shows the Zylra wordmark and a
+# On an interactive console the installer shows the Zylra Braille mark and a
 # sixteen-cell transfer bar (one cell per download connection) while the
 # binary downloads. Colour is skipped when NO_COLOR is set or output is
 # redirected.
@@ -32,7 +32,7 @@ Install zylra-cli, the Zylra desktop app's command-line client.
 Usage:
   install.ps1 [-Version <version>] [-Binary <path>] [-NoModifyPath] [-Uninstall] [-Help]
 
-  -Version <version>   Install a specific release (for example 0.8.0 or v0.8.0).
+  -Version <version>   Install a specific release (for example 0.9.0 or v0.9.0).
   -Binary <path>       Install a local zylra-cli.exe instead of downloading.
   -NoModifyPath        Do not add the install directory to your user PATH.
   -Uninstall           Remove zylra-cli.exe, our zy.exe copy and the PATH entry.
@@ -140,15 +140,32 @@ function Write-RgbText {
 }
 
 function Write-Banner {
-  $art = @(
-    "  █████ █   █ █     ████   ███ ",
-    "     █  █   █ █     █   █ █   █",
-    "    █    █ █  █     ████  █████",
-    "   █      █   █     █  █  █   █",
-    "  █████   █   █████ █   █ █   █"
+  # Folded-ribbon mark from src-tauri/src/bin/zylra-cli/logo.rs: 10 lines,
+  # 21 terminal cells. Each line is "ribbon|arrow"; the ribbon is teal and the
+  # download arrow is coral. With colours off the escapes are empty, so the
+  # plain Braille mark still prints with no ANSI sequences.
+  $mark = @(
+    "⠈⠛⠿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠃|",
+    "    ⠉⠛⠿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠋|",
+    "        ⠉⢻⣿⣿⣿⡿⠋ ⡠⠂|",
+    "        ⢠⣾⣿⡿⠋ ⣠⠞|",
+    "       ⣠⣿⡿⠋ ⣠⡾⠃|",
+    "      ⣰⣿⠟⠁⣠⣾⠟⠁   |⣴⡇",
+    "    ⢀⣼⠟⠁⣠⣾⡿⠋    |⢸⣿⡇",
+    "   ⢀⠞⠁⢀⣴⣿⣿⡁   |⣀⣀⣸⣿⣇⣀⡀",
+    "   ⠁⢀⣴⣿⣿⣿⣿⣿⣶⣄⡀|⠈⠻⣿⣿⣿⠟⠁",
+    "   ⣴⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⡄|⠘⠿⠃"
   )
   Write-Host ""
-  Write-RgbText ($art -join "`n") -Color Accent
+  foreach ($line in $mark) {
+    $parts = $line.Split("|", 2)
+    Write-RgbText $parts[0] -Color Bar -NoNewline
+    if ($parts.Length -gt 1 -and $parts[1]) {
+      Write-RgbText $parts[1] -Color Accent
+    } else {
+      Write-Host ""
+    }
+  }
   Write-Host ""
   Write-Host "  " -NoNewline
   Write-ColorText "zylra-cli installer" -Color White -NoNewline

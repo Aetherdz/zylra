@@ -14,27 +14,29 @@ export const en = {
   menuClose: "Close menu",
 
   themeLabel: "Theme",
+  paletteLabel: "Palette",
   light: "Light",
   dark: "Dark",
   system: "System",
   langLabel: "Language",
   tickerLabel: "Highlights",
 
-  heroEyebrow: "Open source · Fast · Secure · Lightweight",
+  heroEyebrow: "Desktop app · Linux, Windows, macOS",
+  heroBadge: "Free",
   heroTitle1: "Fast downloads.",
-  heroTitle2: "Private by default.",
-  heroLead: "Zylra is a local-first download manager for Windows, Linux and macOS. It fetches files over up to sixteen connections, keeps every download in one queue, and leaves your data on your computer. No account, no cloud.",
+  heroTitle2: "Kept on your own disk.",
+  heroLead: "Zylra is a download manager for your computer. It keeps direct downloads in one queue, fetches large files over up to sixteen connections, and picks up where it stopped. No account, no cloud.",
   downloadFor: "Download for",
   addToBrowser: "Add to browser",
+  heroPlatformNote: "Grab the installer from GitHub Releases and you are ready to go.",
+  heroStat1: "connections per file",
+  heroStat2: "accounts required",
+  heroStat3: "folder on your computer",
+  heroReleaseLabel: "In the app",
+  heroReleaseState: "Preview",
+  heroPlateTitle: "One queue.",
   heroSource: "Source on GitHub",
   heroLicenseNote: "MIT · free to use",
-  heroAppAlt: "The Zylra desktop app showing the download queue",
-  heroFeature1Title: "Ultra fast",
-  heroFeature1Body: "Up to 16 parallel connections, resumable to the last byte.",
-  heroFeature2Title: "Secure",
-  heroFeature2Body: "Local-only history, no account, no telemetry. Open source.",
-  heroFeature3Title: "Extensible",
-  heroFeature3Body: "A local CLI, browser extension and scripts on the same queue.",
   repoAria: "Open Zylra on GitHub",
   repoStarsLabel: "GitHub stars",
 
@@ -54,7 +56,6 @@ export const en = {
 
   folioApp: "02 · The app",
   surfacesTitle: "Three views of one queue.",
-  surfacesTitleAccent: "one queue.",
   surfacesLead: "The queue, the browser button and the history.",
   surface1Title: "Fig. 1 — The queue",
   surface1Body:
@@ -255,7 +256,7 @@ export const enHelp: HelpCopy = {
   eyebrow: "Windows · Extension install",
   title: "Fix “the registry key could not be written” on Windows",
   lead: "On Windows, Zylra 0.6.0 stopped at “Not written” when it tried to add the extension to Brave, Chrome or Edge. Zylra 0.6.1 writes the policy where Windows allows it and, on a personal PC, prepares the folder for a one-time Load unpacked.",
-  updated: "Applies to Zylra 0.6.1 and later · Extension 1.0.5",
+  updated: "Applies to Zylra 0.6.1 and later · Extension 1.0.6",
   shotAlt:
     "The Browser install card in Zylra 0.6.0 on Windows: Brave, Not written, the registry path under HKCU and the message the registry key could not be written.",
   shotCaption: "The card reported on Windows with Brave in Zylra 0.6.0.",
@@ -274,7 +275,7 @@ export const enHelp: HelpCopy = {
     "The policy write asks for Administrator approval once and verifies every value it wrote. When the browser still does not pick the extension up, the app stages the published Chromium build for a manual load that needs no further rights.",
   step1Title: "Update the desktop app",
   step1Body:
-    "Install Zylra 0.6.1 or newer from the download section. The extension stays at 1.0.5 — only the desktop app changed.",
+    "Install Zylra 0.6.1 or newer from the download section. The extension stays at 1.0.6 — only the desktop app changed.",
   step2Title: "Register the bridge first",
   step2Body:
     "Open Extension in Zylra and press Install bridge. It copies zylra-host.exe into your user folder and registers native messaging for every browser it finds. This step never asks for administrator rights.",
@@ -283,7 +284,7 @@ export const enHelp: HelpCopy = {
     "Pick the browser and press Add to browser. Windows shows one Administrator approval prompt. Zylra imports the policy into HKLM\\Software\\Policies\\<browser>\\ExtensionSettings and reads all three values back to prove they landed. Cancelling the prompt now reports that it was cancelled instead of a generic error.",
   step4Title: "Managed PC: restart the browser",
   step4Body:
-    "The policy installs and pins the extension at the next browser start. The card switches to Installed · v1.0.5 once the profile on disk proves the extension is there.",
+    "The policy installs and pins the extension at the next browser start. The card switches to Installed · v1.0.6 once the profile on disk proves the extension is there.",
   step5Title: "Personal PC: Load unpacked once",
   step5Body:
     "If the extension has not appeared after a few seconds, Zylra unpacks its bundled Chromium build into %APPDATA%\\app.zylra.desktop\\extension-unpacked and opens the browser's extensions page. Turn on Developer mode, choose Load unpacked, and select the folder shown on the card. Copy path and Show in folder are right beside it. The unpacked copy stays loaded across restarts.",

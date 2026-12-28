@@ -11,7 +11,7 @@
 
 set -euo pipefail
 
-EXT_ID="ddohmgenibpfpkokfihlndlbdmohchip"
+EXT_ID="dhfhlcilgilbljmnfnoikfedcnmgopmn"
 UPDATE_URL="https://zylra.aether-dz.cv/extension/updates.xml"
 FILE_NAME="zylra-extension.json"
 

@@ -13,7 +13,7 @@
 
 set -euo pipefail
 
-EXT_ID="ddohmgenibpfpkokfihlndlbdmohchip"
+EXT_ID="dhfhlcilgilbljmnfnoikfedcnmgopmn"
 UPDATE_URL="https://zylra.aether-dz.cv/extension/updates.xml"
 PROFILE_ID="app.zylra.extension"
 OUT="${TMPDIR:-/tmp}/zylra-extension.mobileconfig"

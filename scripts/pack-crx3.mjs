@@ -14,7 +14,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const PINNED_ID = "ddohmgenibpfpkokfihlndlbdmohchip";
+const PINNED_ID = "dhfhlcilgilbljmnfnoikfedcnmgopmn";
 const SIGNATURE_CONTEXT = Buffer.from("CRX3 SignedData\x00", "latin1");
 
 function fail(message) {

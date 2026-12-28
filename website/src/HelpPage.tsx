@@ -1,5 +1,6 @@
 import { HELP_COPY, LANGUAGE_PATH, type Lang } from "./i18n";
 import { ArrowGlyph, DownloadGlyph, Glyph, ShellCommand } from "./ui";
+import { SiteWaves } from "./Waves";
 
 const BASE = import.meta.env.BASE_URL;
 
@@ -7,7 +8,7 @@ const WINDOWS_SCRIPT =
   "irm https://zylra.aether-dz.cv/extension/install-windows.ps1 | iex";
 
 const POLICY_PATH =
-  "HKLM\\Software\\Policies\\BraveSoftware\\Brave\\ExtensionSettings\\ddohmgenibpfpkokfihlndlbdmohchip";
+  "HKLM\\Software\\Policies\\BraveSoftware\\Brave\\ExtensionSettings\\dhfhlcilgilbljmnfnoikfedcnmgopmn";
 const POLICY_TEMPLATE = "HKLM\\Software\\Policies\\<browser>\\ExtensionSettings";
 const UNPACKED_PATH = "%APPDATA%\\app.zylra.desktop\\extension-unpacked";
 const DOCS_URL =
@@ -32,6 +33,7 @@ export default function HelpPage({ lang }: { lang: Lang }) {
 
   return (
     <article className="help">
+      <SiteWaves />
       <div className="wrap">
         <nav className="help-crumbs" aria-label={h.eyebrow}>
           <a href={homeHref}>{h.crumbHome}</a>

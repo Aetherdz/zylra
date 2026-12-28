@@ -17,7 +17,7 @@ use std::process::Stdio;
 use serde_json::json;
 
 pub const HOST_NAME: &str = "com.zylra.bridge";
-pub const CHROME_EXTENSION_ID: &str = "ddohmgenibpfpkokfihlndlbdmohchip";
+pub const CHROME_EXTENSION_ID: &str = "dhfhlcilgilbljmnfnoikfedcnmgopmn";
 /// The Edge Add-ons listing is a separate store item with its own id. Edge
 /// still identifies extension origins with the `chrome-extension://` scheme,
 /// so this id must appear beside the pinned one in `allowed_origins`.
@@ -1062,7 +1062,7 @@ mod tests {
         assert_eq!(
             manifest["allowed_origins"],
             json!([
-                "chrome-extension://ddohmgenibpfpkokfihlndlbdmohchip/",
+                "chrome-extension://dhfhlcilgilbljmnfnoikfedcnmgopmn/",
                 "chrome-extension://copoalgejiimjkgkfbomhcmlpjkipobb/",
             ])
         );
@@ -1204,7 +1204,7 @@ mod tests {
         assert_eq!(
             chromium["allowed_origins"],
             json!([
-                "chrome-extension://ddohmgenibpfpkokfihlndlbdmohchip/",
+                "chrome-extension://dhfhlcilgilbljmnfnoikfedcnmgopmn/",
                 "chrome-extension://copoalgejiimjkgkfbomhcmlpjkipobb/",
             ])
         );

@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const PINNED_ID = "ddohmgenibpfpkokfihlndlbdmohchip";
+const PINNED_ID = "dhfhlcilgilbljmnfnoikfedcnmgopmn";
 // The Edge Add-ons listing is a separate store item; native host manifests
 // must allow it beside the pinned id.
 const EDGE_ADDONS_ID = "copoalgejiimjkgkfbomhcmlpjkipobb";
@@ -229,8 +229,8 @@ function expectedCodebase(version) {
 function renderUpdatesXml(version) {
   return `<?xml version='1.0' encoding='UTF-8'?>
 <!-- Chromium/Edge self-hosted update manifest. Generated from
-     extension/release.json; appid is the pinned extension id and must never
-     change. Served from https://zylra.aether-dz.cv/extension/. -->
+     extension/release.json; appid is the pinned extension id (renewed in
+     extension 1.0.6). Served from https://zylra.aether-dz.cv/extension/. -->
 <gupdate xmlns='http://www.google.com/update2/response' protocol='2.0'>
   <app appid='${PINNED_ID}'>
     <updatecheck

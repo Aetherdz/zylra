@@ -1438,8 +1438,8 @@ export default function App() {
               <span className="title-pen" aria-hidden="true">
                 <svg
                   viewBox="0 0 28 36"
-                  width="28"
-                  height="36"
+                  width="18"
+                  height="22"
                   fill="none"
                   stroke="currentColor"
                   strokeWidth="3"
@@ -1450,7 +1450,6 @@ export default function App() {
               </span>
               {tabMeta[tab].title}
             </h1>
-            <p className="muted small">{tabMeta[tab].subtitle}</p>
           </div>
           <div className="topbar-actions">
             {tab === "downloads" && (

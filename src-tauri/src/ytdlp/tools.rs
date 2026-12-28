@@ -1,5 +1,48 @@
 use super::*;
 
+/// Python variables a bundled or embedded Python runtime may leak into child
+/// processes. yt-dlp and its helpers resolve Python from these, and stale
+/// values point into a mount or virtualenv the child cannot use.
+const PYTHON_ENV_KEYS: &[&str] = &[
+    "PYTHONHOME",
+    "PYTHONPATH",
+    "PYTHONSTARTUP",
+    "PYTHONUSERBASE",
+    "PYTHONEXECUTABLE",
+    "PYTHONNOUSERSITE",
+    "__PYVENV_LAUNCHER__",
+];
+
+/// Variables the AppImage runtime sets so processes inside the mount load its
+/// bundled libraries. External tools (ffmpeg, ffprobe, deno, system yt-dlp)
+/// must use the system libraries instead, or they pick up the read-only mount.
+const APPIMAGE_ENV_KEYS: &[&str] = &[
+    "LD_LIBRARY_PATH",
+    "LD_PRELOAD",
+    "GST_PLUGIN_SYSTEM_PATH",
+    "GST_PLUGIN_PATH",
+];
+
+fn running_in_appimage() -> bool {
+    ["APPIMAGE", "APPDIR"]
+        .iter()
+        .any(|key| env::var_os(key).is_some_and(|value| !value.is_empty()))
+}
+
+/// Removes inherited environment variables that break spawned tools.
+/// `in_appimage` is passed separately so the behaviour is testable without
+/// mutating the process environment.
+fn strip_child_env(command: &mut Command, in_appimage: bool) {
+    for key in PYTHON_ENV_KEYS {
+        command.env_remove(key);
+    }
+    if in_appimage {
+        for key in APPIMAGE_ENV_KEYS {
+            command.env_remove(key);
+        }
+    }
+}
+
 pub fn hidden_command(path: &Path) -> Command {
     #[allow(unused_mut)]
     let mut command = Command::new(path);
@@ -7,6 +50,7 @@ pub fn hidden_command(path: &Path) -> Command {
         .env("PYTHONIOENCODING", "utf-8")
         .env("PYTHONUTF8", "1")
         .env("PYTHONUNBUFFERED", "1");
+    strip_child_env(&mut command, running_in_appimage());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -359,4 +403,108 @@ pub fn strip_audio_tracked(
 
 pub fn resolve_deno(app_data_dir: &Path) -> Option<PathBuf> {
     resolve_tool(app_data_dir, "deno")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    fn env_value<'a>(command: &'a Command, key: &str) -> Option<Option<&'a OsStr>> {
+        command
+            .get_envs()
+            .find(|(name, _)| *name == OsStr::new(key))
+            .map(|(_, value)| value)
+    }
+
+    #[test]
+    fn strips_python_environment_variables() {
+        let mut command = Command::new("sh");
+        command
+            .env("PYTHONHOME", "/tmp/.mount_zylra/usr")
+            .env("PYTHONPATH", "/tmp/.mount_zylra/usr/lib/python")
+            .env("PYTHONSTARTUP", "/tmp/.mount_zylra/startup.py")
+            .env("PYTHONUSERBASE", "/tmp/.mount_zylra/userbase")
+            .env("PYTHONEXECUTABLE", "/tmp/.mount_zylra/python")
+            .env("PYTHONNOUSERSITE", "1")
+            .env("__PYVENV_LAUNCHER__", "/tmp/.mount_zylra/python")
+            .env("PYTHONIOENCODING", "utf-8")
+            .env("KEEP_ME", "1");
+        strip_child_env(&mut command, false);
+        for key in PYTHON_ENV_KEYS {
+            assert_eq!(
+                env_value(&command, key),
+                Some(None),
+                "{key} should be removed from the child"
+            );
+        }
+        assert_eq!(
+            env_value(&command, "PYTHONIOENCODING"),
+            Some(Some(OsStr::new("utf-8")))
+        );
+        assert_eq!(env_value(&command, "KEEP_ME"), Some(Some(OsStr::new("1"))));
+    }
+
+    #[test]
+    fn appimage_strips_loader_and_gstreamer_variables() {
+        let mut command = Command::new("sh");
+        command
+            .env("LD_LIBRARY_PATH", "/tmp/.mount_zylra/usr/lib")
+            .env("LD_PRELOAD", "/tmp/.mount_zylra/usr/lib/libfuse.so")
+            .env(
+                "GST_PLUGIN_SYSTEM_PATH",
+                "/tmp/.mount_zylra/usr/lib/gstreamer-1.0",
+            )
+            .env("GST_PLUGIN_PATH", "/tmp/.mount_zylra/usr/lib/gstreamer-1.0")
+            .env("KEEP_ME", "1");
+        strip_child_env(&mut command, true);
+        for key in APPIMAGE_ENV_KEYS {
+            assert_eq!(
+                env_value(&command, key),
+                Some(None),
+                "{key} should be removed inside an AppImage"
+            );
+        }
+        assert_eq!(env_value(&command, "KEEP_ME"), Some(Some(OsStr::new("1"))));
+    }
+
+    #[test]
+    fn non_appimage_keeps_user_loader_variables() {
+        let mut command = Command::new("sh");
+        command
+            .env("LD_LIBRARY_PATH", "/home/user/lib")
+            .env("LD_PRELOAD", "/home/user/lib/preload.so")
+            .env("GST_PLUGIN_PATH", "/home/user/gstreamer");
+        strip_child_env(&mut command, false);
+        assert_eq!(
+            env_value(&command, "LD_LIBRARY_PATH"),
+            Some(Some(OsStr::new("/home/user/lib")))
+        );
+        assert_eq!(
+            env_value(&command, "LD_PRELOAD"),
+            Some(Some(OsStr::new("/home/user/lib/preload.so")))
+        );
+        assert_eq!(
+            env_value(&command, "GST_PLUGIN_PATH"),
+            Some(Some(OsStr::new("/home/user/gstreamer")))
+        );
+    }
+
+    #[test]
+    fn hidden_command_sets_utf8_and_removes_python_home() {
+        let command = hidden_command(Path::new("sh"));
+        assert_eq!(
+            env_value(&command, "PYTHONIOENCODING"),
+            Some(Some(OsStr::new("utf-8")))
+        );
+        assert_eq!(
+            env_value(&command, "PYTHONUTF8"),
+            Some(Some(OsStr::new("1")))
+        );
+        assert_eq!(
+            env_value(&command, "PYTHONUNBUFFERED"),
+            Some(Some(OsStr::new("1")))
+        );
+        assert_eq!(env_value(&command, "PYTHONHOME"), Some(None));
+    }
 }

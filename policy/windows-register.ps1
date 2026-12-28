@@ -20,7 +20,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$ExtensionId = "ddohmgenibpfpkokfihlndlbdmohchip"
+$ExtensionId = "dhfhlcilgilbljmnfnoikfedcnmgopmn"
 $EdgeExtensionId = "copoalgejiimjkgkfbomhcmlpjkipobb"
 $HostName = "com.zylra.bridge"
 $GeckoId = "zylra@zylra.app"

@@ -77,9 +77,10 @@ export const FRAGMENT_SWEEP: FragmentRow[] = [
   { connections: 16, seconds: 2.059, mibPerSec: 3.36 },
 ];
 
-/** Formats "213.85" as "213.9" for display. */
+/** Formats 213.85 as "213.9" for display (plain toFixed(1) yields 213.8
+    because the binary value sits just below the half). */
 export function fixed1(value: number): string {
-  return value.toFixed(1);
+  return (Math.round((value + Number.EPSILON) * 10) / 10).toFixed(1);
 }
 
 /** Signed change from before to after, e.g. "−4.7%". */

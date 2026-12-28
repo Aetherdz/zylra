@@ -15,27 +15,30 @@ export const fr: Copy = {
   menuClose: "Fermer le menu",
 
   themeLabel: "Thème",
+  paletteLabel: "Palette",
   light: "Clair",
   dark: "Sombre",
   system: "Système",
   langLabel: "Langue",
   tickerLabel: "Points forts",
 
-  heroEyebrow: "Open source · Rapide · Sécurisé · Léger",
-  heroTitle1: "Téléchargements rapides.",
-  heroTitle2: "Privé par défaut.",
-  heroLead: "Zylra est un gestionnaire de téléchargements local-first pour Windows, Linux et macOS. Il récupère les fichiers sur jusqu'à seize connexions, réunit tous les téléchargements dans une seule file et garde vos données sur votre ordinateur. Sans compte, sans cloud.",
+  heroEyebrow: "Application de bureau · Linux, Windows, macOS",
+  heroBadge: "Gratuit",
+  heroTitle1: "Des téléchargements rapides.",
+  heroTitle2: "Qui restent sur votre disque.",
+  heroLead: "Zylra est un gestionnaire de téléchargements pour votre ordinateur. Il réunit les téléchargements directs dans une seule file, récupère les gros fichiers sur jusqu'à seize connexions et reprend là où il s'est arrêté. Sans compte, sans cloud.",
   downloadFor: "Télécharger pour",
   addToBrowser: "Ajouter au navigateur",
+  heroPlatformNote:
+    "Récupérez l'installateur depuis les versions publiées sur GitHub et c'est parti.",
+  heroStat1: "connexions par fichier",
+  heroStat2: "compte requis",
+  heroStat3: "dossier sur votre ordinateur",
+  heroReleaseLabel: "Dans l'application",
+  heroReleaseState: "Aperçu",
+  heroPlateTitle: "Une seule file d'attente.",
   heroSource: "Code source sur GitHub",
   heroLicenseNote: "MIT · utilisation libre",
-  heroAppAlt: "L'application Zylra et sa file de téléchargement",
-  heroFeature1Title: "Ultra rapide",
-  heroFeature1Body: "Jusqu'à 16 connexions parallèles, reprise au dernier octet.",
-  heroFeature2Title: "Sécurisé",
-  heroFeature2Body: "Historique 100 % local, sans compte ni télémétrie. Open source.",
-  heroFeature3Title: "Extensible",
-  heroFeature3Body: "CLI locale, extension de navigateur et scripts sur la même file.",
   repoAria: "Ouvrir Zylra sur GitHub",
   repoStarsLabel: "Étoiles GitHub",
 
@@ -55,7 +58,6 @@ export const fr: Copy = {
 
   folioApp: "02 · L'application",
   surfacesTitle: "Trois vues d'une même file.",
-  surfacesTitleAccent: "une même file.",
   surfacesLead: "La file d'attente, le bouton du navigateur et l'historique.",
   surface1Title: "Fig. 1 — La file d'attente",
   surface1Body:
@@ -255,7 +257,7 @@ export const frHelp: HelpCopy = {
   eyebrow: "Windows · Installation de l’extension",
   title: "« Non écrite » sous Windows ? La cause de l’erreur d’extension et le correctif",
   lead: "Sous Windows, Zylra 0.6.0 s’arrêtait sur « Non écrite » en essayant d’ajouter l’extension à Brave, Chrome ou Edge. Zylra 0.6.1 écrit la stratégie là où Windows l’autorise et, sur un PC personnel, prépare le dossier pour un « Charger l’extension non empaquetée » unique.",
-  updated: "S’applique à Zylra 0.6.1 et plus · Extension 1.0.5",
+  updated: "S’applique à Zylra 0.6.1 et plus · Extension 1.0.6",
   shotAlt:
     "La carte d’installation navigateur de Zylra 0.6.0 sous Windows : Brave, Non écrite, le chemin de registre sous HKCU et le message impossible d’écrire la clé de registre.",
   shotCaption: "La carte signalée sous Windows avec Brave dans Zylra 0.6.0.",
@@ -274,7 +276,7 @@ export const frHelp: HelpCopy = {
     "L’écriture de la stratégie demande une fois l’accord de l’Administrateur et relit chaque valeur écrite. Si le navigateur ne charge toujours pas l’extension, l’application prépare la version Chromium publiée pour un chargement manuel qui ne demande aucun droit supplémentaire.",
   step1Title: "Mettez l’application à jour",
   step1Body:
-    "Installez Zylra 0.6.1 ou une version plus récente depuis la section de téléchargement. L’extension reste en 1.0.5 ; seule l’application de bureau a changé.",
+    "Installez Zylra 0.6.1 ou une version plus récente depuis la section de téléchargement. L’extension reste en 1.0.6 ; seule l’application de bureau a changé.",
   step2Title: "Enregistrez d’abord le pont",
   step2Body:
     "Ouvrez Extension dans Zylra et appuyez sur Installer le pont. Il copie zylra-host.exe dans votre dossier utilisateur et enregistre la messagerie native pour chaque navigateur trouvé. Cette étape ne demande jamais de droits administrateur.",
@@ -283,7 +285,7 @@ export const frHelp: HelpCopy = {
     "Choisissez le navigateur et appuyez sur Ajouter au navigateur. Windows affiche une demande d’accord Administrateur. Zylra importe la stratégie dans HKLM\\Software\\Policies\\<browser>\\ExtensionSettings et relit les trois valeurs pour prouver qu’elles sont en place. Annuler la demande indique désormais cet abandon au lieu d’une erreur générique.",
   step4Title: "PC géré : redémarrez le navigateur",
   step4Body:
-    "La stratégie installe et épingle l’extension au prochain démarrage du navigateur. La carte passe à Installée · v1.0.5 dès que le profil sur disque confirme sa présence.",
+    "La stratégie installe et épingle l’extension au prochain démarrage du navigateur. La carte passe à Installée · v1.0.6 dès que le profil sur disque confirme sa présence.",
   step5Title: "PC personnel : un seul « Charger l’extension non empaquetée »",
   step5Body:
     "Si l’extension n’apparaît pas après quelques secondes, Zylra décompresse sa version Chromium intégrée dans %APPDATA%\\app.zylra.desktop\\extension-unpacked et ouvre la page des extensions du navigateur. Activez le mode Développeur, cliquez sur Charger l’extension non empaquetée (Load unpacked) et choisissez le dossier indiqué sur la carte ; Copier le chemin et Afficher dans le dossier sont juste à côté. La copie reste chargée après les redémarrages.",

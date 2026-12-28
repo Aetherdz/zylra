@@ -8,12 +8,11 @@ action**: nothing in this repository or its scripts uploads to a store.
 
 ## Versions and artifacts
 
-- Source version: **1.0.6** (`extension/package.json`, `extension/release.json`
-  `source`). The published version is **1.0.5** (`release.json` `published`):
-  the update manifests and the signed 1.0.5 CRX stay at 1.0.5 until the owner
-  signs and publishes 1.0.6 with `extension/keys/zylra.pem`. `source` may run
-  ahead of `published` while a release is being prepared; the update manifests
-  advertise `published`.
+- Source and published version: **1.0.6** (`extension/package.json`,
+  `extension/release.json` `source` and `published`). The update manifests
+  advertise 1.0.6 and the signed 1.0.6 CRX is published. `source` may run ahead
+  of `published` while a later release is being prepared; the update manifests
+  always advertise `published`.
 - Build and package with `./scripts/package-extension.sh` (or `npm run zip`
   from `extension/`). The build runs `npx wxt zip` and
   `npx wxt zip -b firefox --mv3`.
@@ -30,11 +29,14 @@ action**: nothing in this repository or its scripts uploads to a store.
   requires that key and a verified CRX3 signature, copies the CRX and both zips
   into `docs/extension/` and `website/public/extension/`, updates
   `extension/release.json` `published`, and rewrites the update manifests.
-- A real signed CRX needs `extension/keys/zylra.pem`, which is gitignored and
-  **currently absent** from this checkout. Keep a backup: the public half is in
-  `extension/keys/extension-id.json` and pins the Chromium id
-  `ddohmgenibpfpkokfihlndlbdmohchip`. A signed XPI is produced by Mozilla AMO
-  after upload; store accounts are required for either store.
+- A real signed CRX is packed with `extension/keys/zylra.pem`, which exists
+  locally and is gitignored. Keep a backup outside the repository: the public
+  half is in `extension/keys/extension-id.json` and pins the Chromium id
+  `dhfhlcilgilbljmnfnoikfedcnmgopmn`. The previous pinned key was lost and
+  renewed for Zylra 0.9.0 / extension 1.0.6, so the update-manifest `appid` and
+  native-host `allowed_origins` changed; users still on the old key must
+  reinstall the extension. A signed XPI is produced by Mozilla AMO after
+  upload; store accounts are required for either store.
 - Release consistency guard:
 
   ```bash
@@ -90,7 +92,7 @@ action**: nothing in this repository or its scripts uploads to a store.
 Notes:
 
 - Native host manifests allow both the pinned Chromium id
-  (`ddohmgenibpfpkokfihlndlbdmohchip`) and the Edge Add-ons id
+  (`dhfhlcilgilbljmnfnoikfedcnmgopmn`) and the Edge Add-ons id
   (`copoalgejiimjkgkfbomhcmlpjkipobb`).
 - Do not upload generated `dist/` files or bump versions without re-running
   `node scripts/check-extension-release.mjs`.
@@ -128,7 +130,7 @@ Notes:
 
 - The repository owner owns both store accounts, uploads the packages, answers
   store review questions and publishes the listings. Keep `extension/keys/zylra.pem`
-  backed up privately; losing it changes the Chromium id and breaks existing
-  native host manifests.
+  backed up privately (it is gitignored); losing it changes the Chromium id and
+  breaks existing native host manifests.
 - Uninstalling the desktop app does not remove the browser extension or an
   installed policy. See [`docs/extension/uninstall.md`](uninstall.md).

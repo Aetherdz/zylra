@@ -1,11 +1,11 @@
 <?xml version='1.0' encoding='UTF-8'?>
 <!-- Chromium/Edge self-hosted update manifest. Generated from
-     extension/release.json; appid is the pinned extension id and must never
-     change. Served from https://zylra.aether-dz.cv/extension/. -->
+     extension/release.json; appid is the pinned extension id (renewed in
+     extension 1.0.6). Served from https://zylra.aether-dz.cv/extension/. -->
 <gupdate xmlns='http://www.google.com/update2/response' protocol='2.0'>
-  <app appid='ddohmgenibpfpkokfihlndlbdmohchip'>
+  <app appid='dhfhlcilgilbljmnfnoikfedcnmgopmn'>
     <updatecheck
-      codebase='https://zylra.aether-dz.cv/extension/zylra-extension-1.0.5.crx'
-      version='1.0.5' />
+      codebase='https://zylra.aether-dz.cv/extension/zylra-extension-1.0.6.crx'
+      version='1.0.6' />
   </app>
 </gupdate>

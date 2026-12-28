@@ -28,7 +28,7 @@ Russian, Chinese, French and Hindi under `/ar/`, `/ru/`, `/zh/`, `/fr/`,
 4. The same action also registers the bridge for the selected browser, so the
    extension can reach the desktop app once loaded.
 
-The published Chromium zip (`zylra-extension-1.0.5-chrome.zip`) is also on the
+The published Chromium zip (`zylra-extension-1.0.6-chrome.zip`) is also on the
 website and in the release assets for loading by hand at any time.
 
 ### Advanced opt-in: force-install policy
@@ -37,7 +37,7 @@ Tick **Force-install policy (advanced)** on the Extension page before pressing
 **Add to browser** only if you want the system-wide policy:
 
 1. Windows asks for Administrator approval once (UAC). The policy lives under
-   `HKLM\Software\Policies\<browser>\ExtensionSettings\ddohmgenibpfpkokfihlndlbdmohchip`;
+   `HKLM\Software\Policies\<browser>\ExtensionSettings\dhfhlcilgilbljmnfnoikfedcnmgopmn`;
    `Software\Policies` is owned by Administrators under `HKCU` just as under
    `HKLM`, so a standard process cannot write it. Zylra imports one `.reg`
    file with the pinned id, the signed update URL
@@ -52,10 +52,10 @@ Tick **Force-install policy (advanced)** on the Extension page before pressing
    `%APPDATA%\app.zylra.desktop\extension-unpacked` and opens the browser's
    extensions page for the one-time **Load unpacked** step above.
 3. On a managed device the policy installs and pins the extension on the next
-   browser start; the card shows **Installed · v1.0.5** once the browser
+   browser start; the card shows **Installed · v1.0.6** once the browser
    profile on disk proves it.
 4. Press **Remove policy** on the same page to delete the Zylra keys under
-   `HKLM\Software\Policies\<browser>\ExtensionSettings\ddohmgenibpfpkokfihlndlbdmohchip`
+   `HKLM\Software\Policies\<browser>\ExtensionSettings\dhfhlcilgilbljmnfnoikfedcnmgopmn`
    (one UAC prompt when elevation is needed). It is idempotent and removes only
    the Zylra extension-id keys, never other browser policies. See
    [`docs/extension/uninstall.md`](uninstall.md) for the full uninstall order.
@@ -110,6 +110,10 @@ signed XPIs through policy, so:
   `node scripts/check-extension-release.mjs --write-updates`. That command
   refuses to move them unless the signed CRX for the published version exists
   and its CRX3 header matches `extension/keys/extension-id.json`.
-- A signed CRX requires `extension/keys/zylra.pem` (gitignored, currently absent)
-  and a store or managed deployment owner. See
+- A signed CRX is packed with `extension/keys/zylra.pem`, which exists locally
+  and is gitignored (back it up privately), plus a store or managed deployment
+  owner. The previous pinned key was lost and renewed for Zylra 0.9.0 /
+  extension 1.0.6; the pinned Chromium id is now
+  `dhfhlcilgilbljmnfnoikfedcnmgopmn`, the update manifests use that new
+  `appid`, and users still on the old key must reinstall. See
   [`docs/extension/store-submission.md`](store-submission.md).

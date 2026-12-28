@@ -13,7 +13,7 @@
 set -euo pipefail
 
 HOST_NAME="com.zylra.bridge"
-CHROME_EXTENSION_ID="ddohmgenibpfpkokfihlndlbdmohchip"
+CHROME_EXTENSION_ID="dhfhlcilgilbljmnfnoikfedcnmgopmn"
 EDGE_EXTENSION_ID="copoalgejiimjkgkfbomhcmlpjkipobb"
 GECKO_ID="zylra@zylra.app"
 

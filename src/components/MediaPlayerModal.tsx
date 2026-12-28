@@ -970,7 +970,11 @@ export function MediaPlayerModal({
       lastPlaybackRef.current = { time: el.currentTime, duration: el.duration };
       persistPosition(mediaKey, el.currentTime, el.duration);
     },
-    onWaiting: () => setLoading(true),
+    onWaiting: (event: SyntheticEvent<HTMLMediaElement>) => {
+      // Seeking while paused can fire `waiting`; only show the buffering
+      // spinner when playback actually needs more data.
+      if (!event.currentTarget.paused) setLoading(true);
+    },
     onCanPlay: () => setLoading(false),
     onLoadedMetadata: handleLoadedMetadata,
     onDurationChange: handleLoadedMetadata,
@@ -1318,6 +1322,7 @@ export function MediaPlayerModal({
                 poster={coverSource || undefined}
                 autoPlay
                 playsInline
+                preload="metadata"
                 className="video-element"
                 onClick={() => {
                   revealControls();

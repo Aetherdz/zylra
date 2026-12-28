@@ -16,7 +16,7 @@
 param([switch]$Remove)
 
 $ErrorActionPreference = "Stop"
-$id  = "ddohmgenibpfpkokfihlndlbdmohchip"
+$id  = "dhfhlcilgilbljmnfnoikfedcnmgopmn"
 $url = "https://zylra.aether-dz.cv/extension/updates.xml"
 
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()

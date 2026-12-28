@@ -25,7 +25,7 @@ after this extension, never other browser policies or extensions.
   detects:
   `curl -fsSL https://zylra.aether-dz.cv/extension/install-linux.sh | bash -s -- --remove`.
 - **Windows:** deletes
-  `HKLM\Software\Policies\<browser>\ExtensionSettings\ddohmgenibpfpkokfihlndlbdmohchip`
+  `HKLM\Software\Policies\<browser>\ExtensionSettings\dhfhlcilgilbljmnfnoikfedcnmgopmn`
   for Chrome, Edge, Brave, Vivaldi and Chromium when present, using one
   elevated `reg delete` (UAC). The website script
   `docs/extension/install-windows.ps1 -Remove` removes the same extension-id

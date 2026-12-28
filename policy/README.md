@@ -18,7 +18,7 @@ The policy itself names only the pinned extension id and the update manifest:
 ```json
 {
   "ExtensionSettings": {
-    "ddohmgenibpfpkokfihlndlbdmohchip": {
+    "dhfhlcilgilbljmnfnoikfedcnmgopmn": {
       "installation_mode": "force_installed",
       "update_url": "https://zylra.aether-dz.cv/extension/updates.xml",
       "toolbar_pin": "force_pinned"
@@ -40,7 +40,7 @@ Press **Remove policy** on Zylra → **Extension** before uninstalling the app:
 - Linux: removes `zylra-extension.json` from the policy directories of detected
   Chromium browsers (elevated through `pkexec` if root-owned).
 - Windows: deletes the Zylra
-  `HKLM\Software\Policies\<browser>\ExtensionSettings\ddohmgenibpfpkokfihlndlbdmohchip`
+  `HKLM\Software\Policies\<browser>\ExtensionSettings\dhfhlcilgilbljmnfnoikfedcnmgopmn`
   keys for Chrome, Edge, Brave, Vivaldi and Chromium through one elevated
   command (UAC) when present.
 - macOS: removes the staged `<app-data>/zylra-extension.mobileconfig`. If the
