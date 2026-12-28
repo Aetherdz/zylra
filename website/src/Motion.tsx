@@ -61,11 +61,13 @@ export function TiltedPreview({
   className = "",
   baseRotateY = -5,
   baseRotateX = 2,
+  perspective = 1200,
 }: {
   children: ReactNode;
   className?: string;
   baseRotateY?: number;
   baseRotateX?: number;
+  perspective?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const reduces = useRef(false);
@@ -77,8 +79,8 @@ export function TiltedPreview({
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     node.style.transform = reduces.current
       ? "none"
-      : `perspective(1200px) rotateY(${baseRotateY}deg) rotateX(${baseRotateX}deg)`;
-  }, [baseRotateY, baseRotateX]);
+      : `perspective(${perspective}px) rotateY(${baseRotateY}deg) rotateX(${baseRotateX}deg)`;
+  }, [baseRotateY, baseRotateX, perspective]);
 
   const move = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -90,9 +92,9 @@ export function TiltedPreview({
       const relY = (event.clientY - rect.top) / rect.height - 0.5;
       const ry = baseRotateY + relX * 8;
       const rx = baseRotateX - relY * 6;
-      node.style.transform = `perspective(1200px) rotateY(${ry}deg) rotateX(${rx}deg)`;
+      node.style.transform = `perspective(${perspective}px) rotateY(${ry}deg) rotateX(${rx}deg)`;
     },
-    [baseRotateX, baseRotateY],
+    [baseRotateX, baseRotateY, perspective],
   );
 
   const leave = useCallback(() => {
@@ -100,7 +102,7 @@ export function TiltedPreview({
     if (!node) return;
     node.style.transform = reduces.current
       ? "none"
-      : `perspective(1200px) rotateY(${baseRotateY}deg) rotateX(${baseRotateX}deg)`;
+      : `perspective(${perspective}px) rotateY(${baseRotateY}deg) rotateX(${baseRotateX}deg)`;
   }, [baseRotateX, baseRotateY]);
 
   return (

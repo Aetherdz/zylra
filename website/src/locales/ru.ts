@@ -55,6 +55,7 @@ export const ru: Copy = {
 
   folioApp: "02 · Приложение",
   surfacesTitle: "Три вида одной очереди.",
+  surfacesTitleAccent: "одной очереди.",
   surfacesLead: "Очередь, кнопка в браузере и история.",
   surface1Title: "Рис. 1 — Очередь",
   surface1Body:

@@ -104,23 +104,26 @@ const NAV: Array<{ id: SectionId; key: keyof Copy }> = [
   { id: "faq", key: "navQuestions" },
 ];
 
-/* Real captures of the desktop app and the extension popup, taken from the
-   live demo and the built extension on the dark studio identity. */
+/* Real captures of the desktop app and the extension popup, mirrored for the
+   dark and light planes so the previews match the active theme. */
 const SURFACE_PREVIEWS = [
   {
     src: "screenshots/preview-queue.webp",
+    srcLight: "screenshots/preview-queue-light.webp",
     width: 1600,
     height: 1000,
     popup: false,
   },
   {
     src: "screenshots/preview-popup.webp",
+    srcLight: "screenshots/preview-popup-light.webp",
     width: 768,
     height: 1160,
     popup: true,
   },
   {
     src: "screenshots/preview-history.webp",
+    srcLight: "screenshots/preview-history-light.webp",
     width: 1600,
     height: 1000,
     popup: false,
@@ -522,17 +525,33 @@ function ThemeGlyph({ pref }: { pref: ThemePref }) {
   );
 }
 
+/* Splits a section heading into its lead copy and the accent phrase that the
+   palette paints in cyan. Falls back to the full title when the locale does
+   not carry the exact phrase. */
+function splitTitleAccent(title: string, accent: string): [string, string] {
+  const index = accent ? title.indexOf(accent) : -1;
+  if (index === -1) return [title, ""];
+  return [title.slice(0, index), title.slice(index)];
+}
+
 function SurfacePreview({ index, alt }: { index: number; alt: string }) {
   const shot = SURFACE_PREVIEWS[index];
   return (
     <figure className={`preview-stage${shot.popup ? " preview-stage--popup" : ""}`}>
       <img
-        className="preview-shot"
+        className="preview-shot preview-shot--dark"
         src={`${BASE}${shot.src}`}
         width={shot.width}
         height={shot.height}
         alt={alt}
-        loading="lazy"
+        decoding="async"
+      />
+      <img
+        className="preview-shot preview-shot--light"
+        src={`${BASE}${shot.srcLight}`}
+        width={shot.width}
+        height={shot.height}
+        alt={alt}
         decoding="async"
       />
     </figure>
@@ -709,6 +728,11 @@ export default function App({
     [t.surface2Title, t.surface2Body],
     [t.surface3Title, t.surface3Body],
   ];
+
+  const [surfacesTitleLead, surfacesTitleAccent] = splitTitleAccent(
+    t.surfacesTitle,
+    t.surfacesTitleAccent,
+  );
 
   const benefitIcons: GlyphName[] = ["bolt", "queue", "resume", "lock"];
   const surfaceIcons: GlyphName[] = ["window", "cursor", "grid"];
@@ -1112,7 +1136,10 @@ export default function App({
                   <Glyph name="window" />
                   {t.folioApp}
                 </span>
-                <h2 id="app-title">{t.surfacesTitle}</h2>
+                <h2 id="app-title">
+                  {surfacesTitleLead}
+                  <span className="title-accent">{surfacesTitleAccent}</span>
+                </h2>
                 <p className="panel-lead">{t.surfacesLead}</p>
               </header>
 
@@ -1134,8 +1161,9 @@ export default function App({
                     <div className="preview-wrap">
                       <TiltedPreview
                         className="preview"
-                        baseRotateY={index % 2 === 1 ? 5 : -5}
-                        baseRotateX={2}
+                        baseRotateY={index === 1 ? 5 : -4}
+                        baseRotateX={index === 1 ? 2 : 1.5}
+                        perspective={index === 1 ? 900 : 1300}
                       >
                         <SurfacePreview index={index} alt={title} />
                       </TiltedPreview>

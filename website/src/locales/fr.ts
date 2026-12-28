@@ -55,6 +55,7 @@ export const fr: Copy = {
 
   folioApp: "02 · L'application",
   surfacesTitle: "Trois vues d'une même file.",
+  surfacesTitleAccent: "une même file.",
   surfacesLead: "La file d'attente, le bouton du navigateur et l'historique.",
   surface1Title: "Fig. 1 — La file d'attente",
   surface1Body:

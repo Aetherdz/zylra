@@ -54,6 +54,7 @@ export const en = {
 
   folioApp: "02 · The app",
   surfacesTitle: "Three views of one queue.",
+  surfacesTitleAccent: "one queue.",
   surfacesLead: "The queue, the browser button and the history.",
   surface1Title: "Fig. 1 — The queue",
   surface1Body:

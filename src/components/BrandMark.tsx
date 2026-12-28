@@ -32,14 +32,14 @@ export function BrandMark({
     >
       <defs>
         <linearGradient id={upper} x1="368" y1="116" x2="150" y2="352" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#63C6D6" />
-          <stop offset="0.55" stopColor="#3FA7B8" />
-          <stop offset="1" stopColor="#1B6B80" />
+          <stop offset="0" stopColor="#63D4F1" />
+          <stop offset="0.55" stopColor="#36C1E5" />
+          <stop offset="1" stopColor="#0B6E8A" />
         </linearGradient>
         <linearGradient id={lower} x1="150" y1="394" x2="360" y2="170" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#93DDE8" />
-          <stop offset="0.55" stopColor="#3FA7B8" />
-          <stop offset="1" stopColor="#1B6B80" />
+          <stop offset="0" stopColor="#99E2F6" />
+          <stop offset="0.55" stopColor="#36C1E5" />
+          <stop offset="1" stopColor="#0B6E8A" />
         </linearGradient>
         <linearGradient id={arrow} x1="358" y1="250" x2="358" y2="394" gradientUnits="userSpaceOnUse">
           <stop offset="0" stopColor="#F8A28D" />

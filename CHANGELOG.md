@@ -9,30 +9,33 @@ and native messaging host are versioned separately.
 
 ### Changed
 
-- **Desktop app identity**: the shipped palette is now the navy studio —
-  deep navy ground (`#0B1F2A`), teal cards (`#123A4A`), ink (`#EFF9FA`), the
-  coral action signal (`#F28B72`) for primary actions and the cyan signal
-  (`#63C6D6` / `#3FA7B8`) for progress and telemetry, with diagonal
-  background waves. Default theme is dark navy; the light theme is kept
-  (light ground `#EFF9FA`, accent `#BF4B33`).
+- **Desktop app identity**: the shipped palette is a navy-and-ice studio with
+  a vivid sky-cyan signal — dark ground `#020E14`, cards `#06191F`, cyan
+  `#36C1E5`, and light ground `#F4FAFC` with cyan `#0B6E8A` — plus the coral
+  action signal (`#FF8F78`) for primary actions and a sky-cyan ramp
+  (`#E9F8FD`–`#061B23`) for progress and telemetry, with diagonal background
+  waves. Default theme is dark navy; the light theme is kept.
 - **Single `coral` accent**: `data-accent="coral"` replaces the mint/amber
   palettes and the palette picker. Database migration v17 maps every legacy
   stored accent name (mint, amber, hum, brass, cobalt, folio, emerald, tenth,
   vermilion, argot, sky) to `coral` and resets the stored theme to `dark`
   once; the settings validator still accepts legacy names and stores `coral`.
-- **Website**: rebuilt as a fixed dark navy studio with diagonal waves in the
-  hero, footer and help pages, cyan hero dot field and primary signal, and
-  coral download CTAs. The light/dark and four-palette toggles and the
-  `zylra-theme`/`zylra-palette` storage and query hooks are gone; the site is
-  dark-only with no palette picker.
-- **Browser extension**: popup and options recoloured to the navy studio
-  palette with coral actions, cyan progress and matching light-mode values.
+- **Website**: the six-language marketing site ships dark navy and light ice
+  themes (`?theme=`, `zylra-theme`) with a vivid sky-cyan accent (`#36C1E5`
+  dark / `#0B6E8A` light), coral primary download CTAs, and a `#app` section
+  with three live captures (queue, browser button, history) in alternating
+  rows. The three captures include dark/light twins, the extension popup is a
+  portrait card fitted to its frame, and the `#app` heading highlights its
+  accent phrase in a cyan gradient. No palette picker.
+- **Browser extension**: popup and options recoloured to the same sky-cyan
+  palette with coral actions and matching light-mode values.
 - **Installers**: desktop and CLI scripts (bash and PowerShell) print the
-  wordmark in coral (`#F28B72`, 256-colour 209) and the transfer bar in cyan
-  (`#63C6D6`, 256-colour 80) instead of mint green; flags, detection and
+  wordmark in coral (`#FF8F78`, 256-colour 209) and the transfer bar in cyan
+  (`#36C1E5`, 256-colour 80) instead of mint green; flags, detection and
   install behaviour are unchanged.
-- **Brand assets**: brand marks, app icons, Open Graph images, screenshots
-  and README images were regenerated on the navy studio palette.
+- **Brand assets**: brand marks, favicons, app/extension/Tauri icons, Open
+  Graph images, screenshots and README images were regenerated on the
+  sky-cyan palette.
 
 ## [Unreleased]
 

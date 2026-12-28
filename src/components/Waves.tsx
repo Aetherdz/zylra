@@ -22,11 +22,11 @@ export function AppWaves() {
             x2="542"
             y2="0"
           >
-            <stop offset="0" stopColor="#3FA7B8" stopOpacity="0" />
-            <stop offset="0.15" stopColor="#3FA7B8" stopOpacity="0.04" />
-            <stop offset="0.5" stopColor="#3FA7B8" stopOpacity="0.09" />
-            <stop offset="0.8" stopColor="#3FA7B8" stopOpacity="0.17" />
-            <stop offset="1" stopColor="#4FB3C4" stopOpacity="0.24" />
+            <stop offset="0" stopColor="#36C1E5" stopOpacity="0" />
+            <stop offset="0.15" stopColor="#36C1E5" stopOpacity="0.04" />
+            <stop offset="0.5" stopColor="#36C1E5" stopOpacity="0.09" />
+            <stop offset="0.8" stopColor="#36C1E5" stopOpacity="0.17" />
+            <stop offset="1" stopColor="#63D4F1" stopOpacity="0.24" />
           </linearGradient>
           <linearGradient
             id="zl-main-b"
@@ -36,9 +36,9 @@ export function AppWaves() {
             x2="755"
             y2="0"
           >
-            <stop offset="0" stopColor="#4FB3C4" stopOpacity="0.34" />
-            <stop offset="0.45" stopColor="#3FA7B8" stopOpacity="0.24" />
-            <stop offset="1" stopColor="#3FA7B8" stopOpacity="0.13" />
+            <stop offset="0" stopColor="#63D4F1" stopOpacity="0.34" />
+            <stop offset="0.45" stopColor="#36C1E5" stopOpacity="0.24" />
+            <stop offset="1" stopColor="#36C1E5" stopOpacity="0.13" />
           </linearGradient>
           <linearGradient
             id="zl-main-veil"
@@ -104,12 +104,12 @@ export function SidebarWaves() {
             x2="708"
             y2="708"
           >
-            <stop offset="0.3" stopColor="#3FA7B8" stopOpacity="0" />
-            <stop offset="0.36" stopColor="#3FA7B8" stopOpacity="0.03" />
-            <stop offset="0.42" stopColor="#3FA7B8" stopOpacity="0.1" />
-            <stop offset="0.46" stopColor="#3FA7B8" stopOpacity="0.17" />
-            <stop offset="0.5" stopColor="#4FB3C4" stopOpacity="0.23" />
-            <stop offset="1" stopColor="#4FB3C4" stopOpacity="0.23" />
+            <stop offset="0.3" stopColor="#36C1E5" stopOpacity="0" />
+            <stop offset="0.36" stopColor="#36C1E5" stopOpacity="0.03" />
+            <stop offset="0.42" stopColor="#36C1E5" stopOpacity="0.1" />
+            <stop offset="0.46" stopColor="#36C1E5" stopOpacity="0.17" />
+            <stop offset="0.5" stopColor="#63D4F1" stopOpacity="0.23" />
+            <stop offset="1" stopColor="#63D4F1" stopOpacity="0.23" />
           </linearGradient>
           <linearGradient
             id="zl-side-veil"
@@ -154,11 +154,11 @@ export function SidebarWaves() {
             x2="840"
             y2="840"
           >
-            <stop offset="0.4643" stopColor="#3FA7B8" stopOpacity="0" />
-            <stop offset="0.474" stopColor="#4FB3C4" stopOpacity="0.02" />
-            <stop offset="0.484" stopColor="#4FB3C4" stopOpacity="0.08" />
-            <stop offset="0.492" stopColor="#4FB3C4" stopOpacity="0.13" />
-            <stop offset="0.5" stopColor="#4FB3C4" stopOpacity="0.13" />
+            <stop offset="0.4643" stopColor="#36C1E5" stopOpacity="0" />
+            <stop offset="0.474" stopColor="#63D4F1" stopOpacity="0.02" />
+            <stop offset="0.484" stopColor="#63D4F1" stopOpacity="0.08" />
+            <stop offset="0.492" stopColor="#63D4F1" stopOpacity="0.13" />
+            <stop offset="0.5" stopColor="#63D4F1" stopOpacity="0.13" />
           </linearGradient>
           <linearGradient
             id="zl-side-veil-b"

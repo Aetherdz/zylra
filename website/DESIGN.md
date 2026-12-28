@@ -1,8 +1,8 @@
 # Zylra site — design direction "Navy, cyan, coral"
 
 One palette for the whole site: a navy-black ground in dark mode (`#061116`) and an
-ice-blue daylight ground (`#F4FAFC`) in light mode. Cyan (`#1B6B80` light /
-`#3FA7B8` dark) carries interaction, links, focus, progress and detail; coral
+ice-blue daylight ground (`#F4FAFC`) in light mode. Sky cyan (`#0B6E8A` light /
+`#36C1E5` dark) carries interaction, links, focus, progress and detail; coral
 (`#FF8F78`) is reserved for the primary download action. The hero pairs copy with a
 real capture of the desktop app window. Instrument Sans and Alexandria carry both
 display and body text; JetBrains Mono holds data. There are no ornamental motifs —
@@ -33,16 +33,18 @@ the semantic tokens.
 | `--surface-2` | `#F5FBFD` | `#0D2530` |
 | `--ink` / `--ink-2` / `--ink-3` | `#071A22` / `#294D5A` / `#4A6E7A` | `#EEF7F9` / `#B7D0D8` / `#84A6B0` |
 | `--line` / `--line-strong` | `#CFE3E9` / `#B3D3DC` | `#17343F` / `#234957` |
-| `--accent` | `var(--site-cyan-600)` `#1B6B80` | `var(--site-cyan-400)` `#3FA7B8` |
-| `--accent-hover` | `var(--site-cyan-700)` `#155666` | `var(--site-cyan-300)` `#63C6D6` |
-| `--accent-bright` | `var(--site-cyan-600)` | `var(--site-cyan-300)` `#63C6D6` |
-| `--accent-soft` | `var(--site-cyan-50)` `#EAF6F9` | `#0D2C36` |
+| `--accent` | `var(--site-cyan-600)` `#0B6E8A` | `var(--site-cyan-400)` `#36C1E5` |
+| `--accent-hover` | `var(--site-cyan-700)` `#0A586F` | `var(--site-cyan-300)` `#63D4F1` |
+| `--accent-bright` | `var(--site-cyan-600)` | `var(--site-cyan-300)` `#63D4F1` |
+| `--accent-soft` | `var(--site-cyan-50)` `#E9F8FD` | `#0C3140` |
 | `--accent-ink` | `#FFFFFF` | `#04151B` |
 | `--accent-2` | `var(--site-coral-600)` `#B23A20` | `var(--site-coral-300)` `#FF8F78` |
-| `--accent-3` | `var(--site-cyan-700)` `#155666` | `var(--site-cyan-300)` `#63C6D6` |
+| `--accent-3` | `var(--site-cyan-700)` `#0A586F` | `var(--site-cyan-300)` `#63D4F1` |
 | `--cta` / `--cta-hover` / `--cta-ink` | `--site-coral-300` `#FF8F78` / `--site-coral-200` `#FFC7B8` / `#061116` | same |
 | `--dark` / `--dark-2` | `#071A22` / `#0A2530` | same |
 
+- The cyan ramp is a vivid sky cyan (`--site-cyan-50` `#E9F8FD` through
+  `--site-cyan-950` `#061B23`); it stays strictly darker from step 50 to 950.
 - `--dark*` tokens style the terminal-style command blocks and are intentionally
   dark in both themes.
 - There is exactly one palette. The old four-palette switcher (`hum`, `folio`,
@@ -100,6 +102,19 @@ the semantic tokens.
   matrix + managed-install command panel, download panel with coral primary
   action, compare table with tinted Zylra column, FAQ details cards, and a
   four-column footer with large low-opacity cyan wordmark.
+- `#app` heading reads `surfacesTitle` with the `surfacesTitleAccent` phrase
+  (every locale) painted by `.title-accent` in an `--accent-bright` → `--accent`
+  gradient. Icon chips are tinted glass with a cyan glyph in dark mode and a
+  solid cyan tile with dark ink in light mode.
+- `#app` rows: copy 0.8fr / preview 1.2fr (reversed 1.2fr / 0.8fr) with
+  `.preview-stage` 16:10 frames, a cyan-tinted border and a soft cyan halo; the
+  frames carry a subtle 4–5° tilt with a closer perspective on the popup row.
+  Each surface ships dark and light captures (`preview-queue`,
+  `preview-history`, and `preview-popup` with `-light` twins) swapped on
+  `:root[data-theme]`. The popup is a portrait card (`min(100%, 340px)`,
+  18px inset) that hugs the capture over a cyan/coral glow instead of
+  overflowing a landscape frame; below 860px the previews stack and the popup
+  card narrows to `min(100%, 320px)`, keeping it fully visible.
 - `#extension` and every other section stay in the cyan family (pill, icon chips,
   step numerals). `#download` has no separate accent; only its primary button is
   coral. `.accent-red` is an alias that resolves to `--accent` (cyan).
@@ -126,7 +141,8 @@ the semantic tokens.
 - Arrows mirror in RTL with `scaleX(-1)`; filenames, paths, versions, commands
   carry `dir="ltr"`. The hero app screenshot stays LTR in RTL layouts.
 - Live previews are real app screenshots in `public/screenshots/` with localized
-  `alt` text; decorative hero washes and inner list markup are `aria-hidden`.
+  `alt` text; the three `#app` previews load eagerly so no frame stays blank.
+  Decorative hero washes and inner list markup are `aria-hidden`.
 - No ornamental motifs anywhere: hero, sections, help, footer and the standalone
   404 page (clean `404` digits over the cyan wash) stay free of lattices, vines,
   rosettes, dots and wave sheets. Accent washes and hairline borders are the only

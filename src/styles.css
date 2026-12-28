@@ -1,7 +1,7 @@
 /* Zylra — the dark teal studio palette.
    One family: near-black teal ground (#020E14), card surface (#05181F),
    coral as the action signal (#F28B72) and cyan for progress and telemetry
-   (#38BCD3). The light plane derives from the same family. Aliases live under
+   (#36C1E5). The light plane derives from the same family. Aliases live under
    :root, :root[data-accent="coral"], :root[data-theme="dark"]
    [data-accent] and the same pair for data-theme="system" inside
    prefers-color-scheme: dark. */
@@ -31,9 +31,9 @@
   --coral-800: #772b1c; --coral-900: #511c11; --coral-950: #2b0d07;
 
   /* Cyan — progress, telemetry and status. */
-  --cyan-50: #e4f8fc; --cyan-100: #bfeef7; --cyan-200: #8fdfee; --cyan-300: #3fc0d8;
-  --cyan-400: #249db6; --cyan-500: #197f96; --cyan-600: #176679; --cyan-700: #175565;
-  --cyan-800: #154551; --cyan-900: #123640; --cyan-950: #0a1f26;
+  --cyan-50: #e9f8fd; --cyan-100: #c9f0fb; --cyan-200: #99e2f6; --cyan-300: #63d4f1;
+  --cyan-400: #36c1e5; --cyan-500: #19a4c7; --cyan-600: #0b6e8a; --cyan-700: #0a586f;
+  --cyan-800: #0b4557; --cyan-900: #0a3341; --cyan-950: #061b23;
 
   /* Shared semantic ramps — success, warning, danger and info. */
   --success-50: #dcffed; --success-100: #bcf8da; --success-200: #9ce7c4; --success-300: #5ed1a0;
@@ -73,7 +73,7 @@
   --info: var(--info-600);
 
   /* Cyan — progress, telemetry and status. */
-  --cyan: #1b6b80;
+  --cyan: #0b6e8a;
 
   /* Coral — the action signal. */
   --accent: #ff8f78;
@@ -97,12 +97,12 @@
   --studio-tab-active: #d9f0f6;
   --studio-queue-pill: #e6f2f6;
   --studio-track: #cfe4ea;
-  --studio-progress: #3fa7b8;
+  --studio-progress: #19a4c7;
   --studio-badge: #d7eff5;
   --studio-badge-hi: #c4e6ef;
   --studio-queued: #e8f3f7;
   --studio-control: #ffffff;
-  --studio-knob: #1b6b80;
+  --studio-knob: #0b6e8a;
   --studio-switch: #cfe3e9;
   --studio-status: #e0f1f5;
   --studio-composer: #f4fafc;
@@ -154,7 +154,7 @@
   --shadow-float: 0 26px 60px -24px rgba(2, 9, 13, 0.92);
   --shadow-control: 0 1px 2px rgba(2, 9, 13, 0.5), 0 3px 8px -6px rgba(2, 9, 13, 0.55);
   --page-bg: var(--bg);
-  --cyan: #3fa7b8;
+  --cyan: #36c1e5;
   /* Coral — bright signal on the deep teal plane (the only palette). */
   --accent: #ff8f78;
   --accent-strong: #ffa48f;
@@ -166,7 +166,7 @@
   --studio-tab-active: #04303d;
   --studio-queue-pill: #091c24;
   --studio-track: #122937;
-  --studio-progress: #3fa7b8;
+  --studio-progress: #36c1e5;
   --studio-badge: #082f3c;
   --studio-badge-hi: #0f3b4b;
   --studio-queued: #0d2631;
@@ -230,7 +230,7 @@
     --shadow-float: 0 26px 60px -24px rgba(2, 9, 13, 0.92);
     --shadow-control: 0 1px 2px rgba(2, 9, 13, 0.5), 0 3px 8px -6px rgba(2, 9, 13, 0.55);
     --page-bg: var(--bg);
-    --cyan: #3fa7b8;
+    --cyan: #36c1e5;
     --accent: #ff8f78;
     --accent-strong: #ffa48f;
     --accent-contrast: #061116;
@@ -241,7 +241,7 @@
     --studio-tab-active: #04303d;
     --studio-queue-pill: #091c24;
     --studio-track: #122937;
-    --studio-progress: #3fa7b8;
+    --studio-progress: #36c1e5;
     --studio-badge: #082f3c;
     --studio-badge-hi: #0f3b4b;
     --studio-queued: #0d2631;

@@ -55,6 +55,7 @@ export const ar: Copy = {
 
   folioApp: "02 · التطبيق",
   surfacesTitle: "ثلاث واجهات لقائمة واحدة.",
+  surfacesTitleAccent: "لقائمة واحدة.",
   surfacesLead: "قائمة التنزيلات، زر المتصفح، والسجل.",
   surface1Title: "شكل 1 — قائمة التنزيلات",
   surface1Body:

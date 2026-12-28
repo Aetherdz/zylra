@@ -55,6 +55,7 @@ export const hi: Copy = {
 
   folioApp: "02 · ऐप",
   surfacesTitle: "एक कतार के तीन दृश्य।",
+  surfacesTitleAccent: "तीन दृश्य।",
   surfacesLead: "डाउनलोड कतार, ब्राउज़र बटन और इतिहास।",
   surface1Title: "चित्र 1 — कतार",
   surface1Body:

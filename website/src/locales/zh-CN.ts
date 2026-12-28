@@ -55,6 +55,7 @@ export const zhCN: Copy = {
 
   folioApp: "02 · 应用界面",
   surfacesTitle: "同一个队列的三种视图。",
+  surfacesTitleAccent: "三种视图。",
   surfacesLead: "下载队列、浏览器按钮和历史记录。",
   surface1Title: "图 1 — 下载队列",
   surface1Body:
