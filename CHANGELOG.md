@@ -109,6 +109,10 @@ and native messaging host are versioned separately.
   pipe owner; Windows elevated extension-policy commands are self-contained.
 - **Platform**: opening files on Windows uses `ShellExecuteW` instead of
   `cmd.exe`; the macOS ffmpeg build is pinned with a verified SHA-256.
+- **Platform builds**: Windows named-pipe ACL sizing and extension unpack
+  staging resolve their imports correctly, and the CLI test server switches
+  accepted sockets back to blocking mode so macOS verification reads whole
+  requests.
 - **UI details**: dynamic titles and file names get `dir=auto`; preview probe
   failures no longer raise an error toast; Escape is captured for open Picker
   menus so dialogs and the player modal stay open; duplicate starting/error

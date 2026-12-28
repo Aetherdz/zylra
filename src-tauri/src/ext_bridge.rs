@@ -132,6 +132,7 @@ mod win {
     use std::mem::size_of;
     use std::ptr;
 
+    use super::acl_size_for_single_sid;
     use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
 
     type Handle = *mut c_void;
@@ -349,7 +350,7 @@ mod win {
         }
         let mut attributes = SecurityAttributes {
             n_length: size_of::<SecurityAttributes>() as u32,
-            lp_security_descriptor: descriptor_ptr as *mut c_void,
+            lp_security_descriptor: descriptor_ptr,
             b_inherit_handle: 0,
         };
         let mut options = ServerOptions::new();

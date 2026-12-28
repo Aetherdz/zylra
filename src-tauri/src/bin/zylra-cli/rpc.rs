@@ -733,6 +733,7 @@ pub fn call_rpc(global: &GlobalOpts, method: &str, params: Value) -> Result<Valu
 }
 
 /// True when either value is present and non-empty.
+#[cfg(any(target_os = "linux", test))]
 fn has_display_env(
     display: Option<&std::ffi::OsStr>,
     wayland_display: Option<&std::ffi::OsStr>,
@@ -831,6 +832,7 @@ pub(crate) mod test_support {
             match stream.read(&mut chunk) {
                 Ok(0) => return String::from_utf8_lossy(&buf).into_owned(),
                 Ok(count) => buf.extend_from_slice(&chunk[..count]),
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
                 Err(_) => return String::from_utf8_lossy(&buf).into_owned(),
             }
         }
@@ -890,6 +892,11 @@ pub(crate) mod test_support {
                 while !thread_shutdown.load(Ordering::Relaxed) {
                     match listener.accept() {
                         Ok((mut stream, _)) => {
+                            // Accepted sockets inherit non-blocking mode from
+                            // the listener on BSD/macOS; switch them back so a
+                            // read never returns WouldBlock before the request
+                            // has arrived.
+                            let _ = stream.set_nonblocking(false);
                             let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
                             let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
                             let request = read_http_request(&mut stream);

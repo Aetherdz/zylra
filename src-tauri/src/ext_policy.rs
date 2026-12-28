@@ -728,14 +728,14 @@ fn policy_file_matches(dir: &Path, expected: &Value) -> bool {
 /// Fixed root-side script. The policy body and target directories arrive as
 /// positional arguments, never as shell source, so no user-writable staging
 /// file exists for malware to swap and hostile path characters cannot expand.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 fn elevated_write_script() -> String {
     format!(
         "set -eu\nbody=$1\nshift\numask 022\nfor dir in \"$@\"; do\n  mkdir -p -- \"$dir\"\n  printf '%s' \"$body\" > \"$dir/{POLICY_FILE}\"\n  chmod 0644 -- \"$dir/{POLICY_FILE}\"\ndone\n"
     )
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 fn elevated_write_shell_args(body: &str, targets: &[PathBuf]) -> Vec<std::ffi::OsString> {
     let mut args = vec![
         std::ffi::OsString::from("-c"),
@@ -1394,7 +1394,7 @@ pub fn detected_labels() -> Vec<String> {
 
 #[cfg(target_os = "windows")]
 fn install(
-    _app_data_dir: &Path,
+    app_data_dir: &Path,
     _body: &str,
     requested: Option<&str>,
 ) -> Result<PolicyReport, String> {
@@ -2046,12 +2046,12 @@ fn remove_policy_platform(_app_data_dir: &Path) -> Result<RemovePolicyReport, St
 
 /// Fixed root-side removal script. Target files are positional arguments, so
 /// root never executes a user-writable script and path characters stay literal.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 fn elevated_remove_script() -> &'static str {
     "set -eu\nfor file in \"$@\"; do\n  rm -f -- \"$file\"\ndone\n"
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 fn elevated_remove_shell_args(targets: &[PathBuf]) -> Vec<std::ffi::OsString> {
     let mut args = vec![
         std::ffi::OsString::from("-c"),
