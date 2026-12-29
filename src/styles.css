@@ -5575,12 +5575,11 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
 .composer-download {
   grid-column: 2;
   grid-row: 1;
-  align-self: stretch;
+  align-self: center;
   flex: 0 1 auto;
   min-width: 152px;
   width: auto;
-  height: auto;
-  min-height: 55px;
+  height: 55px;
   padding: 0 20px;
   gap: 8px;
   border-radius: 12px;
