@@ -2090,46 +2090,41 @@ html[dir="rtl"] .rail-manage:hover .rail-manage-arrow {
   align-self: flex-start;
   position: relative;
 }
-.rail-connections {
-  gap: 9px;
-  padding-bottom: 14px;
+.rail-progress {
+  gap: 6px;
+  padding: 10px 12px 9px;
 }
-.rail-connections-head {
+.rail-progress-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 10px;
 }
-.rail-connections-total {
+.rail-progress-total {
   font-family: var(--font-mono);
-  font-size: 22px;
+  font-size: 17px;
   font-weight: 700;
   line-height: 1;
   letter-spacing: -0.03em;
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
-.rail-connections-bar {
-  display: flex;
-  gap: 3px;
-  height: 7px;
+.rail-progress-bar {
+  height: 5px;
   border-radius: var(--radius-pill);
   overflow: hidden;
   background: var(--surface-3);
 }
-.rail-connections-bar span {
+.rail-progress-bar span {
   display: block;
-  min-width: 4px;
   height: 100%;
-  border-radius: var(--radius-pill);
+  border-radius: inherit;
   background: var(--accent);
+  transition: width 320ms ease;
 }
-.rail-connections-bar.empty {
-  opacity: 0.65;
-}
-.rail-connections-hint {
-  font-size: 11px;
-  line-height: 1.4;
+.rail-progress-hint {
+  font-size: 10.5px;
+  line-height: 1.35;
   color: var(--muted);
 }
 @media (max-width: 1319px) {
@@ -2140,7 +2135,7 @@ html[dir="rtl"] .rail-manage:hover .rail-manage-arrow {
     position: static;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: stretch;
+    align-items: start;
   }
 }
 @media (max-width: 760px) {

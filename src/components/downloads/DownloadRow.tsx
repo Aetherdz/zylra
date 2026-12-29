@@ -703,41 +703,45 @@ export const DownloadRow = memo(function DownloadRow({
   );
 });
 
-/** Storage-independent connection summary for the insight rail. */
-export function RailConnections({ t }: { t: TFunction }) {
+/** Compact live progress of the active transfers for the insight rail. */
+export function RailProgress({ t }: { t: TFunction }) {
   const totals = useTotals();
-  const activeConnections = totals.items.reduce(
-    (sum, item) => sum + Math.max(0, item.connections),
+  const totalBytes = totals.items.reduce(
+    (sum, item) => sum + Math.max(0, item.totalBytes),
     0,
   );
+  const doneBytes = totals.items.reduce(
+    (sum, item) => sum + Math.max(0, Math.min(item.downloadedBytes, item.totalBytes)),
+    0,
+  );
+  const percent =
+    totalBytes > 0 ? Math.min(100, Math.round((doneBytes / totalBytes) * 100)) : 0;
+  const left = Math.max(0, totalBytes - doneBytes);
   return (
-    <section className="rail-card card rail-connections">
-      <div className="rail-connections-head">
-        <span className="rail-label">{t("railConnectionsLabel")}</span>
-        <span className="rail-connections-total" dir="ltr">
-          {activeConnections}
+    <section className="rail-card card rail-progress">
+      <div className="rail-progress-head">
+        <span className="rail-label">{t("railProgressLabel")}</span>
+        <span className="rail-progress-total" dir="ltr">
+          {percent}%
         </span>
       </div>
-      {totals.items.length > 0 ? (
-        <div
-          className="rail-connections-bar"
-          role="img"
-          aria-label={`${t("railConnectionsLabel")}: ${activeConnections}`}
-        >
-          {totals.items.map((item) => {
-            const count = Math.max(0, item.connections);
-            return (
-              <span key={item.id} style={{ flexGrow: Math.max(1, count) }} />
-            );
-          })}
-        </div>
-      ) : (
-        <div className="rail-connections-bar empty" aria-hidden="true" />
-      )}
-      <span className="rail-connections-hint">
+      <div
+        className="rail-progress-bar"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        aria-label={t("railProgressLabel")}
+      >
+        <span style={{ width: `${percent}%` }} />
+      </div>
+      <span className="rail-progress-hint">
         {totals.items.length > 0
-          ? t("railConnectionsHint", { count: totals.items.length })
-          : t("railConnectionsIdle")}
+          ? t("railProgressHint", {
+              count: totals.items.length,
+              left: formatBytes(left),
+            })
+          : t("railProgressIdle")}
       </span>
     </section>
   );

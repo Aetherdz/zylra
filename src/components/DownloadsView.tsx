@@ -70,7 +70,7 @@ import {
 } from "./downloads/helpers";
 import {
   DownloadRow,
-  RailConnections,
+  RailProgress,
   StatusPill,
 } from "./downloads/DownloadRow";
 
@@ -1870,7 +1870,7 @@ export function DownloadsView({
             </section>
           )}
 
-          <RailConnections t={t} />
+          <RailProgress t={t} />
         </aside>
       </div>
 
