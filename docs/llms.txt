@@ -10,7 +10,7 @@ Key facts:
 - Command-line client: `zylra-cli` is installed separately from the desktop app (Linux/macOS: `curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash`; Windows PowerShell: `irm https://zylra.aether-dz.cv/cli/install.ps1 | iex`) into `~/.zylra/bin`. It controls the running desktop app over the local bridge and needs the app running or `--launch`.
 - Desktop app and extension languages: English, Arabic (right-to-left), Russian, Simplified Chinese, French and Hindi. This website is available in the same six languages.
 - Visual identity: one navy-cyan palette — the desktop app uses a deep navy ground `#0B1F2A`, teal cards `#123A4A`, ink `#EFF9FA`, coral action signal `#F28B72` and cyan progress/telemetry `#63C6D6` with the folded teal Z and coral arrow mark, defaulting to the dark theme (light theme available) with the single `coral` accent identifier. The website uses the same navy-cyan direction: ice-blue light ground `#F4FAFC`, navy-black dark ground `#061116`, cyan `#0F7C9C` light / `#3FC7E8` dark, coral `#FF8F78` for the primary download action, soft cyan wave bands behind the hero and footer, and light / dark / system themes stored under `zylra-theme`. There is one palette only; the four-palette switcher and `zylra-palette` key were removed.
-- Latest desktop version: 0.9.2 (browser extension 1.0.6, native messaging host 1.0.5).
+- Latest desktop version: 0.9.3 (browser extension 1.0.6, native messaging host 1.0.5).
 - License: MIT. Price: free, no paid tier, no account.
 - Source code: https://github.com/Aetherdz/zylra
 - Latest release: https://github.com/Aetherdz/zylra/releases/latest

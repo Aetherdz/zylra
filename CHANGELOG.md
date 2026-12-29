@@ -5,6 +5,34 @@ All notable changes to Zylra are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/). The desktop app, browser extension
 and native messaging host are versioned separately.
 
+## [0.9.3] - 2026-12-29
+
+### Added
+
+- **Website pages**: the site is now a set of separate prerendered pages in
+  all six languages (42 pages): `/` (hero, how it works and the browser
+  comparison), `/features/` (app views and benchmarks),
+  `/browser-extension/`, `/download/`, `/command-line/`, `/faq/` and the
+  unchanged `/windows-extension-help/`. The top navigation switches pages,
+  and each page carries its own title, description, canonical, hreflang set,
+  breadcrumb and (on the questions page) FAQ structured data. The sitemap,
+  IndexNow list and `llms.txt` entry carry the new URLs.
+
+### Changed
+
+- **Add downloads composer**: Download sits beside the full-width link box
+  again, 55 px tall and centred on the box (stacked full-width under
+  520 px). The link badge and "Add downloads" heading sit 10 px clear of
+  the box, and the hint row (one link per line plus the Ctrl V keys) sits
+  under the box.
+- **Insight rail**: the active-connections card is replaced by a compact
+  Download progress card — combined percentage, a 5 px meter and one line
+  with the active count and bytes left. Both rail cards keep their natural
+  height in the two-column layout below 1320 px.
+
+- **Version note**: the desktop app is 0.9.3. The browser extension remains
+  1.0.6 and the native messaging host stays 1.0.5.
+
 ## [0.9.2] - 2026-12-29
 
 ### Changed
