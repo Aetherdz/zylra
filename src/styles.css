@@ -2506,10 +2506,15 @@ html.app-hidden *::after {
   background: var(--surface-3);
   color: var(--text);
 }
-.more-menu-scrim {
+/* The open row lifts above its virtualized siblings so the whole panel stays
+   clickable; the scrim sits one layer under the panel, not inside the row. */
+.queue-list > .download-card.menu-open {
+  z-index: 60;
+}
+.queue-menu-scrim {
   position: fixed;
   inset: 0;
-  z-index: 40;
+  z-index: 45;
   padding: 0;
   border: 0;
   background: transparent;
@@ -5429,11 +5434,10 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
 }
 
 .composer-main {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 18px;
-  row-gap: 0;
-  align-items: start;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
 }
 
 .link-bench {
@@ -5443,14 +5447,14 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
 }
 .url-input {
   width: 100%;
-  height: 45px;
-  min-height: 45px;
-  max-height: 72px;
-  padding: 8px 38px 8px 14px;
+  height: 55px;
+  min-height: 55px;
+  max-height: 124px;
+  padding: 12px 44px 12px 16px;
   font-family: var(--font-mono);
-  font-size: 14px;
-  line-height: 27px;
-  border-radius: 11px;
+  font-size: 14.5px;
+  line-height: 29px;
+  border-radius: 12px;
   border: 1px solid var(--border);
   background: var(--input-bg);
   color: var(--text);
@@ -5470,11 +5474,11 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
 }
 .composer-clear {
   position: absolute;
-  top: 14px;
-  inset-inline-end: 9px;
+  top: 13px;
+  inset-inline-end: 11px;
   z-index: 1;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
   padding: 0;
@@ -5545,9 +5549,9 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 8px;
-  padding-top: 6px;
+  padding-top: 0;
 }
 .composer-action-row {
   display: contents;
@@ -5608,6 +5612,7 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
 .composer .composer-preview-btn {
   height: 40px;
   margin-top: 0;
+  margin-inline-start: auto;
 }
 .composer .preview {
   flex: none;
@@ -6257,10 +6262,6 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
 }
 
 @media (max-width: 1120px) {
-  .composer-main {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: 8px;
-  }
   .composer-side {
     margin-inline-start: 0;
     padding-inline-start: 0;

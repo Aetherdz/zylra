@@ -27,6 +27,7 @@ import type {
   ArchiveLevel,
   ArchiveMode,
   ChecksumAlgorithm,
+  DiskUsage,
   DownloadItem,
   DownloadMode,
   DownloadOptions,
@@ -49,6 +50,7 @@ import {
   ARCHIVE_LEVELS,
   ARCHIVE_MODES,
   CHECKSUM_ALGORITHMS,
+  DEMO_DISK,
   DEMO_URLS,
   MODES,
   PRESETS,
@@ -68,6 +70,7 @@ import {
 } from "./downloads/helpers";
 import {
   DownloadRow,
+  RailConnections,
   StatusPill,
 } from "./downloads/DownloadRow";
 
@@ -111,6 +114,9 @@ export function DownloadsView({
   notify: Notify;
 }) {
   const [urls, setUrls] = useState(() => (demoPreview() ? DEMO_URLS : ""));
+  const [disk, setDisk] = useState<DiskUsage | null>(() =>
+    demoPreview() ? DEMO_DISK : null,
+  );
   const [mode, setMode] = useState<DownloadMode>("auto");
   const [engine, setEngine] = useState<Engine>("auto");
   const [preset, setPreset] = useState<Preset>(settings.preset);
@@ -206,14 +212,32 @@ export function DownloadsView({
     const hadValue = input.value !== "";
     input.style.height = "auto";
     // An empty field always rests at one line; the placeholder itself must not
-    // stretch it (a wrapped placeholder used to inflate scrollHeight to 72px).
-    const measured = hadValue ? input.scrollHeight + 2 : 45;
-    const next = Math.min(Math.max(measured, 45), 72);
+    // stretch it (a wrapped placeholder used to inflate scrollHeight to 124px).
+    const measured = hadValue ? input.scrollHeight + 2 : 55;
+    const next = Math.min(Math.max(measured, 55), 124);
     input.style.height = `${next}px`;
   }, [urls]);
   useEffect(() => {
     itemsRef.current = items;
   }, [items]);
+
+  useEffect(() => {
+    if (demoPreview()) {
+      setDisk(DEMO_DISK);
+      return;
+    }
+    if (!isTauri || !settings.downloadDir) return;
+    let cancelled = false;
+    void api
+      .diskUsage(settings.downloadDir)
+      .then((info) => {
+        if (!cancelled) setDisk(info);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [settings.downloadDir]);
 
   useEffect(() => {
     // Never leave an encryption secret resident after submission or when the
@@ -918,9 +942,19 @@ export function DownloadsView({
   );
   const activeMode = MODES.find((entry) => entry.value === mode) ?? MODES[0];
   const previewPlatform = platformOf(firstUrl);
+  const diskUsed = disk ? Math.max(0, disk.totalBytes - disk.availableBytes) : 0;
+  const diskPercent =
+    disk && disk.totalBytes > 0
+      ? Math.min(100, Math.round((diskUsed / disk.totalBytes) * 100))
+      : 0;
+  const ringRadius = 24;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference * (1 - diskPercent / 100);
 
   return (
     <div className="view downloads-view">
+      <div className="downloads-layout">
+        <div className="downloads-main">
       <section className="composer card">
         <div className="composer-head">
           <span className="composer-badge" aria-hidden="true">
@@ -1759,6 +1793,94 @@ export function DownloadsView({
         </span>
         <span>{t("dlpNote")}</span>
       </div>
+        </div>
+
+        <aside className="downloads-rail" aria-label={t("railOverview")}>
+          {disk && (
+            <section className="rail-card card rail-storage">
+              <div className="rail-storage-row">
+                <div className="rail-storage-copy">
+                  <span className="rail-label">{t("railStorageLabel")}</span>
+                  <strong className="rail-storage-value" dir="ltr">
+                    {formatBytes(diskUsed)} / {formatBytes(disk.totalBytes)}
+                  </strong>
+                </div>
+                <div
+                  className="storage-ring"
+                  role="img"
+                  aria-label={`${t("railStorageLabel")}: ${diskPercent}%`}
+                >
+                  <svg viewBox="0 0 64 64" aria-hidden="true">
+                    <circle
+                      className="storage-ring-track"
+                      cx="32"
+                      cy="32"
+                      r={ringRadius}
+                    />
+                    <circle
+                      className="storage-ring-fill"
+                      cx="32"
+                      cy="32"
+                      r={ringRadius}
+                      strokeDasharray={ringCircumference}
+                      strokeDashoffset={ringOffset}
+                    />
+                  </svg>
+                  <span className="storage-ring-value" dir="ltr">
+                    {diskPercent}%
+                  </span>
+                </div>
+              </div>
+              <div className="storage-meter" aria-hidden="true">
+                <span style={{ width: `${diskPercent}%` }} />
+              </div>
+              <button
+                type="button"
+                className="rail-manage"
+                onClick={() => {
+                  if (demoPreview()) {
+                    notify(
+                      "info",
+                      `${t("railManageStorage")} · ${settings.downloadDir}`,
+                    );
+                    return;
+                  }
+                  void act(() => api.revealPath(settings.downloadDir));
+                }}
+              >
+                <Icon name="folder" size={13} />
+                <span>{t("railManageStorage")}</span>
+                <svg
+                  className="rail-manage-arrow"
+                  viewBox="0 0 12 12"
+                  width="11"
+                  height="11"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M2 6h8M6.5 2.5 10 6l-3.5 3.5" />
+                </svg>
+              </button>
+            </section>
+          )}
+
+          <RailConnections t={t} />
+        </aside>
+      </div>
+
+      {menuFor !== null && (
+        <button
+          type="button"
+          className="queue-menu-scrim"
+          tabIndex={-1}
+          aria-hidden="true"
+          onClick={closeMenu}
+        />
+      )}
 
       {editLinksFor && (
         <LinksModal

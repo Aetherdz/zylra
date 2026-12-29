@@ -5,6 +5,32 @@ All notable changes to Zylra are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/). The desktop app, browser extension
 and native messaging host are versioned separately.
 
+## [0.9.2] - 2026-12-29
+
+### Changed
+
+- **Add downloads composer**: the link box now spans the full composer width
+  and rests taller (55 px, growing to 124 px before scrolling); Download,
+  Paste, Import .txt and Link preview moved onto their own row underneath,
+  with Link preview held to the far edge.
+- **Insight rail returns**: the Downloads tab carries the side rail again
+  beside the queue — storage usage with the percentage ring, meter and
+  Manage storage shortcut, plus the active-connections card. Below 1320 px
+  it folds into a two-column strip under the queue.
+- **Fresh app captures**: hero, queue preview, social card and store
+  screenshots were recaptured from the 0.9.2 studio.
+
+### Fixed
+
+- **Row action menu clipped**: the three-dot menu on a download row showed
+  only its first item because each virtualized row is its own stacking
+  context and the next row painted over the panel; the open row now lifts
+  above its siblings and a viewport scrim closes the menu on an outside
+  click.
+
+- **Version note**: the desktop app is 0.9.2. The browser extension remains
+  1.0.6 and the native messaging host stays 1.0.5.
+
 ## [0.9.1] - 2026-12-28
 
 ### Added

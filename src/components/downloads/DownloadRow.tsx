@@ -4,7 +4,7 @@ import { bumpDevCounter } from "../../devProbe";
 import { errorDetail, errorFromParts } from "../../errors";
 import { formatBytes, formatPercentOf, formatSpeed } from "../../format";
 import type { TFunction } from "../../i18n";
-import { useLive, useSparkline } from "../../live";
+import { useLive, useSparkline, useTotals } from "../../live";
 import type { ArchiveJob, DownloadItem } from "../../types";
 import { Icon } from "../../App";
 import { Thumb } from "../Thumb";
@@ -413,7 +413,7 @@ export const DownloadRow = memo(function DownloadRow({
       data-index={index}
       aria-posinset={index + 1}
       aria-setsize={total}
-      className={`download-card card ${categoryClass(item.category)} ${item.status}${preparingClass}`}
+      className={`download-card card ${categoryClass(item.category)} ${item.status}${preparingClass}${menuOpen ? " menu-open" : ""}`}
       style={{ transform: `translateY(${translateY}px)` }}
     >
       <Thumb
@@ -543,13 +543,6 @@ export const DownloadRow = memo(function DownloadRow({
           </button>
           {menuOpen && (
             <>
-              <button
-                type="button"
-                className="more-menu-scrim"
-                tabIndex={-1}
-                aria-hidden="true"
-                onClick={onCloseMenu}
-              />
               <div
                 className={
                   menuUp ? "more-menu-panel up" : "more-menu-panel"
@@ -709,3 +702,43 @@ export const DownloadRow = memo(function DownloadRow({
     </li>
   );
 });
+
+/** Storage-independent connection summary for the insight rail. */
+export function RailConnections({ t }: { t: TFunction }) {
+  const totals = useTotals();
+  const activeConnections = totals.items.reduce(
+    (sum, item) => sum + Math.max(0, item.connections),
+    0,
+  );
+  return (
+    <section className="rail-card card rail-connections">
+      <div className="rail-connections-head">
+        <span className="rail-label">{t("railConnectionsLabel")}</span>
+        <span className="rail-connections-total" dir="ltr">
+          {activeConnections}
+        </span>
+      </div>
+      {totals.items.length > 0 ? (
+        <div
+          className="rail-connections-bar"
+          role="img"
+          aria-label={`${t("railConnectionsLabel")}: ${activeConnections}`}
+        >
+          {totals.items.map((item) => {
+            const count = Math.max(0, item.connections);
+            return (
+              <span key={item.id} style={{ flexGrow: Math.max(1, count) }} />
+            );
+          })}
+        </div>
+      ) : (
+        <div className="rail-connections-bar empty" aria-hidden="true" />
+      )}
+      <span className="rail-connections-hint">
+        {totals.items.length > 0
+          ? t("railConnectionsHint", { count: totals.items.length })
+          : t("railConnectionsIdle")}
+      </span>
+    </section>
+  );
+}
