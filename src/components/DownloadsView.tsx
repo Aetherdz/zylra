@@ -1023,6 +1023,17 @@ export function DownloadsView({
                 <Icon name="x" size={14} />
               </button>
             )}
+            {batch.invalid && (
+              <span className="field-hint field-hint-error" role="alert">
+                {t("batchPatternInvalid")}
+              </span>
+            )}
+            {linkCount > 0 && (
+              <span className="composer-ready">
+                {t("linksReady", { count: linkCount })}
+              </span>
+            )}
+          </div>
             <div className="link-bench-foot">
               <span className="field-hint">
                 {t("addHint")}
@@ -1036,17 +1047,6 @@ export function DownloadsView({
                 <kbd className="kbd">Ctrl Shift V</kbd>
               </span>
             </div>
-            {batch.invalid && (
-              <span className="field-hint field-hint-error" role="alert">
-                {t("batchPatternInvalid")}
-              </span>
-            )}
-            {linkCount > 0 && (
-              <span className="composer-ready">
-                {t("linksReady", { count: linkCount })}
-              </span>
-            )}
-          </div>
           <button
             type="button"
             className="btn primary composer-download"

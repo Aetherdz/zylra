@@ -5442,8 +5442,18 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
 .composer-top {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
   align-items: start;
-  gap: 12px;
+  gap: 2px 12px;
+}
+.composer-top .link-bench {
+  grid-column: 1;
+  grid-row: 1;
+}
+.composer-top .link-bench-foot {
+  grid-column: 1;
+  grid-row: 2;
+  margin-top: 0;
 }
 
 .link-bench {
@@ -5563,10 +5573,14 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   display: contents;
 }
 .composer-download {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: stretch;
   flex: 0 1 auto;
   min-width: 152px;
   width: auto;
-  height: 55px;
+  height: auto;
+  min-height: 55px;
   padding: 0 20px;
   gap: 8px;
   border-radius: 12px;
@@ -6476,11 +6490,25 @@ html[dir="rtl"] .limit-button.on .limit-track > span {
   }
   .composer-top {
     grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
+    gap: 2px 8px;
+  }
+  .composer-top .link-bench,
+  .composer-top .link-bench-foot,
+  .composer-download {
+    grid-column: 1;
+  }
+  .composer-top .link-bench {
+    grid-row: 1;
+  }
+  .composer-top .link-bench-foot {
+    grid-row: 2;
   }
   .composer-download {
+    grid-row: 3;
+    margin-top: 6px;
     width: 100%;
     height: 48px;
+    min-height: 48px;
   }
   .composer .composer-action {
     flex: 1 1 auto;
