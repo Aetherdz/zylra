@@ -3,10 +3,9 @@ import App from "./App";
 import { HELP_COPY, copy, type Lang, type Page } from "./i18n";
 import { seoHead } from "./seo";
 
-/* Used only at build time by vite.config.ts to write the static pages: the six
-   landing pages (/, /ar/, /ru/, /zh/, /fr/, /hi/) and the six Windows help
-   articles (<lang>/windows-extension-help/). The client bundle never imports
-   this. */
+/* Used only at build time by vite.config.ts to write the static pages: the
+   home page, six secondary pages and the Windows help article in each of the
+   six languages. The client bundle never imports this. */
 export function render(
   lang: Lang,
   page: Page = "home",

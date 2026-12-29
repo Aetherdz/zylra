@@ -980,6 +980,7 @@ export function DownloadsView({
         </div>
 
         <div className="composer-main">
+          <div className="composer-top">
           <div className="link-bench">
             <textarea
               id="composer-urls"
@@ -1046,18 +1047,19 @@ export function DownloadsView({
               </span>
             )}
           </div>
+          <button
+            type="button"
+            className="btn primary composer-download"
+            onClick={() => void add()}
+            disabled={busy || !urls.trim()}
+          >
+            <Icon name="download" size={19} />
+            {busy ? t("adding") : t("addButton")}
+          </button>
+          </div>
 
           <div className="composer-side">
             <div className="composer-actions">
-              <button
-                type="button"
-                className="btn primary composer-download"
-                onClick={() => void add()}
-                disabled={busy || !urls.trim()}
-              >
-                <Icon name="download" size={19} />
-                {busy ? t("adding") : t("addButton")}
-              </button>
               <div className="composer-action-row">
                 <button
                   type="button"

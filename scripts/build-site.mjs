@@ -11,7 +11,30 @@ const root = process.cwd();
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const CANONICAL = "https://zylra.aether-dz.cv";
 
-for (const name of ["assets", "index.html", "ar", "ru", "zh", "fr", "hi", "windows-extension-help"]) {
+// Mirrors LANGS and PAGE_SLUGS in website/vite.config.ts and website/src/i18n.ts.
+const LANGS = [
+  { prefix: "" },
+  { prefix: "ar" },
+  { prefix: "ru" },
+  { prefix: "zh" },
+  { prefix: "fr" },
+  { prefix: "hi" },
+];
+const PAGE_SLUGS = [
+  "features",
+  "browser-extension",
+  "download",
+  "command-line",
+  "faq",
+  "windows-extension-help",
+];
+
+for (const name of [
+  "assets",
+  "index.html",
+  ...LANGS.map(({ prefix }) => prefix).filter(Boolean),
+  ...PAGE_SLUGS,
+]) {
   const target = join(root, "docs", name);
   if (existsSync(target)) rmSync(target, { recursive: true, force: true });
 }
@@ -21,20 +44,20 @@ execFileSync(npm, ["run", "build"], { cwd: join(root, "website"), stdio: "inheri
 // docs/ is the GitHub Pages mirror. Send its pages to the canonical host while
 // keeping docs/app/ usable as the iframe demo source on hosts without a local
 // copy of the app.
-for (const [file, path] of [
-  ["index.html", "/"],
-  ["ar/index.html", "/ar/"],
-  ["ru/index.html", "/ru/"],
-  ["zh/index.html", "/zh/"],
-  ["fr/index.html", "/fr/"],
-  ["hi/index.html", "/hi/"],
-  ["windows-extension-help/index.html", "/windows-extension-help/"],
-  ["ar/windows-extension-help/index.html", "/ar/windows-extension-help/"],
-  ["ru/windows-extension-help/index.html", "/ru/windows-extension-help/"],
-  ["zh/windows-extension-help/index.html", "/zh/windows-extension-help/"],
-  ["fr/windows-extension-help/index.html", "/fr/windows-extension-help/"],
-  ["hi/windows-extension-help/index.html", "/hi/windows-extension-help/"],
-]) {
+const pages = [
+  ...LANGS.map(({ prefix }) => ({
+    file: prefix ? `${prefix}/index.html` : "index.html",
+    path: prefix ? `/${prefix}/` : "/",
+  })),
+  ...LANGS.flatMap(({ prefix }) =>
+    PAGE_SLUGS.map((slug) => {
+      const dir = prefix ? `${prefix}/${slug}` : slug;
+      return { file: `${dir}/index.html`, path: `/${dir}/` };
+    }),
+  ),
+];
+
+for (const { file, path } of pages) {
   const target = join(root, "docs", file);
   if (!existsSync(target)) continue;
   const html = readFileSync(target, "utf8");

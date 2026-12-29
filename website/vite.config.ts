@@ -14,8 +14,8 @@ const onVercel = Boolean(process.env.VERCEL);
 const base = process.env.SITE_BASE ?? (onVercel ? "/" : "/zylra/");
 
 /* The prerendered pages: the landing page at the root of each language and
-   the Windows extension help article under its slug. Mirrors LANGUAGE_PATH,
-   HELP_PATH and HELP_SLUG in src/i18n.ts. */
+   one folder per secondary page under its slug. Mirrors LANGUAGE_PATH,
+   PAGE_SLUGS and pagePath in src/i18n.ts. */
 const LANGS = [
   { lang: "en", prefix: "" },
   { lang: "ar", prefix: "ar" },
@@ -25,19 +25,28 @@ const LANGS = [
   { lang: "hi", prefix: "hi" },
 ] as const;
 
-const HELP_SLUG = "windows-extension-help";
+const PAGE_SLUGS = {
+  home: "",
+  features: "features",
+  extension: "browser-extension",
+  download: "download",
+  cli: "command-line",
+  faq: "faq",
+  help: "windows-extension-help",
+} as const;
 
-const PAGES = LANGS.flatMap(({ lang, prefix }) => {
-  const home = prefix;
-  const help = prefix ? `${prefix}/${HELP_SLUG}` : HELP_SLUG;
-  return [
-    { lang, page: "home" as const, dir: home },
-    { lang, page: "help" as const, dir: help },
-  ];
-});
+const PAGES = LANGS.flatMap(({ lang, prefix }) =>
+  (Object.entries(PAGE_SLUGS) as Array<[keyof typeof PAGE_SLUGS, string]>).map(
+    ([page, slug]) => ({
+      lang,
+      page,
+      dir: [prefix, slug].filter(Boolean).join("/"),
+    }),
+  ),
+);
 
 type PageLang = (typeof LANGS)[number]["lang"];
-type PageKind = (typeof PAGES)[number]["page"];
+type PageKind = keyof typeof PAGE_SLUGS;
 
 /* Writes real HTML for every language after the client bundle: the page copy,
    FAQ and JSON-LD are present before JavaScript runs, which is what search
@@ -84,7 +93,10 @@ function seoPrerender(): Plugin {
         throw new Error("seo-prerender: index.html is missing the <!--seo:start--> / <!--seo:end--> markers");
       }
 
-      const page = (lang: PageLang, renderedPage: { html: string; head: string }) => {
+      const renderPage = (
+        lang: PageLang,
+        renderedPage: { html: string; head: string },
+      ) => {
         const dir = lang === "ar" ? "rtl" : "ltr";
         return template
           .replace(/<html lang="[^"]*" dir="[^"]*">/, () => `<html lang="${lang}" dir="${dir}">`)
@@ -97,11 +109,12 @@ function seoPrerender(): Plugin {
         if (!renderedPage) {
           throw new Error(`seo-prerender: missing render for ${lang}:${kind}`);
         }
+        const html = renderPage(lang, renderedPage);
         if (dir) {
           mkdirSync(resolve(outDir, dir), { recursive: true });
-          writeFileSync(resolve(outDir, dir, "index.html"), page(lang, renderedPage));
+          writeFileSync(resolve(outDir, dir, "index.html"), html);
         } else {
-          writeFileSync(resolve(outDir, "index.html"), page(lang, renderedPage));
+          writeFileSync(resolve(outDir, "index.html"), html);
         }
       }
       console.log(

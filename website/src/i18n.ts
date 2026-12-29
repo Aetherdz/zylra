@@ -67,31 +67,43 @@ export const LANGUAGE_PATH: Record<Lang, string> = {
   hi: "/hi/",
 };
 
-/** The two prerendered page kinds: the landing page and the Windows help
-    article. Every language gets both. */
-export type Page = "home" | "help";
+/** Every prerendered page kind. `home` sits at the language root; every other
+    page gets its own slug under the language prefix (en: /features/, ar:
+    /ar/features/). Each page is its own URL, title, canonical and hreflang
+    set, so the site reads as short pages instead of one long document. */
+export const PAGE_SLUGS = {
+  home: "",
+  features: "features",
+  extension: "browser-extension",
+  download: "download",
+  cli: "command-line",
+  faq: "faq",
+  help: "windows-extension-help",
+} as const;
+
+export type Page = keyof typeof PAGE_SLUGS;
 
 /** Slug of the Windows extension help article under each language. */
-export const HELP_SLUG = "windows-extension-help";
-
-/** URL path of the help article in each language. */
-export const HELP_PATH: Record<Lang, string> = {
-  en: `/${HELP_SLUG}/`,
-  ar: `/ar/${HELP_SLUG}/`,
-  ru: `/ru/${HELP_SLUG}/`,
-  "zh-CN": `/zh/${HELP_SLUG}/`,
-  fr: `/fr/${HELP_SLUG}/`,
-  hi: `/hi/${HELP_SLUG}/`,
-};
+export const HELP_SLUG = PAGE_SLUGS.help;
 
 /** Canonical path of a page in one language. */
 export function pagePath(lang: Lang, page: Page): string {
-  return page === "help" ? HELP_PATH[lang] : LANGUAGE_PATH[lang];
+  const slug = PAGE_SLUGS[page];
+  return slug ? `${LANGUAGE_PATH[lang]}${slug}/` : LANGUAGE_PATH[lang];
 }
+
+/** URL path of the help article in each language. */
+export const HELP_PATH = Object.fromEntries(
+  LANGUAGES.map((lang) => [lang, pagePath(lang, "help")]),
+) as Record<Lang, string>;
 
 /** Which page a pathname names. Unknown paths render the landing page. */
 export function pageFromPath(pathname: string): Page {
-  return new RegExp(`/${HELP_SLUG}/?$`).test(pathname) ? "help" : "home";
+  const entries = Object.entries(PAGE_SLUGS) as Array<[Page, string]>;
+  for (const [page, slug] of entries) {
+    if (slug && new RegExp(`/${slug}/?$`).test(pathname)) return page;
+  }
+  return "home";
 }
 
 export function directionFor(lang: Lang): "rtl" | "ltr" {
@@ -203,12 +215,9 @@ export function langFromPath(pathname: string): Lang | null {
     prefix (e.g. /zylra/ on GitHub Pages) and the page slug intact. */
 export function pathWithLang(pathname: string, lang: Lang): string {
   const page = pageFromPath(pathname);
-  let base = pathname.replace(/\/(ar|ru|zh|fr|hi)(?=\/|$)/, "");
-  if (page === "help") {
-    base = base.replace(new RegExp(`/${HELP_SLUG}/?$`), "/");
-  }
-  if (!base.endsWith("/")) base = `${base}/`;
-  const slug = page === "help" ? `${HELP_SLUG}/` : "";
-  if (lang === "en") return `${base}${slug}`;
-  return `${base}${LANGUAGE_PATH[lang].replaceAll("/", "")}/${slug}`;
+  let host = pathname.replace(/\/(ar|ru|zh|fr|hi)(?=\/|$)/, "");
+  const slug = PAGE_SLUGS[page];
+  if (slug) host = host.replace(new RegExp(`/${slug}/?$`), "/");
+  if (!host.endsWith("/")) host = `${host}/`;
+  return `${host}${pagePath(lang, page).slice(1)}`;
 }

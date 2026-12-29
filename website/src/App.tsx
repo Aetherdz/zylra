@@ -9,17 +9,16 @@ import { ArrowGlyph, DownloadGlyph, Glyph, ShellCommand, type GlyphName } from "
 import {
   COMPARE,
   HELP_COPY,
-  HELP_PATH,
   LANGUAGES,
   LANGUAGE_HTML,
   LANGUAGE_NATIVE,
-  LANGUAGE_PATH,
   LANGUAGE_SHORT,
   TICKER,
   copy,
   directionFor,
   langFromPath,
   pageFromPath,
+  pagePath,
   parseLang,
   pathWithLang,
   type Copy,
@@ -94,15 +93,13 @@ const CHROMIUM_PATHS = [
 
 const FIREFOX_PATH = "about:debugging#/runtime/this-firefox";
 
-const SECTION_IDS = ["how", "app", "extension", "download", "cli", "faq"] as const;
-type SectionId = (typeof SECTION_IDS)[number];
-
-const NAV: Array<{ id: SectionId; key: keyof Copy }> = [
-  { id: "how", key: "navHow" },
-  { id: "app", key: "navApp" },
-  { id: "extension", key: "navExtension" },
-  { id: "cli", key: "navCli" },
-  { id: "faq", key: "navQuestions" },
+/* The top navigation. Every entry is its own page; the home page carries the
+   hero, the how-it-works cards and the browser comparison. */
+const NAV: Array<{ page: Page; key: keyof Copy }> = [
+  { page: "features", key: "navApp" },
+  { page: "extension", key: "navExtension" },
+  { page: "cli", key: "navCli" },
+  { page: "faq", key: "navQuestions" },
 ];
 
 /* Real captures of the desktop app and the extension popup, mirrored for the
@@ -346,31 +343,6 @@ function useScrollProgress(): number {
   return progress;
 }
 
-function useActiveSection(ids: readonly string[]): string {
-  const [active, setActive] = useState<string>(ids[0] ?? "");
-  useEffect(() => {
-    const nodes = ids
-      .map((id) => document.getElementById(id))
-      .filter((node): node is HTMLElement => Boolean(node));
-    if (!nodes.length || !("IntersectionObserver" in window)) return;
-    const visible = new Set<string>();
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) visible.add(entry.target.id);
-          else visible.delete(entry.target.id);
-        }
-        const first = ids.find((id) => visible.has(id));
-        if (first) setActive(first);
-      },
-      { rootMargin: "-18% 0px -70% 0px", threshold: 0 },
-    );
-    nodes.forEach((node) => observer.observe(node));
-    return () => observer.disconnect();
-  }, [ids]);
-  return active;
-}
-
 function useReveal(resetKey?: string): void {
   useEffect(() => {
     const nodes = Array.from(document.querySelectorAll<HTMLElement>("[data-reveal]"));
@@ -593,14 +565,15 @@ export default function App({
   const stars = useRepoStats();
   const platform = useMemo(detectPlatform, []);
   const t: Copy = copy[lang];
-  const helpHref = `${BASE}${HELP_PATH[lang].replace(/^\//, "")}`;
-  const homeBase = `${BASE}${LANGUAGE_PATH[lang].replace(/^\//, "")}`;
-  const homeHref = page === "help" ? homeBase : "#top";
-  const anchor = (hash: string) => (page === "help" ? `${homeBase}${hash}` : hash);
+  const hrefFor = (target: Page, hash = "") =>
+    `${BASE}${pagePath(lang, target).slice(1)}${hash}`;
+  const homeHref = hrefFor("home");
+  const helpHref = hrefFor("help");
+  const downloadHref = hrefFor("download");
+  const extensionHref = hrefFor("extension");
   const scrolled = useScrolled();
   const progress = useScrollProgress();
-  const active = useActiveSection(SECTION_IDS);
-  useReveal(lang);
+  useReveal(`${lang}:${page}`);
 
   useEffect(() => {
     applyDocumentSeo(lang, page === "help" ? HELP_COPY[lang] : copy[lang], page);
@@ -774,7 +747,12 @@ export default function App({
 
       <header ref={headerRef} className={`site-header${scrolled ? " is-scrolled" : ""}`}>
         <div className="wrap header-inner">
-          <a className="brand" href={homeHref} aria-label="Zylra" onClick={() => setMenuOpen(false)}>
+          <a
+            className="brand"
+            href={page === "home" ? "#top" : homeHref}
+            aria-label="Zylra"
+            onClick={() => setMenuOpen(false)}
+          >
             <ZylraGlyph size={40} className="brand-glyph" title={null} />
             <span className="brand-name">Zylra</span>
           </a>
@@ -783,9 +761,9 @@ export default function App({
           <nav className="nav-links" aria-label={t.navLabel}>
             {NAV.map((item) => (
               <a
-                key={item.id}
-                href={anchor(`#${item.id}`)}
-                aria-current={active === item.id ? "true" : undefined}
+                key={item.page}
+                href={hrefFor(item.page)}
+                aria-current={page === item.page ? "page" : undefined}
               >
                 {t[item.key]}
               </a>
@@ -882,7 +860,7 @@ export default function App({
 
             <a
               className="header-cta"
-              href={anchor("#download")}
+              href={downloadHref}
               aria-label={t.navDownload}
               onClick={() => setMenuOpen(false)}
             >
@@ -910,9 +888,9 @@ export default function App({
             <div className="wrap mobile-nav-inner">
               {NAV.map((item) => (
                 <a
-                  key={item.id}
-                  href={anchor(`#${item.id}`)}
-                  aria-current={active === item.id ? "true" : undefined}
+                  key={item.page}
+                  href={hrefFor(item.page)}
+                  aria-current={page === item.page ? "page" : undefined}
                   onClick={() => setMenuOpen(false)}
                 >
                   <span>{t[item.key]}</span>
@@ -923,7 +901,7 @@ export default function App({
               ))}
               <a
                 className="mobile-nav-cta"
-                href={anchor("#download")}
+                href={downloadHref}
                 onClick={() => setMenuOpen(false)}
               >
                 <DownloadGlyph size={15} />
@@ -949,7 +927,9 @@ export default function App({
         {page === "help" ? (
           <HelpPage lang={lang} />
         ) : (
-          <>
+          <div className={`page page--${page}`}>
+            {page === "home" ? (
+              <>
         <section className="hero" id="top">
           <div className="hero-bg" aria-hidden="true">
             <HeroWaves />
@@ -957,7 +937,7 @@ export default function App({
 
           <div className="wrap hero-inner">
             <div className="hero-copy">
-              <a className="eyebrow announce" href="#download">
+              <a className="eyebrow announce" href={downloadHref}>
                 <span className="ping" aria-hidden="true" />
                 <span className="announce-badge">{t.heroBadge}</span>
                 <span className="announce-divider" aria-hidden="true" />
@@ -988,7 +968,7 @@ export default function App({
                     <ArrowGlyph />
                   </span>
                 </a>
-                <a className="btn-secondary" href="#extension">
+                <a className="btn-secondary" href={extensionHref}>
                   <span className="btn-disc">
                     <Glyph name="puzzle" size={17} />
                   </span>
@@ -1082,7 +1062,7 @@ export default function App({
             </HeroTiltWindow>
           </div>
 
-          <a className="hero-down" href={anchor("#how")} aria-label={t.navHow}>
+          <a className="hero-down" href="#how" aria-label={t.navHow}>
             <span aria-hidden="true">↓</span>
           </a>
         </section>
@@ -1145,6 +1125,56 @@ export default function App({
           </div>
         </section>
 
+        <section className="section" id="compare" aria-labelledby="compare-title">
+          <div className="wrap">
+            <div className="panel" data-reveal>
+              <header className="panel-head">
+                <span className="pill">
+                  <Glyph name="check" />
+                  {t.folioCompare}
+                </span>
+                <h2 id="compare-title">{t.compareTitle}</h2>
+                <p className="panel-lead">{t.compareLead}</p>
+              </header>
+
+              <div className="compare-wrap">
+                <table className="compare">
+                  <thead>
+                    <tr>
+                      <th scope="col">{t.compareFeature}</th>
+                      <th scope="col">{t.compareBrowser}</th>
+                      <th scope="col" className="is-zylra">
+                        {t.compareZylra}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {COMPARE[lang].map(([feature, browser, zylra]) => (
+                      <tr key={feature}>
+                        <th scope="row">{feature}</th>
+                        <td data-label={t.compareBrowser}>
+                          <span>{browser}</span>
+                        </td>
+                        <td className="is-zylra" data-label={t.compareZylra}>
+                          <span className="cmp-val">
+                            <span className="cmp-mark" aria-hidden="true">
+                              ✓
+                            </span>
+                            {zylra}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+              </>
+            ) : null}
+            {page === "features" ? (
+              <>
         <section className="section" id="app" aria-labelledby="app-title">
           <div className="wrap">
             <div className="panel" data-reveal>
@@ -1153,10 +1183,10 @@ export default function App({
                   <Glyph name="window" />
                   {t.folioApp}
                 </span>
-                <h2 id="app-title">
+                <h1 id="app-title">
                   {surfacesTitleLead}
                   <span className="title-accent">{surfacesTitleAccent}</span>
-                </h2>
+                </h1>
                 <p className="panel-lead">{t.surfacesLead}</p>
               </header>
 
@@ -1206,6 +1236,11 @@ export default function App({
           </div>
         </section>
 
+        <PerfSection t={t} />
+              </>
+            ) : null}
+            {page === "extension" ? (
+              <>
         <section className="section" id="extension" aria-labelledby="extension-title">
           <div className="wrap">
             <div className="panel" data-reveal>
@@ -1214,7 +1249,7 @@ export default function App({
                   <Glyph name="puzzle" />
                   {t.folioExtension}
                 </span>
-                <h2 id="extension-title">{t.extTitle}</h2>
+                <h1 id="extension-title">{t.extTitle}</h1>
                 <p className="panel-lead">{t.extLead}</p>
               </header>
 
@@ -1374,7 +1409,10 @@ export default function App({
             </div>
           </div>
         </section>
-
+              </>
+            ) : null}
+            {page === "download" ? (
+              <>
         <section className="section" id="download" aria-labelledby="download-title">
           <div className="wrap">
             <div className="panel" data-reveal>
@@ -1383,10 +1421,10 @@ export default function App({
                   <Glyph name="download" />
                   {t.folioDownload}
                 </span>
-                <h2 id="download-title">
+                <h1 id="download-title">
                   {t.dlTitleA}{" "}
                   <span className="accent-red">{t.dlTitleB}</span>
-                </h2>
+                </h1>
                 <p className="panel-lead">{t.dlLead}</p>
               </header>
 
@@ -1516,7 +1554,10 @@ export default function App({
             </div>
           </div>
         </section>
-
+              </>
+            ) : null}
+            {page === "cli" ? (
+              <>
         <section className="section" id="cli" aria-labelledby="cli-title">
           <div className="wrap">
             <div className="panel" data-reveal>
@@ -1525,7 +1566,7 @@ export default function App({
                   <Glyph name="terminal" />
                   {t.folioCli}
                 </span>
-                <h2 id="cli-title">{t.cliTitle}</h2>
+                <h1 id="cli-title">{t.cliTitle}</h1>
                 <p className="panel-lead">{t.cliLead}</p>
               </header>
 
@@ -1613,56 +1654,10 @@ export default function App({
             </div>
           </div>
         </section>
-
-        <PerfSection t={t} />
-
-        <section className="section" id="compare" aria-labelledby="compare-title">
-          <div className="wrap">
-            <div className="panel" data-reveal>
-              <header className="panel-head">
-                <span className="pill">
-                  <Glyph name="check" />
-                  {t.folioCompare}
-                </span>
-                <h2 id="compare-title">{t.compareTitle}</h2>
-                <p className="panel-lead">{t.compareLead}</p>
-              </header>
-
-              <div className="compare-wrap">
-                <table className="compare">
-                  <thead>
-                    <tr>
-                      <th scope="col">{t.compareFeature}</th>
-                      <th scope="col">{t.compareBrowser}</th>
-                      <th scope="col" className="is-zylra">
-                        {t.compareZylra}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {COMPARE[lang].map(([feature, browser, zylra]) => (
-                      <tr key={feature}>
-                        <th scope="row">{feature}</th>
-                        <td data-label={t.compareBrowser}>
-                          <span>{browser}</span>
-                        </td>
-                        <td className="is-zylra" data-label={t.compareZylra}>
-                          <span className="cmp-val">
-                            <span className="cmp-mark" aria-hidden="true">
-                              ✓
-                            </span>
-                            {zylra}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        </section>
-
+              </>
+            ) : null}
+            {page === "faq" ? (
+              <>
         <section className="section" id="faq" aria-labelledby="faq-title">
           <div className="wrap">
             <div className="panel" data-reveal>
@@ -1671,7 +1666,7 @@ export default function App({
                   <Glyph name="heart" />
                   {t.folioFaq}
                 </span>
-                <h2 id="faq-title">{t.faqTitle}</h2>
+                <h1 id="faq-title">{t.faqTitle}</h1>
                 <p className="panel-lead">{t.faqLead}</p>
               </header>
 
@@ -1696,7 +1691,9 @@ export default function App({
             </div>
           </div>
         </section>
-          </>
+              </>
+            ) : null}
+          </div>
         )}
       </main>
 
@@ -1733,10 +1730,10 @@ export default function App({
 
           <div className="footer-col footer-product">
             <span className="footer-title">{t.footerProduct}</span>
-            <a href={anchor("#how")}>{t.navHow}</a>
-            <a href={anchor("#app")}>{t.navApp}</a>
-            <a href={anchor("#extension")}>{t.navExtension}</a>
-            <a href={anchor("#download")}>{t.navDownload}</a>
+            <a href={`${homeHref}#how`}>{t.navHow}</a>
+            <a href={hrefFor("features")}>{t.navApp}</a>
+            <a href={hrefFor("extension")}>{t.navExtension}</a>
+            <a href={hrefFor("download")}>{t.navDownload}</a>
           </div>
 
           <div className="footer-col footer-resources">
@@ -1758,7 +1755,7 @@ export default function App({
               {t.footerIssues}
             </a>
             <a href={helpHref}>{t.footerHelp}</a>
-            <a href={anchor("#cli")}>{t.navCli}</a>
+            <a href={hrefFor("cli")}>{t.navCli}</a>
           </div>
 
           <div className="footer-col footer-install">

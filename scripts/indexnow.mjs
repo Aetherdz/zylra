@@ -14,10 +14,11 @@ if (!keyFile) {
   process.exit(1);
 }
 const key = readFileSync(`${publicDir}${keyFile}`, "utf8").trim();
-// Mirrors LANGUAGE_PATH and HELP_PATH in website/src/i18n.ts.
+// Mirrors LANGUAGE_PATH and PAGE_SLUGS in website/src/i18n.ts.
 const prefixes = ["", "/ar", "/ru", "/zh", "/fr", "/hi"];
+const slugs = ["", "/features/", "/browser-extension/", "/download/", "/command-line/", "/faq/", "/windows-extension-help/"];
 const urls = prefixes
-  .flatMap((prefix) => [`${prefix}/`, `${prefix}/windows-extension-help/`])
+  .flatMap((prefix) => slugs.map((slug) => `${prefix}${slug || "/"}`))
   .map((path) => `https://${HOST}${path}`);
 
 const response = await fetch("https://api.indexnow.org/indexnow", {

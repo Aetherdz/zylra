@@ -1,4 +1,4 @@
-import { HELP_COPY, LANGUAGE_PATH, type Lang } from "./i18n";
+import { HELP_COPY, pagePath, type Lang } from "./i18n";
 import { ArrowGlyph, DownloadGlyph, Glyph, ShellCommand } from "./ui";
 
 const BASE = import.meta.env.BASE_URL;
@@ -18,9 +18,11 @@ const DOCS_URL =
    JSON-LD graph by entry-server.tsx; the client hydrates the same markup. */
 export default function HelpPage({ lang }: { lang: Lang }) {
   const h = HELP_COPY[lang];
-  const homeHref = `${BASE}${LANGUAGE_PATH[lang].replace(/^\//, "")}`;
-  const extensionHref = `${homeHref}#extension`;
-  const downloadHref = `${homeHref}#download`;
+  const pageHref = (page: "home" | "extension" | "download") =>
+    `${BASE}${pagePath(lang, page).replace(/^\//, "")}`;
+  const homeHref = pageHref("home");
+  const extensionHref = pageHref("extension");
+  const downloadHref = pageHref("download");
 
   const steps: Array<[string, string, string | null]> = [
     [h.step1Title, h.step1Body, null],

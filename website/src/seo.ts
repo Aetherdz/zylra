@@ -1,9 +1,9 @@
 import {
   HELP_META,
-  HELP_PATH,
   LANGUAGES,
   LANGUAGE_HTML,
   META,
+  copy as COPY,
   directionFor,
   pagePath,
   type Lang,
@@ -56,28 +56,61 @@ export function canonicalFor(lang: Lang, page: Page = "home"): string {
   return `${SITE_URL}${pagePath(lang, page)}`;
 }
 
+/** Localized label, section lead and metadata for each secondary page. The
+    copy already exists on the landing page, so every page gets its own title
+    and description without a second translation pass. */
+function pageMeta(lang: Lang, page: Page): LocaleMeta {
+  if (page === "help") return HELP_META[lang];
+  const base = META[lang];
+  if (page === "home") return base;
+  const t = COPY[lang];
+  const info: Record<"features" | "extension" | "download" | "cli" | "faq", [string, string]> = {
+    features: [t.navApp, `${t.benefitsTitle} ${t.surfacesLead}`],
+    extension: [t.navExtension, t.extLead],
+    download: [t.navDownload, t.dlLead],
+    cli: [t.navCli, t.cliLead],
+    faq: [t.navQuestions, t.faqLead],
+  };
+  const [label, lead] = info[page];
+  return {
+    title: `${label} — ${SITE_NAME}`,
+    description: lead,
+    ogAlt: `${label} — Zylra`,
+    ogLocale: base.ogLocale,
+    keywords: base.keywords,
+  };
+}
+
 function metaFor(lang: Lang, page: Page): LocaleMeta {
-  return page === "help" ? HELP_META[lang] : META[lang];
+  return pageMeta(lang, page);
 }
 
 function xDefaultFor(page: Page): string {
-  return page === "help" ? `${SITE_URL}${HELP_PATH.en}` : `${SITE_URL}/`;
+  return `${SITE_URL}${pagePath("en", page)}`;
 }
 
-/** JSON-LD graph: Organization, WebSite, WebPage, SoftwareApplication and
-    FAQPage. The WebSite entity is shared across languages; the WebPage, app
-    description and FAQ are localized per prerendered page. */
-export function buildJsonLd(lang: Lang, t: Record<string, string>): Record<string, unknown> {
-  const meta = META[lang];
-  const canonical = canonicalFor(lang);
+/** JSON-LD graph: Organization, WebSite, WebPage, SoftwareApplication,
+    BreadcrumbList on secondary pages and FAQPage on the questions page. The
+    WebSite entity is shared across languages; the WebPage, app description
+    and FAQ are localized per prerendered page. */
+export function buildJsonLd(
+  lang: Lang,
+  t: Record<string, string>,
+  page: Page = "home",
+): Record<string, unknown> {
+  const meta = pageMeta(lang, page);
+  const canonical = canonicalFor(lang, page);
   const ogImage = OG_IMAGES[lang];
-  const faqs = [1, 2, 3, 4, 5, 6, 7, 8]
-    .map((index) => ({
-      "@type": "Question",
-      name: t[`faq${index}Q`],
-      acceptedAnswer: { "@type": "Answer", text: t[`faq${index}A`] },
-    }))
-    .filter((entry) => Boolean(entry.name) && Boolean(entry.acceptedAnswer.text));
+  const faqs =
+    page === "faq"
+      ? [1, 2, 3, 4, 5, 6, 7, 8]
+          .map((index) => ({
+            "@type": "Question",
+            name: t[`faq${index}Q`],
+            acceptedAnswer: { "@type": "Answer", text: t[`faq${index}A`] },
+          }))
+          .filter((entry) => Boolean(entry.name) && Boolean(entry.acceptedAnswer.text))
+      : [];
 
   const webPage: Record<string, unknown> = {
     "@type": "WebPage",
@@ -98,6 +131,9 @@ export function buildJsonLd(lang: Lang, t: Record<string, string>): Record<strin
     dateModified: SITE_UPDATED,
     publisher: { "@id": `${SITE_URL}/#organization` },
   };
+  if (page !== "home") {
+    webPage.breadcrumb = { "@id": `${canonical}#breadcrumb` };
+  }
 
   const app: Record<string, unknown> = {
     "@type": "SoftwareApplication",
@@ -156,6 +192,28 @@ export function buildJsonLd(lang: Lang, t: Record<string, string>): Record<strin
       },
       webPage,
       app,
+      ...(page !== "home"
+        ? [
+            {
+              "@type": "BreadcrumbList",
+              "@id": `${canonical}#breadcrumb`,
+              itemListElement: [
+                {
+                  "@type": "ListItem",
+                  position: 1,
+                  name: SITE_NAME,
+                  item: canonicalFor(lang, "home"),
+                },
+                {
+                  "@type": "ListItem",
+                  position: 2,
+                  name: meta.title.replace(` — ${SITE_NAME}`, ""),
+                  item: canonical,
+                },
+              ],
+            },
+          ]
+        : []),
       ...(faqs.length > 0
         ? [
             {
@@ -269,7 +327,7 @@ export function buildHelpJsonLd(
             "@type": "ListItem",
             position: 2,
             name: t.crumbExtension,
-            item: `${home}#extension`,
+            item: canonicalFor(lang, "extension"),
           },
           {
             "@type": "ListItem",
@@ -311,7 +369,7 @@ function jsonLdString(lang: Lang, t: Record<string, string>, page: Page = "home"
   const graph =
     page === "help"
       ? buildHelpJsonLd(lang, t as unknown as HelpCopy, HELP_META[lang])
-      : buildJsonLd(lang, t);
+      : buildJsonLd(lang, t, page);
   return JSON.stringify(graph).replaceAll("<", "\\u003c");
 }
 
