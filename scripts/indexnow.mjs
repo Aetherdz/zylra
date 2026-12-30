@@ -17,9 +17,15 @@ const key = readFileSync(`${publicDir}${keyFile}`, "utf8").trim();
 // Mirrors LANGUAGE_PATH and PAGE_SLUGS in website/src/i18n.ts.
 const prefixes = ["", "/ar", "/ru", "/zh", "/fr", "/hi"];
 const slugs = ["", "/features/", "/browser-extension/", "/download/", "/command-line/", "/faq/", "/windows-extension-help/"];
-const urls = prefixes
-  .flatMap((prefix) => slugs.map((slug) => `${prefix}${slug || "/"}`))
-  .map((path) => `https://${HOST}${path}`);
+// English documentation pages under /docs/ (website/src/docs.generated.json).
+const docs = JSON.parse(
+  readFileSync(new URL("../website/src/docs.generated.json", import.meta.url), "utf8"),
+).docs;
+const urls = [
+  ...prefixes.flatMap((prefix) => slugs.map((slug) => `${prefix}${slug || "/"}`)),
+  "/docs/",
+  ...docs.map((doc) => `/docs/${doc.slug}/`),
+].map((path) => `https://${HOST}${path}`);
 
 const response = await fetch("https://api.indexnow.org/indexnow", {
   method: "POST",

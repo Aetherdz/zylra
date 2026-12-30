@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Uninstalling the browser extension — Zylra Docs</title>
+    <meta name="description" content="What uninstalling the desktop app leaves behind, and how to remove the policy, the extension and native-host files first." />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="keywords" content="Zylra documentation, zylra-cli, install.sh, browser extension, release signing, MIT license" />
+    <meta name="author" content="Zylra contributors" />
+    <meta name="application-name" content="Zylra" />
+    <meta name="apple-mobile-web-app-title" content="Zylra" />
+    <link rel="canonical" href="https://zylra.aether-dz.cv/docs/extension-uninstall/" />
+    <link rel="sitemap" type="application/xml" title="Sitemap" href="https://zylra.aether-dz.cv/sitemap.xml" />
+    <meta property="article:modified_time" content="2026-12-30" />
+    <link rel="icon" href="/zylra/favicon.ico" sizes="any" />
+    <link rel="icon" href="/zylra/zylra-logo.svg" type="image/svg+xml" />
+    <link rel="icon" href="/zylra/favicon-32x32.png" type="image/png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/zylra/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/zylra/manifest.webmanifest" />
+    <meta property="og:site_name" content="Zylra" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://zylra.aether-dz.cv/docs/extension-uninstall/" />
+    <meta property="og:title" content="Uninstalling the browser extension — Zylra Docs" />
+    <meta property="og:description" content="What uninstalling the desktop app leaves behind, and how to remove the policy, the extension and native-host files first." />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:image" content="https://zylra.aether-dz.cv/og/en.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Uninstalling the browser extension — Zylra Docs" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Uninstalling the browser extension — Zylra Docs" />
+    <meta name="twitter:description" content="What uninstalling the desktop app leaves behind, and how to remove the policy, the extension and native-host files first." />
+    <meta name="twitter:image" content="https://zylra.aether-dz.cv/og/en.png" />
+    <meta name="twitter:image:alt" content="Uninstalling the browser extension — Zylra Docs" />
+    <script type="application/ld+json" data-seo-ld="true">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://zylra.aether-dz.cv/#organization","name":"Zylra","url":"https://zylra.aether-dz.cv/","logo":{"@type":"ImageObject","url":"https://zylra.aether-dz.cv/zylra-icon-512.png","width":512,"height":512},"sameAs":["https://github.com/Aetherdz/zylra"]},{"@type":"WebSite","@id":"https://zylra.aether-dz.cv/#website","url":"https://zylra.aether-dz.cv/","name":"Zylra","alternateName":"Zylra download manager","inLanguage":["en"],"publisher":{"@id":"https://zylra.aether-dz.cv/#organization"}},{"@type":"SoftwareApplication","@id":"https://zylra.aether-dz.cv/#software","name":"Zylra","alternateName":"Zylra download manager","url":"https://zylra.aether-dz.cv/","applicationCategory":"UtilitiesApplication","applicationSubCategory":"Download manager","operatingSystem":"Windows, macOS, Linux","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/Aetherdz/zylra/releases/latest","codeRepository":"https://github.com/Aetherdz/zylra","inLanguage":"en","publisher":{"@id":"https://zylra.aether-dz.cv/#organization"},"softwareVersion":"1.0.0"},{"@type":"WebPage","@id":"https://zylra.aether-dz.cv/docs/extension-uninstall/#webpage","url":"https://zylra.aether-dz.cv/docs/extension-uninstall/","name":"Uninstalling the browser extension — Zylra Docs","description":"What uninstalling the desktop app leaves behind, and how to remove the policy, the extension and native-host files first.","inLanguage":"en","isPartOf":{"@id":"https://zylra.aether-dz.cv/#website"},"about":{"@id":"https://zylra.aether-dz.cv/#software"},"primaryImageOfPage":{"@type":"ImageObject","url":"https://zylra.aether-dz.cv/og/en.png","width":1200,"height":630},"dateModified":"2026-12-30","breadcrumb":{"@id":"https://zylra.aether-dz.cv/docs/extension-uninstall/#breadcrumb"},"publisher":{"@id":"https://zylra.aether-dz.cv/#organization"}},{"@type":"TechArticle","@id":"https://zylra.aether-dz.cv/docs/extension-uninstall/#article","headline":"Uninstalling the browser extension","description":"What uninstalling the desktop app leaves behind, and how to remove the policy, the extension and native-host files first.","inLanguage":"en","dateModified":"2026-12-30","mainEntityOfPage":{"@id":"https://zylra.aether-dz.cv/docs/extension-uninstall/#webpage"},"author":{"@id":"https://zylra.aether-dz.cv/#organization"},"publisher":{"@id":"https://zylra.aether-dz.cv/#organization"},"about":{"@id":"https://zylra.aether-dz.cv/#software"},"articleSection":"Install and use"},{"@type":"BreadcrumbList","@id":"https://zylra.aether-dz.cv/docs/extension-uninstall/#breadcrumb","itemListElement":[{"@type":"ListItem","position":1,"name":"Zylra","item":"https://zylra.aether-dz.cv/"},{"@type":"ListItem","position":2,"name":"Documentation","item":"https://zylra.aether-dz.cv/docs/"},{"@type":"ListItem","position":3,"name":"Uninstall extension","item":"https://zylra.aether-dz.cv/docs/extension-uninstall/"}]}]}</script>
+    <meta name="theme-color" content="#F4FAFC" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#061116" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      (() => {
+        const root = document.documentElement;
+        // Reveal-on-scroll hides [data-reveal] blocks only when this class is
+        // present, so the prerendered HTML stays readable without JavaScript.
+        root.classList.add("has-js");
+        window.addEventListener("error", () => root.classList.remove("has-js"));
+        const params = new URLSearchParams(location.search);
+        let theme = params.get("theme");
+        if (theme !== "light" && theme !== "dark" && theme !== "system") {
+          try {
+            theme = localStorage.getItem("zylra-theme");
+          } catch {
+            theme = null;
+          }
+        }
+        if (theme !== "light" && theme !== "dark" && theme !== "system") {
+          theme = "light";
+        }
+        root.dataset.theme =
+          theme === "system"
+            ? matchMedia("(prefers-color-scheme: dark)").matches
+              ? "dark"
+              : "light"
+            : theme;
+        const queryLang = params.get("lang");
+        if (queryLang) {
+          const code = queryLang.trim().toLowerCase();
+          const language =
+            code === "ar"
+              ? "ar"
+              : code === "ru"
+                ? "ru"
+                : code === "zh" || code === "zh-cn" || code === "zh-hans" || code === "cn"
+                  ? "zh-CN"
+                  : code === "fr"
+                    ? "fr"
+                    : code === "hi"
+                      ? "hi"
+                      : code === "en" || code === "en-us" || code === "en-gb"
+                        ? "en"
+                        : null;
+          if (language) {
+            root.lang = language;
+            root.dir = language === "ar" ? "rtl" : "ltr";
+          }
+        }
+      })();
+    </script>
+    <script type="module" crossorigin src="/zylra/assets/index-BPMoDSyi.js"></script>
+    <link rel="stylesheet" crossorigin href="/zylra/assets/index-Bm7dUy-a.css">
+      <meta http-equiv="refresh" content="0; url=https://zylra.aether-dz.cv/docs/extension-uninstall/" />
+  </head>
+  <body>
+    <div id="root"><div class="docs-shell" lang="en" dir="ltr"><a class="docs-skip" href="#main">Skip to content</a><header class="docs-masthead"><div class="docs-masthead-inner"><a class="docs-brand" href="/zylra/" aria-label="Zylra"><svg class="docs-brand-glyph" viewBox="0 0 80 72" width="24" height="22" aria-hidden="true" focusable="false"><defs><linearGradient id="zl-upper-_R_1a_" x1="368" y1="116" x2="150" y2="352" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#63D4F1"></stop><stop offset="0.55" stop-color="#36C1E5"></stop><stop offset="1" stop-color="#0B6E8A"></stop></linearGradient><linearGradient id="zl-lower-_R_1a_" x1="150" y1="394" x2="360" y2="170" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#99E2F6"></stop><stop offset="0.55" stop-color="#36C1E5"></stop><stop offset="1" stop-color="#0B6E8A"></stop></linearGradient><linearGradient id="zl-arrow-_R_1a_" x1="358" y1="250" x2="358" y2="394" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#F8A28D"></stop><stop offset="0.55" stop-color="#F28B72"></stop><stop offset="1" stop-color="#D9684F"></stop></linearGradient></defs><g transform="translate(-26.82 -30.043) scale(0.258993)"><path d="M108 116H376L144 360L250 188Z" fill="url(#zl-upper-_R_1a_)"></path><path d="M372 156L246 330L340 394H144Z" fill="url(#zl-lower-_R_1a_)"></path><path d="M372 250V332H408L358 394L308 334H344V286Z" fill="url(#zl-arrow-_R_1a_)"></path></g></svg><span class="docs-brand-name">Zylra</span><span class="docs-brand-rule" aria-hidden="true"></span><span class="docs-brand-docs">Documentation</span></a><nav class="docs-topnav" aria-label="Documentation header"><a href="/zylra/docs/">Index</a><a href="/zylra/docs/install/">Install</a><a href="/zylra/docs/cli/">CLI</a><a href="/zylra/faq/">FAQ</a><a href="https://github.com/Aetherdz/zylra" target="_blank" rel="noreferrer">GitHub</a></nav><button type="button" class="docs-theme" aria-label="Switch to dark theme" title="Switch to dark theme"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 3.2v2M12 18.8v2M3.2 12h2M18.8 12h2M5.8 5.8l1.4 1.4M16.8 16.8l1.4 1.4M18.2 5.8l-1.4 1.4M7.2 16.8l-1.4 1.4"></path></svg><span>Light</span></button></div></header><div class="docs-layout"><aside class="docs-side"><nav class="docs-nav" aria-label="Documentation pages"><div class="docs-group"><span class="docs-group-title">Install and use</span><ul><li><a href="/zylra/docs/install/"><span class="docs-num" aria-hidden="true">01</span><span>Installer</span></a></li><li><a href="/zylra/docs/cli/"><span class="docs-num" aria-hidden="true">02</span><span>CLI</span></a></li><li><a href="/zylra/docs/extension-windows/"><span class="docs-num" aria-hidden="true">03</span><span>Windows extension</span></a></li><li><a href="/zylra/docs/extension-uninstall/" class="is-current" aria-current="page"><span class="docs-num" aria-hidden="true">04</span><span>Uninstall extension</span></a></li></ul></div><div class="docs-group"><span class="docs-group-title">Release and policy</span><ul><li><a href="/zylra/docs/packages/"><span class="docs-num" aria-hidden="true">05</span><span>Package manifests</span></a></li><li><a href="/zylra/docs/store-submission/"><span class="docs-num" aria-hidden="true">06</span><span>Store submission</span></a></li><li><a href="/zylra/docs/release-signing/"><span class="docs-num" aria-hidden="true">07</span><span>Release signing</span></a></li><li><a href="/zylra/docs/licensing/"><span class="docs-num" aria-hidden="true">08</span><span>Licensing</span></a></li></ul></div></nav><div class="docs-side-note"><span class="docs-group-title">Source</span><p>Every page here is rendered from a file in the repository&#x27;s<!-- --> <code>docs/</code> folder.</p><a href="https://github.com/Aetherdz/zylra/tree/main/docs" target="_blank" rel="noreferrer">docs/ on GitHub<svg class="arrow" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9.5"></path><path d="m9.2 4.2 4 3.8-4 3.8"></path></svg></a></div></aside><main class="docs-main" id="main"><details class="docs-drawer"><summary>Documentation menu</summary><nav class="docs-nav" aria-label="Documentation pages"><div class="docs-group"><span class="docs-group-title">Install and use</span><ul><li><a href="/zylra/docs/install/"><span class="docs-num" aria-hidden="true">01</span><span>Installer</span></a></li><li><a href="/zylra/docs/cli/"><span class="docs-num" aria-hidden="true">02</span><span>CLI</span></a></li><li><a href="/zylra/docs/extension-windows/"><span class="docs-num" aria-hidden="true">03</span><span>Windows extension</span></a></li><li><a href="/zylra/docs/extension-uninstall/" class="is-current" aria-current="page"><span class="docs-num" aria-hidden="true">04</span><span>Uninstall extension</span></a></li></ul></div><div class="docs-group"><span class="docs-group-title">Release and policy</span><ul><li><a href="/zylra/docs/packages/"><span class="docs-num" aria-hidden="true">05</span><span>Package manifests</span></a></li><li><a href="/zylra/docs/store-submission/"><span class="docs-num" aria-hidden="true">06</span><span>Store submission</span></a></li><li><a href="/zylra/docs/release-signing/"><span class="docs-num" aria-hidden="true">07</span><span>Release signing</span></a></li><li><a href="/zylra/docs/licensing/"><span class="docs-num" aria-hidden="true">08</span><span>Licensing</span></a></li></ul></div></nav></details><nav class="docs-crumbs" aria-label="Breadcrumb"><a href="/zylra/docs/">Documentation</a><span aria-hidden="true">/</span><span aria-current="page">Uninstall extension</span></nav><header class="docs-head"><span class="docs-eyebrow"><i aria-hidden="true"></i>Install and use<!-- --> · <!-- -->04</span><h1>Uninstalling the browser extension</h1><p class="docs-summary">What uninstalling the desktop app leaves behind, and how to remove the policy, the extension and native-host files first.</p></header><details class="docs-toc-inline"><summary>On this page</summary><ul><li><a href="#1-remove-the-policy-only-if-you-opted-in">1. Remove the policy (only if you opted in)</a></li><li><a href="#2-remove-the-extension-from-the-browser">2. Remove the extension from the browser</a></li><li><a href="#3-remove-native-host-registrations-and-staged-files">3. Remove native-host registrations and staged files</a></li></ul></details><article class="doc-body"><p>Uninstalling the Zylra desktop app does <strong>not</strong> automatically remove the
+browser extension or a force-install policy that was opted into. Remove those
+first, then uninstall the app.</p>
+<p>The default <strong>Add to browser</strong> path writes no system policy. If you never
+ticked <strong>Force-install policy (advanced)</strong> on Zylra → <strong>Extension</strong>, skip step
+1.</p>
+<h2 id="1-remove-the-policy-only-if-you-opted-in">1. Remove the policy (only if you opted in)</h2><p>Open Zylra → <strong>Extension</strong> and press <strong>Remove policy</strong> (Arabic: إزالة السياسة)
+before uninstalling the app. The action is idempotent: missing policy files or
+keys are reported as absent, and it only deletes Zylra policy files/keys named
+after this extension, never other browser policies or extensions.</p>
+<ul>
+<li><strong>Linux:</strong> removes <code>zylra-extension.json</code> from the policy directories of
+detected Chromium browsers, including <code>/etc/opt/chrome/policies/managed</code>,
+<code>/etc/chromium/policies/managed</code>, <code>/etc/opt/edge/policies/managed</code>,
+<code>/etc/brave/policies/managed</code> and <code>/etc/opt/vivaldi/policies/managed</code> (plus
+alternate/snap directories when present). If a file is root-owned, Zylra asks
+once through <code>pkexec</code>. The website script
+<code>install-linux.sh --remove</code> removes the same policy file from the browsers it
+detects:
+<code>curl -fsSL https://zylra.aether-dz.cv/extension/install-linux.sh | bash -s -- --remove</code>.</li>
+<li><strong>Windows:</strong> deletes
+<code>HKLM\Software\Policies\&lt;browser&gt;\ExtensionSettings\dhfhlcilgilbljmnfnoikfedcnmgopmn</code>
+for Chrome, Edge, Brave, Vivaldi and Chromium when present, using one
+elevated <code>reg delete</code> (UAC). The website script
+<code>docs/extension/install-windows.ps1 -Remove</code> removes the same extension-id
+keys. <code>policy/windows-register.ps1 -Uninstall</code> is the managed-deployment
+counterpart: it clears the <code>ExtensionSettings</code> value in the Chrome, Edge,
+Chromium and Brave policy roots and removes native-host registry keys; review
+it before running on a machine that has other browser policies.</li>
+<li><strong>macOS:</strong> deletes the staged profile file
+<code>&lt;app-data&gt;/zylra-extension.mobileconfig</code>. A configuration profile that was
+already installed must be removed manually from <strong>System Settings → Privacy &amp;
+Security → Profiles</strong>. The website script <code>install-macos.sh --remove</code> tries
+<code>profiles remove -identifier app.zylra.extension</code>.</li>
+<li><strong>Firefox:</strong> no policy is written by Zylra. Remove any
+<code>distribution/policies.json</code> entry you deployed separately.</li>
+</ul>
+<h2 id="2-remove-the-extension-from-the-browser">2. Remove the extension from the browser</h2><ul>
+<li>Chromium browsers: open the browser&#39;s extensions page (<code>chrome://extensions</code>,
+<code>edge://extensions</code>, <code>brave://extensions</code>, <code>vivaldi://extensions</code>, or
+<code>chromium://extensions</code>), then remove Zylra.</li>
+<li>Firefox: open <code>about:addons</code> and remove Zylra. Temporary add-ons loaded from
+<code>about:debugging</code> disappear when Firefox exits.</li>
+</ul>
+<p>If a force-install policy is still present, the extension can reappear on the
+next browser start; complete step 1 first.</p>
+<h2 id="3-remove-native-host-registrations-and-staged-files">3. Remove native-host registrations and staged files</h2><p>The Zylra app data directory is named <code>app.zylra.desktop</code>:</p>
+<ul>
+<li>Windows: <code>%APPDATA%\app.zylra.desktop</code></li>
+<li>Linux: <code>${XDG_DATA_HOME:-$HOME/.local/share}/app.zylra.desktop</code></li>
+<li>macOS: <code>~/Library/Application Support/app.zylra.desktop</code></li>
+</ul>
+<p>Remove:</p>
+<ul>
+<li>Staged unpacked extension: <code>&lt;app-data&gt;/extension-unpacked</code>.</li>
+<li>Host copy: <code>&lt;app-data&gt;/bin/zylra-host</code> (<code>zylra-host.exe</code> on Windows).</li>
+<li>Per-user native messaging manifests and registry values:<ul>
+<li>Linux/macOS: <code>NativeMessagingHosts/com.zylra.bridge.json</code> under each
+Chromium profile and <code>native-messaging-hosts/com.zylra.bridge.json</code> under
+each Firefox profile (including Snap/Flatpak profile paths); see
+<code>extension/README.md</code> for the install layout.</li>
+<li>Windows: the manifests are
+<code>&lt;app-data&gt;\native-messaging\com.zylra.bridge.chromium.json</code> and
+<code>com.zylra.bridge.firefox.json</code>; the <code>HKCU\Software\&lt;browser&gt;\NativeMessagingHosts\com.zylra.bridge</code>
+registry values point at them.</li>
+</ul>
+</li>
+<li>System-wide manifests deployed by your software tooling, such as
+<code>/etc/opt/chrome/native-messaging-hosts/com.zylra.bridge.json</code>,
+<code>/Library/Google/Chrome/NativeMessagingHosts/com.zylra.bridge.json</code>, the
+<code>HKLM\SOFTWARE\...\NativeMessagingHosts\com.zylra.bridge</code> keys and
+<code>/usr/lib/mozilla/native-messaging-hosts/com.zylra.bridge.json</code>. The full list
+is in <a href="https://github.com/Aetherdz/zylra/blob/main/policy/README.md" target="_blank" rel="noreferrer"><code>policy/README.md</code></a>.</li>
+<li>The managed Windows script&#39;s files when it was used:
+<code>HKLM\SOFTWARE\&lt;browser&gt;\NativeMessagingHosts\com.zylra.bridge</code> and
+<code>%ProgramData%\Zylra\com.zylra.bridge.json</code> (removed by
+<code>policy/windows-register.ps1 -Uninstall</code>).</li>
+</ul>
+<p>Finally, uninstall Zylra. Deleting the app data directory afterwards also
+removes staged files, the bridge token, settings, history and the local
+database, if you do not want to keep them.</p></article><footer class="docs-pager"><a class="docs-source" href="https://github.com/Aetherdz/zylra/blob/main/docs/extension/uninstall.md" target="_blank" rel="noreferrer"><span class="docs-source-label">Source</span><code>docs/extension/uninstall.md</code><svg class="arrow" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9.5"></path><path d="m9.2 4.2 4 3.8-4 3.8"></path></svg></a><nav class="docs-prevnext" aria-label="Documentation pages"><a class="docs-prev" href="/zylra/docs/extension-windows/"><span class="docs-prev-label">Previous</span><span class="docs-prev-title">Windows extension</span></a><a class="docs-next" href="/zylra/docs/packages/"><span class="docs-prev-label">Next</span><span class="docs-prev-title">Package manifests</span></a></nav></footer></main><aside class="docs-toc"><nav aria-label="On this page"><span class="docs-group-title">On this page</span><ul><li><a href="#1-remove-the-policy-only-if-you-opted-in">1. Remove the policy (only if you opted in)</a></li><li><a href="#2-remove-the-extension-from-the-browser">2. Remove the extension from the browser</a></li><li><a href="#3-remove-native-host-registrations-and-staged-files">3. Remove native-host registrations and staged files</a></li></ul></nav></aside></div><footer class="docs-foot"><div class="docs-foot-inner"><span class="docs-foot-brand"><svg viewBox="0 0 80 72" width="18" height="16" aria-hidden="true" focusable="false"><defs><linearGradient id="zl-upper-_R_1c_" x1="368" y1="116" x2="150" y2="352" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#63D4F1"></stop><stop offset="0.55" stop-color="#36C1E5"></stop><stop offset="1" stop-color="#0B6E8A"></stop></linearGradient><linearGradient id="zl-lower-_R_1c_" x1="150" y1="394" x2="360" y2="170" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#99E2F6"></stop><stop offset="0.55" stop-color="#36C1E5"></stop><stop offset="1" stop-color="#0B6E8A"></stop></linearGradient><linearGradient id="zl-arrow-_R_1c_" x1="358" y1="250" x2="358" y2="394" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#F8A28D"></stop><stop offset="0.55" stop-color="#F28B72"></stop><stop offset="1" stop-color="#D9684F"></stop></linearGradient></defs><g transform="translate(-26.82 -30.043) scale(0.258993)"><path d="M108 116H376L144 360L250 188Z" fill="url(#zl-upper-_R_1c_)"></path><path d="M372 156L246 330L340 394H144Z" fill="url(#zl-lower-_R_1c_)"></path><path d="M372 250V332H408L358 394L308 334H344V286Z" fill="url(#zl-arrow-_R_1c_)"></path></g></svg>Zylra Documentation</span><nav aria-label="Footer"><a href="/zylra/">Home</a><a href="/zylra/docs/">All docs</a><a href="/zylra/download/">Download</a><a href="/zylra/faq/">FAQ</a><a href="https://github.com/Aetherdz/zylra" target="_blank" rel="noreferrer">GitHub</a></nav><span class="docs-foot-note">MIT · rendered from <code>docs/</code></span></div></footer></div></div>
+  </body>
+</html>

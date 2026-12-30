@@ -16,6 +16,8 @@
     "build:site": "node scripts/build-site.mjs",
     "package:extension": "bash scripts/package-extension.sh",
     "test:contrast": "node scripts/check-contrast.mjs",
+    "docs:sync": "node website/scripts/docs-sync.mjs",
+    "test:docs": "node website/scripts/docs-sync.mjs --check",
     "indexnow": "node scripts/indexnow.mjs"
   },
   "dependencies": {

@@ -10,6 +10,7 @@ export const ru: Copy = {
   navQuestions: "Вопросы",
   navDownload: "Скачать",
   navCli: "CLI",
+  navDocs: "Документация",
   navBench: "Замеры",
   menuOpen: "Открыть меню",
   menuClose: "Закрыть меню",

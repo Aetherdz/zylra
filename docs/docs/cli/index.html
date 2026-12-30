@@ -1,0 +1,719 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>zylra-cli (zy) — Zylra Docs</title>
+    <meta name="description" content="zylra-cli (zy) drives the running desktop app from a terminal: install, commands, JSON output, exit codes, the bridge contract and examples." />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="keywords" content="Zylra documentation, zylra-cli, install.sh, browser extension, release signing, MIT license" />
+    <meta name="author" content="Zylra contributors" />
+    <meta name="application-name" content="Zylra" />
+    <meta name="apple-mobile-web-app-title" content="Zylra" />
+    <link rel="canonical" href="https://zylra.aether-dz.cv/docs/cli/" />
+    <link rel="sitemap" type="application/xml" title="Sitemap" href="https://zylra.aether-dz.cv/sitemap.xml" />
+    <meta property="article:modified_time" content="2026-12-30" />
+    <link rel="icon" href="/zylra/favicon.ico" sizes="any" />
+    <link rel="icon" href="/zylra/zylra-logo.svg" type="image/svg+xml" />
+    <link rel="icon" href="/zylra/favicon-32x32.png" type="image/png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/zylra/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/zylra/manifest.webmanifest" />
+    <meta property="og:site_name" content="Zylra" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://zylra.aether-dz.cv/docs/cli/" />
+    <meta property="og:title" content="zylra-cli (zy) — Zylra Docs" />
+    <meta property="og:description" content="zylra-cli (zy) drives the running desktop app from a terminal: install, commands, JSON output, exit codes, the bridge contract and examples." />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:image" content="https://zylra.aether-dz.cv/og/en.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="zylra-cli (zy) — Zylra Docs" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="zylra-cli (zy) — Zylra Docs" />
+    <meta name="twitter:description" content="zylra-cli (zy) drives the running desktop app from a terminal: install, commands, JSON output, exit codes, the bridge contract and examples." />
+    <meta name="twitter:image" content="https://zylra.aether-dz.cv/og/en.png" />
+    <meta name="twitter:image:alt" content="zylra-cli (zy) — Zylra Docs" />
+    <script type="application/ld+json" data-seo-ld="true">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://zylra.aether-dz.cv/#organization","name":"Zylra","url":"https://zylra.aether-dz.cv/","logo":{"@type":"ImageObject","url":"https://zylra.aether-dz.cv/zylra-icon-512.png","width":512,"height":512},"sameAs":["https://github.com/Aetherdz/zylra"]},{"@type":"WebSite","@id":"https://zylra.aether-dz.cv/#website","url":"https://zylra.aether-dz.cv/","name":"Zylra","alternateName":"Zylra download manager","inLanguage":["en"],"publisher":{"@id":"https://zylra.aether-dz.cv/#organization"}},{"@type":"SoftwareApplication","@id":"https://zylra.aether-dz.cv/#software","name":"Zylra","alternateName":"Zylra download manager","url":"https://zylra.aether-dz.cv/","applicationCategory":"UtilitiesApplication","applicationSubCategory":"Download manager","operatingSystem":"Windows, macOS, Linux","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/Aetherdz/zylra/releases/latest","codeRepository":"https://github.com/Aetherdz/zylra","inLanguage":"en","publisher":{"@id":"https://zylra.aether-dz.cv/#organization"},"softwareVersion":"1.0.0"},{"@type":"WebPage","@id":"https://zylra.aether-dz.cv/docs/cli/#webpage","url":"https://zylra.aether-dz.cv/docs/cli/","name":"zylra-cli (zy) — Zylra Docs","description":"zylra-cli (zy) drives the running desktop app from a terminal: install, commands, JSON output, exit codes, the bridge contract and examples.","inLanguage":"en","isPartOf":{"@id":"https://zylra.aether-dz.cv/#website"},"about":{"@id":"https://zylra.aether-dz.cv/#software"},"primaryImageOfPage":{"@type":"ImageObject","url":"https://zylra.aether-dz.cv/og/en.png","width":1200,"height":630},"dateModified":"2026-12-30","breadcrumb":{"@id":"https://zylra.aether-dz.cv/docs/cli/#breadcrumb"},"publisher":{"@id":"https://zylra.aether-dz.cv/#organization"}},{"@type":"TechArticle","@id":"https://zylra.aether-dz.cv/docs/cli/#article","headline":"zylra-cli (zy)","description":"zylra-cli (zy) drives the running desktop app from a terminal: install, commands, JSON output, exit codes, the bridge contract and examples.","inLanguage":"en","dateModified":"2026-12-30","mainEntityOfPage":{"@id":"https://zylra.aether-dz.cv/docs/cli/#webpage"},"author":{"@id":"https://zylra.aether-dz.cv/#organization"},"publisher":{"@id":"https://zylra.aether-dz.cv/#organization"},"about":{"@id":"https://zylra.aether-dz.cv/#software"},"articleSection":"Install and use"},{"@type":"BreadcrumbList","@id":"https://zylra.aether-dz.cv/docs/cli/#breadcrumb","itemListElement":[{"@type":"ListItem","position":1,"name":"Zylra","item":"https://zylra.aether-dz.cv/"},{"@type":"ListItem","position":2,"name":"Documentation","item":"https://zylra.aether-dz.cv/docs/"},{"@type":"ListItem","position":3,"name":"CLI","item":"https://zylra.aether-dz.cv/docs/cli/"}]}]}</script>
+    <meta name="theme-color" content="#F4FAFC" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#061116" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      (() => {
+        const root = document.documentElement;
+        // Reveal-on-scroll hides [data-reveal] blocks only when this class is
+        // present, so the prerendered HTML stays readable without JavaScript.
+        root.classList.add("has-js");
+        window.addEventListener("error", () => root.classList.remove("has-js"));
+        const params = new URLSearchParams(location.search);
+        let theme = params.get("theme");
+        if (theme !== "light" && theme !== "dark" && theme !== "system") {
+          try {
+            theme = localStorage.getItem("zylra-theme");
+          } catch {
+            theme = null;
+          }
+        }
+        if (theme !== "light" && theme !== "dark" && theme !== "system") {
+          theme = "light";
+        }
+        root.dataset.theme =
+          theme === "system"
+            ? matchMedia("(prefers-color-scheme: dark)").matches
+              ? "dark"
+              : "light"
+            : theme;
+        const queryLang = params.get("lang");
+        if (queryLang) {
+          const code = queryLang.trim().toLowerCase();
+          const language =
+            code === "ar"
+              ? "ar"
+              : code === "ru"
+                ? "ru"
+                : code === "zh" || code === "zh-cn" || code === "zh-hans" || code === "cn"
+                  ? "zh-CN"
+                  : code === "fr"
+                    ? "fr"
+                    : code === "hi"
+                      ? "hi"
+                      : code === "en" || code === "en-us" || code === "en-gb"
+                        ? "en"
+                        : null;
+          if (language) {
+            root.lang = language;
+            root.dir = language === "ar" ? "rtl" : "ltr";
+          }
+        }
+      })();
+    </script>
+    <script type="module" crossorigin src="/zylra/assets/index-BPMoDSyi.js"></script>
+    <link rel="stylesheet" crossorigin href="/zylra/assets/index-Bm7dUy-a.css">
+      <meta http-equiv="refresh" content="0; url=https://zylra.aether-dz.cv/docs/cli/" />
+  </head>
+  <body>
+    <div id="root"><div class="docs-shell" lang="en" dir="ltr"><a class="docs-skip" href="#main">Skip to content</a><header class="docs-masthead"><div class="docs-masthead-inner"><a class="docs-brand" href="/zylra/" aria-label="Zylra"><svg class="docs-brand-glyph" viewBox="0 0 80 72" width="24" height="22" aria-hidden="true" focusable="false"><defs><linearGradient id="zl-upper-_R_1a_" x1="368" y1="116" x2="150" y2="352" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#63D4F1"></stop><stop offset="0.55" stop-color="#36C1E5"></stop><stop offset="1" stop-color="#0B6E8A"></stop></linearGradient><linearGradient id="zl-lower-_R_1a_" x1="150" y1="394" x2="360" y2="170" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#99E2F6"></stop><stop offset="0.55" stop-color="#36C1E5"></stop><stop offset="1" stop-color="#0B6E8A"></stop></linearGradient><linearGradient id="zl-arrow-_R_1a_" x1="358" y1="250" x2="358" y2="394" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#F8A28D"></stop><stop offset="0.55" stop-color="#F28B72"></stop><stop offset="1" stop-color="#D9684F"></stop></linearGradient></defs><g transform="translate(-26.82 -30.043) scale(0.258993)"><path d="M108 116H376L144 360L250 188Z" fill="url(#zl-upper-_R_1a_)"></path><path d="M372 156L246 330L340 394H144Z" fill="url(#zl-lower-_R_1a_)"></path><path d="M372 250V332H408L358 394L308 334H344V286Z" fill="url(#zl-arrow-_R_1a_)"></path></g></svg><span class="docs-brand-name">Zylra</span><span class="docs-brand-rule" aria-hidden="true"></span><span class="docs-brand-docs">Documentation</span></a><nav class="docs-topnav" aria-label="Documentation header"><a href="/zylra/docs/">Index</a><a href="/zylra/docs/install/">Install</a><a href="/zylra/docs/cli/">CLI</a><a href="/zylra/faq/">FAQ</a><a href="https://github.com/Aetherdz/zylra" target="_blank" rel="noreferrer">GitHub</a></nav><button type="button" class="docs-theme" aria-label="Switch to dark theme" title="Switch to dark theme"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 3.2v2M12 18.8v2M3.2 12h2M18.8 12h2M5.8 5.8l1.4 1.4M16.8 16.8l1.4 1.4M18.2 5.8l-1.4 1.4M7.2 16.8l-1.4 1.4"></path></svg><span>Light</span></button></div></header><div class="docs-layout"><aside class="docs-side"><nav class="docs-nav" aria-label="Documentation pages"><div class="docs-group"><span class="docs-group-title">Install and use</span><ul><li><a href="/zylra/docs/install/"><span class="docs-num" aria-hidden="true">01</span><span>Installer</span></a></li><li><a href="/zylra/docs/cli/" class="is-current" aria-current="page"><span class="docs-num" aria-hidden="true">02</span><span>CLI</span></a></li><li><a href="/zylra/docs/extension-windows/"><span class="docs-num" aria-hidden="true">03</span><span>Windows extension</span></a></li><li><a href="/zylra/docs/extension-uninstall/"><span class="docs-num" aria-hidden="true">04</span><span>Uninstall extension</span></a></li></ul></div><div class="docs-group"><span class="docs-group-title">Release and policy</span><ul><li><a href="/zylra/docs/packages/"><span class="docs-num" aria-hidden="true">05</span><span>Package manifests</span></a></li><li><a href="/zylra/docs/store-submission/"><span class="docs-num" aria-hidden="true">06</span><span>Store submission</span></a></li><li><a href="/zylra/docs/release-signing/"><span class="docs-num" aria-hidden="true">07</span><span>Release signing</span></a></li><li><a href="/zylra/docs/licensing/"><span class="docs-num" aria-hidden="true">08</span><span>Licensing</span></a></li></ul></div></nav><div class="docs-side-note"><span class="docs-group-title">Source</span><p>Every page here is rendered from a file in the repository&#x27;s<!-- --> <code>docs/</code> folder.</p><a href="https://github.com/Aetherdz/zylra/tree/main/docs" target="_blank" rel="noreferrer">docs/ on GitHub<svg class="arrow" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9.5"></path><path d="m9.2 4.2 4 3.8-4 3.8"></path></svg></a></div></aside><main class="docs-main" id="main"><details class="docs-drawer"><summary>Documentation menu</summary><nav class="docs-nav" aria-label="Documentation pages"><div class="docs-group"><span class="docs-group-title">Install and use</span><ul><li><a href="/zylra/docs/install/"><span class="docs-num" aria-hidden="true">01</span><span>Installer</span></a></li><li><a href="/zylra/docs/cli/" class="is-current" aria-current="page"><span class="docs-num" aria-hidden="true">02</span><span>CLI</span></a></li><li><a href="/zylra/docs/extension-windows/"><span class="docs-num" aria-hidden="true">03</span><span>Windows extension</span></a></li><li><a href="/zylra/docs/extension-uninstall/"><span class="docs-num" aria-hidden="true">04</span><span>Uninstall extension</span></a></li></ul></div><div class="docs-group"><span class="docs-group-title">Release and policy</span><ul><li><a href="/zylra/docs/packages/"><span class="docs-num" aria-hidden="true">05</span><span>Package manifests</span></a></li><li><a href="/zylra/docs/store-submission/"><span class="docs-num" aria-hidden="true">06</span><span>Store submission</span></a></li><li><a href="/zylra/docs/release-signing/"><span class="docs-num" aria-hidden="true">07</span><span>Release signing</span></a></li><li><a href="/zylra/docs/licensing/"><span class="docs-num" aria-hidden="true">08</span><span>Licensing</span></a></li></ul></div></nav></details><nav class="docs-crumbs" aria-label="Breadcrumb"><a href="/zylra/docs/">Documentation</a><span aria-hidden="true">/</span><span aria-current="page">CLI</span></nav><header class="docs-head"><span class="docs-eyebrow"><i aria-hidden="true"></i>Install and use<!-- --> · <!-- -->02</span><h1>zylra-cli (zy)</h1><p class="docs-summary">zylra-cli (zy) drives the running desktop app from a terminal: install, commands, JSON output, exit codes, the bridge contract and examples.</p></header><details class="docs-toc-inline"><summary>On this page</summary><ul><li><a href="#install">Install</a></li><li><a href="#build-and-location">Build and location</a></li><li><a href="#usage">Usage</a></li><li class="is-sub"><a href="#easy-entry-points">Easy entry points</a></li><li class="is-sub"><a href="#classic-commands">Classic commands</a></li><li class="is-sub"><a href="#add-options">Add options</a></li><li class="is-sub"><a href="#other-options">Other options</a></li><li class="is-sub"><a href="#starting-the-app">Starting the app</a></li><li class="is-sub"><a href="#following-progress">Following progress</a></li><li class="is-sub"><a href="#interactive-screen">Interactive screen</a></li><li class="is-sub"><a href="#browser-extension-zy-ext">Browser extension (zy ext)</a></li><li><a href="#json-output">--json output</a></li><li><a href="#exit-codes">Exit codes</a></li><li><a href="#launch">--launch</a></li><li><a href="#rpc-wire-contract">RPC wire contract</a></li><li class="is-sub"><a href="#methods-used">Methods used</a></li><li><a href="#security">Security</a></li><li><a href="#examples">Examples</a></li><li><a href="#limitations">Limitations</a></li></ul></details><article class="doc-body"><p><code>zylra-cli</code> is a small command-line client for the Zylra desktop app. <code>zy</code> is
+the same program under a short name (<code>zylra</code> is taken by the GUI binary). It
+talks to the same authenticated loopback bridge the browser extension uses,
+over HTTP/1.1 on <code>127.0.0.1</code>. The desktop app keeps the only queue, database
+and download engine; the CLI never downloads files itself and never talks to
+the extension directly.</p>
+<p>The CLI uses <code>crossterm</code>, <code>arboard</code>, <code>unicode-width</code> and <code>serde_json</code>; it does
+not depend on the Tauri runtime. New entry points (<code>zy &lt;url&gt;</code>, <code>zy -b</code>, <code>zy -f</code>,
+<code>zy</code>, <code>zy ext</code>) start the desktop app automatically. The classic commands
+(<code>add</code>, <code>list</code>, <code>status</code>, <code>pause</code>, <code>resume</code>, <code>retry</code>, <code>remove</code>, <code>version</code>) keep
+their existing behaviour and still need the app running (or <code>--launch</code>).</p>
+<h2 id="install">Install</h2><p>The desktop app&#39;s installers ship <code>zylra-cli</code> (and <code>zy</code>):</p>
+<ul>
+<li><strong>Debian (<code>.deb</code>):</strong> installs <code>/usr/bin/zylra-cli</code> and creates
+<code>/usr/bin/zy -&gt; zylra-cli</code> in <code>postinst</code> unless a different <code>zy</code> already
+exists; <code>postrm</code> removes that link only on <code>remove</code>/<code>purge</code>, not on upgrade.</li>
+<li><strong>Windows (NSIS):</strong> installs <code>zylra-cli.exe</code> and <code>zy.exe</code> next to the app,
+and adds the install folder to the user PATH via <code>zylra-cli.exe __path add</code>
+(removing it with <code>__path remove</code> on uninstall). No administrator rights are
+needed and NSIS string limits are avoided.</li>
+<li><strong>macOS (<code>.dmg</code>) and AppImage:</strong> no system changes are made; use the CLI
+installer below to get <code>zy</code> (and add its directory to PATH).</li>
+</ul>
+<p>The standalone CLI installer installs into <code>~/.zylra/bin</code> on Linux/macOS or
+<code>%USERPROFILE%\.zylra\bin</code> on Windows, and also creates <code>zy</code> (<code>zy.exe</code>) next
+to <code>zylra-cli</code>. Installing the CLI does not require the desktop app; the app
+must be present only when you run commands that talk to it. If a different
+<code>zy</code> already exists it is never overwritten; a notice is printed instead. For
+installing the desktop app with a one-line script, see <a href="/zylra/docs/install/"><code>install.md</code></a>.</p>
+<p>Linux and macOS (requires bash and curl):</p>
+<figure class="doc-code"><figcaption class="doc-code-bar"><span class="doc-code-lang">bash</span><button class="doc-copy" type="button">Copy</button></figcaption><pre><code class="language-bash">curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash</code></pre></figure><p>Windows (PowerShell 5 or newer):</p>
+<figure class="doc-code"><figcaption class="doc-code-bar"><span class="doc-code-lang">powershell</span><button class="doc-copy" type="button">Copy</button></figcaption><pre><code class="language-powershell">irm https://zylra.aether-dz.cv/cli/install.ps1 | iex</code></pre></figure><p>The installers download the release asset for the current OS and
+architecture from GitHub Releases and install it as <code>zylra-cli</code>
+(<code>zylra-cli.exe</code> on Windows):</p>
+<div class="doc-table"><table>
+<thead>
+<tr>
+<th>Platform</th>
+<th>Release asset</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Linux x86_64</td>
+<td><code>zylra-cli-linux-x86_64</code></td>
+</tr>
+<tr>
+<td>Linux aarch64</td>
+<td><code>zylra-cli-linux-aarch64</code></td>
+</tr>
+<tr>
+<td>macOS Intel (x86_64)</td>
+<td><code>zylra-cli-macos-x86_64</code></td>
+</tr>
+<tr>
+<td>macOS Apple silicon (aarch64)</td>
+<td><code>zylra-cli-macos-aarch64</code></td>
+</tr>
+<tr>
+<td>Windows x86_64</td>
+<td><code>zylra-cli-windows-x86_64.exe</code></td>
+</tr>
+</tbody></table></div>
+<p>On an interactive terminal the installers print the Zylra wordmark in coral
+(<code>#F28B72</code>) and a sixteen-cell transfer bar in cyan (<code>#63C6D6</code>) (one cell per
+connection) while the CLI downloads; set <code>NO_COLOR</code> to turn colour off, and a
+plain progress line is printed when the output is redirected.</p>
+<p>Installer options:</p>
+<ul>
+<li><code>--version &lt;version&gt;</code> / <code>-Version &lt;version&gt;</code> — install a specific release
+(the <code>v</code> prefix is optional; the default is the latest release).</li>
+<li><code>--binary &lt;path&gt;</code> / <code>-Binary &lt;path&gt;</code> — install a local binary instead of
+downloading (useful offline or for a build from source).</li>
+<li><code>--no-modify-path</code> / <code>-NoModifyPath</code> — do not edit shell startup files or
+the user PATH.</li>
+<li><code>--uninstall</code> / <code>-Uninstall</code> — remove <code>zylra-cli</code>, our <code>zy</code> link/copy and the
+PATH entry added by the installer. It only removes <code>zy</code> when it is a symlink
+to <code>zylra-cli</code> or byte-identical to the installed binary, so a different <code>zy</code>
+is left alone. No download or network access is needed.</li>
+<li><code>--help</code> / <code>-Help</code> — print usage.</li>
+</ul>
+<p>The installers add the install directory to PATH: on Unix in <code>~/.bashrc</code>,
+<code>~/.zshrc</code> or <code>~/.config/fish/config.fish</code> (detected from <code>$SHELL</code>, only when
+the matching line is not already present; if no rc file is writable the
+installer prints the manual <code>export PATH</code> line instead), and on Windows in the
+current user&#39;s <code>Path</code> environment variable (registry <code>HKCU:\Environment</code>).
+<code>ZYLRA_INSTALL_DIR</code> overrides the install directory; on Unix the installed
+binary is briefly run with <code>--version</code> to show the installed version.</p>
+<h2 id="build-and-location">Build and location</h2><p>Build and stage the sidecar binary with:</p>
+<figure class="doc-code"><figcaption class="doc-code-bar"><span class="doc-code-lang">bash</span><button class="doc-copy" type="button">Copy</button></figcaption><pre><code class="language-bash">node scripts/build-cli.mjs</code></pre></figure><p>The script runs <code>cargo build --release --manifest-path src-tauri/Cargo.toml --bin zylra-cli</code>, resolves the host target triple via <code>rustc -vV</code> (override
+with <code>ZYLRA_CLI_TRIPLE</code>), copies the result to
+<code>src-tauri/binaries/zylra-cli-&lt;triple&gt;[.exe]</code>, marks it executable on Unix, and
+removes stale <code>zylra-cli-*</code> files from that directory. It respects
+<code>CARGO_TARGET_DIR</code> and otherwise uses <code>src-tauri/target</code>. It does not touch
+<code>zylra-host-*</code> files.</p>
+<p>The CLI&#39;s source lives in <code>src-tauri/src/bin/zylra-cli/main.rs</code> with modules
+inside that directory. Never put module files directly in <code>src/bin/</code>: Cargo and
+Tauri treat each file there as a separate binary, so a module would be bundled
+as an extra executable. Tauri&#39;s bundler discovers <code>src/bin/zylra-cli/</code> as a
+second binary next to the main <code>zylra</code> app and ships it in the <code>.deb</code> and NSIS
+installers.</p>
+<h2 id="usage">Usage</h2><figure class="doc-code"><figcaption class="doc-code-bar"><span class="doc-code-lang">text</span><button class="doc-copy" type="button">Copy</button></figcaption><pre><code class="language-text">zylra-cli [GLOBAL OPTIONS] &lt;COMMAND&gt; [OPTIONS]
+zylra-cli [GLOBAL OPTIONS] &lt;url&gt;...        Add and follow downloads
+zylra-cli [GLOBAL OPTIONS] -b &lt;url&gt;...     Add without following progress
+zylra-cli [GLOBAL OPTIONS] -f &lt;file&gt; [-b]  Add URLs from a links file
+zylra-cli [GLOBAL OPTIONS] ext [--browser NAME]
+zylra-cli                                 Interactive screen (in a terminal)</code></pre></figure><p>Global options may appear before or after the subcommand. Value options accept
+both <code>--flag value</code> and <code>--flag=value</code>.</p>
+<h3 id="easy-entry-points">Easy entry points</h3><div class="doc-table"><table>
+<thead>
+<tr>
+<th>Invocation</th>
+<th>Behaviour</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>zy URL [URL...]</code></td>
+<td>Start the app if needed, add each URL (one <code>add</code> call per URL), show progress until every item finishes.</td>
+</tr>
+<tr>
+<td><code>zy -b URL [URL...]</code></td>
+<td>Start the app if needed, then the same output and exit code as <code>add</code> (no progress UI).</td>
+</tr>
+<tr>
+<td><code>zy -f links.txt</code></td>
+<td>One URL per line; blank lines and <code>#</code> comments are skipped; bad lines are reported with 1-based line numbers; follow progress (<code>-b</code> works too).</td>
+</tr>
+<tr>
+<td><code>zy</code> (in a terminal)</td>
+<td>Interactive screen.</td>
+</tr>
+<tr>
+<td><code>zy</code> (stdin or stdout not a terminal)</td>
+<td>The classic usage error <code>missing command (try `zylra-cli --help`)</code>, exit 2.</td>
+</tr>
+<tr>
+<td><code>zy ext [--browser NAME]</code></td>
+<td>Show the extension status, or set the extension up.</td>
+</tr>
+</tbody></table></div>
+<p>URL mode applies when the first positional starts with <code>http://</code> or <code>https://</code>
+(any case); the remaining positionals are additional URLs. The app accepts
+only <code>http://</code> and <code>https://</code> URLs without embedded credentials and reports
+anything else as invalid (the interactive screen and the links-file reader
+reject such input locally too). A bare domain such as <code>example.com/a.zip</code> is
+a usage error that suggests prefixing <code>https://</code>. Video links use the app&#39;s default quality and
+never prompt for a quality choice. <code>--dir</code>, <code>--limit</code>, <code>--checksum</code>,
+<code>--checksum-algo</code> and <code>--engine</code> work in URL and <code>-f</code> mode as they do for
+<code>add</code>. With <code>--json</code>, URL mode behaves exactly like <code>add --json</code>: no progress
+UI, one JSON summary on stdout.</p>
+<h3 id="classic-commands">Classic commands</h3><div class="doc-table"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>add &lt;url&gt;...</code></td>
+<td>Queue one or more URLs. Requires at least one URL.</td>
+</tr>
+<tr>
+<td><code>list</code></td>
+<td>List downloads in the queue.</td>
+</tr>
+<tr>
+<td><code>status &lt;id&gt;</code></td>
+<td>Show one download by id.</td>
+</tr>
+<tr>
+<td><code>pause &lt;id&gt;</code></td>
+<td>Pause a download.</td>
+</tr>
+<tr>
+<td><code>resume &lt;id&gt;</code></td>
+<td>Resume a paused download.</td>
+</tr>
+<tr>
+<td><code>retry &lt;id&gt;</code></td>
+<td>Retry a failed download.</td>
+</tr>
+<tr>
+<td><code>remove &lt;id&gt;</code></td>
+<td>Remove a download from the queue.</td>
+</tr>
+<tr>
+<td><code>version</code></td>
+<td>Print the running desktop app&#39;s version.</td>
+</tr>
+</tbody></table></div>
+<p><code>&lt;id&gt;</code> must be a positive integer. These commands keep their exact output,
+flags and exit codes; they do not auto-start the app unless <code>--launch</code> is given.</p>
+<h3 id="add-options">Add options</h3><div class="doc-table"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Meaning</th>
+<th>RPC <code>options</code> key</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>--dir &lt;path&gt;</code></td>
+<td>Download directory</td>
+<td><code>downloadDir</code></td>
+</tr>
+<tr>
+<td><code>--limit &lt;rate&gt;</code></td>
+<td>Rate limit, e.g. <code>500K</code> or <code>2M</code></td>
+<td><code>rateLimit</code></td>
+</tr>
+<tr>
+<td><code>--checksum &lt;hex&gt;</code></td>
+<td>Expected checksum</td>
+<td><code>expectedChecksum</code></td>
+</tr>
+<tr>
+<td><code>--checksum-algo &lt;algo&gt;</code></td>
+<td><code>auto</code>, <code>sha256</code>, <code>sha1</code>, or <code>md5</code></td>
+<td><code>checksumAlgorithm</code></td>
+</tr>
+<tr>
+<td><code>--engine &lt;engine&gt;</code></td>
+<td><code>auto</code>, <code>idm</code>, or <code>ytdlp</code></td>
+<td><code>engine</code></td>
+</tr>
+</tbody></table></div>
+<p>Only the options you pass are sent; unspecified keys are omitted so the app&#39;s
+own defaults apply. <code>--checksum-algo</code> and <code>--engine</code> are validated locally and
+invalid values exit with code 2 before any network call.</p>
+<h3 id="other-options">Other options</h3><div class="doc-table"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>--json</code></td>
+<td>Print results as JSON (see below).</td>
+</tr>
+<tr>
+<td><code>--port &lt;u16&gt;</code></td>
+<td>Override the bridge port; the token is still read from app data.</td>
+</tr>
+<tr>
+<td><code>--app-data &lt;dir&gt;</code></td>
+<td>Override the app data directory.</td>
+</tr>
+<tr>
+<td><code>--launch</code></td>
+<td>Start the desktop app if the bridge is not reachable (classic commands only).</td>
+</tr>
+<tr>
+<td><code>-b</code></td>
+<td>Batch mode: add URLs without following progress.</td>
+</tr>
+<tr>
+<td><code>-f &lt;file&gt;</code></td>
+<td>Read URLs from a links file, one per line.</td>
+</tr>
+<tr>
+<td><code>--browser &lt;name&gt;</code></td>
+<td>Choose a browser for <code>zy ext</code> (for example <code>Chrome</code>, <code>Edge</code>, <code>Brave</code>).</td>
+</tr>
+<tr>
+<td><code>-h</code>, <code>--help</code></td>
+<td>Print help and exit 0.</td>
+</tr>
+<tr>
+<td><code>-V</code>, <code>--version</code></td>
+<td>Print <code>zylra-cli &lt;version&gt;</code> and exit 0.</td>
+</tr>
+</tbody></table></div>
+<p>Use <code>--</code> to end option parsing when an add URL begins with <code>-</code>.</p>
+<h3 id="starting-the-app">Starting the app</h3><p>URL, <code>-b</code>, <code>-f</code>, interactive and <code>ext</code> modes start the desktop app
+automatically using <code>--hidden</code>, so no window appears while downloading from
+the terminal. <code>Starting Zylra…</code> is printed to stderr while waiting. The app&#39;s
+single-instance callback does not focus the window when the second launch
+carries <code>--hidden</code>.</p>
+<p>On Linux with neither <code>DISPLAY</code> nor <code>WAYLAND_DISPLAY</code> set and the app not
+running, the CLI fails immediately with a clear message and exit code 3 rather
+than waiting for a timeout. If the desktop binary cannot be found, the CLI
+says Zylra is not installed and points to
+<a href="https://zylra.aether-dz.cv" target="_blank" rel="noreferrer">https://zylra.aether-dz.cv</a>.</p>
+<h3 id="following-progress">Following progress</h3><p>In URL and <code>-f</code> (non-<code>-b</code>, non-<code>--json</code>) mode:</p>
+<ul>
+<li>Each URL is sent as its own <code>add</code> request, so each gets its own <code>batchId</code>.
+<code>status(id)</code> is read right after adding; if that placeholder id is already
+gone on the first read, the CLI says the playlist was added, points to
+<code>zy list</code>, and stops watching that URL.</li>
+<li>Every item sharing the watched <code>batchId</code> is followed, which covers playlist
+expansion (the app deletes the <code>expanding</code> placeholder id and inserts new
+items with the same <code>batchId</code>).</li>
+<li>A duplicate is resolved by finding queue items with the same <code>url</code>: an
+unfinished one is followed; a completed one prints
+<code>already downloaded: &lt;path&gt;</code>; one no longer in the queue prints
+<code>already downloaded</code>.</li>
+<li>One-shot mode polls every 500 ms, using <code>status</code> per id for up to 8 watched
+items and one <code>list</code> otherwise. When a watched placeholder disappears, a
+<code>list</code> call picks up its children.</li>
+<li>Transport errors are retried for up to 30 s; then the CLI reports that the
+connection was lost, that downloads may still be running in Zylra, and exits
+with code 5.</li>
+<li>Terminal states are <code>completed</code>, <code>error</code>, <code>canceled</code>, and removal from the
+queue. <code>paused</code> is not terminal: it is displayed and the CLI keeps waiting.</li>
+<li>Display: <code>queued</code>/<code>scheduled</code> show <code>waiting</code>, <code>expanding</code> shows
+<code>reading playlist…</code>, <code>downloading</code> shows a bar, percent, speed and ETA,
+<code>completed</code> shows <code>done</code> plus the path, and <code>error</code> shows <code>failed: &lt;error&gt;</code>.
+Speed uses <code>speedBps</code> when above 0, otherwise <code>speed</code>; when <code>totalBytes</code> is
+0, downloaded bytes are shown without a bar. Names use <code>title</code>, else the
+file name from <code>filePath</code>, else the last URL segment, truncated by display
+width (never by bytes).</li>
+<li>Ctrl+C in one-shot mode just ends the CLI (no raw mode or custom handler);
+the app keeps downloading. When stdin/stdout are not a terminal there is no
+logo, no ANSI codes and no redrawing — one line is printed per status change.</li>
+<li>Exit code 0 means every followed item succeeded; exit code 1 means at least
+one item failed, was canceled or removed, or was invalid (including bad
+lines in <code>-f</code> mode).</li>
+<li><code>-b</code> and <code>--json</code> do not follow progress and keep the <code>add</code> exit code: the
+request failed only on an error (exit 2–5); among <code>-f -b</code> / <code>-f --json</code>
+runs, bad lines make the exit code 1 while valid URLs are still added in one
+batch. Invalid URLs inside an <code>AddSummary</code> are reported in the output but do
+not change the exit code, exactly like classic <code>add</code>.</li>
+</ul>
+<h3 id="interactive-screen">Interactive screen</h3><p>Running <code>zy</code> with no arguments when both stdin and stdout are terminals opens
+the interactive screen (no alternate screen, so scrollback survives):</p>
+<ol>
+<li>Braille logo derived from <code>brand/zylra-mark.svg</code> (42 x 40 dots, coloured
+with the SVG gradients), with three lines beside it:
+<code>Zylra &lt;app version&gt;</code>, the extension status line, and
+<code>Downloads keep running after you quit</code>.</li>
+<li><code>Paste one or more links and press Enter. Esc quits.</code></li>
+<li>Live list of every unfinished item in the queue (from the CLI, the app or
+the browser extension) plus items that finished during the session, with
+<code>+N more</code> when it does not fit.</li>
+<li>Input line <code>› </code>.</li>
+</ol>
+<p>Status rows look like:</p>
+<figure class="doc-code"><figcaption class="doc-code-bar"><span class="doc-code-lang">text</span><button class="doc-copy" type="button">Copy</button></figcaption><pre><code class="language-text">↓ ubuntu-24.04-desktop-amd64.iso   ████████████░░░░░░░░   61%  12.4 MB/s  03:12
+○ linux-course                     reading playlist…
+√ report.pdf                       done  ~/Downloads/report.pdf
+× setup.exe                        failed: HTTP 403 Forbidden</code></pre></figure><p>The queue is refreshed with one <code>list</code> call per second on a worker thread so a
+slow or hung app never freezes typing. Enter submits one or more URLs separated
+by spaces or newlines; non-URL text gets a one-line error. If the input is
+empty and the clipboard holds a URL not yet added in this session, the prompt
+offers <code>Enter: download the link in your clipboard (…)</code>. The clipboard is read
+only at startup, after a submit, and on Enter with empty input; non-URL
+clipboard text is never printed, stored or sent.</p>
+<p>Commands: <code>ext</code> (extension setup), <code>q</code>, Esc, Ctrl+C, Ctrl+D on an empty line
+(quit), Ctrl+U (clear the input line). On quit the CLI prints how many
+downloads are still running. Terminal state is restored on every exit path,
+including errors and panics. On Windows only <code>KeyEventKind::Press</code> is acted on
+so pasted characters are not doubled; bracketed paste is enabled where
+supported. Narrow terminals (&lt; 60 columns) show <code>Z↓ Zylra &lt;version&gt;</code> instead
+of the logo; <code>NO_COLOR</code> disables colour, and truecolor or the nearest
+256-colour is used otherwise. With <code>TERM=dumb</code> (or if raw mode cannot be
+enabled) the screen falls back to a plain line-mode loop: compact header, no
+colour or redraw, one line per status change, and line-by-line input (<code>q</code>,
+<code>ext</code>, URLs, or empty Enter for the clipboard).</p>
+<h3 id="browser-extension-zy-ext">Browser extension (<code>zy ext</code>)</h3><p><code>zy ext [--browser NAME]</code> starts the app if needed and uses the authenticated
+RPC methods <code>ext_status</code> and <code>ext_setup</code>:</p>
+<ol>
+<li>If a browser extension is connected, say so and exit 0.</li>
+<li>If an extension is installed but not connected, ask the user to open the
+browser and wait up to 60 s; if still not connected, continue to setup.</li>
+<li>Call <code>ext_setup</code> (default browser unless <code>--browser</code> is given), copy
+<code>unpackedPath</code> to the clipboard and print it, and show the browser&#39;s
+extensions page (<code>chrome://extensions</code>, or the Edge/Brave equivalent) with
+instructions to turn on <strong>Developer mode</strong>, click <strong>Load unpacked</strong>, and
+paste the folder path (Windows: the dialog&#39;s address bar; macOS:
+Cmd+Shift+G; Linux: Ctrl+L). Setup never writes browser policies
+(<code>force_policy</code> is always false) and never needs administrator rights.</li>
+<li>Wait up to 5 minutes for <code>connected</code>, then print
+<code>√ Browser connected</code>. Ctrl+C skips the wait.</li>
+</ol>
+<p><code>hostError</code> and <code>warnings</code> are shown. If no supported browser is found, the
+CLI says so. The interactive screen&#39;s extension status line is
+<code>● Browser extension connected</code>, <code>○ Extension installed. Open your browser.</code>
+or <code>○ Browser extension not set up. Type ext and press Enter.</code>; changes while
+the screen is open are reported in the live region. Against an older app that
+does not implement <code>ext_status</code>/<code>ext_setup</code> (<code>unknown method</code>), the CLI says
+the app needs updating and hides the status line.</p>
+<p><code>zy ext</code> exits <code>0</code> when the extension is connected or when Ctrl+C skips the
+wait, <code>1</code> when no supported browser/extension folder was found or the browser
+is still not connected after five minutes, <code>3</code> when the app cannot be reached
+or started, and <code>4</code> when the RPC method is unknown or fails.</p>
+<h2 id="json-output"><code>--json</code> output</h2><p>On success one JSON value is written to stdout followed by a newline:</p>
+<div class="doc-table"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>JSON output</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>add</code>, <code>zy -b URL...</code>, <code>zy -f links.txt -b</code>, <code>zy --json -f links.txt</code></td>
+<td>The RPC <code>AddSummary</code> object: <code>{&quot;added&quot;:N,&quot;duplicates&quot;:N,&quot;invalid&quot;:N,&quot;results&quot;:[{&quot;url&quot;:...,&quot;status&quot;:...,&quot;message&quot;:...,&quot;id&quot;:...,&quot;code&quot;:...}]}</code>.</td>
+</tr>
+<tr>
+<td><code>list</code></td>
+<td>The RPC result object: <code>{&quot;items&quot;:[DownloadItem...]}</code>.</td>
+</tr>
+<tr>
+<td><code>status &lt;id&gt;</code></td>
+<td>The <code>DownloadItem</code> object, or <code>null</code> when no item has that id.</td>
+</tr>
+<tr>
+<td><code>pause</code> / <code>resume</code> / <code>retry</code> / <code>remove</code></td>
+<td><code>{}</code>.</td>
+</tr>
+<tr>
+<td><code>version</code></td>
+<td><code>{&quot;version&quot;:&quot;&lt;app version&gt;&quot;}</code>.</td>
+</tr>
+</tbody></table></div>
+<p><code>zy --json &lt;url&gt;</code> behaves exactly like <code>zylra-cli --json add &lt;url&gt;</code> (plus
+auto-start): one <code>AddSummary</code> on stdout, no progress UI.</p>
+<p>On any error with <code>--json</code>, stdout stays empty and stderr receives one JSON
+object:</p>
+<figure class="doc-code"><figcaption class="doc-code-bar"><span class="doc-code-lang">json</span><button class="doc-copy" type="button">Copy</button></figcaption><pre><code class="language-json">{&quot;ok&quot;:false,&quot;error&quot;:&quot;cli.app_not_running: ...&quot;}</code></pre></figure><p>The <code>error</code> string is the same text printed on stderr without <code>--json</code>: usage,
+not-running, and transport errors carry their <code>cli.*</code> code prefix; RPC errors
+are passed through from the server unchanged.</p>
+<p>Without <code>--json</code> the CLI prints short human-readable output: a summary plus
+per-result lines for <code>add</code>, columns (<code>ID</code>, <code>STATUS</code>, <code>PERCENT</code>, <code>TITLE/URL</code>)
+for <code>list</code>, labelled fields for <code>status</code>, a one-line confirmation for queue
+mutations, and the bare version for <code>version</code>. Help, local <code>--version</code>, and
+successful results go to stdout; errors go to stderr.</p>
+<h2 id="exit-codes">Exit codes</h2><div class="doc-table"><table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Meaning</th>
+<th>Error prefix / text</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>0</code></td>
+<td>Success (including help, local <code>--version</code>, and classic <code>add</code> / <code>zy -b</code> / URL <code>--json</code> requests whose <code>AddSummary</code> reports invalid or duplicate URLs; those are reported in the output).</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>1</code></td>
+<td>Follow modes (<code>zy URL...</code> without <code>--json</code>, <code>zy -f</code> without <code>-b</code>/<code>--json</code>): at least one item failed, was canceled or removed, or was invalid; <code>zy -f -b</code> / <code>zy --json -f</code>: at least one bad line in the links file; <code>zy ext</code>: no supported browser or extension folder, or not connected within five minutes.</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>2</code></td>
+<td>Usage or argument error: unknown command/option, missing value, bad id, bad <code>--checksum-algo</code>/<code>--engine</code>, invalid port, <code>__path</code> on non-Windows.</td>
+<td><code>cli.invalid_argument: ...</code></td>
+</tr>
+<tr>
+<td><code>3</code></td>
+<td>App not running or bridge unreachable: missing <code>bridge_port</code>/<code>bridge_token</code>, connection refused, no display on Linux, failed or timed-out auto-start / <code>--launch</code>, app not installed.</td>
+<td><code>cli.app_not_running: ...</code></td>
+</tr>
+<tr>
+<td><code>4</code></td>
+<td>The RPC bridge returned an error: HTTP auth/status error, <code>{&quot;ok&quot;:false,&quot;error&quot;:&quot;...&quot;}</code>, or non-2xx response.</td>
+<td>Server error string passed through.</td>
+</tr>
+<tr>
+<td><code>5</code></td>
+<td>I/O or transport failure after a connection exists: send/read failure, oversized or malformed response, non-HTTP/1.1 response, missing <code>Content-Length</code>, any <code>Transfer-Encoding</code>, truncated body, invalid response JSON, connection lost while following progress.</td>
+<td><code>cli.transport_failed: ...</code></td>
+</tr>
+</tbody></table></div>
+<h2 id="launch"><code>--launch</code></h2><p>When <code>--launch</code> is given on a classic command, the CLI first tries to reach
+the bridge using the discovered port/token and a <code>health</code> call. If the files
+are missing, the connection is refused, or health fails to connect, it searches
+for the desktop binary (<code>zylra</code>, <code>zylra.exe</code> on Windows) in this order:</p>
+<ol>
+<li>Next to the CLI executable. On Unix it also tries stripping <code>-cli</code> from
+the executable name when that sibling exists.</li>
+<li>Each non-empty <code>PATH</code> directory.</li>
+<li>Platform standard locations:<ul>
+<li>Linux: <code>$HOME/.local/bin</code>, <code>/usr/local/bin</code>, <code>/usr/bin</code>, <code>/opt/zylra</code></li>
+<li>macOS: <code>/Applications/Zylra.app/Contents/MacOS</code>,
+<code>$HOME/Applications/Zylra.app/Contents/MacOS</code>, <code>/opt/homebrew/bin</code>,
+<code>/usr/local/bin</code>, <code>/usr/bin</code> (both <code>zylra</code> and <code>Zylra</code> are checked)</li>
+<li>Windows: <code>%LOCALAPPDATA%\Zylra</code>, <code>%LOCALAPPDATA%\Programs\Zylra</code>,
+<code>%PROGRAMFILES%\Zylra</code>, <code>%PROGRAMFILES(X86)%\Zylra</code></li>
+</ul>
+</li>
+</ol>
+<p>Duplicate candidates are skipped. An AppImage in an arbitrary directory still
+needs <code>zylra</code> on <code>PATH</code> or a sibling link next to <code>zylra-cli</code>. Classic
+<code>--launch</code> spawns the app detached with no arguments, then polls every 100 ms
+for up to 20 seconds until <code>bridge_port</code>/<code>bridge_token</code> exist and a <code>health</code>
+call returns <code>{&quot;status&quot;:&quot;ok&quot;}</code>. If the binary cannot be spawned or startup
+times out, the CLI exits with code 3 (<code>cli.app_not_running</code>). Errors that mean
+the app is running but rejected the request (for example RPC/auth errors) are
+not retried by spawning another instance. The new easy entry points use the
+same binary search with <code>--hidden</code> instead.</p>
+<h2 id="rpc-wire-contract">RPC wire contract</h2><p>The bridge listens on <code>127.0.0.1:&lt;port&gt;</code> and accepts <code>POST /rpc</code>. Requests are
+HTTP/1.1 JSON:</p>
+<figure class="doc-code"><figcaption class="doc-code-bar"><span class="doc-code-lang">http</span><button class="doc-copy" type="button">Copy</button></figcaption><pre><code class="language-http">POST /rpc HTTP/1.1
+Host: 127.0.0.1:&lt;port&gt;
+Authorization: Bearer &lt;token&gt;
+Content-Type: application/json
+Content-Length: &lt;n&gt;
+Connection: close
+
+{&quot;method&quot;:&quot;&lt;name&gt;&quot;,&quot;params&quot;:{...}}</code></pre></figure><p>The CLI always sends exactly <code>Host: 127.0.0.1:&lt;port&gt;</code> (never <code>localhost</code>),
+never sends an <code>Origin</code> header, and expects the app to enforce the same
+loopback Host allowlist, bearer token check, and absence/pinning of <code>Origin</code>
+that the extension bridge uses. Request bodies are capped at 1 MiB
+(1,048,576 bytes) by both the CLI and the bridge. The bridge requires
+<code>Content-Type: application/json</code> (parameters such as <code>; charset=utf-8</code> are
+allowed) on <code>POST /rpc</code> and <code>POST /add</code>; a missing, duplicate, or non-JSON
+header is rejected with <code>415 Unsupported Media Type</code> (for <code>/rpc</code> using the
+<code>{&quot;ok&quot;:false,&quot;error&quot;:&quot;...&quot;}</code> envelope). Responses are expected as:</p>
+<figure class="doc-code"><figcaption class="doc-code-bar"><span class="doc-code-lang">json</span><button class="doc-copy" type="button">Copy</button></figcaption><pre><code class="language-json">{&quot;ok&quot;:true,&quot;result&quot;:&lt;value&gt;}</code></pre></figure><p>or</p>
+<figure class="doc-code"><figcaption class="doc-code-bar"><span class="doc-code-lang">json</span><button class="doc-copy" type="button">Copy</button></figcaption><pre><code class="language-json">{&quot;ok&quot;:false,&quot;error&quot;:&quot;code: detail&quot;}</code></pre></figure><p>with HTTP 200 for success and 4xx/5xx for errors. The client requires an
+HTTP/1.1 response (any other status-line version is a transport failure),
+parses headers case-insensitively, requires <code>Content-Length</code>, rejects any
+<code>Transfer-Encoding</code> header (including <code>chunked</code>, <code>identity</code>, or an empty
+value) as a transport failure, reads the exact body length, and enforces a
+32 MiB cap over headers and body while reading. Timeouts: ~5 s connect and
+~120 s read/write for normal commands; ~2 s for health probes during
+auto-start / <code>--launch</code> polling.</p>
+<h3 id="methods-used">Methods used</h3><div class="doc-table"><table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Params</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>health</code></td>
+<td><code>{}</code></td>
+<td><code>{&quot;version&quot;:&quot;&lt;app version&gt;&quot;,&quot;status&quot;:&quot;ok&quot;}</code></td>
+</tr>
+<tr>
+<td><code>version</code></td>
+<td><code>{}</code></td>
+<td><code>{&quot;version&quot;:&quot;&lt;app version&gt;&quot;}</code></td>
+</tr>
+<tr>
+<td><code>add</code></td>
+<td><code>{&quot;urls&quot;:[&quot;...&quot;],&quot;options&quot;:{...}}</code></td>
+<td><code>AddSummary</code> object</td>
+</tr>
+<tr>
+<td><code>list</code></td>
+<td><code>{}</code></td>
+<td><code>{&quot;items&quot;:[DownloadItem...]}</code></td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td><code>{&quot;id&quot;:N}</code></td>
+<td><code>{&quot;item&quot;:DownloadItem|null}</code></td>
+</tr>
+<tr>
+<td><code>pause</code>, <code>resume</code>, <code>retry</code>, <code>remove</code></td>
+<td><code>{&quot;id&quot;:N}</code></td>
+<td><code>{}</code></td>
+</tr>
+<tr>
+<td><code>ext_status</code></td>
+<td><code>{}</code></td>
+<td>Extension status (<code>connected</code>, <code>clients</code>, <code>installed</code>, <code>availableBrowsers</code>, <code>defaultBrowser</code>, <code>hostInstalled</code>, <code>latestExtensionVersion</code>, …)</td>
+</tr>
+<tr>
+<td><code>ext_setup</code></td>
+<td><code>{}</code> or <code>{&quot;browser&quot;:&quot;NAME&quot;}</code></td>
+<td><code>{host, hostError, policy:{browsers, elevated, launched, updated, pageOpened, unpackedPath, warnings}}</code></td>
+</tr>
+</tbody></table></div>
+<p><code>ext_status</code> and <code>ext_setup</code> require the same bearer-token authentication as
+other RPC methods; <code>ext_setup</code> always uses <code>force_policy: false</code> regardless of
+request parameters.</p>
+<h2 id="security">Security</h2><p>Titles, display names and error messages come from remote servers. Before
+printing them (in <code>list</code>, <code>status</code>, progress output and the interactive
+screen), the CLI strips all control characters (including ESC) and Unicode
+bidi controls U+202A–U+202E and U+2066–U+2069, so a malicious title cannot
+forge terminal output or reorder text. The bridge token is never printed,
+logged, or included in error output. Only <code>http://</code> and <code>https://</code> URLs
+without embedded credentials are accepted: the interactive input and the
+links-file reader enforce this locally, and the app&#39;s <code>add</code> handler reports
+anything else as invalid.</p>
+<h2 id="examples">Examples</h2><figure class="doc-code"><figcaption class="doc-code-bar"><span class="doc-code-lang">bash</span><button class="doc-copy" type="button">Copy</button></figcaption><pre><code class="language-bash"># Download by typing a URL; the app starts hidden if needed
+zy https://example.com/file.zip
+
+# Multiple links, or a links file (blank lines and # comments are skipped)
+zy https://example.com/a.zip https://example.com/b.iso
+zy -f links.txt
+
+# Batch (same output/exit as add --json / add human) or JSON summary
+zy -b https://example.com/a.zip
+zy --json https://example.com/a.zip
+
+# Interactive screen, and browser extension setup
+zy
+zy ext
+zy ext --browser Brave
+
+# Classic client commands (app must be running unless --launch is passed)
+zylra-cli version
+zylra-cli add https://example.com/archive.zip --limit 2M \
+  --checksum ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad \
+  --checksum-algo sha256
+zylra-cli --json list
+zylra-cli status 12
+zylra-cli pause 12
+zylra-cli resume 12
+zylra-cli remove 12
+zylra-cli --launch add https://example.com/file.bin --dir /srv/downloads
+zylra-cli --app-data /tmp/zylra-data --port 47654 list
+zylra-cli --json list; echo &quot;exit=$?&quot;</code></pre></figure><h2 id="limitations">Limitations</h2><ul>
+<li>The multiple-queues feature is permanently excluded from Zylra by owner
+decision, so the <code>queues</code> subcommands (<code>queues list|create|update|delete</code>),
+<code>--queue</code>, and related RPC methods are not part of the CLI. The CLI only
+operates on the default download queue.</li>
+<li>The CLI is a client only: it does not download files itself. Classic
+commands require the desktop app to be running (or <code>--launch</code>); the new
+<code>zy</code> entry points start it automatically with <code>--hidden</code>.</li>
+<li>Auto-start expects the desktop binary to be named <code>zylra</code> (<code>zylra.exe</code> on
+Windows) and finds it next to <code>zylra-cli</code>, on <code>PATH</code>, or in the platform
+standard locations; an AppImage or other binary in an arbitrary directory
+needs a <code>PATH</code> entry or sibling link.</li>
+<li>macOS (<code>.dmg</code>) and AppImage installs do not create <code>zy</code> or modify PATH; run
+<code>install.sh</code> for the standalone CLI.</li>
+</ul></article><footer class="docs-pager"><a class="docs-source" href="https://github.com/Aetherdz/zylra/blob/main/docs/cli.md" target="_blank" rel="noreferrer"><span class="docs-source-label">Source</span><code>docs/cli.md</code><svg class="arrow" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9.5"></path><path d="m9.2 4.2 4 3.8-4 3.8"></path></svg></a><nav class="docs-prevnext" aria-label="Documentation pages"><a class="docs-prev" href="/zylra/docs/install/"><span class="docs-prev-label">Previous</span><span class="docs-prev-title">Installer</span></a><a class="docs-next" href="/zylra/docs/extension-windows/"><span class="docs-prev-label">Next</span><span class="docs-prev-title">Windows extension</span></a></nav></footer></main><aside class="docs-toc"><nav aria-label="On this page"><span class="docs-group-title">On this page</span><ul><li><a href="#install">Install</a></li><li><a href="#build-and-location">Build and location</a></li><li><a href="#usage">Usage</a></li><li class="is-sub"><a href="#easy-entry-points">Easy entry points</a></li><li class="is-sub"><a href="#classic-commands">Classic commands</a></li><li class="is-sub"><a href="#add-options">Add options</a></li><li class="is-sub"><a href="#other-options">Other options</a></li><li class="is-sub"><a href="#starting-the-app">Starting the app</a></li><li class="is-sub"><a href="#following-progress">Following progress</a></li><li class="is-sub"><a href="#interactive-screen">Interactive screen</a></li><li class="is-sub"><a href="#browser-extension-zy-ext">Browser extension (zy ext)</a></li><li><a href="#json-output">--json output</a></li><li><a href="#exit-codes">Exit codes</a></li><li><a href="#launch">--launch</a></li><li><a href="#rpc-wire-contract">RPC wire contract</a></li><li class="is-sub"><a href="#methods-used">Methods used</a></li><li><a href="#security">Security</a></li><li><a href="#examples">Examples</a></li><li><a href="#limitations">Limitations</a></li></ul></nav></aside></div><footer class="docs-foot"><div class="docs-foot-inner"><span class="docs-foot-brand"><svg viewBox="0 0 80 72" width="18" height="16" aria-hidden="true" focusable="false"><defs><linearGradient id="zl-upper-_R_1c_" x1="368" y1="116" x2="150" y2="352" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#63D4F1"></stop><stop offset="0.55" stop-color="#36C1E5"></stop><stop offset="1" stop-color="#0B6E8A"></stop></linearGradient><linearGradient id="zl-lower-_R_1c_" x1="150" y1="394" x2="360" y2="170" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#99E2F6"></stop><stop offset="0.55" stop-color="#36C1E5"></stop><stop offset="1" stop-color="#0B6E8A"></stop></linearGradient><linearGradient id="zl-arrow-_R_1c_" x1="358" y1="250" x2="358" y2="394" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#F8A28D"></stop><stop offset="0.55" stop-color="#F28B72"></stop><stop offset="1" stop-color="#D9684F"></stop></linearGradient></defs><g transform="translate(-26.82 -30.043) scale(0.258993)"><path d="M108 116H376L144 360L250 188Z" fill="url(#zl-upper-_R_1c_)"></path><path d="M372 156L246 330L340 394H144Z" fill="url(#zl-lower-_R_1c_)"></path><path d="M372 250V332H408L358 394L308 334H344V286Z" fill="url(#zl-arrow-_R_1c_)"></path></g></svg>Zylra Documentation</span><nav aria-label="Footer"><a href="/zylra/">Home</a><a href="/zylra/docs/">All docs</a><a href="/zylra/download/">Download</a><a href="/zylra/faq/">FAQ</a><a href="https://github.com/Aetherdz/zylra" target="_blank" rel="noreferrer">GitHub</a></nav><span class="docs-foot-note">MIT · rendered from <code>docs/</code></span></div></footer></div></div>
+  </body>
+</html>

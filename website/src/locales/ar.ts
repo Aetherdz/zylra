@@ -10,6 +10,7 @@ export const ar: Copy = {
   navQuestions: "أسئلة",
   navDownload: "تحميل",
   navCli: "CLI",
+  navDocs: "الوثائق",
   navBench: "القياسات",
   menuOpen: "افتح القائمة",
   menuClose: "أغلق القائمة",

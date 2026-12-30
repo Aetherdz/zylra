@@ -167,3 +167,34 @@ the semantic tokens.
 - No invented claims: every number on the page comes from the app or the release
   (16 connections, 0 accounts, 1 database, MIT, version). Benchmarks come from
   `docs/perf/` via `Perf.tsx` / `perfData.ts`.
+
+
+## Documentation pages (/docs/)
+
+The documentation under `/docs/` and `/docs/<slug>/` is a second, deliberately
+small visual language: paper and ink, to keep cyan for the product pages.
+Pages are rendered from the repository's `docs/*.md` files by
+`website/scripts/docs-sync.mjs` into `website/src/docs.generated.json`; the
+markdown stays the source of truth and the JSON is committed so a website-only
+build (Vercel) never needs the repository around.
+
+- Ground `--d-ground` `#F1EFE8` light / `#090D10` dark with a faint 22 px dot
+  grid; the article sits on a white sheet (`--d-paper` `#FFFFFF` / `#0E1418`)
+  with a 1 px ink border, a paper shadow and a 3 px cyan → coral rule along the
+  top (68% cyan, 32% coral).
+- Ink is `#10171B` light / `#F2F0E9` dark; secondary ink `#3B464B` / `#C0C7C9`;
+  lines `#DCD8CC` / `#263136`. Cyan `#0B6E8A` / `#63D4F1` and coral `#C4573F` /
+  `#F28B72` appear only on the eyebrow dot, the active sidebar marker, hovered
+  links and the split rule — never as surfaces.
+- Code blocks are solid ink panels (`#10171B` / `#06090B`) with a small
+  monospace language label, a Copy button and off-white monospace text; tables
+  use an ink header row and ruled rows; inline code is a bordered wash chip.
+- Layout: sticky paper masthead (folded-ribbon glyph, Zylra, `DOCUMENTATION`,
+  a short nav and a theme switch), 236 px sticky page list, the paper sheet with
+  a 196 px sticky "On this page" rail at ≥1200 px, and prev/next pager cards.
+  Under 1200 px the contents collapse into a `<details>`; under 960 px the page
+  list becomes a drawer above the sheet. The index page alternates outlined and
+  solid-ink cards, echoing `brand/zylra-architecture.svg`.
+- The theme switch reads and writes the same `zylra-theme` key as the site, and
+  `prefers-color-scheme` is honoured through `system`. `@media print` reduces a
+  page to black text on white.

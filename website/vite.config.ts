@@ -45,6 +45,16 @@ const PAGES = LANGS.flatMap(({ lang, prefix }) =>
   ),
 );
 
+/* The English-only documentation pages under /docs/, generated from
+   website/src/docs.generated.json (written by scripts/docs-sync.mjs). */
+const DOC_SLUGS = (
+  JSON.parse(
+    readFileSync(new URL("./src/docs.generated.json", import.meta.url), "utf8"),
+  ) as { docs: Array<{ slug: string }> }
+).docs.map((doc) => doc.slug);
+
+const DOC_PAGES: Array<string | null> = [null, ...DOC_SLUGS];
+
 type PageLang = (typeof LANGS)[number]["lang"];
 type PageKind = keyof typeof PAGE_SLUGS;
 
@@ -80,9 +90,13 @@ function seoPrerender(): Plugin {
       try {
         const mod = (await server.ssrLoadModule("/src/entry-server.tsx")) as {
           render: (lang: PageLang, page: PageKind) => { html: string; head: string };
+          renderDocs: (slug: string | null) => { html: string; head: string };
         };
         for (const { lang, page } of PAGES) {
           rendered.set(`${lang}:${page}`, mod.render(lang, page));
+        }
+        for (const slug of DOC_PAGES) {
+          rendered.set(`docs:${slug ?? ""}`, mod.renderDocs(slug));
         }
       } finally {
         await server.close();
@@ -117,8 +131,26 @@ function seoPrerender(): Plugin {
           writeFileSync(resolve(outDir, "index.html"), html);
         }
       }
+
+      /* Documentation pages stay English at their own /docs/ paths. */
+      const renderDocsPage = (renderedPage: { html: string; head: string }) =>
+        template
+          .replace(/<!--seo:start-->[\s\S]*?<!--seo:end-->/, () => renderedPage.head)
+          .replace(
+            /<div id="root">\s*<\/div>/,
+            () => `<div id="root">${renderedPage.html}</div>`,
+          );
+      for (const slug of DOC_PAGES) {
+        const renderedPage = rendered.get(`docs:${slug ?? ""}`);
+        if (!renderedPage) {
+          throw new Error(`seo-prerender: missing docs render for ${slug ?? "index"}`);
+        }
+        const dir = slug ? `docs/${slug}` : "docs";
+        mkdirSync(resolve(outDir, dir), { recursive: true });
+        writeFileSync(resolve(outDir, dir, "index.html"), renderDocsPage(renderedPage));
+      }
       console.log(
-        `seo-prerender: wrote ${PAGES.length} pages (${PAGES.map((p) => (p.dir ? `${p.dir}/` : "/")).join(", ")}; ${onVercel ? "vercel" : "pages"} base ${configBase})`,
+        `seo-prerender: wrote ${PAGES.length} pages and ${DOC_PAGES.length} docs pages (${PAGES.map((p) => (p.dir ? `${p.dir}/` : "/")).join(", ")}; ${onVercel ? "vercel" : "pages"} base ${configBase})`,
       );
     },
   };

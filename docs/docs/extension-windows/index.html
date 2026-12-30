@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Windows installation and managed deployment — Zylra Docs</title>
+    <meta name="description" content="Installing the browser extension on Windows for one person or a managed fleet, and why Firefox stays a manual load." />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="keywords" content="Zylra documentation, zylra-cli, install.sh, browser extension, release signing, MIT license" />
+    <meta name="author" content="Zylra contributors" />
+    <meta name="application-name" content="Zylra" />
+    <meta name="apple-mobile-web-app-title" content="Zylra" />
+    <link rel="canonical" href="https://zylra.aether-dz.cv/docs/extension-windows/" />
+    <link rel="sitemap" type="application/xml" title="Sitemap" href="https://zylra.aether-dz.cv/sitemap.xml" />
+    <meta property="article:modified_time" content="2026-12-30" />
+    <link rel="icon" href="/zylra/favicon.ico" sizes="any" />
+    <link rel="icon" href="/zylra/zylra-logo.svg" type="image/svg+xml" />
+    <link rel="icon" href="/zylra/favicon-32x32.png" type="image/png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/zylra/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/zylra/manifest.webmanifest" />
+    <meta property="og:site_name" content="Zylra" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://zylra.aether-dz.cv/docs/extension-windows/" />
+    <meta property="og:title" content="Windows installation and managed deployment — Zylra Docs" />
+    <meta property="og:description" content="Installing the browser extension on Windows for one person or a managed fleet, and why Firefox stays a manual load." />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:image" content="https://zylra.aether-dz.cv/og/en.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Windows installation and managed deployment — Zylra Docs" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Windows installation and managed deployment — Zylra Docs" />
+    <meta name="twitter:description" content="Installing the browser extension on Windows for one person or a managed fleet, and why Firefox stays a manual load." />
+    <meta name="twitter:image" content="https://zylra.aether-dz.cv/og/en.png" />
+    <meta name="twitter:image:alt" content="Windows installation and managed deployment — Zylra Docs" />
+    <script type="application/ld+json" data-seo-ld="true">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://zylra.aether-dz.cv/#organization","name":"Zylra","url":"https://zylra.aether-dz.cv/","logo":{"@type":"ImageObject","url":"https://zylra.aether-dz.cv/zylra-icon-512.png","width":512,"height":512},"sameAs":["https://github.com/Aetherdz/zylra"]},{"@type":"WebSite","@id":"https://zylra.aether-dz.cv/#website","url":"https://zylra.aether-dz.cv/","name":"Zylra","alternateName":"Zylra download manager","inLanguage":["en"],"publisher":{"@id":"https://zylra.aether-dz.cv/#organization"}},{"@type":"SoftwareApplication","@id":"https://zylra.aether-dz.cv/#software","name":"Zylra","alternateName":"Zylra download manager","url":"https://zylra.aether-dz.cv/","applicationCategory":"UtilitiesApplication","applicationSubCategory":"Download manager","operatingSystem":"Windows, macOS, Linux","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/Aetherdz/zylra/releases/latest","codeRepository":"https://github.com/Aetherdz/zylra","inLanguage":"en","publisher":{"@id":"https://zylra.aether-dz.cv/#organization"},"softwareVersion":"1.0.0"},{"@type":"WebPage","@id":"https://zylra.aether-dz.cv/docs/extension-windows/#webpage","url":"https://zylra.aether-dz.cv/docs/extension-windows/","name":"Windows installation and managed deployment — Zylra Docs","description":"Installing the browser extension on Windows for one person or a managed fleet, and why Firefox stays a manual load.","inLanguage":"en","isPartOf":{"@id":"https://zylra.aether-dz.cv/#website"},"about":{"@id":"https://zylra.aether-dz.cv/#software"},"primaryImageOfPage":{"@type":"ImageObject","url":"https://zylra.aether-dz.cv/og/en.png","width":1200,"height":630},"dateModified":"2026-12-30","breadcrumb":{"@id":"https://zylra.aether-dz.cv/docs/extension-windows/#breadcrumb"},"publisher":{"@id":"https://zylra.aether-dz.cv/#organization"}},{"@type":"TechArticle","@id":"https://zylra.aether-dz.cv/docs/extension-windows/#article","headline":"Windows installation and managed deployment","description":"Installing the browser extension on Windows for one person or a managed fleet, and why Firefox stays a manual load.","inLanguage":"en","dateModified":"2026-12-30","mainEntityOfPage":{"@id":"https://zylra.aether-dz.cv/docs/extension-windows/#webpage"},"author":{"@id":"https://zylra.aether-dz.cv/#organization"},"publisher":{"@id":"https://zylra.aether-dz.cv/#organization"},"about":{"@id":"https://zylra.aether-dz.cv/#software"},"articleSection":"Install and use"},{"@type":"BreadcrumbList","@id":"https://zylra.aether-dz.cv/docs/extension-windows/#breadcrumb","itemListElement":[{"@type":"ListItem","position":1,"name":"Zylra","item":"https://zylra.aether-dz.cv/"},{"@type":"ListItem","position":2,"name":"Documentation","item":"https://zylra.aether-dz.cv/docs/"},{"@type":"ListItem","position":3,"name":"Windows extension","item":"https://zylra.aether-dz.cv/docs/extension-windows/"}]}]}</script>
+    <meta name="theme-color" content="#F4FAFC" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#061116" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      (() => {
+        const root = document.documentElement;
+        // Reveal-on-scroll hides [data-reveal] blocks only when this class is
+        // present, so the prerendered HTML stays readable without JavaScript.
+        root.classList.add("has-js");
+        window.addEventListener("error", () => root.classList.remove("has-js"));
+        const params = new URLSearchParams(location.search);
+        let theme = params.get("theme");
+        if (theme !== "light" && theme !== "dark" && theme !== "system") {
+          try {
+            theme = localStorage.getItem("zylra-theme");
+          } catch {
+            theme = null;
+          }
+        }
+        if (theme !== "light" && theme !== "dark" && theme !== "system") {
+          theme = "light";
+        }
+        root.dataset.theme =
+          theme === "system"
+            ? matchMedia("(prefers-color-scheme: dark)").matches
+              ? "dark"
+              : "light"
+            : theme;
+        const queryLang = params.get("lang");
+        if (queryLang) {
+          const code = queryLang.trim().toLowerCase();
+          const language =
+            code === "ar"
+              ? "ar"
+              : code === "ru"
+                ? "ru"
+                : code === "zh" || code === "zh-cn" || code === "zh-hans" || code === "cn"
+                  ? "zh-CN"
+                  : code === "fr"
+                    ? "fr"
+                    : code === "hi"
+                      ? "hi"
+                      : code === "en" || code === "en-us" || code === "en-gb"
+                        ? "en"
+                        : null;
+          if (language) {
+            root.lang = language;
+            root.dir = language === "ar" ? "rtl" : "ltr";
+          }
+        }
+      })();
+    </script>
+    <script type="module" crossorigin src="/zylra/assets/index-BPMoDSyi.js"></script>
+    <link rel="stylesheet" crossorigin href="/zylra/assets/index-Bm7dUy-a.css">
+      <meta http-equiv="refresh" content="0; url=https://zylra.aether-dz.cv/docs/extension-windows/" />
+  </head>
+  <body>
+    <div id="root"><div class="docs-shell" lang="en" dir="ltr"><a class="docs-skip" href="#main">Skip to content</a><header class="docs-masthead"><div class="docs-masthead-inner"><a class="docs-brand" href="/zylra/" aria-label="Zylra"><svg class="docs-brand-glyph" viewBox="0 0 80 72" width="24" height="22" aria-hidden="true" focusable="false"><defs><linearGradient id="zl-upper-_R_1a_" x1="368" y1="116" x2="150" y2="352" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#63D4F1"></stop><stop offset="0.55" stop-color="#36C1E5"></stop><stop offset="1" stop-color="#0B6E8A"></stop></linearGradient><linearGradient id="zl-lower-_R_1a_" x1="150" y1="394" x2="360" y2="170" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#99E2F6"></stop><stop offset="0.55" stop-color="#36C1E5"></stop><stop offset="1" stop-color="#0B6E8A"></stop></linearGradient><linearGradient id="zl-arrow-_R_1a_" x1="358" y1="250" x2="358" y2="394" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#F8A28D"></stop><stop offset="0.55" stop-color="#F28B72"></stop><stop offset="1" stop-color="#D9684F"></stop></linearGradient></defs><g transform="translate(-26.82 -30.043) scale(0.258993)"><path d="M108 116H376L144 360L250 188Z" fill="url(#zl-upper-_R_1a_)"></path><path d="M372 156L246 330L340 394H144Z" fill="url(#zl-lower-_R_1a_)"></path><path d="M372 250V332H408L358 394L308 334H344V286Z" fill="url(#zl-arrow-_R_1a_)"></path></g></svg><span class="docs-brand-name">Zylra</span><span class="docs-brand-rule" aria-hidden="true"></span><span class="docs-brand-docs">Documentation</span></a><nav class="docs-topnav" aria-label="Documentation header"><a href="/zylra/docs/">Index</a><a href="/zylra/docs/install/">Install</a><a href="/zylra/docs/cli/">CLI</a><a href="/zylra/faq/">FAQ</a><a href="https://github.com/Aetherdz/zylra" target="_blank" rel="noreferrer">GitHub</a></nav><button type="button" class="docs-theme" aria-label="Switch to dark theme" title="Switch to dark theme"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 3.2v2M12 18.8v2M3.2 12h2M18.8 12h2M5.8 5.8l1.4 1.4M16.8 16.8l1.4 1.4M18.2 5.8l-1.4 1.4M7.2 16.8l-1.4 1.4"></path></svg><span>Light</span></button></div></header><div class="docs-layout"><aside class="docs-side"><nav class="docs-nav" aria-label="Documentation pages"><div class="docs-group"><span class="docs-group-title">Install and use</span><ul><li><a href="/zylra/docs/install/"><span class="docs-num" aria-hidden="true">01</span><span>Installer</span></a></li><li><a href="/zylra/docs/cli/"><span class="docs-num" aria-hidden="true">02</span><span>CLI</span></a></li><li><a href="/zylra/docs/extension-windows/" class="is-current" aria-current="page"><span class="docs-num" aria-hidden="true">03</span><span>Windows extension</span></a></li><li><a href="/zylra/docs/extension-uninstall/"><span class="docs-num" aria-hidden="true">04</span><span>Uninstall extension</span></a></li></ul></div><div class="docs-group"><span class="docs-group-title">Release and policy</span><ul><li><a href="/zylra/docs/packages/"><span class="docs-num" aria-hidden="true">05</span><span>Package manifests</span></a></li><li><a href="/zylra/docs/store-submission/"><span class="docs-num" aria-hidden="true">06</span><span>Store submission</span></a></li><li><a href="/zylra/docs/release-signing/"><span class="docs-num" aria-hidden="true">07</span><span>Release signing</span></a></li><li><a href="/zylra/docs/licensing/"><span class="docs-num" aria-hidden="true">08</span><span>Licensing</span></a></li></ul></div></nav><div class="docs-side-note"><span class="docs-group-title">Source</span><p>Every page here is rendered from a file in the repository&#x27;s<!-- --> <code>docs/</code> folder.</p><a href="https://github.com/Aetherdz/zylra/tree/main/docs" target="_blank" rel="noreferrer">docs/ on GitHub<svg class="arrow" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9.5"></path><path d="m9.2 4.2 4 3.8-4 3.8"></path></svg></a></div></aside><main class="docs-main" id="main"><details class="docs-drawer"><summary>Documentation menu</summary><nav class="docs-nav" aria-label="Documentation pages"><div class="docs-group"><span class="docs-group-title">Install and use</span><ul><li><a href="/zylra/docs/install/"><span class="docs-num" aria-hidden="true">01</span><span>Installer</span></a></li><li><a href="/zylra/docs/cli/"><span class="docs-num" aria-hidden="true">02</span><span>CLI</span></a></li><li><a href="/zylra/docs/extension-windows/" class="is-current" aria-current="page"><span class="docs-num" aria-hidden="true">03</span><span>Windows extension</span></a></li><li><a href="/zylra/docs/extension-uninstall/"><span class="docs-num" aria-hidden="true">04</span><span>Uninstall extension</span></a></li></ul></div><div class="docs-group"><span class="docs-group-title">Release and policy</span><ul><li><a href="/zylra/docs/packages/"><span class="docs-num" aria-hidden="true">05</span><span>Package manifests</span></a></li><li><a href="/zylra/docs/store-submission/"><span class="docs-num" aria-hidden="true">06</span><span>Store submission</span></a></li><li><a href="/zylra/docs/release-signing/"><span class="docs-num" aria-hidden="true">07</span><span>Release signing</span></a></li><li><a href="/zylra/docs/licensing/"><span class="docs-num" aria-hidden="true">08</span><span>Licensing</span></a></li></ul></div></nav></details><nav class="docs-crumbs" aria-label="Breadcrumb"><a href="/zylra/docs/">Documentation</a><span aria-hidden="true">/</span><span aria-current="page">Windows extension</span></nav><header class="docs-head"><span class="docs-eyebrow"><i aria-hidden="true"></i>Install and use<!-- --> · <!-- -->03</span><h1>Windows installation and managed deployment</h1><p class="docs-summary">Installing the browser extension on Windows for one person or a managed fleet, and why Firefox stays a manual load.</p></header><details class="docs-toc-inline"><summary>On this page</summary><ul><li><a href="#individual-users">Individual users</a></li><li class="is-sub"><a href="#default-manual-load-no-policy-no-administrator-rights">Default: manual load (no policy, no administrator rights)</a></li><li class="is-sub"><a href="#advanced-opt-in-force-install-policy">Advanced opt-in: force-install policy</a></li><li class="is-sub"><a href="#code-signing-and-security-suites-imp-9">Code signing and security suites (Imp 9)</a></li><li><a href="#firefox-stays-manual-imp-1">Firefox stays manual (Imp 1)</a></li><li><a href="#managed-fleets">Managed fleets</a></li></ul></details><article class="doc-body"><p>Zylra supports Chrome, Edge, Brave, Vivaldi and Firefox on Windows. Opera is
+supported through the manual zip load only; no Opera registry key is written
+(the <code>HKCU\Software\Opera Software\Opera Stable\NativeMessagingHosts</code> location
+could not be confirmed against Opera&#39;s own documentation, so it is not
+promised).</p>
+<p>The historical screenshot-led walkthrough of the Zylra 0.6.0 &quot;Not written&quot;
+error is at <a href="https://zylra.aether-dz.cv/windows-extension-help/" target="_blank" rel="noreferrer">https://zylra.aether-dz.cv/windows-extension-help/</a> (Arabic,
+Russian, Chinese, French and Hindi under <code>/ar/</code>, <code>/ru/</code>, <code>/zh/</code>, <code>/fr/</code>,
+<code>/hi/</code>).</p>
+<h2 id="individual-users">Individual users</h2><h3 id="default-manual-load-no-policy-no-administrator-rights">Default: manual load (no policy, no administrator rights)</h3><ol>
+<li>Install Zylra and open <strong>Extension</strong> in the sidebar.</li>
+<li>Press <strong>Install bridge</strong>. Zylra copies <code>zylra-host.exe</code> into its per-user
+data folder and writes the native-messaging manifests for every browser it
+finds. The bridge registration needs no administrator rights.</li>
+<li>Press <strong>Add to browser</strong>. By default Zylra writes <strong>no</strong> policy and asks for
+<strong>no</strong> UAC approval. It extracts the bundled Chromium build into
+<code>%APPDATA%\app.zylra.desktop\extension-unpacked</code>, opens the chosen browser&#39;s
+extensions page and shows the folder path with <strong>Copy path</strong> and <strong>Show in
+folder</strong> buttons. Turn on <strong>Developer mode</strong>, click <strong>Load unpacked</strong> and
+choose that folder. The unpacked copy stays loaded across restarts.</li>
+<li>The same action also registers the bridge for the selected browser, so the
+extension can reach the desktop app once loaded.</li>
+</ol>
+<p>The published Chromium zip (<code>zylra-extension-1.0.6-chrome.zip</code>) is also on the
+website and in the release assets for loading by hand at any time.</p>
+<h3 id="advanced-opt-in-force-install-policy">Advanced opt-in: force-install policy</h3><p>Tick <strong>Force-install policy (advanced)</strong> on the Extension page before pressing
+<strong>Add to browser</strong> only if you want the system-wide policy:</p>
+<ol>
+<li>Windows asks for Administrator approval once (UAC). The policy lives under
+<code>HKLM\Software\Policies\&lt;browser&gt;\ExtensionSettings\dhfhlcilgilbljmnfnoikfedcnmgopmn</code>;
+<code>Software\Policies</code> is owned by Administrators under <code>HKCU</code> just as under
+<code>HKLM</code>, so a standard process cannot write it. Zylra imports one <code>.reg</code>
+file with the pinned id, the signed update URL
+(<code>https://zylra.aether-dz.cv/extension/updates.xml</code>) and
+<code>toolbar_pin: force_pinned</code>, then reads every value back before reporting
+it as written. Cancelling the prompt leaves the card at <strong>Not written</strong>
+with the reason.</li>
+<li>On a personal PC that is not joined to Active Directory or Azure AD, not
+MDM-managed and not enrolled in Chrome Enterprise Core, Chrome, Edge and
+Brave deliberately ignore a self-hosted force-install policy. Zylra detects
+that the extension has not appeared, stages the unpacked folder at
+<code>%APPDATA%\app.zylra.desktop\extension-unpacked</code> and opens the browser&#39;s
+extensions page for the one-time <strong>Load unpacked</strong> step above.</li>
+<li>On a managed device the policy installs and pins the extension on the next
+browser start; the card shows <strong>Installed · v1.0.6</strong> once the browser
+profile on disk proves it.</li>
+<li>Press <strong>Remove policy</strong> on the same page to delete the Zylra keys under
+<code>HKLM\Software\Policies\&lt;browser&gt;\ExtensionSettings\dhfhlcilgilbljmnfnoikfedcnmgopmn</code>
+(one UAC prompt when elevation is needed). It is idempotent and removes only
+the Zylra extension-id keys, never other browser policies. See
+<a href="/zylra/docs/extension-uninstall/"><code>docs/extension/uninstall.md</code></a> for the full uninstall order.</li>
+</ol>
+<h3 id="code-signing-and-security-suites-imp-9">Code signing and security suites (Imp 9)</h3><p><code>zylra-host.exe</code> is currently unsigned. The default manual load needs no
+elevation at all; the advanced force-install opt-in performs an elevated
+<code>reg.exe import</code> into <code>HKLM\Software\Policies\...</code>. Consequences:</p>
+<ul>
+<li>SmartScreen or an antivirus suite may warn on first launch or block
+<code>zylra-host.exe</code>.</li>
+<li>A security suite or Group Policy can block the elevated registry import; the
+Extension card then reports the <code>reg.exe</code> error instead of &quot;written&quot; (D5),
+and the staged <strong>Load unpacked</strong> folder is still prepared.</li>
+</ul>
+<p>If a trusted security suite blocks the host or the policy key, add only the
+specific Zylra executable or the <code>HKLM\Software\Policies\...\ExtensionSettings</code>
+key in that product&#39;s management console. Zylra never adds antivirus or
+firewall exclusions automatically. The bridge itself writes only per-user
+<code>HKCU\Software\&lt;browser&gt;\NativeMessagingHosts</code> keys and never asks for
+administrator rights.</p>
+<h2 id="firefox-stays-manual-imp-1">Firefox stays manual (Imp 1)</h2><p>There is no Mozilla-signed XPI release yet. Firefox release builds only install
+signed XPIs through policy, so:</p>
+<ul>
+<li>Individual users load the Firefox zip through <code>about:debugging#/runtime/this-firefox</code>
+→ <strong>Load Temporary Add-on</strong> → select <code>manifest.json</code> inside the extracted
+Firefox zip. Temporary add-ons are removed when Firefox exits.</li>
+<li><code>policy/firefox-policies.json</code> deliberately uses <code>installation_mode: allowed</code>
+and no <code>install_url</code>; it does not force-install an unsigned XPI.</li>
+<li>A permanent, policy-installable Firefox release needs either an AMO listing
+or a Mozilla-signed XPI; until then managed fleets use the temporary add-on
+path on Windows as well. Store steps are in
+<a href="/zylra/docs/store-submission/"><code>docs/extension/store-submission.md</code></a>.</li>
+</ul>
+<h2 id="managed-fleets">Managed fleets</h2><ul>
+<li>Chromium: <code>policy/windows-register.ps1</code> writes the system-wide <code>HKLM</code> policy
+and native host registry key. Chrome, Edge and Brave honor a self-hosted
+force-install policy only on managed devices (Active Directory / Azure AD
+joined, MDM-enrolled or Chrome Enterprise Core), so deploy it through your
+device management or run the script from an elevated shell on those
+machines. On unmanaged PCs the in-app button stages the unpacked folder (or
+extract the published zip) and the user loads it once in developer mode.
+<code>policy/windows-register.ps1 -Uninstall</code> clears the managed policy value and
+removes the host keys it created.</li>
+<li>Update manifests (<code>docs/extension/updates.xml</code>, <code>policy/updates.xml</code>) are
+generated from <code>extension/release.json</code> via
+<code>node scripts/check-extension-release.mjs --write-updates</code>. That command
+refuses to move them unless the signed CRX for the published version exists
+and its CRX3 header matches <code>extension/keys/extension-id.json</code>.</li>
+<li>A signed CRX is packed with <code>extension/keys/zylra.pem</code>, which exists locally
+and is gitignored (back it up privately), plus a store or managed deployment
+owner. The previous pinned key was lost and renewed for Zylra 0.9.0 /
+extension 1.0.6; the pinned Chromium id is now
+<code>dhfhlcilgilbljmnfnoikfedcnmgopmn</code>, the update manifests use that new
+<code>appid</code>, and users still on the old key must reinstall. See
+<a href="/zylra/docs/store-submission/"><code>docs/extension/store-submission.md</code></a>.</li>
+</ul></article><footer class="docs-pager"><a class="docs-source" href="https://github.com/Aetherdz/zylra/blob/main/docs/extension/windows-install.md" target="_blank" rel="noreferrer"><span class="docs-source-label">Source</span><code>docs/extension/windows-install.md</code><svg class="arrow" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9.5"></path><path d="m9.2 4.2 4 3.8-4 3.8"></path></svg></a><nav class="docs-prevnext" aria-label="Documentation pages"><a class="docs-prev" href="/zylra/docs/cli/"><span class="docs-prev-label">Previous</span><span class="docs-prev-title">CLI</span></a><a class="docs-next" href="/zylra/docs/extension-uninstall/"><span class="docs-prev-label">Next</span><span class="docs-prev-title">Uninstall extension</span></a></nav></footer></main><aside class="docs-toc"><nav aria-label="On this page"><span class="docs-group-title">On this page</span><ul><li><a href="#individual-users">Individual users</a></li><li class="is-sub"><a href="#default-manual-load-no-policy-no-administrator-rights">Default: manual load (no policy, no administrator rights)</a></li><li class="is-sub"><a href="#advanced-opt-in-force-install-policy">Advanced opt-in: force-install policy</a></li><li class="is-sub"><a href="#code-signing-and-security-suites-imp-9">Code signing and security suites (Imp 9)</a></li><li><a href="#firefox-stays-manual-imp-1">Firefox stays manual (Imp 1)</a></li><li><a href="#managed-fleets">Managed fleets</a></li></ul></nav></aside></div><footer class="docs-foot"><div class="docs-foot-inner"><span class="docs-foot-brand"><svg viewBox="0 0 80 72" width="18" height="16" aria-hidden="true" focusable="false"><defs><linearGradient id="zl-upper-_R_1c_" x1="368" y1="116" x2="150" y2="352" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#63D4F1"></stop><stop offset="0.55" stop-color="#36C1E5"></stop><stop offset="1" stop-color="#0B6E8A"></stop></linearGradient><linearGradient id="zl-lower-_R_1c_" x1="150" y1="394" x2="360" y2="170" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#99E2F6"></stop><stop offset="0.55" stop-color="#36C1E5"></stop><stop offset="1" stop-color="#0B6E8A"></stop></linearGradient><linearGradient id="zl-arrow-_R_1c_" x1="358" y1="250" x2="358" y2="394" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#F8A28D"></stop><stop offset="0.55" stop-color="#F28B72"></stop><stop offset="1" stop-color="#D9684F"></stop></linearGradient></defs><g transform="translate(-26.82 -30.043) scale(0.258993)"><path d="M108 116H376L144 360L250 188Z" fill="url(#zl-upper-_R_1c_)"></path><path d="M372 156L246 330L340 394H144Z" fill="url(#zl-lower-_R_1c_)"></path><path d="M372 250V332H408L358 394L308 334H344V286Z" fill="url(#zl-arrow-_R_1c_)"></path></g></svg>Zylra Documentation</span><nav aria-label="Footer"><a href="/zylra/">Home</a><a href="/zylra/docs/">All docs</a><a href="/zylra/download/">Download</a><a href="/zylra/faq/">FAQ</a><a href="https://github.com/Aetherdz/zylra" target="_blank" rel="noreferrer">GitHub</a></nav><span class="docs-foot-note">MIT · rendered from <code>docs/</code></span></div></footer></div></div>
+  </body>
+</html>

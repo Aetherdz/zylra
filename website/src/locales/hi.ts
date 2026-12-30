@@ -10,6 +10,7 @@ export const hi: Copy = {
   navQuestions: "सवाल",
   navDownload: "डाउनलोड",
   navCli: "CLI",
+  navDocs: "दस्तावेज़",
   navBench: "मापन",
   menuOpen: "मेनू खोलें",
   menuClose: "मेनू बंद करें",

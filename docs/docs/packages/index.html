@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Package-manager manifests — Zylra Docs</title>
+    <meta name="description" content="The winget, Homebrew and AUR manifests kept in packaging/: what is prepared, what is not published, and how to build them locally." />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="keywords" content="Zylra documentation, zylra-cli, install.sh, browser extension, release signing, MIT license" />
+    <meta name="author" content="Zylra contributors" />
+    <meta name="application-name" content="Zylra" />
+    <meta name="apple-mobile-web-app-title" content="Zylra" />
+    <link rel="canonical" href="https://zylra.aether-dz.cv/docs/packages/" />
+    <link rel="sitemap" type="application/xml" title="Sitemap" href="https://zylra.aether-dz.cv/sitemap.xml" />
+    <meta property="article:modified_time" content="2026-12-30" />
+    <link rel="icon" href="/zylra/favicon.ico" sizes="any" />
+    <link rel="icon" href="/zylra/zylra-logo.svg" type="image/svg+xml" />
+    <link rel="icon" href="/zylra/favicon-32x32.png" type="image/png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/zylra/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/zylra/manifest.webmanifest" />
+    <meta property="og:site_name" content="Zylra" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="https://zylra.aether-dz.cv/docs/packages/" />
+    <meta property="og:title" content="Package-manager manifests — Zylra Docs" />
+    <meta property="og:description" content="The winget, Homebrew and AUR manifests kept in packaging/: what is prepared, what is not published, and how to build them locally." />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:image" content="https://zylra.aether-dz.cv/og/en.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Package-manager manifests — Zylra Docs" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Package-manager manifests — Zylra Docs" />
+    <meta name="twitter:description" content="The winget, Homebrew and AUR manifests kept in packaging/: what is prepared, what is not published, and how to build them locally." />
+    <meta name="twitter:image" content="https://zylra.aether-dz.cv/og/en.png" />
+    <meta name="twitter:image:alt" content="Package-manager manifests — Zylra Docs" />
+    <script type="application/ld+json" data-seo-ld="true">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://zylra.aether-dz.cv/#organization","name":"Zylra","url":"https://zylra.aether-dz.cv/","logo":{"@type":"ImageObject","url":"https://zylra.aether-dz.cv/zylra-icon-512.png","width":512,"height":512},"sameAs":["https://github.com/Aetherdz/zylra"]},{"@type":"WebSite","@id":"https://zylra.aether-dz.cv/#website","url":"https://zylra.aether-dz.cv/","name":"Zylra","alternateName":"Zylra download manager","inLanguage":["en"],"publisher":{"@id":"https://zylra.aether-dz.cv/#organization"}},{"@type":"SoftwareApplication","@id":"https://zylra.aether-dz.cv/#software","name":"Zylra","alternateName":"Zylra download manager","url":"https://zylra.aether-dz.cv/","applicationCategory":"UtilitiesApplication","applicationSubCategory":"Download manager","operatingSystem":"Windows, macOS, Linux","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/Aetherdz/zylra/releases/latest","codeRepository":"https://github.com/Aetherdz/zylra","inLanguage":"en","publisher":{"@id":"https://zylra.aether-dz.cv/#organization"},"softwareVersion":"1.0.0"},{"@type":"WebPage","@id":"https://zylra.aether-dz.cv/docs/packages/#webpage","url":"https://zylra.aether-dz.cv/docs/packages/","name":"Package-manager manifests — Zylra Docs","description":"The winget, Homebrew and AUR manifests kept in packaging/: what is prepared, what is not published, and how to build them locally.","inLanguage":"en","isPartOf":{"@id":"https://zylra.aether-dz.cv/#website"},"about":{"@id":"https://zylra.aether-dz.cv/#software"},"primaryImageOfPage":{"@type":"ImageObject","url":"https://zylra.aether-dz.cv/og/en.png","width":1200,"height":630},"dateModified":"2026-12-30","breadcrumb":{"@id":"https://zylra.aether-dz.cv/docs/packages/#breadcrumb"},"publisher":{"@id":"https://zylra.aether-dz.cv/#organization"}},{"@type":"TechArticle","@id":"https://zylra.aether-dz.cv/docs/packages/#article","headline":"Package-manager manifests","description":"The winget, Homebrew and AUR manifests kept in packaging/: what is prepared, what is not published, and how to build them locally.","inLanguage":"en","dateModified":"2026-12-30","mainEntityOfPage":{"@id":"https://zylra.aether-dz.cv/docs/packages/#webpage"},"author":{"@id":"https://zylra.aether-dz.cv/#organization"},"publisher":{"@id":"https://zylra.aether-dz.cv/#organization"},"about":{"@id":"https://zylra.aether-dz.cv/#software"},"articleSection":"Release and policy"},{"@type":"BreadcrumbList","@id":"https://zylra.aether-dz.cv/docs/packages/#breadcrumb","itemListElement":[{"@type":"ListItem","position":1,"name":"Zylra","item":"https://zylra.aether-dz.cv/"},{"@type":"ListItem","position":2,"name":"Documentation","item":"https://zylra.aether-dz.cv/docs/"},{"@type":"ListItem","position":3,"name":"Package manifests","item":"https://zylra.aether-dz.cv/docs/packages/"}]}]}</script>
+    <meta name="theme-color" content="#F4FAFC" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#061116" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      (() => {
+        const root = document.documentElement;
+        // Reveal-on-scroll hides [data-reveal] blocks only when this class is
+        // present, so the prerendered HTML stays readable without JavaScript.
+        root.classList.add("has-js");
+        window.addEventListener("error", () => root.classList.remove("has-js"));
+        const params = new URLSearchParams(location.search);
+        let theme = params.get("theme");
+        if (theme !== "light" && theme !== "dark" && theme !== "system") {
+          try {
+            theme = localStorage.getItem("zylra-theme");
+          } catch {
+            theme = null;
+          }
+        }
+        if (theme !== "light" && theme !== "dark" && theme !== "system") {
+          theme = "light";
+        }
+        root.dataset.theme =
+          theme === "system"
+            ? matchMedia("(prefers-color-scheme: dark)").matches
+              ? "dark"
+              : "light"
+            : theme;
+        const queryLang = params.get("lang");
+        if (queryLang) {
+          const code = queryLang.trim().toLowerCase();
+          const language =
+            code === "ar"
+              ? "ar"
+              : code === "ru"
+                ? "ru"
+                : code === "zh" || code === "zh-cn" || code === "zh-hans" || code === "cn"
+                  ? "zh-CN"
+                  : code === "fr"
+                    ? "fr"
+                    : code === "hi"
+                      ? "hi"
+                      : code === "en" || code === "en-us" || code === "en-gb"
+                        ? "en"
+                        : null;
+          if (language) {
+            root.lang = language;
+            root.dir = language === "ar" ? "rtl" : "ltr";
+          }
+        }
+      })();
+    </script>
+    <script type="module" crossorigin src="/zylra/assets/index-BPMoDSyi.js"></script>
+    <link rel="stylesheet" crossorigin href="/zylra/assets/index-Bm7dUy-a.css">
+      <meta http-equiv="refresh" content="0; url=https://zylra.aether-dz.cv/docs/packages/" />
+  </head>
+  <body>
+    <div id="root"><div class="docs-shell" lang="en" dir="ltr"><a class="docs-skip" href="#main">Skip to content</a><header class="docs-masthead"><div class="docs-masthead-inner"><a class="docs-brand" href="/zylra/" aria-label="Zylra"><svg class="docs-brand-glyph" viewBox="0 0 80 72" width="24" height="22" aria-hidden="true" focusable="false"><defs><linearGradient id="zl-upper-_R_1a_" x1="368" y1="116" x2="150" y2="352" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#63D4F1"></stop><stop offset="0.55" stop-color="#36C1E5"></stop><stop offset="1" stop-color="#0B6E8A"></stop></linearGradient><linearGradient id="zl-lower-_R_1a_" x1="150" y1="394" x2="360" y2="170" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#99E2F6"></stop><stop offset="0.55" stop-color="#36C1E5"></stop><stop offset="1" stop-color="#0B6E8A"></stop></linearGradient><linearGradient id="zl-arrow-_R_1a_" x1="358" y1="250" x2="358" y2="394" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#F8A28D"></stop><stop offset="0.55" stop-color="#F28B72"></stop><stop offset="1" stop-color="#D9684F"></stop></linearGradient></defs><g transform="translate(-26.82 -30.043) scale(0.258993)"><path d="M108 116H376L144 360L250 188Z" fill="url(#zl-upper-_R_1a_)"></path><path d="M372 156L246 330L340 394H144Z" fill="url(#zl-lower-_R_1a_)"></path><path d="M372 250V332H408L358 394L308 334H344V286Z" fill="url(#zl-arrow-_R_1a_)"></path></g></svg><span class="docs-brand-name">Zylra</span><span class="docs-brand-rule" aria-hidden="true"></span><span class="docs-brand-docs">Documentation</span></a><nav class="docs-topnav" aria-label="Documentation header"><a href="/zylra/docs/">Index</a><a href="/zylra/docs/install/">Install</a><a href="/zylra/docs/cli/">CLI</a><a href="/zylra/faq/">FAQ</a><a href="https://github.com/Aetherdz/zylra" target="_blank" rel="noreferrer">GitHub</a></nav><button type="button" class="docs-theme" aria-label="Switch to dark theme" title="Switch to dark theme"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 3.2v2M12 18.8v2M3.2 12h2M18.8 12h2M5.8 5.8l1.4 1.4M16.8 16.8l1.4 1.4M18.2 5.8l-1.4 1.4M7.2 16.8l-1.4 1.4"></path></svg><span>Light</span></button></div></header><div class="docs-layout"><aside class="docs-side"><nav class="docs-nav" aria-label="Documentation pages"><div class="docs-group"><span class="docs-group-title">Install and use</span><ul><li><a href="/zylra/docs/install/"><span class="docs-num" aria-hidden="true">01</span><span>Installer</span></a></li><li><a href="/zylra/docs/cli/"><span class="docs-num" aria-hidden="true">02</span><span>CLI</span></a></li><li><a href="/zylra/docs/extension-windows/"><span class="docs-num" aria-hidden="true">03</span><span>Windows extension</span></a></li><li><a href="/zylra/docs/extension-uninstall/"><span class="docs-num" aria-hidden="true">04</span><span>Uninstall extension</span></a></li></ul></div><div class="docs-group"><span class="docs-group-title">Release and policy</span><ul><li><a href="/zylra/docs/packages/" class="is-current" aria-current="page"><span class="docs-num" aria-hidden="true">05</span><span>Package manifests</span></a></li><li><a href="/zylra/docs/store-submission/"><span class="docs-num" aria-hidden="true">06</span><span>Store submission</span></a></li><li><a href="/zylra/docs/release-signing/"><span class="docs-num" aria-hidden="true">07</span><span>Release signing</span></a></li><li><a href="/zylra/docs/licensing/"><span class="docs-num" aria-hidden="true">08</span><span>Licensing</span></a></li></ul></div></nav><div class="docs-side-note"><span class="docs-group-title">Source</span><p>Every page here is rendered from a file in the repository&#x27;s<!-- --> <code>docs/</code> folder.</p><a href="https://github.com/Aetherdz/zylra/tree/main/docs" target="_blank" rel="noreferrer">docs/ on GitHub<svg class="arrow" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9.5"></path><path d="m9.2 4.2 4 3.8-4 3.8"></path></svg></a></div></aside><main class="docs-main" id="main"><details class="docs-drawer"><summary>Documentation menu</summary><nav class="docs-nav" aria-label="Documentation pages"><div class="docs-group"><span class="docs-group-title">Install and use</span><ul><li><a href="/zylra/docs/install/"><span class="docs-num" aria-hidden="true">01</span><span>Installer</span></a></li><li><a href="/zylra/docs/cli/"><span class="docs-num" aria-hidden="true">02</span><span>CLI</span></a></li><li><a href="/zylra/docs/extension-windows/"><span class="docs-num" aria-hidden="true">03</span><span>Windows extension</span></a></li><li><a href="/zylra/docs/extension-uninstall/"><span class="docs-num" aria-hidden="true">04</span><span>Uninstall extension</span></a></li></ul></div><div class="docs-group"><span class="docs-group-title">Release and policy</span><ul><li><a href="/zylra/docs/packages/" class="is-current" aria-current="page"><span class="docs-num" aria-hidden="true">05</span><span>Package manifests</span></a></li><li><a href="/zylra/docs/store-submission/"><span class="docs-num" aria-hidden="true">06</span><span>Store submission</span></a></li><li><a href="/zylra/docs/release-signing/"><span class="docs-num" aria-hidden="true">07</span><span>Release signing</span></a></li><li><a href="/zylra/docs/licensing/"><span class="docs-num" aria-hidden="true">08</span><span>Licensing</span></a></li></ul></div></nav></details><nav class="docs-crumbs" aria-label="Breadcrumb"><a href="/zylra/docs/">Documentation</a><span aria-hidden="true">/</span><span aria-current="page">Package manifests</span></nav><header class="docs-head"><span class="docs-eyebrow"><i aria-hidden="true"></i>Release and policy<!-- --> · <!-- -->05</span><h1>Package-manager manifests</h1><p class="docs-summary">The winget, Homebrew and AUR manifests kept in packaging/: what is prepared, what is not published, and how to build them locally.</p></header><details class="docs-toc-inline"><summary>On this page</summary><ul><li><a href="#local-aur-build">Local AUR build</a></li><li><a href="#macos-cask">macOS cask</a></li><li><a href="#debian-ubuntu">Debian / Ubuntu</a></li></ul></details><article class="doc-body"><p>The one-line installers (<code>install.sh</code> / <code>install.ps1</code>) and the release
+packages are the supported install path for Zylra 1.0.0. Package-manager
+channels are prepared but <strong>not published yet</strong>: no winget, Homebrew or AUR
+package exists for this release, so the manifests below are for future
+submission or local builds.</p>
+<p>Manifest sources are kept in <a href="https://github.com/Aetherdz/zylra/tree/main/packaging" target="_blank" rel="noreferrer"><code>packaging/</code></a>
+and regenerated from the release assets with <code>node scripts/update-packages.mjs --tag v1.0.0</code>:</p>
+<div class="doc-table"><table>
+<thead>
+<tr>
+<th>Channel</th>
+<th>Files</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>winget</td>
+<td><code>packaging/winget/&lt;version&gt;/*.yaml</code></td>
+<td>Ready for a <code>microsoft/winget-pkgs</code> pull request</td>
+</tr>
+<tr>
+<td>Homebrew</td>
+<td><code>packaging/homebrew/Casks/zylra.rb</code></td>
+<td>Ready for a <code>homebrew-*</code> tap repository</td>
+</tr>
+<tr>
+<td>AUR</td>
+<td><code>packaging/aur/zylra-bin/PKGBUILD</code> + <code>.SRCINFO</code></td>
+<td>Ready to submit or build locally</td>
+</tr>
+</tbody></table></div>
+<h2 id="local-aur-build">Local AUR build</h2><p>The AUR package wraps the official <code>Zylra_&lt;version&gt;_amd64.AppImage</code> and
+installs the launcher, desktop entry and icon. It can be built from a clone:</p>
+<figure class="doc-code"><figcaption class="doc-code-bar"><span class="doc-code-lang">bash</span><button class="doc-copy" type="button">Copy</button></figcaption><pre><code class="language-bash">git clone https://github.com/Aetherdz/zylra.git
+cd zylra/packaging/aur/zylra-bin
+makepkg -si</code></pre></figure><h2 id="macos-cask">macOS cask</h2><p><code>packaging/homebrew/Casks/zylra.rb</code> installs the Apple silicon <code>.dmg</code> and
+removes the app&#39;s data on <code>zap</code>; a tap repository can publish that file
+unchanged.</p>
+<h2 id="debian-ubuntu">Debian / Ubuntu</h2><p>Use the <code>.deb</code> asset from the release, or install the AppImage through
+<code>install.sh</code>; see <a href="/zylra/docs/install/"><code>install.md</code></a>.</p></article><footer class="docs-pager"><a class="docs-source" href="https://github.com/Aetherdz/zylra/blob/main/docs/packages.md" target="_blank" rel="noreferrer"><span class="docs-source-label">Source</span><code>docs/packages.md</code><svg class="arrow" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9.5"></path><path d="m9.2 4.2 4 3.8-4 3.8"></path></svg></a><nav class="docs-prevnext" aria-label="Documentation pages"><a class="docs-prev" href="/zylra/docs/extension-uninstall/"><span class="docs-prev-label">Previous</span><span class="docs-prev-title">Uninstall extension</span></a><a class="docs-next" href="/zylra/docs/store-submission/"><span class="docs-prev-label">Next</span><span class="docs-prev-title">Store submission</span></a></nav></footer></main><aside class="docs-toc"><nav aria-label="On this page"><span class="docs-group-title">On this page</span><ul><li><a href="#local-aur-build">Local AUR build</a></li><li><a href="#macos-cask">macOS cask</a></li><li><a href="#debian-ubuntu">Debian / Ubuntu</a></li></ul></nav></aside></div><footer class="docs-foot"><div class="docs-foot-inner"><span class="docs-foot-brand"><svg viewBox="0 0 80 72" width="18" height="16" aria-hidden="true" focusable="false"><defs><linearGradient id="zl-upper-_R_1c_" x1="368" y1="116" x2="150" y2="352" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#63D4F1"></stop><stop offset="0.55" stop-color="#36C1E5"></stop><stop offset="1" stop-color="#0B6E8A"></stop></linearGradient><linearGradient id="zl-lower-_R_1c_" x1="150" y1="394" x2="360" y2="170" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#99E2F6"></stop><stop offset="0.55" stop-color="#36C1E5"></stop><stop offset="1" stop-color="#0B6E8A"></stop></linearGradient><linearGradient id="zl-arrow-_R_1c_" x1="358" y1="250" x2="358" y2="394" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#F8A28D"></stop><stop offset="0.55" stop-color="#F28B72"></stop><stop offset="1" stop-color="#D9684F"></stop></linearGradient></defs><g transform="translate(-26.82 -30.043) scale(0.258993)"><path d="M108 116H376L144 360L250 188Z" fill="url(#zl-upper-_R_1c_)"></path><path d="M372 156L246 330L340 394H144Z" fill="url(#zl-lower-_R_1c_)"></path><path d="M372 250V332H408L358 394L308 334H344V286Z" fill="url(#zl-arrow-_R_1c_)"></path></g></svg>Zylra Documentation</span><nav aria-label="Footer"><a href="/zylra/">Home</a><a href="/zylra/docs/">All docs</a><a href="/zylra/download/">Download</a><a href="/zylra/faq/">FAQ</a><a href="https://github.com/Aetherdz/zylra" target="_blank" rel="noreferrer">GitHub</a></nav><span class="docs-foot-note">MIT · rendered from <code>docs/</code></span></div></footer></div></div>
+  </body>
+</html>

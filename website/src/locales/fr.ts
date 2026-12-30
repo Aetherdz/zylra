@@ -10,6 +10,7 @@ export const fr: Copy = {
   navQuestions: "Questions",
   navDownload: "Télécharger",
   navCli: "CLI",
+  navDocs: "Docs",
   navBench: "Mesures",
   menuOpen: "Ouvrir le menu",
   menuClose: "Fermer le menu",

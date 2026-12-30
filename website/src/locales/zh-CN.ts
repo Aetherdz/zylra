@@ -10,6 +10,7 @@ export const zhCN: Copy = {
   navQuestions: "常见问题",
   navDownload: "下载",
   navCli: "CLI",
+  navDocs: "文档",
   navBench: "实测",
   menuOpen: "打开菜单",
   menuClose: "关闭菜单",

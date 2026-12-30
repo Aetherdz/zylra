@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { BrandMark, ZylraGlyph } from "./BrandMark";
 import { FooterWaves, HeroWaves } from "./Backdrop";
 import { HeroTiltWindow, SpotlightCard, TiltedPreview } from "./Motion";
@@ -571,6 +571,7 @@ export default function App({
   const helpHref = hrefFor("help");
   const downloadHref = hrefFor("download");
   const extensionHref = hrefFor("extension");
+  const docsHref = `${BASE}docs/`;
   const scrolled = useScrolled();
   const progress = useScrollProgress();
   useReveal(`${lang}:${page}`);
@@ -763,13 +764,15 @@ export default function App({
               {t.navHow}
             </a>
             {NAV.map((item) => (
-              <a
-                key={item.page}
-                href={hrefFor(item.page)}
-                aria-current={page === item.page ? "page" : undefined}
-              >
-                {t[item.key]}
-              </a>
+              <Fragment key={item.page}>
+                <a
+                  href={hrefFor(item.page)}
+                  aria-current={page === item.page ? "page" : undefined}
+                >
+                  {t[item.key]}
+                </a>
+                {item.page === "cli" ? <a href={docsHref}>{t.navDocs}</a> : null}
+              </Fragment>
             ))}
           </nav>
 
@@ -899,17 +902,26 @@ export default function App({
                 </span>
               </a>
               {NAV.map((item) => (
-                <a
-                  key={item.page}
-                  href={hrefFor(item.page)}
-                  aria-current={page === item.page ? "page" : undefined}
-                  onClick={() => setMenuOpen(false)}
-                >
-                  <span>{t[item.key]}</span>
-                  <span className="mobile-nav-arrow" aria-hidden="true">
-                    <ArrowGlyph />
-                  </span>
-                </a>
+                <Fragment key={item.page}>
+                  <a
+                    href={hrefFor(item.page)}
+                    aria-current={page === item.page ? "page" : undefined}
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    <span>{t[item.key]}</span>
+                    <span className="mobile-nav-arrow" aria-hidden="true">
+                      <ArrowGlyph />
+                    </span>
+                  </a>
+                  {item.page === "cli" ? (
+                    <a href={docsHref} onClick={() => setMenuOpen(false)}>
+                      <span>{t.navDocs}</span>
+                      <span className="mobile-nav-arrow" aria-hidden="true">
+                        <ArrowGlyph />
+                      </span>
+                    </a>
+                  ) : null}
+                </Fragment>
               ))}
               <a
                 className="mobile-nav-cta"
@@ -1797,9 +1809,7 @@ export default function App({
 
           <div className="footer-col footer-resources">
             <span className="footer-title">{t.footerResources}</span>
-            <a href={`${REPO_URL}#readme`} target="_blank" rel="noreferrer">
-              {t.footerDocs}
-            </a>
+            <a href={docsHref}>{t.footerDocs}</a>
             <a href={RELEASES} target="_blank" rel="noreferrer">
               {t.footerReleases}
             </a>

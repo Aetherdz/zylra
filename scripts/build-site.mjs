@@ -29,15 +29,27 @@ const PAGE_SLUGS = [
   "windows-extension-help",
 ];
 
+// English documentation pages rendered from docs/*.md (website/scripts/docs-sync.mjs).
+const DOCS = JSON.parse(
+  readFileSync(join(root, "website", "src", "docs.generated.json"), "utf8"),
+).docs;
+
 for (const name of [
   "assets",
   "index.html",
+  "docs",
   ...LANGS.map(({ prefix }) => prefix).filter(Boolean),
   ...PAGE_SLUGS,
 ]) {
   const target = join(root, "docs", name);
   if (existsSync(target)) rmSync(target, { recursive: true, force: true });
 }
+
+// Refresh the markdown backing /docs/ before Vite prerenders it.
+execFileSync(process.execPath, [join(root, "website", "scripts", "docs-sync.mjs")], {
+  cwd: root,
+  stdio: "inherit",
+});
 
 execFileSync(npm, ["run", "build"], { cwd: join(root, "website"), stdio: "inherit" });
 
@@ -55,6 +67,11 @@ const pages = [
       return { file: `${dir}/index.html`, path: `/${dir}/` };
     }),
   ),
+  { file: "docs/index.html", path: "/docs/" },
+  ...DOCS.map((doc) => ({
+    file: `docs/${doc.slug}/index.html`,
+    path: `/docs/${doc.slug}/`,
+  })),
 ];
 
 for (const { file, path } of pages) {

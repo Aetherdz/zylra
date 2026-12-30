@@ -9,6 +9,7 @@ export const en = {
   navQuestions: "Questions",
   navDownload: "Download",
   navCli: "CLI",
+  navDocs: "Docs",
   navBench: "Benchmarks",
   menuOpen: "Open menu",
   menuClose: "Close menu",

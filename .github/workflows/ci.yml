@@ -84,6 +84,7 @@ jobs:
           cd website
           npm ci
           cd ..
+          npm run test:docs
           npm run build:site
 
   windows:

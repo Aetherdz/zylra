@@ -26,6 +26,7 @@ Each page below exists in all six languages: English at the root, and Arabic und
 - [Download](https://zylra.aether-dz.cv/download/): installers for Windows, macOS and Linux and the one-line install script.
 - [CLI](https://zylra.aether-dz.cv/command-line/): zylra-cli install and example commands.
 - [Questions](https://zylra.aether-dz.cv/faq/): frequently asked questions.
+- [Documentation](https://zylra.aether-dz.cv/docs/): the English manual and reference under /docs/ — installer, CLI, Windows extension, uninstalling the extension, package manifests, store submission, release signing and licensing — rendered from the repository's docs/*.md files.
 - [الصفحة الرئيسية (العربية)](https://zylra.aether-dz.cv/ar/): نظرة عامة على زيلرا وطريقة العمل والمقارنة مع المتصفح.
 - [Главная страница (Русский)](https://zylra.aether-dz.cv/ru/): обзор продукта, принцип работы и сравнение с браузером.
 - [首页 (简体中文)](https://zylra.aether-dz.cv/zh/): 产品概览、工作原理和浏览器对比。
@@ -41,7 +42,7 @@ Each page below exists in all six languages: English at the root, and Arabic und
 
 - [llms-full.txt](https://zylra.aether-dz.cv/llms-full.txt): full product facts, comparison and FAQ in plain text.
 - [Sitemap](https://zylra.aether-dz.cv/sitemap.xml)
-- [Documentation (README)](https://github.com/Aetherdz/zylra#readme)
-- [Desktop installer documentation](https://github.com/Aetherdz/zylra/blob/main/docs/install.md)
-- [CLI documentation](https://github.com/Aetherdz/zylra/blob/main/docs/cli.md)
+- [Documentation](https://zylra.aether-dz.cv/docs/): installer, CLI, extension, packaging, signing and licensing pages
+- [Documentation sources](https://github.com/Aetherdz/zylra/tree/main/docs)
+- [README](https://github.com/Aetherdz/zylra#readme)
 - [Releases](https://github.com/Aetherdz/zylra/releases)
