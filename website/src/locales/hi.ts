@@ -105,6 +105,8 @@ export const hi: Copy = {
   extManagedNote:
     "एक ही बार मंज़ूरी माँगता है: Linux और macOS पर आपका पासवर्ड, Windows पर एडमिनिस्ट्रेटर की मंज़ूरी। अनप्रबंधित Windows PC पर Zylra एक बार मैनुअल Load unpacked के लिए फ़ोल्डर भी तैयार करता है।",
   extWindowsHelp: "Windows ने “नहीं लिखी गई” कहा? समाधान पढ़ें",
+  extPreviewAlt:
+    "ब्राउज़र विंडो में Zylra एक्सटेंशन पॉपअप: मिला हुआ वीडियो, क्वालिटी और ऑडियो ट्रैक चुनाव, और नीचे डाउनलोड कतार।",
   commandLabel: "इंस्टॉल स्क्रिप्ट",
   extCopy: "कॉपी",
   extCopied: "कॉपी हो गया",
@@ -145,6 +147,8 @@ export const hi: Copy = {
   cliEx4Hint: "ऐप बंद हो तो शुरू करें, फिर लिंक डालें",
   cliEx5Hint: "id से एक डाउनलोड देखें",
   cliDocsLink: "CLI दस्तावेज़",
+  cliPreviewAlt:
+    "टर्मिनल में zylra-cli की इंटरैक्टिव स्क्रीन: Zylra लोगो, संस्करण 0.9.3, ब्राउज़र एक्सटेंशन कनेक्टेड, और प्रगति पट्टियों वाले तीन डाउनलोड।",
 
   folioPerf: "06 · मापन",
   perfTitle: "पहले मापा, फिर लिखा।",

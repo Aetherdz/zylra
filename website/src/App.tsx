@@ -108,8 +108,8 @@ const SURFACE_PREVIEWS = [
   {
     src: "screenshots/preview-queue.webp",
     srcLight: "screenshots/preview-queue-light.webp",
-    width: 1600,
-    height: 1000,
+    width: 2000,
+    height: 1250,
     popup: false,
   },
   {
@@ -122,8 +122,8 @@ const SURFACE_PREVIEWS = [
   {
     src: "screenshots/preview-history.webp",
     srcLight: "screenshots/preview-history-light.webp",
-    width: 1600,
-    height: 1000,
+    width: 2000,
+    height: 1250,
     popup: false,
   },
 ] as const;
@@ -1045,8 +1045,8 @@ export default function App({
               <img
                 className="app-shot app-shot--dark"
                 src={`${BASE}screenshots/hero-app-dark.webp`}
-                width={1800}
-                height={1200}
+                width={2400}
+                height={1600}
                 alt={t.heroAppAlt}
                 fetchPriority="high"
                 decoding="async"
@@ -1054,8 +1054,8 @@ export default function App({
               <img
                 className="app-shot app-shot--light"
                 src={`${BASE}screenshots/hero-app-light.webp`}
-                width={1800}
-                height={1200}
+                width={2400}
+                height={1600}
                 alt={t.heroAppAlt}
                 decoding="async"
               />
@@ -1252,6 +1252,43 @@ export default function App({
                 <h1 id="extension-title">{t.extTitle}</h1>
                 <p className="panel-lead">{t.extLead}</p>
               </header>
+
+              <figure className="ext-preview" data-reveal>
+                <div className="ext-browser">
+                  <div className="ext-browser-bar">
+                    <span className="ext-browser-dots" aria-hidden="true">
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                    <span className="ext-url" dir="ltr">
+                      <Glyph name="lock" size={11} />
+                      youtube.com/watch?v=calm-download-manager
+                    </span>
+                    <span className="ext-puzzle" aria-hidden="true">
+                      <Glyph name="puzzle" size={14} />
+                    </span>
+                  </div>
+                  <div className="ext-browser-view">
+                    <img
+                      className="ext-popup-shot ext-shot--dark"
+                      src={`${BASE}screenshots/preview-popup.webp`}
+                      width={768}
+                      height={1160}
+                      alt={t.extPreviewAlt}
+                      decoding="async"
+                    />
+                    <img
+                      className="ext-popup-shot ext-shot--light"
+                      src={`${BASE}screenshots/preview-popup-light.webp`}
+                      width={768}
+                      height={1160}
+                      alt={t.extPreviewAlt}
+                      decoding="async"
+                    />
+                  </div>
+                </div>
+              </figure>
 
               <div className="ext-body">
                 <ol className="steps">
@@ -1569,6 +1606,16 @@ export default function App({
                 <h1 id="cli-title">{t.cliTitle}</h1>
                 <p className="panel-lead">{t.cliLead}</p>
               </header>
+
+              <figure className="cli-preview" data-reveal>
+                <img
+                  src={`${BASE}screenshots/cli-preview.webp`}
+                  width={1800}
+                  height={1056}
+                  alt={t.cliPreviewAlt}
+                  decoding="async"
+                />
+              </figure>
 
               <div className="cli-body">
                 <div className="cli-install">

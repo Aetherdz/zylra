@@ -105,6 +105,8 @@ export const fr: Copy = {
   extManagedNote:
     "Demande une confirmation unique : votre mot de passe sous Linux et macOS, l’accord Administrateur sous Windows. Sur un PC Windows non géré, Zylra prépare aussi le dossier pour un « Charger l’extension non empaquetée » unique.",
   extWindowsHelp: "Windows affiche « Non écrite » ? Lire le correctif",
+  extPreviewAlt:
+    "La fenêtre de l'extension Zylra dans un navigateur : la vidéo trouvée, les choix de qualité et de piste audio, et la file de téléchargements en dessous.",
   commandLabel: "Script d'installation",
   extCopy: "Copier",
   extCopied: "Copié",
@@ -145,6 +147,8 @@ export const fr: Copy = {
   cliEx4Hint: "Démarrer l'application si elle est fermée, puis mettre un lien en file d'attente",
   cliEx5Hint: "Inspecter un téléchargement par son id",
   cliDocsLink: "Documentation de la CLI",
+  cliPreviewAlt:
+    "L'écran interactif de zylra-cli dans un terminal : le logo Zylra, la version 0.9.3, l'extension connectée et trois téléchargements avec barres de progression.",
 
   folioPerf: "06 · Mesures",
   perfTitle: "Mesuré, puis écrit.",

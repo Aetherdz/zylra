@@ -105,6 +105,8 @@ export const zhCN: Copy = {
   extManagedNote:
     "只需确认一次：Linux 和 macOS 上输入密码，Windows 上批准管理员权限。在未受管理的 Windows 电脑上，Zylra 还会准备好文件夹，供手动“加载已解压的扩展程序”一次。",
   extWindowsHelp: "Windows 提示“未写入”？查看修复方法",
+  extPreviewAlt:
+    "浏览器窗口中的 Zylra 扩展弹窗：找到的视频、画质与音轨选择，以及下方的下载队列。",
   commandLabel: "安装脚本",
   extCopy: "复制",
   extCopied: "已复制",
@@ -144,6 +146,8 @@ export const zhCN: Copy = {
   cliEx4Hint: "应用未运行则先启动，再添加链接",
   cliEx5Hint: "按 id 查看单个下载",
   cliDocsLink: "CLI 文档",
+  cliPreviewAlt:
+    "终端中的 zylra-cli 交互界面：Zylra 标志、0.9.3 版本、扩展已连接，以及三项带进度条的下载。",
 
   folioPerf: "06 · 实测",
   perfTitle: "先实测，再写下来。",

@@ -104,6 +104,8 @@ export const en = {
   extManagedNote:
     "Asks for approval once — your password on Linux and macOS, Administrator approval on Windows. On unmanaged Windows PCs, Zylra also prepares the folder for a one-time Load unpacked.",
   extWindowsHelp: "Windows said “Not written”? Read the fix",
+  extPreviewAlt:
+    "The Zylra extension popup in a browser window: the video it found, the quality and audio track pickers, and the queue below.",
   commandLabel: "Install script",
   extCopy: "Copy",
   extCopied: "Copied",
@@ -144,6 +146,8 @@ export const en = {
   cliEx4Hint: "Start the app if it is closed, then queue a link",
   cliEx5Hint: "Inspect one download by id",
   cliDocsLink: "CLI documentation",
+  cliPreviewAlt:
+    "The zylra-cli interactive screen in a terminal: the Zylra logo, version 0.9.3, browser extension connected, and three downloads with progress bars.",
 
   folioPerf: "06 · Benchmarks",
   perfTitle: "Measured, then written down.",
