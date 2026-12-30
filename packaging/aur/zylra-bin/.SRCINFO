@@ -1,0 +1,20 @@
+pkgbase = zylra-bin
+	pkgdesc = Local-first download manager for direct files and media pages
+	pkgver = 1.0.0
+	pkgrel = 1
+	url = https://zylra.aether-dz.cv/
+	arch = x86_64
+	license = MIT
+	depends = gtk3
+	depends = webkit2gtk-4.1
+	depends = libayatana-appindicator
+	depends = fuse2
+	provides = zylra
+	conflicts = zylra
+	noextract = zylra-bin-1.0.0.AppImage
+	source = zylra-bin-1.0.0.AppImage::https://github.com/Aetherdz/zylra/releases/download/v1.0.0/Zylra_1.0.0_amd64.AppImage
+	source = zylra.png::https://raw.githubusercontent.com/Aetherdz/zylra/v1.0.0/website/public/zylra-icon-512.png
+	sha256sums = 88e8af8a1cbbef175402467ad7123c9c9350d35919aef0fc3b7259726f983673
+	sha256sums = b6a1fd3a5e3b5ff0b7142b3598ab07f3f76407160fadc90770c461f2f748b47c
+
+pkgname = zylra-bin

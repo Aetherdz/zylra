@@ -1,0 +1,37 @@
+# Maintainer: Aetherdz
+pkgname=zylra-bin
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Local-first download manager for direct files and media pages"
+arch=('x86_64')
+url="https://zylra.aether-dz.cv/"
+license=('MIT')
+depends=('gtk3' 'webkit2gtk-4.1' 'libayatana-appindicator' 'fuse2')
+provides=('zylra')
+conflicts=('zylra')
+options=('!strip' '!debug')
+noextract=("${pkgname}-${pkgver}.AppImage")
+source=("${pkgname}-${pkgver}.AppImage::https://github.com/Aetherdz/zylra/releases/download/v${pkgver}/Zylra_1.0.0_amd64.AppImage"
+        "zylra.png::https://raw.githubusercontent.com/Aetherdz/zylra/v1.0.0/website/public/zylra-icon-512.png")
+sha256sums=('88e8af8a1cbbef175402467ad7123c9c9350d35919aef0fc3b7259726f983673'
+            'b6a1fd3a5e3b5ff0b7142b3598ab07f3f76407160fadc90770c461f2f748b47c')
+validpgpkeys=()
+
+package() {
+  install -Dm755 "${srcdir}/${pkgname}-${pkgver}.AppImage" "${pkgdir}/opt/zylra/Zylra.AppImage"
+  install -d "${pkgdir}/usr/bin"
+  ln -s /opt/zylra/Zylra.AppImage "${pkgdir}/usr/bin/zylra"
+  install -Dm644 "${srcdir}/zylra.png" "${pkgdir}/usr/share/icons/hicolor/512x512/apps/zylra.png"
+  install -Dm644 /dev/stdin "${pkgdir}/usr/share/applications/zylra.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Zylra
+Comment=Every site. One downloader.
+Exec=/opt/zylra/Zylra.AppImage %u
+Icon=zylra
+Terminal=false
+Categories=Network;FileTransfer;Utility;
+Keywords=download;downloader;manager;
+StartupNotify=true
+EOF
+}

@@ -158,10 +158,11 @@ pkgdesc="Local-first download manager for direct files and media pages"
 arch=('x86_64')
 url="https://zylra.aether-dz.cv/"
 license=('MIT')
-depends=('gtk3' 'webkit2gtk-4.1' 'fuse2')
+depends=('gtk3' 'webkit2gtk-4.1' 'libayatana-appindicator' 'fuse2')
 provides=('zylra')
 conflicts=('zylra')
 options=('!strip' '!debug')
+noextract=(\"\${pkgname}-\${pkgver}.AppImage\")
 source=("\${pkgname}-\${pkgver}.AppImage::https://github.com/${repo}/releases/download/v\${pkgver}/${appImageName}"
         "zylra.png::https://raw.githubusercontent.com/${repo}/${tag}/website/public/zylra-icon-512.png")
 sha256sums=('${appImageSha}'
@@ -199,6 +200,7 @@ write(
 	license = MIT
 	depends = gtk3
 	depends = webkit2gtk-4.1
+	depends = libayatana-appindicator
 	depends = fuse2
 	provides = zylra
 	conflicts = zylra
