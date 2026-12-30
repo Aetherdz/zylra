@@ -7,11 +7,11 @@ Run the updater after the release workflow has uploaded every asset:
 node scripts/update-packages.mjs --tag v1.0.0
 ```
 
-| Channel | Output | Published to |
+| Channel | Output | Status in 1.0.0 |
 | --- | --- | --- |
-| winget | `winget/<version>/*.yaml` | `microsoft/winget-pkgs` pull request |
-| Homebrew | `homebrew/Casks/zylra.rb` | `Aetherdz/homebrew-tap` repository (`Casks/zylra.rb`) |
-| AUR | `aur/zylra-bin/PKGBUILD` + `.SRCINFO` | AUR `zylra-bin` (or `makepkg -si` locally) |
+| winget | `winget/<version>/*.yaml` | Not submitted; ready for a `microsoft/winget-pkgs` pull request |
+| Homebrew | `homebrew/Casks/zylra.rb` | Not published; ready for a cask tap repository |
+| AUR | `aur/zylra-bin/PKGBUILD` + `.SRCINFO` | Not submitted; build locally with `makepkg -si` |
 
 The install commands and caveats are in
 [`docs/packages.md`](../docs/packages.md).

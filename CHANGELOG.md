@@ -9,13 +9,13 @@ and native messaging host are versioned separately.
 
 ### Added
 
-- **Package-manager installs**: the repository now ships ready manifest
+- **Packaging tooling**: `scripts/update-packages.mjs` regenerates manifest
   sources for **winget** (`packaging/winget`, package `Aetherdz.Zylra`),
-  **Homebrew** (`packaging/homebrew`, tap `aetherdz/tap`,
-  `brew install --cask aetherdz/tap/zylra`) and **AUR**
-  (`packaging/aur/zylra-bin/PKGBUILD`), plus `docs/packages.md` explaining
-  each channel. The website Download page lists the three commands in all
-  six languages.
+  **Homebrew** (`packaging/homebrew/Casks/zylra.rb`) and **AUR**
+  (`packaging/aur/zylra-bin/PKGBUILD` + `.SRCINFO`) from the published
+  release, and `docs/packages.md` explains them. These channels are not
+  published for 1.0.0; installs come from the release assets and the
+  install scripts.
 - **README demo**: a short GIF at the top of the README shows a browser
   hand-off into Zylra, where the queue downloads with automatic connections
   up to 32.

@@ -7,8 +7,9 @@ bug reports and real use.
 
 ## Near term (1.1)
 
-- **More package channels**: Flatpak on Flathub, Scoop on Windows, and
-  auto-updated manifests for winget, Homebrew and the AUR on every release.
+- **Package channels**: publish the prepared winget, Homebrew and AUR
+  manifests, then add Flatpak on Flathub and Scoop on Windows and refresh
+  the manifests on every release.
 - **Installers that never warn**: signed Windows executables and notarized
   macOS images when release signing secrets are configured, with the
   existing `SHA256SUMS` and signed updater metadata kept as the fallback.
@@ -42,8 +43,8 @@ on GitHub:
   release `SHA256SUMS` before installing it.
 - Extend the Playwright QA script to assert no horizontal overflow on the
   six language home pages at 390 px in both themes.
-- Add the new package-manager card strings to a screenshot pass in the
-  website QA notes.
+- Add the download page's release-assets table to the QA screenshot pass
+  in the website QA notes.
 
 Open an issue first if you want to take one on, or send a pull request that
 links the issue. `CONTRIBUTING.md` has the setup and verification commands.

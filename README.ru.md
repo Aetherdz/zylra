@@ -74,15 +74,6 @@ irm https://zylra.aether-dz.cv/install.ps1 | iex
 | Windows | NSIS `.exe` | Запустите `Zylra_<version>_x64-setup.exe` |
 | macOS | `.dmg` | Откройте образ диска и перетащите Zylra в «Программы» |
 
-Или установите через пакетный менеджер; все манифесты лежат в [`packaging/`](packaging/) и
-описаны в [`docs/packages.md`](docs/packages.md):
-
-| Платформа | Менеджер | Установка |
-| --- | --- | --- |
-| Windows | winget | `winget install --id Aetherdz.Zylra -e` |
-| macOS | Homebrew | `brew install --cask aetherdz/tap/zylra` |
-| Arch Linux | AUR | `yay -S zylra-bin` |
-
 <a id="cli"></a>
 ## Клиент командной строки
 

@@ -122,11 +122,6 @@ export const zhCN: Copy = {
   dlScriptTitle: "一行命令安装。",
   dlScriptNote:
     "脚本会下载适合你系统的最新版本，安装到用户目录并创建启动器。更喜欢安装包？请使用上面的按钮。",
-  dlPackagesLabel: "包管理器",
-  dlPackagesTitle: "更喜欢包管理器？",
-  dlPackagesNote:
-    "在 Windows 上使用 winget、在 macOS 上使用 Homebrew、在 Arch Linux 上使用 AUR 来安装和更新 Zylra。所有清单位于仓库的 packaging/ 目录。",
-  platformArch: "Arch Linux",
   platformLinux: "Linux",
   platformWindows: "Windows",
   platformMac: "macOS",

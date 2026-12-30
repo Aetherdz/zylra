@@ -72,15 +72,6 @@ irm https://zylra.aether-dz.cv/install.ps1 | iex
 | Windows | NSIS `.exe` | 运行 `Zylra_<version>_x64-setup.exe` |
 | macOS | `.dmg` | 打开磁盘映像，将 Zylra 拖入“应用程序” |
 
-也可以使用包管理器安装；所有清单保存在 [`packaging/`](packaging/) 中，说明见
-[`docs/packages.md`](docs/packages.md)：
-
-| 平台 | 管理器 | 安装 |
-| --- | --- | --- |
-| Windows | winget | `winget install --id Aetherdz.Zylra -e` |
-| macOS | Homebrew | `brew install --cask aetherdz/tap/zylra` |
-| Arch Linux | AUR | `yay -S zylra-bin` |
-
 <a id="cli"></a>
 ## 命令行客户端
 

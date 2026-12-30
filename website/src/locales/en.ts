@@ -122,11 +122,6 @@ export const en = {
   dlScriptTitle: "Install with one command.",
   dlScriptNote:
     "The script pulls the latest release for your system, installs it in your user folder and creates a launcher. Prefer a package? Use the buttons above.",
-  dlPackagesLabel: "Package managers",
-  dlPackagesTitle: "Prefer a package manager?",
-  dlPackagesNote:
-    "Install and update Zylra through winget on Windows, Homebrew on macOS or the AUR on Arch Linux. Every manifest lives in the repository under packaging/.",
-  platformArch: "Arch Linux",
   platformLinux: "Linux",
   platformWindows: "Windows",
   platformMac: "macOS",

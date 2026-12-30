@@ -123,11 +123,6 @@ export const fr: Copy = {
   dlScriptTitle: "Installez en une commande.",
   dlScriptNote:
     "Le script récupère la dernière version pour votre système, l’installe dans votre dossier utilisateur et crée un lanceur. Vous préférez un paquet ? Utilisez les boutons ci-dessus.",
-  dlPackagesLabel: "Gestionnaires de paquets",
-  dlPackagesTitle: "Vous préférez un gestionnaire de paquets ?",
-  dlPackagesNote:
-    "Installez et mettez à jour Zylra avec winget sous Windows, Homebrew sous macOS ou l’AUR sous Arch Linux. Tous les manifestes sont dans le dépôt, sous packaging/.",
-  platformArch: "Arch Linux",
   platformLinux: "Linux",
   platformWindows: "Windows",
   platformMac: "macOS",

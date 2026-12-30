@@ -73,15 +73,6 @@ and signed updater metadata (`latest.json`):
 | Windows | NSIS `.exe` | Run `Zylra_<version>_x64-setup.exe` |
 | macOS | `.dmg` | Open the image and drag Zylra to Applications |
 
-Or use a package manager; every manifest is kept in [`packaging/`](packaging/) and
-documented in [`docs/packages.md`](docs/packages.md):
-
-| Platform | Manager | Install |
-| --- | --- | --- |
-| Windows | winget | `winget install --id Aetherdz.Zylra -e` |
-| macOS | Homebrew | `brew install --cask aetherdz/tap/zylra` |
-| Arch Linux | AUR | `yay -S zylra-bin` |
-
 <a id="cli"></a>
 ## Command-line client
 

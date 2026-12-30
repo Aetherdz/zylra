@@ -1,48 +1,36 @@
-# Package-manager installs
+# Package-manager manifests
 
 The one-line installers (`install.sh` / `install.ps1`) and the release
-packages remain the primary install path. These channels add the same
-releases to common package managers so the app is installed and updated
-without downloading an executable by hand.
+packages are the supported install path for Zylra 1.0.0. Package-manager
+channels are prepared but **not published yet**: no winget, Homebrew or AUR
+package exists for this release, so the manifests below are for future
+submission or local builds.
 
 Manifest sources are kept in [`packaging/`](https://github.com/Aetherdz/zylra/tree/main/packaging)
-and regenerated from the release assets for each version.
+and regenerated from the release assets with `node scripts/update-packages.mjs --tag v1.0.0`:
 
-## Windows — winget
+| Channel | Files | Status |
+| --- | --- | --- |
+| winget | `packaging/winget/<version>/*.yaml` | Ready for a `microsoft/winget-pkgs` pull request |
+| Homebrew | `packaging/homebrew/Casks/zylra.rb` | Ready for a `homebrew-*` tap repository |
+| AUR | `packaging/aur/zylra-bin/PKGBUILD` + `.SRCINFO` | Ready to submit or build locally |
 
-```powershell
-winget install --id Aetherdz.Zylra -e
-```
+## Local AUR build
 
-The manifest is `packaging/winget/Aetherdz.Zylra.yaml` and trees.
-
-## macOS — Homebrew
-
-```bash
-brew install --cask aetherdz/tap/zylra
-```
-
-The tap lives at [`Aetherdz/homebrew-tap`](https://github.com/Aetherdz/homebrew-tap)
-and the cask source is mirrored in `packaging/homebrew/Casks/zylra.rb`.
-The cask installs the Apple silicon `.dmg` and removes the app's data on
-`brew uninstall --zap`.
-
-## Arch Linux — AUR
-
-```bash
-yay -S zylra-bin
-```
-
-The package is `packaging/aur/zylra-bin/` (`PKGBUILD` + `.SRCINFO`). It wraps
-the official `Zylra_<version>_amd64.AppImage` and installs the launcher,
-desktop entry and icon. Until the package is published to the AUR, build
-it locally:
+The AUR package wraps the official `Zylra_<version>_amd64.AppImage` and
+installs the launcher, desktop entry and icon. It can be built from a clone:
 
 ```bash
 git clone https://github.com/Aetherdz/zylra.git
 cd zylra/packaging/aur/zylra-bin
 makepkg -si
 ```
+
+## macOS cask
+
+`packaging/homebrew/Casks/zylra.rb` installs the Apple silicon `.dmg` and
+removes the app's data on `zap`; a tap repository can publish that file
+unchanged.
 
 ## Debian / Ubuntu
 

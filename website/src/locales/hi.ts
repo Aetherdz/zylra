@@ -123,11 +123,6 @@ export const hi: Copy = {
   dlScriptTitle: "एक कमांड से इंस्टॉल करें।",
   dlScriptNote:
     "स्क्रिप्ट आपके सिस्टम के लिए नवीनतम रिलीज़ डाउनलोड करता है, उसे आपके उपयोगकर्ता फ़ोल्डर में इंस्टॉल करता है और लॉन्चर बनाता है। पैकेज चाहिए? ऊपर के बटन इस्तेमाल करें।",
-  dlPackagesLabel: "पैकेज मैनेजर",
-  dlPackagesTitle: "पैकेज मैनेजर पसंद है?",
-  dlPackagesNote:
-    "Windows पर winget, macOS पर Homebrew या Arch Linux पर AUR से Zylra इंस्टॉल और अपडेट करें। सभी मैनिफ़ेस्ट रिपॉज़िटरी के packaging/ फ़ोल्डर में हैं।",
-  platformArch: "Arch Linux",
   platformLinux: "Linux",
   platformWindows: "Windows",
   platformMac: "macOS",

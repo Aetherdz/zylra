@@ -123,11 +123,6 @@ export const ru: Copy = {
   dlScriptTitle: "Установка одной командой.",
   dlScriptNote:
     "Скрипт загружает последний релиз для вашей системы, устанавливает его в папку пользователя и создаёт ярлык. Нужен готовый пакет? Используйте кнопки выше.",
-  dlPackagesLabel: "Пакетные менеджеры",
-  dlPackagesTitle: "Нужен пакетный менеджер?",
-  dlPackagesNote:
-    "Устанавливайте и обновляйте Zylra через winget в Windows, Homebrew в macOS или AUR в Arch Linux. Все манифесты лежат в репозитории в каталоге packaging/.",
-  platformArch: "Arch Linux",
   platformLinux: "Linux",
   platformWindows: "Windows",
   platformMac: "macOS",

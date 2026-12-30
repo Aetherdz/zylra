@@ -70,22 +70,6 @@ Environment variables: `ZYLRA_INSTALL_DIR` overrides the Linux install
 directory, `ZYLRA_APP_DIR` overrides the macOS applications directory, and
 `NO_COLOR` disables colour.
 
-## Package managers
-
-```bash
-# Windows (winget)
-winget install --id Aetherdz.Zylra -e
-
-# macOS (Homebrew tap)
-brew install --cask aetherdz/tap/zylra
-
-# Arch Linux (AUR)
-yay -S zylra-bin
-```
-
-The manifests live under [`packaging/`](../packaging/) in the repository; see
-[`packages.md`](packages.md) for details and local build instructions.
-
 ## Verifying downloads
 
 Every release publishes a `SHA256SUMS` asset. Download it next to the
@@ -107,7 +91,7 @@ The value must appear next to the file name in `SHA256SUMS`.
 The desktop bundles are built for Linux x86_64 (`.AppImage` and `.deb`), macOS
 Apple silicon (`.dmg` and `.app.tar.gz`) and Windows x64 (NSIS `.exe`). The
 `zylra-cli` binaries are published separately for Linux, macOS (Intel and Apple
-silicon) and Windows; see [`cli.md`](cli.md). Prefer a package manager or an
-offline install? Download any asset from
+silicon) and Windows; see [`cli.md`](cli.md). Prefer an offline install?
+Download any asset from
 [GitHub Releases](https://github.com/Aetherdz/zylra/releases/latest) and verify
 it against `SHA256SUMS`.

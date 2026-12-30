@@ -121,11 +121,6 @@ export const ar: Copy = {
   dlScriptTitle: "ثبّته بأمر واحد.",
   dlScriptNote:
     "ينزّل السكربت أحدث إصدار لنظامك، ويثبّته في مجلد المستخدم، ويضيف اختصارًا لتشغيله. تفضّل حزمة جاهزة؟ استخدم الأزرار أعلاه.",
-  dlPackagesLabel: "مديرو الحزم",
-  dlPackagesTitle: "تفضّل مدير حزم؟",
-  dlPackagesNote:
-    "ثبّت زيلرا وحدّثها عبر winget على ويندوز، أو Homebrew على ماك، أو AUR على آرتش لينكس. كل ملفات التعريف موجودة في المستودع داخل packaging/.",
-  platformArch: "آرتش لينكس",
   platformLinux: "لينكس",
   platformWindows: "ويندوز",
   platformMac: "ماك",
