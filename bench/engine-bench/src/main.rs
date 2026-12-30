@@ -151,6 +151,10 @@ mod util {
 mod validate {
     use std::path::{Component, Path};
 
+    /// Mirrors `src-tauri/src/validate.rs` so the engine's auto-connection
+    /// clamp compiles against the bench shim.
+    pub const MAX_CONNECTIONS: u32 = 32;
+
     pub fn sanitize_template(raw: &str) -> Result<String, String> {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
