@@ -8132,10 +8132,16 @@ mod tests {
         let active = Arc::new(AtomicU32::new(0));
         let active_log = active.clone();
         let payload = body.clone();
+        // The four worker connections are held open until the extra probe
+        // arrives, so the server deterministically sees a fifth concurrent
+        // connection and refuses it even on a fast localhost transfer.
+        let gate = Arc::new((StdMutex::new(false), std::sync::Condvar::new()));
+        let gate_log = gate.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming().take(64).flatten() {
                 let data = payload.clone();
                 let active = active_log.clone();
+                let gate = gate_log.clone();
                 std::thread::spawn(move || {
                     let mut stream = stream;
                     let text = read_request(&mut stream);
@@ -8144,8 +8150,26 @@ mod tests {
                         active.fetch_sub(1, Ordering::Relaxed);
                         let header = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
                         let _ = stream.write_all(header.as_bytes());
+                        let (lock, cvar) = &*gate;
+                        *lock.lock().unwrap() = true;
+                        cvar.notify_all();
                         return;
                     }
+                    let (lock, cvar) = &*gate;
+                    let mut released = lock.lock().unwrap();
+                    let deadline = Instant::now() + Duration::from_secs(5);
+                    while !*released {
+                        let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+                            // Never hang the test if the engine finishes early.
+                            break;
+                        };
+                        let (next, timeout) = cvar.wait_timeout(released, left).unwrap();
+                        released = next;
+                        if timeout.timed_out() {
+                            break;
+                        }
+                    }
+                    drop(released);
                     std::thread::sleep(Duration::from_millis(60));
                     send_body_response(&mut stream, &data, &text, None, None);
                     active.fetch_sub(1, Ordering::Relaxed);
