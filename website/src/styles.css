@@ -644,10 +644,6 @@ section[id] {
   margin-inline-start: auto;
 }
 
-.nav-links + .header-controls {
-  margin-inline-start: 0;
-}
-
 .icon-btn {
   display: grid;
   place-items: center;
@@ -3904,8 +3900,7 @@ section[id] {
     display: inline-flex;
   }
 
-  .header-controls,
-  .nav-links + .header-controls {
+  .header-controls {
     margin-inline-start: auto;
   }
 
