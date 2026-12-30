@@ -6,14 +6,19 @@
       <stop offset="1" stop-color="#05131B" />
     </linearGradient>
     <radialGradient id="tileGlow" cx="0.78" cy="0.08" r="0.82">
-      <stop offset="0" stop-color="#3FA7B8" stop-opacity="0.30" />
-      <stop offset="0.55" stop-color="#3FA7B8" stop-opacity="0.06" />
-      <stop offset="1" stop-color="#3FA7B8" stop-opacity="0" />
+      <stop offset="0" stop-color="#36C1E5" stop-opacity="0.30" />
+      <stop offset="0.55" stop-color="#36C1E5" stop-opacity="0.06" />
+      <stop offset="1" stop-color="#36C1E5" stop-opacity="0" />
     </radialGradient>
-    <linearGradient id="upper" x1="6" y1="8" x2="46" y2="58" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#7ADCEA" />
-      <stop offset="0.5" stop-color="#3FB0C4" />
-      <stop offset="1" stop-color="#1C7B92" />
+    <linearGradient id="upper" x1="368" y1="116" x2="150" y2="352" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#63D4F1" />
+      <stop offset="0.55" stop-color="#36C1E5" />
+      <stop offset="1" stop-color="#0B6E8A" />
+    </linearGradient>
+    <linearGradient id="lower" x1="150" y1="394" x2="360" y2="170" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#99E2F6" />
+      <stop offset="0.55" stop-color="#36C1E5" />
+      <stop offset="1" stop-color="#0B6E8A" />
     </linearGradient>
     <linearGradient id="arrow" x1="358" y1="250" x2="358" y2="394" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#F8A28D" />
@@ -26,20 +31,20 @@
       <stop offset="1" stop-color="#000000" />
     </linearGradient>
     <radialGradient id="glow" cx="0.5" cy="0.35" r="0.7">
-      <stop offset="0" stop-color="#3FA7B8" stop-opacity="0.10" />
-      <stop offset="0.55" stop-color="#3FA7B8" stop-opacity="0.02" />
-      <stop offset="1" stop-color="#3FA7B8" stop-opacity="0" />
+      <stop offset="0" stop-color="#36C1E5" stop-opacity="0.10" />
+      <stop offset="0.55" stop-color="#36C1E5" stop-opacity="0.02" />
+      <stop offset="1" stop-color="#36C1E5" stop-opacity="0" />
     </radialGradient>
     <linearGradient id="rule" x1="0" y1="0" x2="1200" y2="0" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#63C6D6" stop-opacity="0" />
-      <stop offset="0.22" stop-color="#63C6D6" stop-opacity="0.5" />
+      <stop offset="0" stop-color="#63D4F1" stop-opacity="0" />
+      <stop offset="0.22" stop-color="#63D4F1" stop-opacity="0.5" />
       <stop offset="0.65" stop-color="#F28B72" stop-opacity="0.3" />
       <stop offset="1" stop-color="#F28B72" stop-opacity="0" />
     </linearGradient>
     <linearGradient id="tag" x1="228" y1="80" x2="535" y2="104" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#B8F0F8" />
-      <stop offset="0.5" stop-color="#63C6D6" />
-      <stop offset="1" stop-color="#3FA7B8" />
+      <stop offset="0.5" stop-color="#63D4F1" />
+      <stop offset="1" stop-color="#36C1E5" />
     </linearGradient>
     <pattern id="grid" width="60" height="60" patternUnits="userSpaceOnUse">
       <path d="M60 0H0V60" fill="none" stroke="#FFFFFF" stroke-opacity="0.03" stroke-width="1" />
@@ -52,23 +57,23 @@
   <rect width="1200" height="630" fill="url(#grid)" />
   <rect width="1200" height="630" fill="url(#glow)" />
   <g clip-path="url(#frame)" aria-hidden="true">
-    <polygon points="680,630 800,630 1147,0 1027,0" fill="#3FA7B8" fill-opacity="0.06" />
-    <polygon points="840,630 878,630 1225,0 1187,0" fill="#63C6D6" fill-opacity="0.10" />
-    <polygon points="930,630 1040,630 1387,0 1277,0" fill="#3FA7B8" fill-opacity="0.04" />
-    <polygon points="1080,630 1120,630 1467,0 1427,0" fill="#63C6D6" fill-opacity="0.07" />
-    <polygon points="1150,630 1260,630 1607,0 1497,0" fill="#3FA7B8" fill-opacity="0.06" />
-    <polygon points="790,630 799,630 1146,0 1137,0" fill="#93DDE8" fill-opacity="0.22" />
+    <polygon points="680,630 800,630 1147,0 1027,0" fill="#36C1E5" fill-opacity="0.06" />
+    <polygon points="840,630 878,630 1225,0 1187,0" fill="#63D4F1" fill-opacity="0.10" />
+    <polygon points="930,630 1040,630 1387,0 1277,0" fill="#36C1E5" fill-opacity="0.04" />
+    <polygon points="1080,630 1120,630 1467,0 1427,0" fill="#63D4F1" fill-opacity="0.07" />
+    <polygon points="1150,630 1260,630 1607,0 1497,0" fill="#36C1E5" fill-opacity="0.06" />
+    <polygon points="790,630 799,630 1146,0 1137,0" fill="#99E2F6" fill-opacity="0.22" />
   </g>
   <g transform="translate(96,150)">
     <g transform="translate(0,0) scale(1)">
       <rect x="0" y="0" width="176" height="176" rx="41" fill="url(#tile)" />
       <rect x="0" y="0" width="176" height="176" rx="41" fill="url(#tileGlow)" />
       <rect x="1.4" y="1.4" width="173.2" height="173.2" rx="39.6" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1.6" />
-      <g transform="translate(18.6,28.78) scale(1.8507)">
-    <path d="M4 6H48V16L16 48H48V58H4V47L35 16H4Z" fill="url(#upper)" />
-    <path d="M57 20H64V45H57Z" fill="url(#arrow)" />
-    <path d="M50 43H71L60.5 58Z" fill="url(#arrow)" />
-  </g>
+      <g transform="translate(0,0) scale(0.34375)">
+        <path d="M108 116H376L144 360L250 188Z" fill="url(#upper)" />
+        <path d="M372 156L246 330L340 394H144Z" fill="url(#lower)" />
+        <path d="M372 250V332H408L358 394L308 334H344V286Z" fill="url(#arrow)" />
+      </g>
     </g>
     <g fill="#EFF9FA" transform="translate(224,58)"><path transform="translate(0.00,0) scale(0.09600)" d="M11 0V-125L350 -610H31V-745H546V-620L208 -135H556V0Z"/>
 <path transform="translate(50.11,0) scale(0.09600)" d="M259 0V-325L11 -745H188L368 -429H305L484 -745H661L414 -326V0Z"/>
