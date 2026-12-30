@@ -125,7 +125,7 @@ the semantic tokens.
   and `preview-popup` with `-light` twins) swapped on `:root[data-theme]`. The
   popup is a portrait card that hugs the capture over a cyan/coral glow; below
   860px the previews stack.
-- All screenshots are recaptured from the current 0.9.3 app (190px sidebar,
+- All screenshots are recaptured from the current 0.9.4 app (190px sidebar,
   single Total Speed card, integrated composer, ~85px rows with 56px thumbs).
 - `#extension` and every other section stay in the cyan family (pill, icon chips,
   step numerals). `#download` has no separate accent; only its primary button is

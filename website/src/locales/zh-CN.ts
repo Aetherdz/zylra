@@ -25,7 +25,7 @@ export const zhCN: Copy = {
   heroBadge: "开源",
   heroTitle1: "下载更快。",
   heroTitle2: "保存在你自己的磁盘上。",
-  heroLead: "Zylra 是你电脑上的下载管理器。它把直链下载放进同一个队列，用最多十六个连接抓取大文件，并从中断处继续。无需账号，不经过云端。",
+  heroLead: "Zylra 是你电脑上的下载管理器。它把直链下载放进同一个队列，用最多 32 个连接抓取大文件，并从中断处继续。无需账号，不经过云端。",
   downloadFor: "下载适用于",
   addToBrowser: "添加到浏览器",
   heroSource: "在 GitHub 查看源码",
@@ -44,7 +44,7 @@ export const zhCN: Copy = {
   benefitsLead: "第一次下载大文件时，你会注意到这四点。",
   benefit1Title: "大文件不再龟速。",
   benefit1Body:
-    "直链文件最多通过十六个连接同时下载，服务器再慢，也不用等上一个下午。",
+    "直链文件最多通过 32 个连接同时下载，服务器再慢，也不用等上一个下午。",
   benefit2Title: "所有下载共用一个队列。",
   benefit2Body:
     "粘贴链接、导入列表，或把链接拖进窗口。它们会按你添加的顺序进入同一个队列。",
@@ -222,7 +222,7 @@ export const zhCN: Copy = {
 
 export const zhCNTicker: string[] = [
   "所有网站，一个队列",
-  "大文件最多分 16 段同时下载",
+  "大文件最多分 32 段同时下载",
   "从断点继续下载",
   "无需账号，没有云端",
   "适用于 Linux、Windows 和 macOS",
@@ -232,7 +232,7 @@ export const zhCNTicker: string[] = [
 
 export const zhCNCompare: Array<[string, string, string]> = [
   ["重启后续传", "有时", "从最后一个字节"],
-  ["每文件连接数", "一个", "最多十六个"],
+  ["每文件连接数", "一个", "最多 32 个"],
   ["所有下载统一排队", "否", "是"],
   ["抓取页面视频", "仅链接", "自动找到媒体"],
   ["粘贴链接列表", "否", "是"],
@@ -242,7 +242,7 @@ export const zhCNCompare: Array<[string, string, string]> = [
 export const zhCNMeta: LocaleMeta = {
   title: "Zylra — 快速、私密的 Windows、Linux 与 macOS 下载管理器",
   description:
-    "免费开源的 Windows、Linux 和 macOS 下载管理器。每文件最多 16 个连接，重启后续传，支持 yt-dlp 视频下载，以及 Chrome 和 Firefox 扩展。无需账号，无遥测。",
+    "免费开源的 Windows、Linux 和 macOS 下载管理器。每文件最多 32 个连接，重启后续传，支持 yt-dlp 视频下载，以及 Chrome 和 Firefox 扩展。无需账号，无遥测。",
   ogAlt: "Zylra — 快速、私密的 Windows、Linux 与 macOS 下载管理器",
   ogLocale: "zh_CN",
   keywords:

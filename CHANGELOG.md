@@ -5,6 +5,39 @@ All notable changes to Zylra are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/). The desktop app, browser extension
 and native messaging host are versioned separately.
 
+## [0.9.4] - 2026-12-30
+
+### Added
+
+- **Automatic connections**: the Connections setting now defaults to Auto
+  (`0`). Auto lets the segmented engine ramp from four up to 32 parallel
+  HTTP Range connections per file and back off per host when a server
+  pushes back; remembered host limits still apply. Manual values from 1 to
+  32 remain available in Settings, the Add downloads composer and site
+  profiles. Existing installs still on the old default of 12 move to Auto
+  once (database schema v20); an explicit 12 chosen later stays manual.
+
+### Fixed
+
+- **AppImage environment leak**: the AppImage launcher exports its mount
+  through `PYTHONHOME`, `PYTHONPATH`, `PATH`, `PERLLIB`,
+  `GSETTINGS_SCHEMA_DIR`, `QT_PLUGIN_PATH` and GStreamer variables, which
+  broke system Python tools such as a pip-installed `yt-dlp` spawned by the
+  app (`Python path configuration: PYTHONHOME = '/tmp/.mount_.../usr/'`).
+  The app now sanitizes its own environment once at startup — removing
+  mount-prefixed values and mount entries from path lists — and external
+  tool spawns strip the wider set of loader, plugin and path variables.
+  `zy`, yt-dlp, ffmpeg and ffprobe now inherit the host environment.
+
+### Changed
+
+- **Connections copy**: product copy in all six app and site languages and
+  the READMEs now says up to 32 connections; measured 0.7.0 benchmark
+  figures stay unchanged.
+
+- **Version note**: the desktop app is 0.9.4. The browser extension remains
+  1.0.6 and the native messaging host stays 1.0.5.
+
 ## [0.9.3] - 2026-12-29
 
 ### Added

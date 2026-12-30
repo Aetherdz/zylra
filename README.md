@@ -43,7 +43,7 @@ drives the same queue from a terminal.
 
 | | |
 | --- | --- |
-| **Segmented downloads** | 1–16 HTTP Range connections, bounded probe, `If-Range` resume and host-aware retries. |
+| **Segmented downloads** | Automatic 1–32 HTTP Range connections (auto ramps to 32 and backs off per host), bounded probe, `If-Range` resume and host-aware retries. |
 | **Media pages** | Native `yt-dlp` with 4K–360p presets, audio formats, playlists, subtitles, SponsorBlock, trimming, proxy and rate limits. |
 | **Queue and archives** | Persistent SQLite queue, searchable history, clipboard watch (off by default), checksums, streaming ZIP/7z/tar.gz archives, scheduling and speed limits. |
 | **Player** | Built-in HTML5 player for downloaded audio and video, with subtitles, speed, volume and an open-in-default-player fallback. |
@@ -140,7 +140,7 @@ three downloads (−24.2%). Sources and caveats:
 | | **Zylra** | **Typical browser downloader** | **Plain `yt-dlp` CLI** |
 | --- | --- | --- | --- |
 | Interface | Desktop app: queue, history, player | Browser panel or shelf | Terminal |
-| Direct files | Segmented engine, 1–16 Range connections | Usually one connection | Not a general-purpose downloader |
+| Direct files | Segmented engine, auto 1–32 Range connections | Usually one connection | Not a general-purpose downloader |
 | Media pages | `yt-dlp`: presets, playlists, subtitles | Saves the link or one stream | Broad format control |
 | Across restarts | SQLite queue with resumable parts | Tied to the browser session | Manual scripts |
 | Browser hand-off | MV3 extension over a local bridge | Built in | Copy the URL |

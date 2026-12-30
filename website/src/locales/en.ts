@@ -24,7 +24,7 @@ export const en = {
   heroBadge: "Open Source",
   heroTitle1: "Fast downloads.",
   heroTitle2: "Keep on your own disk.",
-  heroLead: "Zylra is a download manager for your computer. It keeps direct downloads in one queue, fetches large files over up to sixteen connections, and picks up where it stopped. No account, no cloud.",
+  heroLead: "Zylra is a download manager for your computer. It keeps direct downloads in one queue, fetches large files over up to thirty-two connections, and picks up where it stopped. No account, no cloud.",
   downloadFor: "Download for",
   addToBrowser: "Add to browser",
   heroSource: "Source on GitHub",
@@ -43,7 +43,7 @@ export const en = {
   benefitsLead: "Four things you will notice the first time a big download runs.",
   benefit1Title: "Big files stop crawling.",
   benefit1Body:
-    "A direct file is fetched over up to sixteen connections at once, so a slow server no longer means a slow afternoon.",
+    "A direct file is fetched over up to thirty-two connections at once, so a slow server no longer means a slow afternoon.",
   benefit2Title: "One queue for everything.",
   benefit2Body:
     "Paste a link, import a list, or drop links on the window. They join the same queue, in the order you added them.",
@@ -226,7 +226,7 @@ export type Copy = Record<keyof typeof en, string>;
 
 export const enTicker: string[] = [
     "Every site in one queue",
-    "Big files fetched in up to 16 parts",
+    "Big files fetched in up to 32 parts",
     "Picks up where it stopped",
     "No account, no cloud",
     "For Linux, Windows and macOS",
@@ -236,7 +236,7 @@ export const enTicker: string[] = [
 
 export const enCompare: Array<[string, string, string]> = [
     ["Resume after a restart", "Sometimes", "From the last byte"],
-    ["Connections per file", "One", "Up to sixteen"],
+    ["Connections per file", "One", "Up to thirty-two"],
     ["One queue for everything", "No", "Yes"],
     ["Grabs video on a page", "Link only", "Finds the media"],
     ["Paste a list of links", "No", "Yes"],
@@ -246,7 +246,7 @@ export const enCompare: Array<[string, string, string]> = [
 export const enMeta: LocaleMeta = {
   title: "Zylra — Fast, private download manager for Windows, Linux & macOS",
   description:
-    "Free, open-source download manager for Windows, Linux and macOS. Up to 16 connections per file, resume after a restart, yt-dlp video, and a Chrome & Firefox extension. No account, no telemetry.",
+    "Free, open-source download manager for Windows, Linux and macOS. Up to 32 connections per file, resume after a restart, yt-dlp video, and a Chrome & Firefox extension. No account, no telemetry.",
   ogAlt: "Zylra — a fast, private download manager for Windows, Linux and macOS",
   ogLocale: "en_US",
   keywords:

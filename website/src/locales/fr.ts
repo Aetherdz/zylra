@@ -25,7 +25,7 @@ export const fr: Copy = {
   heroBadge: "Open source",
   heroTitle1: "Téléchargements rapides.",
   heroTitle2: "Gardez-les sur votre disque.",
-  heroLead: "Zylra est un gestionnaire de téléchargements pour votre ordinateur. Il réunit les téléchargements directs dans une seule file, récupère les gros fichiers sur jusqu'à seize connexions et reprend là où il s'est arrêté. Sans compte, sans cloud.",
+  heroLead: "Zylra est un gestionnaire de téléchargements pour votre ordinateur. Il réunit les téléchargements directs dans une seule file, récupère les gros fichiers sur jusqu'à trente-deux connexions et reprend là où il s'est arrêté. Sans compte, sans cloud.",
   downloadFor: "Télécharger pour",
   addToBrowser: "Ajouter au navigateur",
   heroSource: "Code source sur GitHub",
@@ -44,7 +44,7 @@ export const fr: Copy = {
   benefitsLead: "Quatre choses visibles dès le premier gros téléchargement.",
   benefit1Title: "Les gros fichiers ne traînent plus.",
   benefit1Body:
-    "Un fichier en lien direct se télécharge en parallèle sur seize connexions au plus : un serveur lent ne condamne plus à un après-midi perdu.",
+    "Un fichier en lien direct se télécharge en parallèle sur trente-deux connexions au plus : un serveur lent ne condamne plus à un après-midi perdu.",
   benefit2Title: "Une seule file d'attente pour tout.",
   benefit2Body:
     "Collez un lien, importez une liste ou déposez des liens sur la fenêtre. Ils rejoignent la même file d'attente, dans l'ordre où vous les avez ajoutés.",
@@ -225,7 +225,7 @@ export const fr: Copy = {
 
 export const frTicker: string[] = [
   "Tous les sites dans une seule file d'attente",
-  "Jusqu'à 16 parties par fichier",
+  "Jusqu'à 32 parties par fichier",
   "Reprend là où il s'est arrêté",
   "Sans compte, sans cloud",
   "Pour Linux, Windows et macOS",
@@ -235,7 +235,7 @@ export const frTicker: string[] = [
 
 export const frCompare: Array<[string, string, string]> = [
   ["Reprise après redémarrage", "Parfois", "Depuis le dernier octet"],
-  ["Connexions par fichier", "Une", "Jusqu'à seize"],
+  ["Connexions par fichier", "Une", "Jusqu'à trente-deux"],
   ["Une file d'attente pour tout", "Non", "Oui"],
   ["Récupère la vidéo d'une page", "Lien uniquement", "Trouve le média"],
   ["Coller une liste de liens", "Non", "Oui"],
@@ -246,7 +246,7 @@ export const frMeta: LocaleMeta = {
   title:
     "Zylra — Gestionnaire de téléchargements rapide et privé pour Windows, Linux et macOS",
   description:
-    "Gestionnaire de téléchargements libre et gratuit pour Windows, Linux et macOS : jusqu'à 16 connexions par fichier, reprise après redémarrage, téléchargement de vidéos via yt-dlp et extension Chrome et Firefox. Sans compte, sans télémétrie.",
+    "Gestionnaire de téléchargements libre et gratuit pour Windows, Linux et macOS : jusqu'à 32 connexions par fichier, reprise après redémarrage, téléchargement de vidéos via yt-dlp et extension Chrome et Firefox. Sans compte, sans télémétrie.",
   ogAlt:
     "Zylra — un gestionnaire de téléchargements rapide et privé pour Windows, Linux et macOS",
   ogLocale: "fr_FR",

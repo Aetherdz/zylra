@@ -3,15 +3,16 @@ Canonical site: https://zylra.aether-dz.cv/
 Localized pages: https://zylra.aether-dz.cv/ar/ (العربية) · https://zylra.aether-dz.cv/ru/ (Русский) · https://zylra.aether-dz.cv/zh/ (简体中文) · https://zylra.aether-dz.cv/fr/ (Français) · https://zylra.aether-dz.cv/hi/ (हिन्दी)
 Site pages (English): / (home and comparison) · /features/ (app views and benchmarks) · /browser-extension/ · /download/ · /command-line/ · /faq/ · /windows-extension-help/. Every page is prerendered in all six languages (/ar/, /ru/, /zh/, /fr/, /hi/ prefixes).
 Source code: https://github.com/Aetherdz/zylra (MIT license)
-Last updated: 2026-12-29
+Last updated: 2026-12-30
 
 == What Zylra is ==
 
-Zylra is a desktop download manager for Windows, Linux and macOS. It puts downloads from any site into one queue, fetches big files over up to 16 parallel HTTP range connections, and resumes from the last byte it wrote. Video pages are handled by yt-dlp. The queue, history and settings live in a local SQLite file; there is no account, no cloud sync and no telemetry.
+Zylra is a desktop download manager for Windows, Linux and macOS. It puts downloads from any site into one queue, fetches big files over up to 32 parallel HTTP range connections, and resumes from the last byte it wrote. Video pages are handled by yt-dlp. The queue, history and settings live in a local SQLite file; there is no account, no cloud sync and no telemetry.
 
 == Key facts ==
 
-- Version: 0.9.3 (desktop app); browser extension 1.0.6; native messaging host 1.0.5.
+- Version: 0.9.4 (desktop app); browser extension 1.0.6; native messaging host 1.0.5.
+- Desktop 0.9.4: automatic range connections — the Connections setting defaults to Auto (0), which ramps from 4 up to 32 parallel HTTP Range connections per file and backs off per host, while manual values 1–32 remain available; existing installs still on the old default of 12 move to Auto once. The AppImage launcher no longer leaks its mount into child processes: the app sanitizes PYTHONHOME, PYTHONPATH, PERL/Qt/GStreamer/GSettings paths and mount-prefixed PATH/XDG_DATA_DIRS entries at startup, so `zy` and system yt-dlp run with the host Python.
 - Desktop 0.9.3: the Add downloads composer seats a 55 px Download button beside the full-width link box (centred on the box, stacked full-width under 520 px) while Paste, Import .txt and Link preview stay on the row below, and the link badge and title sit 10 px clear of the box; the Downloads insight rail pairs storage usage with a compact Download progress card (combined percentage, meter, active count and bytes left) instead of the connection-count card; the website is split into separate prerendered pages (home, features, browser extension, download, command line, FAQ and Windows help in six languages) with page-level navigation, metadata and breadcrumbs.
 - Desktop 0.9.1: navy-cyan website restoration (single palette, Instrument Sans and Alexandria type, folded-ribbon header logo, real 3D-tilted hero app window, cyan waves and fresh captures in all six languages), Studio refinements (the topbar scrolls with the page, single-row composer actions, one-line empty URL bench, title-bar minimize that honours minimize-to-tray, and a persisted icon-only sidebar collapse), and extension 1.0.6 with brighter light-mode header arrows on cyan discs.
 - Desktop 0.9.0: compact studio layout refresh (smaller window chrome, tighter header, eight-row queue density and a growing one-line URL bench), adaptive high-resolution playback (up to 1080p, 720p on four or fewer logical cores), AppImage child-tool environment cleanup, the renewed extension signing key (Chromium ID dhfhlcilgilbljmnfnoikfedcnmgopmn), a Braille folded-ribbon installer banner, and the returned editorial website design (Fraunces and Aref Ruqaa display type, "One queue." hero plate, four accent palettes, Benchmarks section).
@@ -21,7 +22,7 @@ Zylra is a desktop download manager for Windows, Linux and macOS. It puts downlo
 - Operating systems: Windows (installer), macOS (DMG), Linux (AppImage and .deb).
 - Desktop app installer: one-line script for Linux x86_64 AppImage, macOS Apple silicon DMG and Windows x64: `curl -fsSL https://zylra.aether-dz.cv/install.sh | bash` (Linux/macOS) or `irm https://zylra.aether-dz.cv/install.ps1 | iex` (Windows PowerShell). It installs the latest release for the current user and adds a launcher. Docs: https://github.com/Aetherdz/zylra/blob/main/docs/install.md
 - Built with Tauri 2 and React 19; it uses the system webview, not an Electron runtime.
-- Direct files: native Rust engine with up to sixteen parallel HTTP range connections per file, per-chunk .part files, real resume.
+- Direct files: native Rust engine with automatic 1–32 parallel HTTP range connections per file (Auto ramps to 32 and backs off per host), per-chunk .part files, real resume.
 - Media: yt-dlp through a safe argument array; ffmpeg and Deno can be installed and updated from inside the app.
 - Browser extension: hands the current page or media link to the Zylra desktop app. It never downloads anything itself. Chromium build for Chrome, Edge, Brave, Opera and Vivaldi; separate Firefox build. Safari is not supported.
 - Command-line client: `zylra-cli` is a standalone CLI for the desktop app, installed separately into `~/.zylra/bin` (Linux/macOS: `curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash`; Windows: `irm https://zylra.aether-dz.cv/cli/install.ps1 | iex`). It uses the same local bridge and requires the desktop app to be running, or `--launch`. Docs: https://github.com/Aetherdz/zylra/blob/main/docs/cli.md
@@ -34,7 +35,7 @@ Zylra is a desktop download manager for Windows, Linux and macOS. It puts downlo
 
 | Feature | Browser downloader | Zylra |
 | Resume after a restart | Sometimes | From the last byte |
-| Connections per file | One | Up to sixteen |
+| Connections per file | One | Up to thirty-two |
 | One queue for everything | No | Yes |
 | Grabs video on a page | Link only | Finds the media |
 | Paste a list of links | No | Yes |
