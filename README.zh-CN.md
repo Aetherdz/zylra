@@ -30,7 +30,7 @@
   <a href="#build-from-source">从源码构建</a>
 </p>
 
-<img src="docs/screenshots/zylra-downloads-dark.png" alt="Zylra 下载界面" width="100%" />
+<img src="docs/readme/demo.gif" alt="浏览器中的下载交给 Zylra，以自动连接（最高 32）开始下载" width="100%" />
 
 **简要说明。** Zylra 把直链文件和媒体页面放进同一个本地队列。直链由可续传的分段 Rust
 引擎处理，媒体页面交给原生 `yt-dlp`。Tauri 2 + React 19 基于系统 webview，配有 SQLite
@@ -72,6 +72,15 @@ irm https://zylra.aether-dz.cv/install.ps1 | iex
 | Windows | NSIS `.exe` | 运行 `Zylra_<version>_x64-setup.exe` |
 | macOS | `.dmg` | 打开磁盘映像，将 Zylra 拖入“应用程序” |
 
+也可以使用包管理器安装；所有清单保存在 [`packaging/`](packaging/) 中，说明见
+[`docs/packages.md`](docs/packages.md)：
+
+| 平台 | 管理器 | 安装 |
+| --- | --- | --- |
+| Windows | winget | `winget install --id Aetherdz.Zylra -e` |
+| macOS | Homebrew | `brew install --cask aetherdz/tap/zylra` |
+| Arch Linux | AUR | `yay -S zylra-bin` |
+
 <a id="cli"></a>
 ## 命令行客户端
 
@@ -105,7 +114,7 @@ zy ext [--browser Brave]             # 设置浏览器扩展
 
 运行 `zy ext [--browser NAME]`，或在应用中打开 **Extension** → **Add to browser**。无需
 端口、令牌、配对码或管理员权限：应用仅为选定的一个 Chromium 浏览器注册 native messaging
-宿主，暂存随附的扩展（1.0.5，原生宿主 1.0.5），并打开该浏览器的扩展程序页面供一次性
+宿主，暂存随附的扩展（1.0.6，原生宿主 1.0.5），并打开该浏览器的扩展程序页面供一次性
 **Load unpacked** 使用（启用 **Developer mode**，点击 **Load unpacked**，粘贴已复制的
 路径）。应用里的 **Force-install policy (advanced)** 为可选项，会改为写入系统策略。
 扩展自身从不下载任何内容，也不发起 HTTP 请求。
@@ -204,11 +213,19 @@ sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicat
 安装并持续更新。
 </details>
 
+## 路线图
+
+Zylra 1.0.0 是桌面应用的稳定版本。近期计划见 [`ROADMAP.md`](ROADMAP.md)：更多包管理渠道和
+签名安装程序、播放列表与批量下载体验、播放器改进、无障碍与翻译。带
+[`good first issue`](https://github.com/Aetherdz/zylra/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+标签的任务范围较小，适合作为第一个 pull request；构建和验证命令见
+[`CONTRIBUTING.md`](CONTRIBUTING.md)。
+
 ## 参与贡献
 
 欢迎提交错误报告、想法和 pull request；用户可见的字符串需覆盖全部六种界面语言。CI 在
 每次 push 和 pull request 时运行 Rust fmt、clippy 与测试，前端类型检查/构建/测试，对比度、
-i18n 回退和扩展发布检查。
+i18n 回退和扩展发布检查。详见 [`CONTRIBUTING.md`](CONTRIBUTING.md) 与[路线图](ROADMAP.md)。
 
 ## 许可证
 

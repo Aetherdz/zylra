@@ -2265,6 +2265,31 @@ section[id] {
   box-shadow: var(--shadow-1);
 }
 
+.package-commands {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.package-command {
+  padding: 12px 14px;
+}
+
+.package-command .command-head {
+  margin-bottom: 8px;
+}
+
+.package-os {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dark-ink-2);
+}
+
+.package-command .command-row {
+  font-size: 12.5px;
+}
+
 .managed-copy {
   display: flex;
   flex-direction: column;

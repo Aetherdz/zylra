@@ -5,6 +5,42 @@ All notable changes to Zylra are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/). The desktop app, browser extension
 and native messaging host are versioned separately.
 
+## [1.0.0] - 2026-12-30
+
+### Added
+
+- **Package-manager installs**: the repository now ships ready manifest
+  sources for **winget** (`packaging/winget`, package `Aetherdz.Zylra`),
+  **Homebrew** (`packaging/homebrew`, tap `aetherdz/tap`,
+  `brew install --cask aetherdz/tap/zylra`) and **AUR**
+  (`packaging/aur/zylra-bin/PKGBUILD`), plus `docs/packages.md` explaining
+  each channel. The website Download page lists the three commands in all
+  six languages.
+- **README demo**: a short GIF at the top of the README shows a browser
+  hand-off into Zylra, where the queue downloads with automatic connections
+  up to 32.
+- **Community**: a short Roadmap section in the README,
+  [`ROADMAP.md`](ROADMAP.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), GitHub
+  issue templates and starter `good first issue` tasks.
+
+### Changed
+
+- **Website header**: the top navigation includes **How it works** as in the
+  design mockup, linking to the home page's How it works section in every
+  language.
+
+### Fixed
+
+- **Host probe backoff test**: `failed_probe_doubles_host_probe_delay` now
+  holds the four worker connections until the extra probe arrives, so the
+  refusal is deterministic on fast machines and no longer fails CI
+  intermittently.
+- **README extension version**: the bundled browser extension is listed as
+  1.0.6 in the English, Russian and Chinese READMEs.
+
+- **Version note**: the desktop app is 1.0.0. The browser extension remains
+  1.0.6 and the native messaging host stays 1.0.5.
+
 ## [0.9.4] - 2026-12-30
 
 ### Added

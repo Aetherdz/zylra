@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security report
+    url: https://github.com/Aetherdz/zylra/security/advisories/new
+    about: Report vulnerabilities privately, not in a public issue.
+  - name: Contributing guide
+    url: https://github.com/Aetherdz/zylra/blob/main/CONTRIBUTING.md
+    about: Setup, verification commands and conventions for pull requests.
+  - name: Roadmap
+    url: https://github.com/Aetherdz/zylra/blob/main/ROADMAP.md
+    about: Near-term plans and good first issues.

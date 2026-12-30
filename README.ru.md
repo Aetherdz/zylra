@@ -30,7 +30,7 @@
   <a href="#build-from-source">Сборка из исходников</a>
 </p>
 
-<img src="docs/screenshots/zylra-downloads-dark.png" alt="Окно загрузок Zylra" width="100%" />
+<img src="docs/readme/demo.gif" alt="Загрузка из браузера передаётся в Zylra, где файл скачивается с автоматическим числом соединений до 32" width="100%" />
 
 **Коротко.** Zylra собирает прямые файлы и медиастраницы в одну локальную очередь. Прямые
 ссылки обрабатывает сегментный движок на Rust с возобновляемыми частями, медиастраницы —
@@ -74,6 +74,15 @@ irm https://zylra.aether-dz.cv/install.ps1 | iex
 | Windows | NSIS `.exe` | Запустите `Zylra_<version>_x64-setup.exe` |
 | macOS | `.dmg` | Откройте образ диска и перетащите Zylra в «Программы» |
 
+Или установите через пакетный менеджер; все манифесты лежат в [`packaging/`](packaging/) и
+описаны в [`docs/packages.md`](docs/packages.md):
+
+| Платформа | Менеджер | Установка |
+| --- | --- | --- |
+| Windows | winget | `winget install --id Aetherdz.Zylra -e` |
+| macOS | Homebrew | `brew install --cask aetherdz/tap/zylra` |
+| Arch Linux | AUR | `yay -S zylra-bin` |
+
 <a id="cli"></a>
 ## Клиент командной строки
 
@@ -110,7 +119,7 @@ zy ext [--browser Brave]             # настроить расширение �
 Запустите `zy ext [--browser NAME]` (или откройте **Extension** → **Add to browser** в
 приложении). Порт, токен, код сопряжения и права администратора не нужны: приложение
 регистрирует нативный хост обмена сообщениями для одного Chromium-браузера, готовит
-встроенное расширение (1.0.5, хост 1.0.5) и открывает страницу расширений этого браузера
+встроенное расширение (1.0.6, хост 1.0.5) и открывает страницу расширений этого браузера
 для однократного **Load unpacked** (включите **Developer mode**, нажмите **Load unpacked**,
 вставьте скопированный путь). Необязательный пункт **Force-install policy (advanced)** в
 приложении вместо этого записывает системную политику. Расширение никогда ничего не
@@ -209,11 +218,21 @@ sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicat
 устанавливает и поддерживает в актуальном состоянии вместе с `ffmpeg`.
 </details>
 
+## Дорожная карта
+
+Zylra 1.0.0 — стабильный релиз настольного приложения. Ближайшие планы описаны в
+[`ROADMAP.md`](ROADMAP.md): больше пакетных каналов и подписанные установщики, удобство
+плейлистов и пакетных загрузок, улучшения плеера, доступность и переводы. Задачи с меткой
+[`good first issue`](https://github.com/Aetherdz/zylra/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+сформулированы так, чтобы первый pull request уместился в один вечер;
+[`CONTRIBUTING.md`](CONTRIBUTING.md) перечисляет команды сборки и проверки.
+
 ## Участие в разработке
 
 Сообщения об ошибках, идеи и pull request приветствуются; видимые пользователю строки должны
 быть на всех шести языках. CI на каждый push и pull request запускает fmt, clippy и тесты
 Rust, typecheck/сборку/тесты фронтенда, контраст, i18n fallback и проверки релиза расширения.
+См. [`CONTRIBUTING.md`](CONTRIBUTING.md) и [дорожную карту](ROADMAP.md).
 
 ## Лицензия
 

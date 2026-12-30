@@ -30,7 +30,7 @@
   <a href="#build-from-source">Build from source</a>
 </p>
 
-<img src="docs/screenshots/zylra-downloads-dark.png" alt="Zylra downloads view" width="100%" />
+<img src="docs/readme/demo.gif" alt="A browser download handed to Zylra, which downloads it with automatic connections up to 32" width="100%" />
 
 **The short version.** Zylra puts direct files and media pages in one local queue. Direct
 links go through a segmented Rust engine with resumable parts; media pages go through native
@@ -73,6 +73,15 @@ and signed updater metadata (`latest.json`):
 | Windows | NSIS `.exe` | Run `Zylra_<version>_x64-setup.exe` |
 | macOS | `.dmg` | Open the image and drag Zylra to Applications |
 
+Or use a package manager; every manifest is kept in [`packaging/`](packaging/) and
+documented in [`docs/packages.md`](docs/packages.md):
+
+| Platform | Manager | Install |
+| --- | --- | --- |
+| Windows | winget | `winget install --id Aetherdz.Zylra -e` |
+| macOS | Homebrew | `brew install --cask aetherdz/tap/zylra` |
+| Arch Linux | AUR | `yay -S zylra-bin` |
+
 <a id="cli"></a>
 ## Command-line client
 
@@ -107,7 +116,7 @@ Installer options, exit codes and the JSON contract are in [`docs/cli.md`](docs/
 
 Run `zy ext [--browser NAME]` (or **Extension** → **Add to browser** in the app). No port,
 token, pairing code or admin rights are needed: the app registers the native messaging host
-for one Chromium browser, stages the bundled extension (1.0.5, host 1.0.5) and opens that
+for one Chromium browser, stages the bundled extension (1.0.6, host 1.0.5) and opens that
 browser's extensions page for a one-time **Load unpacked** (enable **Developer mode**, click
 **Load unpacked**, paste the path copied to your clipboard). The optional **Force-install
 policy (advanced)** in the app writes a system policy instead. The extension never downloads
@@ -207,11 +216,21 @@ Every site supported by [yt-dlp](https://github.com/yt-dlp/yt-dlp), which Zylra 
 keeps up to date together with `ffmpeg`.
 </details>
 
+## Roadmap
+
+Zylra 1.0.0 is the stable desktop release. The near-term work is tracked in
+[`ROADMAP.md`](ROADMAP.md): more package channels and signed installers, playlist and batch
+ergonomics, player improvements, accessibility, and translations. Issues tagged
+[`good first issue`](https://github.com/Aetherdz/zylra/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+are scoped so a first pull request can land in one sitting; [`CONTRIBUTING.md`](CONTRIBUTING.md)
+lists the build and verification commands.
+
 ## Contributing
 
 Bug reports, ideas and pull requests are welcome; keep user-visible strings in all six UI
 languages. CI runs Rust fmt, clippy and tests, frontend typecheck/build/tests, contrast, i18n
-fallback and extension release checks on every push and pull request.
+fallback and extension release checks on every push and pull request. See
+[`CONTRIBUTING.md`](CONTRIBUTING.md) and the [roadmap](ROADMAP.md).
 
 ## License
 

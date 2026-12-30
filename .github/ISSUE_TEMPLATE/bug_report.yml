@@ -1,0 +1,65 @@
+name: Bug report
+description: Something is broken or behaves differently than documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please do not include cookies, tokens or private URLs.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `zy version`, the app's Settings → About, or the release tag.
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows (x64)
+        - macOS (Apple silicon)
+        - Linux (AppImage)
+        - Linux (.deb)
+        - Browser extension
+        - CLI only
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Paste ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+      description: Include error text or a screenshot when possible.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Direct download engine
+        - Media pages (yt-dlp)
+        - Queue, history or archives
+        - Player
+        - Browser extension
+        - CLI
+        - Website
+        - Packaging or installer

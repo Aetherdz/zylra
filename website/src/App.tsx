@@ -545,6 +545,7 @@ export default function App({
   const [theme, setTheme] = useState<Theme>(() => resolveTheme(initialThemePref()));
   const [copied, setCopied] = useState(false);
   const [appCopied, setAppCopied] = useState(false);
+  const [packageCopied, setPackageCopied] = useState<string | null>(null);
   const [cliCopied, setCliCopied] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
   const langMenuRef = useRef<HTMLDivElement>(null);
@@ -759,6 +760,9 @@ export default function App({
           <span className="header-divider" aria-hidden="true" />
 
           <nav className="nav-links" aria-label={t.navLabel}>
+            <a href={page === "home" ? "#how" : hrefFor("home", "#how")}>
+              {t.navHow}
+            </a>
             {NAV.map((item) => (
               <a
                 key={item.page}
@@ -886,6 +890,15 @@ export default function App({
         {menuOpen ? (
           <nav id="mobile-nav" className="mobile-nav" aria-label={t.navLabel}>
             <div className="wrap mobile-nav-inner">
+              <a
+                href={page === "home" ? "#how" : hrefFor("home", "#how")}
+                onClick={() => setMenuOpen(false)}
+              >
+                <span>{t.navHow}</span>
+                <span className="mobile-nav-arrow" aria-hidden="true">
+                  <ArrowGlyph />
+                </span>
+              </a>
               {NAV.map((item) => (
                 <a
                   key={item.page}
@@ -1586,6 +1599,69 @@ export default function App({
                       {appCopied ? t.cliCopied : ""}
                     </span>
                   </div>
+                </div>
+              </SpotlightCard>
+
+              <SpotlightCard className="managed packages" data-reveal>
+                <div className="managed-copy">
+                  <span className="icon-chip">
+                    <Glyph name="terminal" size={20} />
+                  </span>
+                  <h3>{t.dlPackagesTitle}</h3>
+                  <p>{t.dlPackagesNote}</p>
+                </div>
+
+                <div className="package-commands">
+                  {(
+                    [
+                      {
+                        manager: "winget",
+                        os: t.platformWindows,
+                        command: "winget install --id Aetherdz.Zylra -e",
+                      },
+                      {
+                        manager: "Homebrew",
+                        os: t.platformMac,
+                        command: "brew install --cask aetherdz/tap/zylra",
+                      },
+                      {
+                        manager: "AUR",
+                        os: t.platformArch,
+                        command: "yay -S zylra-bin",
+                      },
+                    ] as const
+                  ).map((row) => (
+                    <div className="command package-command" key={row.manager}>
+                      <div className="command-head">
+                        <span className="command-label">{row.manager}</span>
+                        <span className="package-os">{row.os}</span>
+                      </div>
+                      <div className="command-row">
+                        <span className="prompt" aria-hidden="true">
+                          $
+                        </span>
+                        <ShellCommand command={row.command} />
+                        <button
+                          type="button"
+                          className={`copy-btn${packageCopied === row.manager ? " is-copied" : ""}`}
+                          onClick={() => {
+                            void navigator.clipboard
+                              ?.writeText(row.command)
+                              .then(() => setPackageCopied(row.manager))
+                              .catch(() => setPackageCopied(null));
+                          }}
+                        >
+                          {packageCopied === row.manager ? <CheckGlyph /> : <CopyGlyph />}
+                          <span>
+                            {packageCopied === row.manager ? t.cliCopied : t.cliCopy}
+                          </span>
+                        </button>
+                        <span className="sr-only" aria-live="polite">
+                          {packageCopied === row.manager ? t.cliCopied : ""}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </SpotlightCard>
             </div>
