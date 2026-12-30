@@ -1,5 +1,9 @@
 import type { DownloadOptions, Settings } from "./types";
 
+/** Upper bound for manual range connections. 0 in settings means Auto, which
+ * resolves to this ceiling and lets the engine ramp and back off per server. */
+export const MAX_CONNECTIONS = 32;
+
 /**
  * Download options used when a link is added without opening the composer
  * (for example from the global clipboard watcher). Mirrors the default state

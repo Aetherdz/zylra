@@ -17,6 +17,7 @@ import { batchSummary } from "../batch";
 import { singleHttpUrl } from "../clipboard";
 import { bumpDevCounter, probeEnabled, probeListSnapshot } from "../devProbe";
 import { errorFromParts, errorMessage } from "../errors";
+import { MAX_CONNECTIONS } from "../downloadOptions";
 import { sampleFilename, TEMPLATE_STYLES, templateForStyle } from "../filename";
 import { formatBytes } from "../format";
 import { Picker } from "./Picker";
@@ -1290,12 +1291,15 @@ export function DownloadsView({
 
               <label className="advanced-field">
                 <span className="field-label">
-                  {t("connectionsLabel")} <b className="range-value">{connections}</b>
+                  {t("connectionsLabel")}{" "}
+                  <b className="range-value">
+                    {connections === 0 ? t("connectionsAuto") : connections}
+                  </b>
                 </span>
                 <input
                   type="range"
-                  min={1}
-                  max={16}
+                  min={0}
+                  max={MAX_CONNECTIONS}
                   value={connections}
                   onChange={(event) => setConnections(Number(event.target.value))}
                 />

@@ -196,7 +196,9 @@ impl Settings {
             theme: "dark".to_string(),
             accent: "coral".to_string(),
             max_concurrent_downloads: 3,
-            idm_connections: 12,
+            // 0 = automatic: ramps up to 32 range connections per file and
+            // backs off per host.
+            idm_connections: 0,
             smart_categories: true,
             turtle_mode: false,
             turtle_rate_limit: "256K".to_string(),

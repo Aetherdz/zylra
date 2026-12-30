@@ -33,6 +33,8 @@ mod validate;
 mod window_state;
 mod ytdlp;
 
+pub use ytdlp::sanitize_appimage_env;
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Child;

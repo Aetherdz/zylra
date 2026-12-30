@@ -137,11 +137,28 @@ pub fn validate_audio_format(raw: &str) -> Result<String, String> {
     }
 }
 
+/// Upper bound for parallel range connections on direct downloads. Automatic
+/// mode (`0`) resolves to this ceiling; the engine ramps up from four and backs
+/// off per host when a server pushes back.
+pub const MAX_CONNECTIONS: u32 = 32;
+
+/// Turns the stored connection preference into the worker ceiling. `0` means
+/// automatic (up to `MAX_CONNECTIONS`); explicit values stay within 1..=32.
+pub fn resolve_connections(value: u32) -> u32 {
+    if value == 0 {
+        MAX_CONNECTIONS
+    } else {
+        value.clamp(1, MAX_CONNECTIONS)
+    }
+}
+
 pub fn validate_connections(value: u32) -> Result<u32, String> {
-    if (1..=16).contains(&value) {
+    if value <= MAX_CONNECTIONS {
         Ok(value)
     } else {
-        Err("IDM connections must be between 1 and 16".to_string())
+        Err(format!(
+            "IDM connections must be between 0 (auto) and {MAX_CONNECTIONS}"
+        ))
     }
 }
 
@@ -1073,6 +1090,18 @@ mod tests {
         assert!(!duplicate_decision("youtube", "abc", "youtube", "def"));
         assert!(!duplicate_decision("", "", "youtube", "abc"));
         assert!(!duplicate_decision("vimeo", "abc", "youtube", "abc"));
+    }
+
+    #[test]
+    fn connections_are_automatic_up_to_32() {
+        assert_eq!(validate_connections(0).unwrap(), 0);
+        assert_eq!(validate_connections(1).unwrap(), 1);
+        assert_eq!(validate_connections(32).unwrap(), 32);
+        assert!(validate_connections(33).is_err());
+        assert_eq!(resolve_connections(0), 32);
+        assert_eq!(resolve_connections(16), 16);
+        assert_eq!(resolve_connections(32), 32);
+        assert_eq!(resolve_connections(64), 32);
     }
 
     #[test]

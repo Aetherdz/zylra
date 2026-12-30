@@ -254,7 +254,7 @@ fn migration_reaches_v12_and_adds_columns() {
         .unwrap()
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 19);
+    assert_eq!(version, 20);
     let guard = db.conn.lock().unwrap();
     let index: i64 = guard
         .query_row(
@@ -331,7 +331,7 @@ fn migration_from_v10_preserves_rows_and_adds_last_modified() {
         let version: i64 = guard
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
     }
     let history = db.history_page("", None, 100).unwrap();
     assert_eq!(history.items.len(), 1);
@@ -372,7 +372,7 @@ fn migration_from_v13_adds_cookies_from_browser_and_round_trips() {
         let version: i64 = guard
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
     }
     let mut settings = db.get_settings().unwrap();
     assert_eq!(settings.download_dir, "/tmp/zylra-downloads");
@@ -407,7 +407,7 @@ fn clipboard_watch_defaults_off_and_v15_resets_legacy_rows() {
     let version: i64 = conn
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 19);
+    assert_eq!(version, 20);
     let watch: bool = conn
         .query_row(
             "SELECT clipboard_watch FROM settings WHERE id = 1",
@@ -448,7 +448,7 @@ fn memory_saving_mode_defaults_on_and_migrates_from_v15() {
         let version: i64 = guard
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
     }
     // Existing installs keep the previous default (memory saving on) after upgrade.
     assert!(db.get_settings().unwrap().memory_saving_mode);
@@ -503,7 +503,7 @@ fn palette_migration_maps_legacy_names_and_keeps_later_choices() {
         let version: i64 = guard
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
         guard
             .execute("UPDATE settings SET theme = 'light' WHERE id = 1", [])
             .unwrap();
@@ -553,7 +553,7 @@ fn coral_palette_migration_maps_every_stored_accent_and_theme() {
         let version: i64 = guard
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
     }
 }
 
@@ -563,13 +563,13 @@ fn seeded_idm_connections_matches_the_documented_default() {
     db.init("/tmp/zylra-downloads").unwrap();
     let settings = db.get_settings().unwrap();
     assert_eq!(
-        settings.idm_connections, 12,
-        "a fresh database must seed the same 12-connection default as Settings::defaults and the UI"
+        settings.idm_connections, 0,
+        "a fresh database must seed automatic connections (0 = auto, up to 32) like Settings::defaults and the UI"
     );
 }
 
 #[test]
-fn accidental_eight_connection_default_moves_to_twelve_once() {
+fn accidental_eight_connection_default_moves_to_auto_once() {
     let db = Db::in_memory().unwrap();
     db.init("/tmp/zylra-downloads").unwrap();
     {
@@ -577,7 +577,8 @@ fn accidental_eight_connection_default_moves_to_twelve_once() {
         guard
             .execute("UPDATE settings SET idm_connections = 8 WHERE id = 1", [])
             .unwrap();
-        // Simulate a pre-v19 database row; migrate must move it to 12 once.
+        // Simulate a pre-v19 database row: v19 moves 8 to 12 once, then v20
+        // moves the old default 12 to automatic (0).
         guard.pragma_update(None, "user_version", 18_i64).unwrap();
         migrate(&guard).unwrap();
         let value: u32 = guard
@@ -587,7 +588,7 @@ fn accidental_eight_connection_default_moves_to_twelve_once() {
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(value, 12);
+        assert_eq!(value, 0);
         // A later explicit choice of 8 is not touched again.
         guard
             .execute("UPDATE settings SET idm_connections = 8 WHERE id = 1", [])
@@ -604,7 +605,42 @@ fn accidental_eight_connection_default_moves_to_twelve_once() {
         let version: i64 = guard
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 19);
+        assert_eq!(version, 20);
+    }
+}
+
+#[test]
+fn previous_twelve_connection_default_moves_to_auto_once() {
+    let db = Db::in_memory().unwrap();
+    db.init("/tmp/zylra-downloads").unwrap();
+    {
+        let guard = db.conn.lock().unwrap();
+        guard
+            .execute("UPDATE settings SET idm_connections = 12 WHERE id = 1", [])
+            .unwrap();
+        guard.pragma_update(None, "user_version", 19_i64).unwrap();
+        migrate(&guard).unwrap();
+        let value: u32 = guard
+            .query_row(
+                "SELECT idm_connections FROM settings WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(value, 0);
+        // An explicit 12 chosen after the migration stays manual.
+        guard
+            .execute("UPDATE settings SET idm_connections = 12 WHERE id = 1", [])
+            .unwrap();
+        migrate(&guard).unwrap();
+        let kept: u32 = guard
+            .query_row(
+                "SELECT idm_connections FROM settings WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, 12);
     }
 }
 
@@ -1023,7 +1059,7 @@ fn default_settings_template_is_safe() {
     let settings = Settings::defaults("/tmp".to_string());
     assert_eq!(settings.preset, "best");
     assert!(settings.template.contains("%(title)s"));
-    assert_eq!(settings.idm_connections, 12);
+    assert_eq!(settings.idm_connections, 0);
 }
 
 #[test]

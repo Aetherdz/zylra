@@ -107,7 +107,7 @@ const DEFAULT_SETTINGS: Settings = {
   accent: "coral",
   density: "comfortable",
   maxConcurrentDownloads: 3,
-  idmConnections: 12,
+  idmConnections: 0,
   smartCategories: true,
   turtleMode: false,
   turtleRateLimit: "256K",

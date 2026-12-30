@@ -252,11 +252,8 @@ pub(super) fn normalize_options_inner(
     let proxy = validate::validate_proxy(&options.proxy)?;
     let rate_limit = validate::validate_rate_limit(&options.rate_limit)?;
     let engine = router::normalize_engine(&options.engine)?;
-    let connections = if options.connections == 0 {
-        12
-    } else {
-        validate::validate_connections(options.connections)?
-    };
+    let connections =
+        validate::resolve_connections(validate::validate_connections(options.connections)?);
     let subtitle_langs = validate::validate_subtitle_langs(&options.subtitle_langs)?;
     let video_format_id = validate::validate_format_id(&options.video_format_id)?;
     let audio_format_id = validate::validate_audio_format(&options.audio_format_id)?;

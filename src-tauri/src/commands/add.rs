@@ -47,7 +47,9 @@ pub(super) fn apply_site_profile(
         }
     }
     if let Some(connections) = profile.get("connections").and_then(|value| value.as_u64()) {
-        next.connections = (connections as u32).clamp(1, 16);
+        if let Ok(valid) = validate::validate_connections(connections as u32) {
+            next.connections = validate::resolve_connections(valid);
+        }
     }
     if let Some(dir) = profile.get("downloadDir").and_then(|value| value.as_str()) {
         if !dir.trim().is_empty() {
@@ -371,7 +373,11 @@ pub(crate) async fn capture_download(
     } else {
         Some(settings.proxy.as_str())
     };
-    let client = match idm_engine::build_context_client(proxy, &context, settings.idm_connections) {
+    let client = match idm_engine::build_context_client(
+        proxy,
+        &context,
+        validate::resolve_connections(settings.idm_connections),
+    ) {
         Ok(client) => client,
         Err(message) => return CaptureOutcome::rejected("unavailable", message),
     };

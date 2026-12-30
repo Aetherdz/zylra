@@ -317,7 +317,7 @@ pub fn build_client() -> Result<Client, String> {
 
 /// Keeps at most as many idle sockets per host as the download actually opens.
 fn idle_pool_budget(connections: u32) -> usize {
-    (connections as usize).clamp(1, 16)
+    (connections as usize).clamp(1, crate::validate::MAX_CONNECTIONS as usize)
 }
 
 fn client_cache_key(
@@ -4286,7 +4286,8 @@ mod tests {
         assert_eq!(idle_pool_budget(1), 1);
         assert_eq!(idle_pool_budget(4), 4);
         assert_eq!(idle_pool_budget(16), 16);
-        assert_eq!(idle_pool_budget(64), 16);
+        assert_eq!(idle_pool_budget(32), 32);
+        assert_eq!(idle_pool_budget(64), 32);
     }
 
     #[test]

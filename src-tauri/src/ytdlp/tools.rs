@@ -20,13 +20,152 @@ const APPIMAGE_ENV_KEYS: &[&str] = &[
     "LD_LIBRARY_PATH",
     "LD_PRELOAD",
     "GST_PLUGIN_SYSTEM_PATH",
+    "GST_PLUGIN_SYSTEM_PATH_1_0",
     "GST_PLUGIN_PATH",
+    "GST_PLUGIN_PATH_1_0",
+    "PERLLIB",
+    "PERL5LIB",
+    "QT_PLUGIN_PATH",
+    "GSETTINGS_SCHEMA_DIR",
+    "GIO_EXTRA_MODULES",
+    "GTK_PATH",
+    "GDK_PIXBUF_MODULE_FILE",
+    "GDK_PIXBUF_MODULEDIR",
 ];
+
+/// Path-list variables AppRun prefixes with the mount directory. Children must
+/// not resolve binaries, data or schemas from the read-only mount.
+const APPIMAGE_PATH_LIST_KEYS: &[&str] = &["PATH", "XDG_DATA_DIRS"];
+
+/// Single-value variables AppRun writes unconditionally (for example
+/// `PYTHONHOME=<mount>/usr/`). The original host value is lost, so the only
+/// safe cleanup is removing them when they point into the mount.
+const APPIMAGE_SCALAR_KEYS: &[&str] = &[
+    "PYTHONHOME",
+    "__PYVENV_LAUNCHER__",
+    "GDK_PIXBUF_MODULE_FILE",
+];
+
+/// AppImage mount directories are created as `<tmp>/.mount_<name><random>`
+/// (type 2 runtime) and disappear when the process exits.
+fn is_appimage_mount_path(path: &Path) -> bool {
+    path.components().any(|component| {
+        component
+            .as_os_str()
+            .to_str()
+            .is_some_and(|name| name.starts_with(".mount_"))
+    })
+}
+
+/// AppImage's launcher (AppRun) computes its mount directory from
+/// `/proc/self/exe` and does not always export `APPDIR`. Prefer the runtime
+/// variables, then the executable path (`<mount>/usr/bin/zylra`), and finally
+/// a `.mount_*` component anywhere in the path even when `APPIMAGE`/`APPDIR`
+/// were unset or scrubbed by a wrapper.
+fn appimage_root() -> Option<std::path::PathBuf> {
+    if let Some(dir) = env::var_os("APPDIR").filter(|value| !value.is_empty()) {
+        return Some(std::path::PathBuf::from(dir));
+    }
+    let exe = env::current_exe().ok()?;
+    for ancestor in exe.ancestors() {
+        if ancestor
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with(".mount_"))
+        {
+            return Some(ancestor.to_path_buf());
+        }
+    }
+    if env::var_os("APPIMAGE").map_or(true, |value| value.is_empty()) {
+        return None;
+    }
+    exe.parent()?
+        .parent()?
+        .parent()
+        .map(std::path::Path::to_path_buf)
+}
 
 fn running_in_appimage() -> bool {
     ["APPIMAGE", "APPDIR"]
         .iter()
         .any(|key| env::var_os(key).is_some_and(|value| !value.is_empty()))
+        || appimage_root().is_some()
+}
+
+/// Drops every entry that points inside the AppImage mount (or any
+/// `.mount_*` directory when the mount root is unknown). Returns `None` when
+/// nothing would remain, so the caller can unset the variable.
+fn filter_appdir_path_list(
+    value: &std::ffi::OsStr,
+    appdir: Option<&Path>,
+) -> Option<std::ffi::OsString> {
+    let kept: Vec<std::ffi::OsString> = env::split_paths(value)
+        .filter(|entry| {
+            let inside_root = appdir.is_some_and(|root| entry.starts_with(root));
+            !inside_root && !is_appimage_mount_path(entry)
+        })
+        .map(|entry| entry.into_os_string())
+        .collect();
+    if kept.is_empty() {
+        None
+    } else {
+        env::join_paths(kept).ok()
+    }
+}
+
+/// Removes the environment AppRun leaks into the whole process:
+///
+/// - `PYTHONHOME`/`__PYVENV_LAUNCHER__` pointing into the mount (breaks system
+///   Python tools such as a pip-installed `yt-dlp` with
+///   `Python path configuration: PYTHONHOME = '/tmp/.mount_.../usr/'`);
+/// - the mount prefix from path lists (`PATH`, `PYTHONPATH`, `XDG_DATA_DIRS`,
+///   `PERLLIB`, `GSETTINGS_SCHEMA_DIR`, `QT_PLUGIN_PATH`, GStreamer paths, ...).
+///
+/// Runs once at startup before anything spawns a child, so every tool the app
+/// starts (yt-dlp, ffmpeg, ffprobe, deno, the extension host) inherits a clean
+/// environment. `LD_LIBRARY_PATH` is deliberately kept for the running process
+/// because WebKitGTK's helper processes need the bundled libraries; external
+/// tool spawns strip it per child in [`strip_child_env`].
+pub fn sanitize_appimage_env() {
+    let appdir = appimage_root();
+    for key in APPIMAGE_SCALAR_KEYS {
+        if let Some(value) = env::var_os(key) {
+            let path = Path::new(&value);
+            let in_mount = appdir.as_deref().is_some_and(|root| path.starts_with(root))
+                || is_appimage_mount_path(path);
+            if in_mount {
+                env::remove_var(key);
+            }
+        }
+    }
+    for key in APPIMAGE_PATH_LIST_KEYS.iter().chain(
+        [
+            "PYTHONPATH",
+            "PERLLIB",
+            "PERL5LIB",
+            "QT_PLUGIN_PATH",
+            "GSETTINGS_SCHEMA_DIR",
+            "GST_PLUGIN_SYSTEM_PATH",
+            "GST_PLUGIN_SYSTEM_PATH_1_0",
+            "GST_PLUGIN_PATH",
+            "GST_PLUGIN_PATH_1_0",
+            "GIO_EXTRA_MODULES",
+            "GTK_PATH",
+        ]
+        .iter(),
+    ) {
+        let Some(value) = env::var_os(key) else {
+            continue;
+        };
+        match filter_appdir_path_list(&value, appdir.as_deref()) {
+            Some(cleaned) => {
+                if cleaned != value {
+                    env::set_var(key, cleaned);
+                }
+            }
+            None => env::remove_var(key),
+        }
+    }
 }
 
 /// Removes inherited environment variables that break spawned tools.
@@ -39,6 +178,19 @@ fn strip_child_env(command: &mut Command, in_appimage: bool) {
     if in_appimage {
         for key in APPIMAGE_ENV_KEYS {
             command.env_remove(key);
+        }
+        let appdir = appimage_root();
+        for key in APPIMAGE_PATH_LIST_KEYS {
+            if let Some(value) = env::var_os(key) {
+                match filter_appdir_path_list(&value, appdir.as_deref()) {
+                    Some(cleaned) => {
+                        command.env(key, cleaned);
+                    }
+                    None => {
+                        command.env_remove(key);
+                    }
+                }
+            }
         }
     }
 }
@@ -466,6 +618,68 @@ mod tests {
             );
         }
         assert_eq!(env_value(&command, "KEEP_ME"), Some(Some(OsStr::new("1"))));
+    }
+
+    #[test]
+    fn filter_appdir_path_list_drops_mount_entries_only() {
+        let appdir = Path::new("/tmp/.mount_zylraABC");
+        let value = env::join_paths([
+            "/tmp/.mount_zylraABC/usr/share/pyshared",
+            "/usr/share/python3",
+            "/tmp/.mount_zylraABC/usr/bin",
+            "/home/user/lib",
+        ])
+        .unwrap();
+        let cleaned = filter_appdir_path_list(&value, Some(appdir)).unwrap();
+        let kept: Vec<PathBuf> = env::split_paths(&cleaned).collect();
+        assert_eq!(
+            kept,
+            vec![
+                PathBuf::from("/usr/share/python3"),
+                PathBuf::from("/home/user/lib")
+            ]
+        );
+        assert_eq!(
+            filter_appdir_path_list(
+                std::ffi::OsStr::new("/tmp/.mount_zylraABC/usr/share"),
+                Some(appdir)
+            ),
+            None
+        );
+        // Any other `.mount_*` tree is another AppImage mount and is dropped too.
+        assert_eq!(
+            filter_appdir_path_list(
+                std::ffi::OsStr::new("/tmp/.mount_zylraABCD/usr/share"),
+                Some(appdir)
+            ),
+            None
+        );
+        // Unknown mount root: `.mount_*` entries are still recognized.
+        let mixed = env::join_paths([
+            "/tmp/.mount_zylralJeGAa/usr/lib/python3",
+            "/usr/lib/python3",
+        ])
+        .unwrap();
+        let kept: Vec<PathBuf> =
+            env::split_paths(&filter_appdir_path_list(&mixed, None).unwrap()).collect();
+        assert_eq!(kept, vec![PathBuf::from("/usr/lib/python3")]);
+        assert_eq!(
+            filter_appdir_path_list(std::ffi::OsStr::new("/tmp/.mount_zylralJeGAa/usr/"), None),
+            None
+        );
+    }
+
+    #[test]
+    fn appimage_scalar_cleanup_targets_mount_values() {
+        let appdir = Path::new("/tmp/.mount_zylraABC");
+        for value in [
+            "/tmp/.mount_zylraABC/usr/",
+            "/tmp/.mount_zylraABC/usr/bin/python3",
+        ] {
+            assert!(Path::new(value).starts_with(appdir), "{value}");
+        }
+        assert!(!Path::new("/usr/bin/python3").starts_with(appdir));
+        assert!(!Path::new("/home/user/.venv/bin/python").starts_with(appdir));
     }
 
     #[test]

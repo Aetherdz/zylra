@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, isTauri, listenToolsUpdated } from "../api";
 import { errorMessage } from "../errors";
+import { MAX_CONNECTIONS } from "../downloadOptions";
 import { formatBytes } from "../format";
 import { sampleFilename, TEMPLATE_STYLES, templateForStyle } from "../filename";
 import { ExtensionTeaser } from "./ExtensionTeaser";
@@ -243,7 +244,7 @@ export function SettingsView({
         host: clean,
         preset: draft.preset,
         engine: "auto",
-        connections: draft.idmConnections,
+        connections: draft.idmConnections || MAX_CONNECTIONS,
         downloadDir: draft.downloadDir,
         compress: false,
         format: draft.archiveDefaultFormat,
@@ -701,9 +702,22 @@ export function SettingsView({
 
           <label className="field">
             <span className="field-label">
-              {t("connectionsLabel")} <b className="range-value">{draft.idmConnections}</b>
+              {t("connectionsLabel")}{" "}
+              <b className="range-value">
+                {draft.idmConnections === 0
+                  ? t("connectionsAuto")
+                  : draft.idmConnections}
+              </b>
             </span>
-            <input type="range" min={1} max={16} value={draft.idmConnections} onChange={(event) => patch({ idmConnections: Number(event.target.value) })} />
+            <input
+              type="range"
+              min={0}
+              max={MAX_CONNECTIONS}
+              value={draft.idmConnections}
+              onChange={(event) =>
+                patch({ idmConnections: Number(event.target.value) })
+              }
+            />
             <span className="field-hint">{t("connectionsHint")}</span>
           </label>
 
@@ -969,15 +983,15 @@ export function SettingsView({
                       <input
                         type="range"
                         min={1}
-                        max={16}
-                        value={profile.connections}
+                        max={MAX_CONNECTIONS}
+                        value={profile.connections || MAX_CONNECTIONS}
                         onChange={(event) =>
                           updateProfile(profile.id, {
                             connections: Number(event.target.value),
                           })
                         }
                       />
-                      <b>{profile.connections}</b>
+                      <b>{profile.connections || MAX_CONNECTIONS}</b>
                     </label>
                     <label className="checkbox">
                       <input

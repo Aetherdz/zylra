@@ -561,7 +561,7 @@ pub(crate) async fn probe_preview(state: &AppState, url: String) -> Result<UrlPr
             } else {
                 Some(proxy.as_str())
             },
-            settings.idm_connections.clamp(1, 16),
+            crate::validate::resolve_connections(settings.idm_connections),
         )?;
         match idm_engine::probe_direct_url(&client, &url).await {
             Ok(probe) => {

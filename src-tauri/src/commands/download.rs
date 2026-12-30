@@ -316,7 +316,8 @@ pub(super) fn stored_probe(row: &crate::models::QueueRow) -> idm_engine::ProbeRe
             row.source_url.clone()
         },
         content_length: (row.total_bytes > 0).then_some(row.total_bytes),
-        accepts_ranges: row.total_bytes > 0 && row.connections > 1,
+        accepts_ranges: row.total_bytes > 0
+            && crate::validate::resolve_connections(row.connections) > 1,
         etag: row.etag.clone(),
         last_modified: row.last_modified.clone(),
         content_type: String::new(),
@@ -659,7 +660,7 @@ pub(super) async fn run_idm(
     tokio::fs::create_dir_all(&dir)
         .await
         .map_err(|error| format!("cannot create download category folder: {error}"))?;
-    let connections = row.connections.clamp(1, 16);
+    let connections = crate::validate::resolve_connections(row.connections);
     let segmented =
         probe.accepts_ranges && probe.content_length.unwrap_or(0) > 0 && connections > 1;
 
@@ -725,7 +726,7 @@ pub(super) async fn run_idm(
                 last_modified: &probe.last_modified,
                 source_url: &probe.final_url,
                 total_bytes: probe.content_length.unwrap_or(row.total_bytes),
-                connections: row.connections,
+                connections,
             },
         )?;
     }
@@ -835,7 +836,7 @@ pub(super) async fn run_idm(
                             last_modified: &next_probe.last_modified,
                             source_url: &next_probe.final_url,
                             total_bytes,
-                            connections: row.connections,
+                            connections,
                         },
                     )?;
                     if ctx.is_none() {
@@ -1217,7 +1218,7 @@ pub(super) fn run_ytdlp_with_cache(
     let app_for_stdout = app.clone();
     let thumbnail_data_dir = state.app_data_dir.clone();
     let thumbnail_proxy = row.proxy.clone();
-    let ytdlp_connections = row.connections;
+    let ytdlp_connections = crate::validate::resolve_connections(row.connections);
     let saw_final = Arc::new(AtomicBool::new(false));
     let saw_final_writer = saw_final.clone();
     let saw_postprocess = Arc::new(AtomicBool::new(false));

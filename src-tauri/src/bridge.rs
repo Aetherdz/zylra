@@ -820,7 +820,7 @@ fn insert_urls(state: &AppState, urls: &[String]) -> Vec<String> {
             rate_limit: settings.rate_limit.clone(),
             engine,
             thumbnail_url: String::new(),
-            connections: settings.idm_connections,
+            connections: crate::validate::resolve_connections(settings.idm_connections),
             allow_playlist: false,
             download_subtitles: false,
             subtitle_langs: String::new(),

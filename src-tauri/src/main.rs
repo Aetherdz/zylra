@@ -90,6 +90,8 @@ fn configure_webkit_renderer() {
 }
 
 fn main() {
+    #[cfg(target_os = "linux")]
+    zylra_lib::sanitize_appimage_env();
     zylra_lib::memory::tune_allocator();
     #[cfg(target_os = "linux")]
     configure_webkit_renderer();
