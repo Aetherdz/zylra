@@ -24,6 +24,8 @@ const sessionStore = {};
 const broadcasts = [];
 const notifications = [];
 const menus = [];
+const liveMenuIds = new Set();
+const duplicateMenuIds = [];
 const alarmsCreated = [];
 const canceled = [];
 const erased = [];
@@ -75,8 +77,19 @@ const browser = {
     },
   },
   contextMenus: {
-    async removeAll() {},
+    async removeAll() {
+      // Chrome's removeAll is async; the yield is what lets concurrent
+      // buildMenus() calls interleave when nothing serializes them.
+      await Promise.resolve();
+      liveMenuIds.clear();
+      menus.length = 0;
+    },
     create(options) {
+      if (options.id !== undefined && liveMenuIds.has(options.id)) {
+        duplicateMenuIds.push(options.id);
+        return;
+      }
+      if (options.id !== undefined) liveMenuIds.add(options.id);
       menus.push(options);
     },
     onClicked: { addListener: (fn) => listeners.menuClick.push(fn) },
@@ -210,6 +223,7 @@ function resetState() {
   broadcasts.length = 0;
   notifications.length = 0;
   menus.length = 0;
+  duplicateMenuIds.length = 0;
   alarmsCreated.length = 0;
   canceled.length = 0;
   erased.length = 0;
@@ -466,6 +480,23 @@ test('settingsChanged re-initialises i18n and rebuilds the context menus', async
   for (const item of menus.slice(1)) assert.equal(item.parentId, 'zylra-root');
 });
 
+test('concurrent menu rebuilds never create duplicate ids', async () => {
+  resetState();
+  // Worker startup, onInstalled, onStartup and settingsChanged all rebuild
+  // the menus; overlapping calls used to interleave removeAll/create and
+  // throw "Cannot create item with duplicate id zylra-root".
+  await Promise.all([
+    dispatch(request('settingsChanged')),
+    dispatch(request('settingsChanged')),
+    dispatch(request('settingsChanged')),
+  ]);
+  assert.deepEqual(duplicateMenuIds, []);
+  assert.deepEqual(
+    menus.map((menu) => menu.id),
+    ['zylra-root', 'zylra-best', 'zylra-1080', 'zylra-audio'],
+  );
+});
+
 test('reconnect drops the active port and performs a fresh active handshake', async () => {
   resetState();
   const ports = [];
@@ -539,6 +570,28 @@ test('bridge, app and host-code failures map to the expected response codes', as
   assert.equal(response.ok, false);
   assert.equal(response.code, 'BRIDGE_UNKNOWN');
   assert.equal(response.error, 'the bridge did not answer — reinstall the bridge');
+
+  // Host hello failure with APP_TIMEOUT/APP_UNAVAILABLE: the bridge answered,
+  // so the response is APP_UNAVAILABLE and status keeps the app failure kind.
+  for (const [hostCode, message] of [
+    ['APP_TIMEOUT', 'the Zylra app did not answer in time'],
+    ['APP_UNAVAILABLE', 'the Zylra app stopped responding'],
+  ]) {
+    const timedOut = usePort(
+      makePort((msg, p) => {
+        if (msg.type === 'hello') errorEnvelope(p, msg, hostCode, message);
+      }),
+    );
+    response = await dispatch(request('probe', { url: 'https://example.com/v' }));
+    assert.equal(response.ok, false);
+    assert.equal(response.code, 'APP_UNAVAILABLE', message);
+    const status = await dispatch(request('status'));
+    assert.equal(status.ok, true);
+    assert.equal(status.data.hostFailure, 'app');
+    assert.equal(status.data.lastError, message);
+    assert.equal(status.data.hostPresent, true);
+    assert.notEqual(timedOut.posted.filter((msg) => msg.type === 'probe').length, 1);
+  }
 
   const cases = [
     ['APP_UNAVAILABLE', 'app unavailable', 'APP_UNAVAILABLE', undefined],
