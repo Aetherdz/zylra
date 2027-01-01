@@ -1,6 +1,6 @@
 cask "zylra" do
-  version "1.0.0"
-  sha256 "75026554360206d3dbb46fded8a88a51bb44482e2579fff3bd4f9c990c3b8ca4"
+  version "1.0.1"
+  sha256 "6cbf8074fedd7f9a0e4547739bc9094fcc5896c3a9be3dfd84f61b63adad0018"
 
   url "https://github.com/Aetherdz/zylra/releases/download/v#{version}/Zylra_#{version}_aarch64.dmg",
       verified: "github.com/Aetherdz/zylra/"
