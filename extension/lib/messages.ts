@@ -26,7 +26,7 @@ export interface StatusPayload {
   /** Additive: the host launched the app and it is starting (D2). */
   appStarting?: boolean;
   /** Additive: classified host failure, so the UI can word it correctly (D6). */
-  hostFailure?: 'missing' | 'forbidden' | 'unknown' | null;
+  hostFailure?: 'missing' | 'forbidden' | 'unknown' | 'app' | null;
 }
 
 export type BackgroundResponse<T = unknown> =

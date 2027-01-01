@@ -16,7 +16,7 @@ import {
   type ProbeResult,
 } from './protocol';
 
-export type HostFailure = 'missing' | 'forbidden' | 'unknown';
+export type HostFailure = 'missing' | 'forbidden' | 'unknown' | 'app';
 
 /** Hello fallback: the host answers within 3 s, so 15 s is only a safety net. */
 const HELLO_TIMEOUT_MS = 15000;
@@ -55,10 +55,12 @@ export class ProtocolTimeoutError extends Error {
 }
 
 /**
- * Chrome's documented native-messaging error strings, mapped to the three
- * states the UI must tell apart (D6). `missing` means install the bridge;
- * `forbidden` means the extension id is not in allowed_origins; `unknown`
- * means the bridge is present but did not answer.
+ * Chrome's documented native-messaging error strings, mapped to the states the
+ * UI must tell apart (D6). `missing` means install the bridge; `forbidden`
+ * means the extension id is not in allowed_origins; `unknown` means the bridge
+ * is present but did not answer; `app` means the host answered with a
+ * structured `APP_TIMEOUT`/`APP_UNAVAILABLE` error, so the bridge is healthy
+ * and the desktop app is the problem.
  */
 export const BRIDGE_HINTS: ReadonlyArray<{ pattern: string; kind: HostFailure }> = [
   { pattern: 'access to the specified native messaging host is forbidden', kind: 'forbidden' },
@@ -319,9 +321,18 @@ export class NativeClient {
   }
 
   /** Throws the classified error and records the host state (never returns). */
-  private recordFailure(message: string): never {
-    const kind = classifyHostError(message);
+  private recordFailure(message: string, code?: string): never {
     this.lastErrorText = message;
+    // Host error frames carry a stable code; APP_TIMEOUT/APP_UNAVAILABLE mean
+    // the host is fine and the app is not, so keep the host's own wording and
+    // code instead of calling the bridge dead (D6).
+    if (code === 'APP_TIMEOUT' || code === 'APP_UNAVAILABLE') {
+      this.failureKind = 'app';
+      const error = new AppUnavailableError(message) as AppUnavailableError & { code?: string };
+      error.code = code;
+      throw error;
+    }
+    const kind = classifyHostError(message);
     this.failureKind = kind;
     if (kind === 'missing') throw new HostMissingError(message);
     if (kind === 'forbidden') throw new HostForbiddenError(message);
@@ -369,14 +380,15 @@ export class NativeClient {
       }
       // A host that rejects both protocol 2 and the protocol 1 fallback keeps
       // its own error code so callers can tell it apart from a dead bridge.
-      if ((error as Error & { code?: string })?.code === 'PROTOCOL_UNSUPPORTED') throw error;
+      const code = (error as Error & { code?: string })?.code;
+      if (code === 'PROTOCOL_UNSUPPORTED') throw error;
       const message = error instanceof Error ? error.message : String(error);
       const kind = classifyHostError(message);
-      // missing / forbidden: the host is unusable; unknown: the bridge is
-      // present but did not answer, so keep the live port for the next
-      // handshake instead of spawning another host process (D6).
+      // missing / forbidden: the host is unusable; unknown / app: the bridge is
+      // present, so keep the live port for the next handshake instead of
+      // spawning another host process (D6).
       if (kind === 'missing' || kind === 'forbidden') this.clearPort(port);
-      this.recordFailure(message);
+      this.recordFailure(message, code);
     }
   }
 
@@ -395,11 +407,12 @@ export class NativeClient {
       this.hostSeen = true;
     } catch (error) {
       if (gen !== this.generation || this.port !== port) throw error;
-      if ((error as Error & { code?: string })?.code === 'PROTOCOL_UNSUPPORTED') throw error;
+      const code = (error as Error & { code?: string })?.code;
+      if (code === 'PROTOCOL_UNSUPPORTED') throw error;
       const message = error instanceof Error ? error.message : String(error);
       const kind = classifyHostError(message);
       if (kind === 'missing' || kind === 'forbidden') this.clearPort(port);
-      this.recordFailure(message);
+      this.recordFailure(message, code);
     }
   }
 

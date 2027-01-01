@@ -76,6 +76,12 @@ const INTERNAL_FRAME_ID_PREFIX: &str = "__zylra_host_internal_";
 #[cfg(windows)]
 const ERROR_PIPE_BUSY: i32 = 231;
 
+/// How often the Windows reader checks for buffered bytes. It must never leave
+/// a blocking read pending: a synchronous `ReadFile` that waits holds the pipe
+/// file object lock and blocks writes on the same (or a duplicated) handle.
+#[cfg(windows)]
+const PIPE_POLL_INTERVAL: Duration = Duration::from_millis(2);
+
 #[cfg(windows)]
 mod win {
     use std::ffi::OsStr;
@@ -114,6 +120,31 @@ mod win {
         fn GetCurrentProcess() -> Handle;
         fn CloseHandle(handle: Handle) -> Bool;
         fn LocalFree(memory: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+        fn PeekNamedPipe(
+            handle: Handle,
+            buffer: *mut core::ffi::c_void,
+            buffer_size: u32,
+            bytes_read: *mut u32,
+            total_bytes_available: *mut u32,
+            bytes_left: *mut u32,
+        ) -> Bool;
+    }
+
+    /// Non-blocking count of bytes already buffered on the pipe. `PeekNamedPipe`
+    /// returns immediately on a synchronous handle; reading only what it reports
+    /// keeps the reader from ever blocking a concurrent write on the same pipe.
+    pub fn pipe_bytes_available(file: &std::fs::File, available: &mut u32) -> bool {
+        let ok = unsafe {
+            PeekNamedPipe(
+                file.as_raw_handle() as Handle,
+                ptr::null_mut(),
+                0,
+                ptr::null_mut(),
+                available,
+                ptr::null_mut(),
+            )
+        };
+        ok != 0
     }
 
     #[link(name = "advapi32")]
@@ -354,10 +385,55 @@ fn write_browser_frame<W: Write>(writer: &mut W, body: &[u8]) -> io::Result<()> 
 
 /// Reads one app-side frame (`u32` little-endian length + JSON). Rejects a zero
 /// or oversized length before allocating (D9), mirroring `read_browser_frame`.
+#[cfg_attr(windows, allow(dead_code))]
 fn read_app_frame<R: Read>(reader: &mut R) -> Option<Vec<u8>> {
     let mut header = [0u8; 4];
     reader.read_exact(&mut header).ok()?;
     read_exact_len(reader, u32::from_le_bytes(header) as usize, MAX_APP_FRAME)
+}
+
+/// Windows frame reader that never leaves a blocking read pending.
+#[cfg(windows)]
+fn read_app_frame_polling(file: &mut std::fs::File, alive: &dyn Fn() -> bool) -> Option<Vec<u8>> {
+    let mut header = [0u8; 4];
+    read_available_bytes(file, &mut header, alive)?;
+    let length = u32::from_le_bytes(header) as usize;
+    if length == 0 || length > MAX_APP_FRAME {
+        return None;
+    }
+    let mut body = vec![0u8; length];
+    read_available_bytes(file, &mut body, alive)?;
+    Some(body)
+}
+
+/// Fills `buf` by reading only bytes `PeekNamedPipe` reports as buffered. A
+/// synchronous `ReadFile` that waits on a Windows pipe holds the file object
+/// lock, so a write on the same (or a duplicated) handle never completes; this
+/// reader therefore polls instead of waiting inside `ReadFile`.
+#[cfg(windows)]
+fn read_available_bytes(
+    file: &mut std::fs::File,
+    buf: &mut [u8],
+    alive: &dyn Fn() -> bool,
+) -> Option<()> {
+    let mut offset = 0usize;
+    while offset < buf.len() {
+        if !alive() {
+            return None;
+        }
+        let mut available = 0u32;
+        if !win::pipe_bytes_available(file, &mut available) {
+            return None;
+        }
+        if available == 0 {
+            thread::sleep(PIPE_POLL_INTERVAL);
+            continue;
+        }
+        let take = (available as usize).min(buf.len() - offset);
+        file.read_exact(&mut buf[offset..offset + take]).ok()?;
+        offset += take;
+    }
+    Some(())
 }
 
 // ---------------------------------------------------------------------------
@@ -437,12 +513,17 @@ impl Pipe {
         }
     }
 
-    fn read_message(&mut self) -> Option<Vec<u8>> {
+    /// Reads one app frame. `alive` is checked while waiting so an abandoned or
+    /// replaced reader exits instead of waiting on the old connection forever.
+    fn read_message(&mut self, alive: &dyn Fn() -> bool) -> Option<Vec<u8>> {
         match self {
             #[cfg(unix)]
-            Pipe::Unix(stream) => read_app_frame(stream),
+            Pipe::Unix(stream) => {
+                let _ = alive;
+                read_app_frame(stream)
+            }
             #[cfg(windows)]
-            Pipe::Win(file) => read_app_frame(file),
+            Pipe::Win(file) => read_app_frame_polling(file, alive),
         }
     }
 
@@ -483,9 +564,9 @@ impl Pipe {
         }
     }
 
-    /// Best-effort unblock of a reader on an abandoned connection. On Windows a
-    /// synchronous read cannot be cancelled from here; we only drop our handle
-    /// and let the app's close end the reader later.
+    /// Best-effort unblock of a reader on an abandoned connection. On Windows
+    /// the polling reader leaves on its own once `alive` sees the new
+    /// generation, so dropping our handle is enough.
     fn shutdown_best_effort(&self) {
         #[cfg(unix)]
         match self {
@@ -1194,7 +1275,9 @@ fn handle_app_eof(shared: &Shared, gen: u64) {
 
 fn spawn_app_reader(mut pipe: Pipe, shared: Arc<Shared>, gen: u64) {
     thread::spawn(move || {
-        while let Some(body) = pipe.read_message() {
+        while let Some(body) =
+            pipe.read_message(&|| shared.generation.load(Ordering::SeqCst) == gen)
+        {
             handle_app_frame(&shared, body);
         }
         handle_app_eof(&shared, gen);
@@ -1735,6 +1818,112 @@ mod tests {
         assert!(matches!(outcome, Err(ForwardError::Timeout)));
         assert!(started.elapsed() < Duration::from_secs(2));
         assert!(browser_frames(&buffer).is_empty());
+    }
+
+    /// Regression: a synchronous pending read on the Windows pipe used to block
+    /// writes on a duplicated handle, so forwarded frames never reached the app.
+    #[cfg(windows)]
+    #[test]
+    fn windows_forwarded_frame_reaches_app_while_reader_waits() {
+        use std::fs::{File, OpenOptions};
+        use std::os::windows::io::FromRawHandle;
+
+        type Handle = *mut core::ffi::c_void;
+        const PIPE_ACCESS_DUPLEX: u32 = 0x0000_0003;
+        const PIPE_TYPE_BYTE: u32 = 0;
+        const PIPE_READMODE_BYTE: u32 = 0;
+        const PIPE_WAIT: u32 = 0;
+        const PIPE_UNLIMITED_INSTANCES: u32 = 255;
+        const INVALID_HANDLE_VALUE: isize = -1;
+        const ERROR_PIPE_CONNECTED: u32 = 535;
+
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn CreateNamedPipeW(
+                name: *const u16,
+                open_mode: u32,
+                pipe_mode: u32,
+                max_instances: u32,
+                out_buffer_size: u32,
+                in_buffer_size: u32,
+                default_timeout: u32,
+                security: *mut core::ffi::c_void,
+            ) -> Handle;
+            fn ConnectNamedPipe(handle: Handle, overlapped: *mut core::ffi::c_void) -> i32;
+            fn GetLastError() -> u32;
+        }
+
+        let name = format!(r"\\.\pipe\zylra-host-test-{}", std::process::id());
+        let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+        let (created_tx, created_rx) = mpsc::channel::<()>();
+        let (reply_tx, reply_rx) = mpsc::channel::<Vec<u8>>();
+        let server_name = wide.clone();
+        let app = thread::spawn(move || {
+            let handle = unsafe {
+                CreateNamedPipeW(
+                    server_name.as_ptr(),
+                    PIPE_ACCESS_DUPLEX,
+                    PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
+                    PIPE_UNLIMITED_INSTANCES,
+                    65536,
+                    65536,
+                    0,
+                    std::ptr::null_mut(),
+                )
+            };
+            assert!(handle as isize != INVALID_HANDLE_VALUE);
+            created_tx.send(()).unwrap();
+            let ok = unsafe { ConnectNamedPipe(handle, std::ptr::null_mut()) };
+            if ok == 0 {
+                assert_eq!(unsafe { GetLastError() }, ERROR_PIPE_CONNECTED);
+            }
+            let mut server_file: File = unsafe { File::from_raw_handle(handle as _) };
+            let body = read_app_frame(&mut server_file).expect("forwarded frame");
+            reply_tx.send(body).unwrap();
+            let reply = br#"{"v":1,"type":"probe","id":"job-1","payload":{"ok":true}}"#;
+            server_file
+                .write_all(&(reply.len() as u32).to_le_bytes())
+                .unwrap();
+            server_file.write_all(reply).unwrap();
+            server_file.flush().unwrap();
+            thread::sleep(Duration::from_millis(500));
+        });
+
+        created_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("server pipe created");
+        let client = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&name)
+            .expect("open test pipe");
+        let dir = std::env::temp_dir().join(format!("zylra-host-wintest-{}", std::process::id()));
+        let (shared, buffer) = test_shared_with_dir(dir.clone());
+        let gen = adopt_connection(&shared, Pipe::Win(client)).expect("adopt connection");
+        let body =
+            br#"{"v":1,"type":"probe","id":"job-1","payload":{"url":"https://example.test"}}"#;
+        let outcome = forward_to_app(&shared, body, gen, Instant::now() + Duration::from_secs(2));
+        assert!(matches!(outcome, Ok(())), "forward must not time out");
+        let seen = reply_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("app receives the forwarded frame");
+        assert_eq!(seen, body.to_vec());
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            if browser_frames(&buffer)
+                .iter()
+                .any(|frame| frame["type"] == "probe" && frame["id"] == "job-1")
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "app reply never reached the browser"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+        app.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

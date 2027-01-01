@@ -149,6 +149,44 @@ test('D6: bridge present but not answering keeps the live port and own wording',
   assert.equal(client.appRunning, true);
 });
 
+test('D6: host APP_TIMEOUT/APP_UNAVAILABLE is an app failure, not a dead bridge', async () => {
+  for (const [code, message] of [
+    ['APP_TIMEOUT', 'the Zylra app did not answer in time'],
+    ['APP_UNAVAILABLE', 'the Zylra app stopped responding'],
+  ]) {
+    let answer = false;
+    let connects = 0;
+    const port = makePort({
+      onPost(msg) {
+        if (msg.type !== 'hello') return;
+        if (answer) respond(port, msg, helloAck());
+        else {
+          port.emit({ v: 1, type: 'error', id: msg.id, payload: { code, message } });
+        }
+      },
+    });
+    runtime.connectNative = () => {
+      connects += 1;
+      return port;
+    };
+    const client = new NativeClient();
+    await assert.rejects(() => client.ready(), (error) => {
+      assert.ok(error instanceof AppUnavailableError);
+      assert.equal(error.message, message);
+      assert.equal(error.code, code);
+      return true;
+    });
+    assert.equal(client.hostFailure, 'app');
+    assert.equal(client.hostPresent, true);
+    assert.equal(client.lastError, message);
+    // The port is kept: the next ready() re-sends hello on the same port.
+    answer = true;
+    await client.ready();
+    assert.equal(connects, 1);
+    assert.equal(client.appRunning, true);
+  }
+});
+
 test('D7: appClosed and disconnected envelopes clear hello before emitting and re-handshake next request', async () => {
   const port = makePort({
     onPost(msg, p) {

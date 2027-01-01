@@ -56,27 +56,37 @@ const CAPTURE_AUTH_NOTIFICATION_ID = 'zylra-capture-auth';
 /** Fast enough to notice the app, sparse enough not to spawn the host constantly. */
 const AUTOCONNECT_PERIOD_MINUTES = 1;
 
-async function buildMenus() {
-  await initI18n();
-  await browser.contextMenus.removeAll();
-  browser.contextMenus.create({
-    id: MENU_ROOT,
-    title: t('download'),
-    contexts: ['page', 'link', 'video', 'audio', 'frame'],
-  });
-  for (const item of PRESETS) {
+// Serialized: startup, onInstalled, onStartup and settingsChanged can all call
+// this at once. Overlapping removeAll/create calls interleave, and the second
+// create reuses an id the first one just added (duplicate id zylra-root).
+let menuBuild = Promise.resolve();
+
+function buildMenus(): Promise<void> {
+  const run = menuBuild.then(async () => {
+    await initI18n();
+    await browser.contextMenus.removeAll();
     browser.contextMenus.create({
-      id: item.id,
-      parentId: MENU_ROOT,
-      title:
-        item.preset === '1080p'
-          ? `${t('quality')} · 1080p`
-          : item.preset.startsWith('audio')
-            ? t('audioOnly')
-            : t('best'),
+      id: MENU_ROOT,
+      title: t('download'),
       contexts: ['page', 'link', 'video', 'audio', 'frame'],
     });
-  }
+    for (const item of PRESETS) {
+      browser.contextMenus.create({
+        id: item.id,
+        parentId: MENU_ROOT,
+        title:
+          item.preset === '1080p'
+            ? `${t('quality')} · 1080p`
+            : item.preset.startsWith('audio')
+              ? t('audioOnly')
+              : t('best'),
+        contexts: ['page', 'link', 'video', 'audio', 'frame'],
+      });
+    }
+  });
+  // A failed build must not poison the chain for later calls.
+  menuBuild = run.catch(() => {});
+  return run;
 }
 
 async function notify(title: string, message: string) {
@@ -485,12 +495,12 @@ export default defineBackground(() => {
           | 'UNKNOWN' = 'UNKNOWN';
         if (error instanceof HostMissingError) code = 'HOST_MISSING';
         else if (error instanceof HostForbiddenError) code = 'HOST_FORBIDDEN';
-        else if (error instanceof AppUnavailableError) code = 'BRIDGE_UNKNOWN';
-        else if (error instanceof ProtocolTimeoutError) code = 'APP_UNAVAILABLE';
-        else if (/bridge did not answer/i.test(text)) code = 'BRIDGE_UNKNOWN';
         else if (hostCode === 'APP_UNAVAILABLE' || hostCode === 'APP_TIMEOUT') {
           code = 'APP_UNAVAILABLE';
-        } else if (/APP_UNAVAILABLE|APP_TIMEOUT|not connected|disconnected/i.test(text)) {
+        } else if (/bridge did not answer/i.test(text)) code = 'BRIDGE_UNKNOWN';
+        else if (error instanceof AppUnavailableError) code = 'BRIDGE_UNKNOWN';
+        else if (error instanceof ProtocolTimeoutError) code = 'APP_UNAVAILABLE';
+        else if (/APP_UNAVAILABLE|APP_TIMEOUT|not connected|disconnected/i.test(text)) {
           code = 'APP_UNAVAILABLE';
         } else if (classifyHostError(text) === 'missing') code = 'HOST_MISSING';
         else if (classifyHostError(text) === 'forbidden') code = 'HOST_FORBIDDEN';
