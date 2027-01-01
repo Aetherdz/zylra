@@ -8,8 +8,8 @@
      20 PSS samples at 0.5 s, single run, 2026-12-25.
    - docs/perf/stage4-unwind.md — method and caveats for that run.
    - docs/perf/memory-baseline.md — Zylra 0.6.3 and Prism 1.4.3 baseline.
-   - docs/perf/stage3-fragments-speed.json — 4/8/16 connection sweep, median
-     of three runs each. */
+   - docs/perf/stage3-fragments-speed.json — 4/8/16/32 connection sweep on
+     1.0.1 (yt-dlp 2026.12.12), median of three runs each. */
 
 export const PERF_REPO = "https://github.com/Aetherdz/zylra/blob/main/docs/perf";
 
@@ -72,9 +72,10 @@ export interface FragmentRow {
 
 /** Local 40 s / 40-segment HLS fixture, 300 KB/s cap per connection. */
 export const FRAGMENT_SWEEP: FragmentRow[] = [
-  { connections: 4, seconds: 6.303, mibPerSec: 1.1 },
-  { connections: 8, seconds: 3.508, mibPerSec: 1.97 },
-  { connections: 16, seconds: 2.059, mibPerSec: 3.36 },
+  { connections: 4, seconds: 6.29, mibPerSec: 1.1 },
+  { connections: 8, seconds: 3.5, mibPerSec: 1.98 },
+  { connections: 16, seconds: 2.06, mibPerSec: 3.36 },
+  { connections: 32, seconds: 1.54, mibPerSec: 4.48 },
 ];
 
 /** Formats 213.85 as "213.9" for display (plain toFixed(1) yields 213.8

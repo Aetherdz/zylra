@@ -5,7 +5,8 @@
 > The canonical 0.7.0 release numbers were re-measured on the final
 > `panic = "unwind"` binary and are in `docs/perf/stage4-unwind.md` and
 > `docs/perf/release-0.7.0-memory.json`; the DMA-BUF probe is in
-> `docs/perf/dmabuf-setting-probe.json`.
+> `docs/perf/dmabuf-setting-probe.json`. Section 2 also carries the 1.0.1
+> `--mode ytdlp` re-run of the fragment sweep at 4, 8, 16 and 32 fragments.
 
 Measured 2026-12-25 on Linux x86_64 (Ubuntu 24.04, 2 vCPU, 7.8 GiB RAM, no
 swap). Release app built from the working tree on top of `556721f` with
@@ -26,7 +27,7 @@ not desktop-GPU numbers.
   medians; the harness compares against the Phase 0 reference range.
 - **Run commands**:
   - `python3 bench/stage3_memory.py --app-bin src-tauri/target/release/zylra --host-bin native-host/target/release/zylra-host --yt-dlp-bin /tmp/opencode/bin/yt-dlp --ffmpeg-bin /home/zaikabdou1/bin/ffmpeg --work-dir /tmp/opencode/zylra-stage3-memory --json docs/perf/stage3-memory.json`
-  - `python3 bench/fragments_sweep.py --mode app --app-bin src-tauri/target/release/zylra --host-bin native-host/target/release/zylra-host --yt-dlp-bin /tmp/opencode/bin/yt-dlp --ffmpeg-bin /home/zaikabdou1/bin/ffmpeg --fragment-values 4,8,16 --repeats 3 --json docs/perf/stage3-fragments-speed.json`
+  - `python3 bench/fragments_sweep.py --mode app --app-bin src-tauri/target/release/zylra --host-bin native-host/target/release/zylra-host --yt-dlp-bin /tmp/opencode/bin/yt-dlp --ffmpeg-bin /home/zaikabdou1/bin/ffmpeg --fragment-values 4,8,16 --repeats 3 --json docs/perf/stage3-fragments-speed-0.7.0.json` (0.7.0 app-mode sweep; the 1.0.1 `--mode ytdlp` sweep at 4/8/16/32 is in `docs/perf/stage3-fragments-speed.json`)
   - `/tmp/opencode/bin/yt-dlp` is a self-contained zipapp built from the local
     `yt_dlp 2026.12.12` package so the scratch managed-tool copy runs without
     the user site-packages.
@@ -106,24 +107,38 @@ Prism 1.4.3 was not re-measured in this run. Using the Prism numbers in
 
 ## 2. `concurrent_fragments` sweep (3.4)
 
-`bench/fragments_sweep.py` drives the release app end-to-end through the
-bridge with a local HLS fixture (40 s, 320x240, 15 fps, 1500 kbps, 40
-segments, 7,250,864 bytes) served by its built-in threaded HTTP server, which
-paces each connection at 300,000 B/s. Every run must complete with the
-expected output size/status (3 repeats per value, 9/9 passed).
+`bench/fragments_sweep.py` serves a local HLS fixture (40 s, 320x240, 15 fps,
+1500 kbps, 40 segments, 7,250,864 bytes) from its built-in threaded HTTP
+server, which paces each connection at 300,000 B/s. The original Stage 3 run
+drove the release app end to end through the bridge (3 repeats per value,
+9/9 passed; archived as `docs/perf/stage3-fragments-speed-0.7.0.json`). The
+1.0.1 sweep re-runs the same fixture and app flags directly through `yt-dlp`
+(`--mode ytdlp`, 3 repeats per value, 12/12 passed, recorded in
+`docs/perf/stage3-fragments-speed.json`) because this headless VM has no
+display or release app binary for `--mode app`:
+
+```bash
+python3 bench/fragments_sweep.py --mode ytdlp --fragment-values 4,8,16,32 --repeats 3 \
+  --work-dir /tmp/opencode/zylra-fragments-sweep \
+  --yt-dlp-bin /home/zaikabdou1/.local/bin/yt-dlp \
+  --ffmpeg-bin /home/zaikabdou1/bin/ffmpeg \
+  --json docs/perf/stage3-fragments-speed.json
+```
 
 | `concurrent_fragments` | Runs passed | Median duration | Median throughput | Max active connections |
 | ---: | ---: | ---: | ---: | ---: |
-| 4 | 3/3 | 6.303 s | 1,151,015 B/s (1.10 MiB/s) | 4 |
-| 8 | 3/3 | 3.508 s | 2,068,135 B/s (1.97 MiB/s) | 8 |
-| 16 | 3/3 | 2.059 s | 3,522,874 B/s (3.36 MiB/s) | 16 |
+| 4 | 3/3 | 6.290 s | 1,153,343 B/s (1.10 MiB/s) | 4 |
+| 8 | 3/3 | 3.502 s | 2,071,322 B/s (1.98 MiB/s) | 8 |
+| 16 | 3/3 | 2.056 s | 3,527,879 B/s (3.36 MiB/s) | 16 |
+| 32 | 3/3 | 1.543 s | 4,702,553 B/s (4.48 MiB/s) | 32 |
 
-- 4 -> 16: 3.06× faster; 8 -> 16: 1.70× faster. Both lower values clearly
-  cost speed on the same fixture, so the smallest value with no clear loss is
-  **16**; the existing default stays 16.
+- 4 -> 16: 3.06× faster; 4 -> 32: 4.08× faster; 16 -> 32: 1.33× faster. The
+  fragment cap is 32 (`src-tauri/src/validate.rs`), while the default
+  `concurrent_fragments` stays 16.
 - Connections observed by the server match the configured value exactly
-  (4/8/16), and each run passed output validation. The sweep is only a speed
-  comparison; the memory-oriented `--fragments` diagnostic in
+  (4/8/16/32), and each run passed output validation. The 4/8/16 yt-dlp-mode
+  medians agree with the 0.7.0 app-mode run within 0.2%. The sweep is only a
+  speed comparison; the memory-oriented `--fragments` diagnostic in
   `bench/stage3_memory.py` is separate.
 
 ## 3. What was not measured / limits

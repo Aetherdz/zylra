@@ -11,7 +11,7 @@ body:
     attributes:
       label: Version
       description: Output of `zy version`, the app's Settings → About, or the release tag.
-      placeholder: 1.0.0
+      placeholder: 1.0.1
     validations:
       required: true
   - type: dropdown

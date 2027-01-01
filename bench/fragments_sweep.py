@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measure concurrent_fragments speed impact through the Zylra release app.
 
-The roadmap asks which `concurrent_fragments` value (4, 8 or 16) is the
+The roadmap asks which `concurrent_fragments` value (4, 8, 16 or 32) is the
 smallest that does not clearly reduce download speed. The plain yt-dlp
 scenario in stage3_memory.py uses `/big.bin`, a single non-fragmented file,
 so `--concurrent-fragments` has no effect there. This harness instead serves a
@@ -17,7 +17,7 @@ and a non-zero exit status. No speed numbers are fabricated.
 Usage:
   python3 bench/fragments_sweep.py \
     --app-bin src-tauri/target/release/zylra \
-    --fragment-values 4,8,16 --repeats 3 \
+    --fragment-values 4,8,16,32 --repeats 3 \
     --json docs/perf/stage3-fragments-speed.json
 
 `--mode ytdlp` runs the same HLS fixture directly with yt-dlp and the app's
@@ -53,7 +53,7 @@ DEFAULT_WORK = Path(
     )
 )
 DEFAULT_JSON = s3.REPO / "docs" / "perf" / "stage3-fragments-speed.json"
-DEFAULT_FRAGMENT_VALUES = (4, 8, 16)
+DEFAULT_FRAGMENT_VALUES = (4, 8, 16, 32)
 DEFAULT_REPEATS = 3
 DEFAULT_DURATION = 40
 DEFAULT_PER_CONN_RATE = 300_000
@@ -649,7 +649,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument(
         "--fragment-values",
         default=",".join(str(v) for v in DEFAULT_FRAGMENT_VALUES),
-        help="Comma-separated concurrent_fragments values (default: 4,8,16).",
+        help="Comma-separated concurrent_fragments values (default: 4,8,16,32).",
     )
     parser.add_argument("--repeats", type=int, default=DEFAULT_REPEATS)
     parser.add_argument("--duration", type=int, default=DEFAULT_DURATION)
@@ -677,7 +677,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + f"-{os.getpid()}"
     run_dir = work_dir / "runs" / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
-    p1.ensure_display()
+    if args.mode == "app":
+        p1.ensure_display()
 
     app_bin = Path(args.app_bin).expanduser()
     host_bin = (

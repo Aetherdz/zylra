@@ -153,7 +153,7 @@ export const en = {
   folioPerf: "06 · Benchmarks",
   perfTitle: "Measured, then written down.",
   perfLead:
-    "Real runs on the 0.7.0 release build. Every number links to its evidence file, caveats included.",
+    "Real runs: memory on the 0.7.0 release build, media fragments on 1.0.1. Every number links to its evidence file, caveats included.",
   perfMemoryTitle: "Memory: Zylra 0.7.0 vs Prism 1.4.3",
   perfMemoryLead:
     "Median proportional set size (PSS), MiB — lower is better. Same Linux VM, software rendering.",
@@ -162,19 +162,19 @@ export const en = {
   perfDownloads: "Three downloads active",
   perfMemoryNote:
     "Zylra 0.7.0: single run, 20 PSS samples. Prism 1.4.3: median of three runs from the Phase 0 baseline. 61% of Zylra's idle memory is WebKitGTK's renderer and network processes.",
-  perfSweepTitle: "Media fragments: 4 → 8 → 16 connections",
+  perfSweepTitle: "Media fragments: 4 → 8 → 16 → 32 connections",
   perfSweepLead:
     "40 s HLS fixture, 40 segments, 300 KB/s cap per connection. Median of three runs; taller bars mean more throughput.",
   perfConn: "conn",
   perfSweepNote:
-    "16 connections finished the same fixture in 2.06 s instead of 6.30 s at 4 (3.1× faster). Loopback fixture: the 300 KB/s cap is the only limit.",
+    "32 connections finished the same fixture in 1.54 s instead of 6.29 s at 4 (4.1× faster). Loopback fixture: the 300 KB/s cap is the only limit.",
   perfDeltaTitle: "0.6.3 → 0.7.0 memory, all six scenarios",
   perfHistory: "10,000 history rows",
   perfYtdlp: "yt-dlp job",
   perf7z: "7z archive, 256 MiB",
   perfEvidence: "Evidence",
   perfCaveat:
-    "One Linux VM (Ubuntu 24.04, 2 vCPU, 7.8 GiB, no swap), Xvfb 1920×1080 + openbox, `WEBKIT_DISABLE_DMABUF_RENDERER=1` software rendering, WebKitGTK 2.52.6. Zylra 0.7.0: one run, 20 PSS samples; Prism: three runs that spread ±~60 MiB on this shared VM. History: 10,000 rows measures 216.69 MiB against 218.44 MiB empty (−1.75 MiB, within noise). Windows and macOS were not measured.",
+    "One Linux VM (Ubuntu 24.04, 2 vCPU, 7.8 GiB, no swap), Xvfb 1920×1080 + openbox, `WEBKIT_DISABLE_DMABUF_RENDERER=1` software rendering, WebKitGTK 2.52.6. Zylra 0.7.0: one run, 20 PSS samples; Prism: three runs that spread ±~60 MiB on this shared VM. History: 10,000 rows measures 216.69 MiB against 218.44 MiB empty (−1.75 MiB, within noise). Windows and macOS were not measured. Fragment sweep: yt-dlp 2026.12.12 in the 1.0.1 tree, three repeats per value, 12/12 runs passed.",
 
   folioCompare: "07 · Compared",
   compareTitle: "Where Zylra differs from the browser.",

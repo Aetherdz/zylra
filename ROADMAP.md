@@ -1,6 +1,6 @@
 # Zylra roadmap
 
-Zylra 1.0.0 is the stable desktop release for Windows, Linux and macOS. This
+Zylra 1.0.1 is the current stable desktop release for Windows, Linux and macOS. This
 page lists the near-term work and the smaller tasks that are ready for a
 first contribution. Nothing here is a promise of a date; priorities follow
 bug reports and real use.

@@ -49,7 +49,7 @@
 <details>
 <summary><b>目录</b></summary>
 
-- [1.0.0 有哪些新内容](#whats-new)
+- [1.0.1 有哪些新内容](#whats-new)
 - [它能做什么](#features)
 - [应用内一览](#screenshots)
 - [安装](#install)
@@ -68,7 +68,17 @@
 </details>
 
 <a id="whats-new"></a>
-## 1.0.0 有哪些新内容
+## 1.0.1 有哪些新内容
+
+**1.0.1 是 1.0 系列的首个补丁版本**：
+
+- **只保留一个语言按钮。** 侧栏原本有两个控件打开同一个语言菜单（地球图标和语言胶囊）；
+  地球按钮已移除，只保留带标签的胶囊。
+- **32 连接基准测试。** 媒体分片扫描现在在同一限速文件上测量 4、8、16、32 个并行分片：
+  32 个分片 1.54 秒、4.48 MiB/s，是 4 个分片速度的 4.08 倍。真实引擎也在 1 GiB 文件上
+  重新测量：32 连接 57.94 MB/s，是 4 连接的 6.9 倍，输出哈希一致。图表、证据 JSON 与
+  网站数字均已更新。
+- **仓库清理。** 移除贡献者 PR 中添加的无关文件 `PONYTAIL-DEBT.md`。
 
 **1.0.0 是首个稳定版本**，把 0.9 系列整合为 Linux、Windows 与 macOS 上的一套受支持构建：
 
@@ -173,9 +183,9 @@ irm https://zylra.aether-dz.cv/install.ps1 | iex
 | Windows | NSIS `.exe` | 运行 `Zylra_<version>_x64-setup.exe` |
 | macOS（Apple 芯片） | `.dmg` | 打开磁盘映像，将 Zylra 拖入“应用程序” |
 
-macOS Intel 与 Linux ARM 桌面构建不属于 1.0.0 版本；CLI 则同样提供 Linux aarch64 与
-macOS Intel 版本。winget、Homebrew 与 AUR 清单已备在 `packaging/` 下，但未随 1.0.0
-发布——见 [`docs/packages.md`](docs/packages.md)。
+macOS Intel 与 Linux ARM 桌面构建不属于 1.0.1 版本；CLI 则同样提供 Linux aarch64 与
+macOS Intel 版本。winget、Homebrew 与 AUR 清单已备在 `packaging/` 下，但尚未发布——
+详见 [`docs/packages.md`](docs/packages.md)。
 
 <a id="cli"></a>
 ## 命令行客户端
@@ -237,15 +247,16 @@ zy ext [--browser Brave]             # set up the browser extension
 <a id="benchmarks"></a>
 ## 性能实测
 
-以下每项数据都是 **0.7.0** 发布构建在同一台 Linux 虚拟机上的公开实测结果，并链接到
-来源 JSON 与方法说明；1.0.0 的引擎尚未在此重新测量。
+以下每项数据都是同一台 Linux 虚拟机上的公开实测结果，并链接到来源 JSON 与方法说明：
+内存在 **0.7.0** 发布构建上测量，媒体分片在 **1.0.1** 上重新测量。
 
 ### 媒体分片
 
-<img src="docs/readme/ytdlp-fragments.svg" alt="限速链路上的 yt-dlp 并发分片：4 个分片 6.30 秒、1.10 MiB/s，8 个分片 3.51 秒、1.97 MiB/s，16 个分片 2.06 秒、3.36 MiB/s" width="860" />
+<img src="docs/readme/ytdlp-fragments.svg" alt="限速链路上的 yt-dlp 并发分片：4 个分片 6.29 秒、1.10 MiB/s，8 个分片 3.50 秒、1.98 MiB/s，16 个分片 2.06 秒、3.36 MiB/s，32 个分片 1.54 秒、4.48 MiB/s" width="860" />
 
 `yt-dlp --concurrent-fragments` 在限速的 40 秒 HLS 样本上：4 个分片 1.10 MiB/s，8 个分片
-1.97，16 个分片 3.36（3.06× 更快）。限制说明见
+1.98，16 个分片 3.36，32 个分片 4.48（比 4 个分片快 4.08 倍）。在 1.0.1 上使用 yt-dlp
+2026.12.12 测量，每个取值三次重复，12/12 次运行通过。限制说明见
 [`docs/perf/stage3-memory.md`](docs/perf/stage3-memory.md) §2。
 
 <a id="memory"></a>
@@ -259,6 +270,14 @@ zy ext [--browser Brave]             # set up the browser extension
 [`docs/perf/release-0.7.0-memory.json`](docs/perf/release-0.7.0-memory.json)、
 [`docs/perf/stage4-unwind.md`](docs/perf/stage4-unwind.md)、
 [`docs/perf/memory-baseline.md`](docs/perf/memory-baseline.md)。
+
+### 直连引擎连接
+
+`bench/engine-bench` 无需 Tauri 即可编译真实的 `idm_engine.rs`。通过 `bench/server.py`
+下载 1 GiB 文件，每连接 2 MiB/s 并附加 80 ms 延迟：4 连接 8.38 MB/s，8 连接 16.69，
+16 连接 32.73，32 连接 57.94（是 4 连接的 6.9 倍，达到 67.11 MB/s 总上限的 86%）；
+四次运行的输出均与源文件 SHA-256 一致。方法与数据：
+[`docs/perf/engine-connections-1.0.1.json`](docs/perf/engine-connections-1.0.1.json)。
 
 <a id="compare"></a>
 ## Zylra 对比
@@ -346,7 +365,7 @@ sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicat
 <details>
 <summary><b>有 winget、Homebrew 或 AUR 包吗？</b></summary>
 
-1.0.0 还没有。清单已备在 `packaging/` 下但尚未发布；在此之前请使用一行安装脚本或发布
+目前还没有。清单已备在 `packaging/` 下但尚未发布；在此之前请使用一行安装脚本或发布
 资产。状态见 [`docs/packages.md`](docs/packages.md)。
 </details>
 
@@ -360,7 +379,7 @@ sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicat
 <a id="roadmap"></a>
 ## 路线图
 
-Zylra 1.0.0 是稳定的桌面版本。近期工作记录在 [`ROADMAP.md`](ROADMAP.md)：已备好的包管理渠道、
+Zylra 1.0.1 是当前的稳定桌面版本。近期工作记录在 [`ROADMAP.md`](ROADMAP.md)：已备好的包管理渠道、
 签名安装程序、播放列表与批量下载体验、播放器改进、无障碍与翻译。带
 [`good first issue`](https://github.com/Aetherdz/zylra/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 标签的 issue 范围经过控制，第一个 pull request 一次坐下就能完成；[`CONTRIBUTING.md`](CONTRIBUTING.md)

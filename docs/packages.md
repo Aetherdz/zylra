@@ -1,13 +1,13 @@
 # Package-manager manifests
 
 The one-line installers (`install.sh` / `install.ps1`) and the release
-packages are the supported install path for Zylra 1.0.0. Package-manager
+packages are the supported install path for Zylra 1.0.1. Package-manager
 channels are prepared but **not published yet**: no winget, Homebrew or AUR
 package exists for this release, so the manifests below are for future
 submission or local builds.
 
 Manifest sources are kept in [`packaging/`](https://github.com/Aetherdz/zylra/tree/main/packaging)
-and regenerated from the release assets with `node scripts/update-packages.mjs --tag v1.0.0`:
+and regenerated from the release assets with `node scripts/update-packages.mjs --tag v1.0.1`:
 
 | Channel | Files | Status |
 | --- | --- | --- |

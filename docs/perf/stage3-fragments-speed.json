@@ -1,12 +1,12 @@
 {
   "schema": 1,
   "kind": "stage3-fragments-speed",
-  "mode": "app",
-  "started_at": "20261225T134339Z-29655",
-  "finished_at": "2026-12-25T13:45:33Z",
-  "app_bin": "src-tauri/target/release/zylra",
+  "mode": "ytdlp",
+  "started_at": "20270101T104743Z-3062",
+  "finished_at": "2027-01-01T10:48:41Z",
+  "app_bin": null,
   "yt_dlp": {
-    "path": "/tmp/opencode/bin/yt-dlp",
+    "path": "/home/zaikabdou1/.local/bin/yt-dlp",
     "version": "2026.12.12"
   },
   "ffmpeg": {
@@ -26,7 +26,8 @@
   "fragment_values": [
     4,
     8,
-    16
+    16,
+    32
   ],
   "repeats": 3,
   "runs": [
@@ -35,9 +36,10 @@
       "repeat": 1,
       "passed": true,
       "problems": [],
-      "queue_id": 1,
-      "file_path": "/tmp/opencode/zylra-fragments-sweep/runs/20261225T134339Z-29655/homes/20261225T134339Z-29655-frags-4-r1/Downloads/video-1.mp4",
-      "output_bytes": 7013887,
+      "elapsed_sec": 8.14644742012024,
+      "output_files": [
+        "/tmp/opencode/zylra-fragments-sweep/runs/20270101T104743Z-3062/direct-4-r1/video-1.mp4"
+      ],
       "server": {
         "connections": 5,
         "requests": 44,
@@ -46,23 +48,23 @@
         "bytes_sent": 7254488,
         "active_connections": 0,
         "max_active_connections": 4,
-        "first_request_at": 5213.304262042,
-        "last_request_done_at": 5219.607072825,
-        "duration_sec": 6.302810782999586,
-        "throughput_bytes_per_sec": 1150992.5094955014
+        "first_request_at": 6267.215718745,
+        "last_request_done_at": 6273.563724324,
+        "duration_sec": 6.348005578999619,
+        "throughput_bytes_per_sec": 1142797.9874496635
       },
-      "duration_sec": 6.302810782999586,
-      "throughput_bytes_per_sec": 1150992.5094955014,
-      "log_path": "/tmp/opencode/zylra-fragments-sweep/runs/20261225T134339Z-29655/logs/frags-4-r1.app.log"
+      "duration_sec": 6.348005578999619,
+      "throughput_bytes_per_sec": 1142797.9874496635
     },
     {
       "concurrent_fragments": 8,
       "repeat": 1,
       "passed": true,
       "problems": [],
-      "queue_id": 1,
-      "file_path": "/tmp/opencode/zylra-fragments-sweep/runs/20261225T134339Z-29655/homes/20261225T134339Z-29655-frags-8-r1/Downloads/video-1.mp4",
-      "output_bytes": 7013887,
+      "elapsed_sec": 4.792625665664673,
+      "output_files": [
+        "/tmp/opencode/zylra-fragments-sweep/runs/20270101T104743Z-3062/direct-8-r1/video-1.mp4"
+      ],
       "server": {
         "connections": 9,
         "requests": 44,
@@ -71,23 +73,23 @@
         "bytes_sent": 7254488,
         "active_connections": 0,
         "max_active_connections": 8,
-        "first_request_at": 5227.843686334,
-        "last_request_done_at": 5231.351430181,
-        "duration_sec": 3.5077438469998015,
-        "throughput_bytes_per_sec": 2068135.0510256945
+        "first_request_at": 6274.943701017,
+        "last_request_done_at": 6278.461922598,
+        "duration_sec": 3.518221580999125,
+        "throughput_bytes_per_sec": 2061975.8684840505
       },
-      "duration_sec": 3.5077438469998015,
-      "throughput_bytes_per_sec": 2068135.0510256945,
-      "log_path": "/tmp/opencode/zylra-fragments-sweep/runs/20261225T134339Z-29655/logs/frags-8-r1.app.log"
+      "duration_sec": 3.518221580999125,
+      "throughput_bytes_per_sec": 2061975.8684840505
     },
     {
       "concurrent_fragments": 16,
       "repeat": 1,
       "passed": true,
       "problems": [],
-      "queue_id": 1,
-      "file_path": "/tmp/opencode/zylra-fragments-sweep/runs/20261225T134339Z-29655/homes/20261225T134339Z-29655-frags-16-r1/Downloads/video-1.mp4",
-      "output_bytes": 7013887,
+      "elapsed_sec": 3.3018274307250977,
+      "output_files": [
+        "/tmp/opencode/zylra-fragments-sweep/runs/20270101T104743Z-3062/direct-16-r1/video-1.mp4"
+      ],
       "server": {
         "connections": 17,
         "requests": 44,
@@ -96,23 +98,48 @@
         "bytes_sent": 7254488,
         "active_connections": 0,
         "max_active_connections": 16,
-        "first_request_at": 5239.700142517,
-        "last_request_done_at": 5241.759394989,
-        "duration_sec": 2.059252471999571,
-        "throughput_bytes_per_sec": 3522874.488991514
+        "first_request_at": 6279.73672327,
+        "last_request_done_at": 6281.793054803,
+        "duration_sec": 2.056331533000048,
+        "throughput_bytes_per_sec": 3527878.5952458726
       },
-      "duration_sec": 2.059252471999571,
-      "throughput_bytes_per_sec": 3522874.488991514,
-      "log_path": "/tmp/opencode/zylra-fragments-sweep/runs/20261225T134339Z-29655/logs/frags-16-r1.app.log"
+      "duration_sec": 2.056331533000048,
+      "throughput_bytes_per_sec": 3527878.5952458726
+    },
+    {
+      "concurrent_fragments": 32,
+      "repeat": 1,
+      "passed": true,
+      "problems": [],
+      "elapsed_sec": 2.901047468185425,
+      "output_files": [
+        "/tmp/opencode/zylra-fragments-sweep/runs/20270101T104743Z-3062/direct-32-r1/video-1.mp4"
+      ],
+      "server": {
+        "connections": 33,
+        "requests": 44,
+        "playlist_requests": 4,
+        "segment_requests": 40,
+        "bytes_sent": 7254488,
+        "active_connections": 0,
+        "max_active_connections": 32,
+        "first_request_at": 6283.041256102,
+        "last_request_done_at": 6284.659638361,
+        "duration_sec": 1.6183822590001,
+        "throughput_bytes_per_sec": 4482555.316988031
+      },
+      "duration_sec": 1.6183822590001,
+      "throughput_bytes_per_sec": 4482555.316988031
     },
     {
       "concurrent_fragments": 4,
       "repeat": 2,
       "passed": true,
       "problems": [],
-      "queue_id": 1,
-      "file_path": "/tmp/opencode/zylra-fragments-sweep/runs/20261225T134339Z-29655/homes/20261225T134339Z-29655-frags-4-r2/Downloads/video-1.mp4",
-      "output_bytes": 7013887,
+      "elapsed_sec": 7.6900200843811035,
+      "output_files": [
+        "/tmp/opencode/zylra-fragments-sweep/runs/20270101T104743Z-3062/direct-4-r2/video-1.mp4"
+      ],
       "server": {
         "connections": 5,
         "requests": 44,
@@ -121,23 +148,23 @@
         "bytes_sent": 7254488,
         "active_connections": 0,
         "max_active_connections": 4,
-        "first_request_at": 5250.257369838,
-        "last_request_done_at": 5256.55755875,
-        "duration_sec": 6.300188911999612,
-        "throughput_bytes_per_sec": 1151471.5036850385
+        "first_request_at": 6286.065120947,
+        "last_request_done_at": 6292.355086609,
+        "duration_sec": 6.289965662000213,
+        "throughput_bytes_per_sec": 1153343.0212229597
       },
-      "duration_sec": 6.300188911999612,
-      "throughput_bytes_per_sec": 1151471.5036850385,
-      "log_path": "/tmp/opencode/zylra-fragments-sweep/runs/20261225T134339Z-29655/logs/frags-4-r2.app.log"
+      "duration_sec": 6.289965662000213,
+      "throughput_bytes_per_sec": 1153343.0212229597
     },
     {
       "concurrent_fragments": 8,
       "repeat": 2,
       "passed": true,
       "problems": [],
-      "queue_id": 1,
-      "file_path": "/tmp/opencode/zylra-fragments-sweep/runs/20261225T134339Z-29655/homes/20261225T134339Z-29655-frags-8-r2/Downloads/video-1.mp4",
-      "output_bytes": 7013887,
+      "elapsed_sec": 4.784860610961914,
+      "output_files": [
+        "/tmp/opencode/zylra-fragments-sweep/runs/20270101T104743Z-3062/direct-8-r2/video-1.mp4"
+      ],
       "server": {
         "connections": 9,
         "requests": 44,
@@ -146,23 +173,23 @@
         "bytes_sent": 7254488,
         "active_connections": 0,
         "max_active_connections": 8,
-        "first_request_at": 5264.995129152,
-        "last_request_done_at": 5268.483904377,
-        "duration_sec": 3.4887752249996993,
-        "throughput_bytes_per_sec": 2079379.5908707834
+        "first_request_at": 6293.660523887,
+        "last_request_done_at": 6297.144613002,
+        "duration_sec": 3.4840891150006428,
+        "throughput_bytes_per_sec": 2082176.3624719058
       },
-      "duration_sec": 3.4887752249996993,
-      "throughput_bytes_per_sec": 2079379.5908707834,
-      "log_path": "/tmp/opencode/zylra-fragments-sweep/runs/20261225T134339Z-29655/logs/frags-8-r2.app.log"
+      "duration_sec": 3.4840891150006428,
+      "throughput_bytes_per_sec": 2082176.3624719058
     },
     {
       "concurrent_fragments": 16,
       "repeat": 2,
       "passed": true,
       "problems": [],
-      "queue_id": 1,
-      "file_path": "/tmp/opencode/zylra-fragments-sweep/runs/20261225T134339Z-29655/homes/20261225T134339Z-29655-frags-16-r2/Downloads/video-1.mp4",
-      "output_bytes": 7013887,
+      "elapsed_sec": 3.3433053493499756,
+      "output_files": [
+        "/tmp/opencode/zylra-fragments-sweep/runs/20270101T104743Z-3062/direct-16-r2/video-1.mp4"
+      ],
       "server": {
         "connections": 17,
         "requests": 44,
@@ -171,23 +198,48 @@
         "bytes_sent": 7254488,
         "active_connections": 0,
         "max_active_connections": 16,
-        "first_request_at": 5276.737614271,
-        "last_request_done_at": 5278.77816123,
-        "duration_sec": 2.0405469589995846,
-        "throughput_bytes_per_sec": 3555168.366993448
+        "first_request_at": 6298.432198248,
+        "last_request_done_at": 6300.473968091,
+        "duration_sec": 2.041769843000111,
+        "throughput_bytes_per_sec": 3553039.0581832123
       },
-      "duration_sec": 2.0405469589995846,
-      "throughput_bytes_per_sec": 3555168.366993448,
-      "log_path": "/tmp/opencode/zylra-fragments-sweep/runs/20261225T134339Z-29655/logs/frags-16-r2.app.log"
+      "duration_sec": 2.041769843000111,
+      "throughput_bytes_per_sec": 3553039.0581832123
+    },
+    {
+      "concurrent_fragments": 32,
+      "repeat": 2,
+      "passed": true,
+      "problems": [],
+      "elapsed_sec": 2.8295094966888428,
+      "output_files": [
+        "/tmp/opencode/zylra-fragments-sweep/runs/20270101T104743Z-3062/direct-32-r2/video-1.mp4"
+      ],
+      "server": {
+        "connections": 33,
+        "requests": 44,
+        "playlist_requests": 4,
+        "segment_requests": 40,
+        "bytes_sent": 7254488,
+        "active_connections": 0,
+        "max_active_connections": 32,
+        "first_request_at": 6301.770756955,
+        "last_request_done_at": 6303.313427192,
+        "duration_sec": 1.5426702369995837,
+        "throughput_bytes_per_sec": 4702552.642818607
+      },
+      "duration_sec": 1.5426702369995837,
+      "throughput_bytes_per_sec": 4702552.642818607
     },
     {
       "concurrent_fragments": 4,
       "repeat": 3,
       "passed": true,
       "problems": [],
-      "queue_id": 1,
-      "file_path": "/tmp/opencode/zylra-fragments-sweep/runs/20261225T134339Z-29655/homes/20261225T134339Z-29655-frags-4-r3/Downloads/video-1.mp4",
-      "output_bytes": 7013887,
+      "elapsed_sec": 7.591588497161865,
+      "output_files": [
+        "/tmp/opencode/zylra-fragments-sweep/runs/20270101T104743Z-3062/direct-4-r3/video-1.mp4"
+      ],
       "server": {
         "connections": 5,
         "requests": 44,
@@ -196,23 +248,23 @@
         "bytes_sent": 7254488,
         "active_connections": 0,
         "max_active_connections": 4,
-        "first_request_at": 5286.949193769,
-        "last_request_done_at": 5293.251881169,
-        "duration_sec": 6.302687399999741,
-        "throughput_bytes_per_sec": 1151015.04161547
+        "first_request_at": 6304.610467902,
+        "last_request_done_at": 6310.900054238,
+        "duration_sec": 6.289586335999957,
+        "throughput_bytes_per_sec": 1153412.579532806
       },
-      "duration_sec": 6.302687399999741,
-      "throughput_bytes_per_sec": 1151015.04161547,
-      "log_path": "/tmp/opencode/zylra-fragments-sweep/runs/20261225T134339Z-29655/logs/frags-4-r3.app.log"
+      "duration_sec": 6.289586335999957,
+      "throughput_bytes_per_sec": 1153412.579532806
     },
     {
       "concurrent_fragments": 8,
       "repeat": 3,
       "passed": true,
       "problems": [],
-      "queue_id": 1,
-      "file_path": "/tmp/opencode/zylra-fragments-sweep/runs/20261225T134339Z-29655/homes/20261225T134339Z-29655-frags-8-r3/Downloads/video-1.mp4",
-      "output_bytes": 7013887,
+      "elapsed_sec": 4.785131454467773,
+      "output_files": [
+        "/tmp/opencode/zylra-fragments-sweep/runs/20270101T104743Z-3062/direct-8-r3/video-1.mp4"
+      ],
       "server": {
         "connections": 9,
         "requests": 44,
@@ -221,23 +273,23 @@
         "bytes_sent": 7254488,
         "active_connections": 0,
         "max_active_connections": 8,
-        "first_request_at": 5301.467061879,
-        "last_request_done_at": 5305.000354124,
-        "duration_sec": 3.5332922450006663,
-        "throughput_bytes_per_sec": 2053180.8571070044
+        "first_request_at": 6312.185282796,
+        "last_request_done_at": 6315.687630289,
+        "duration_sec": 3.5023474929994336,
+        "throughput_bytes_per_sec": 2071321.596300888
       },
-      "duration_sec": 3.5332922450006663,
-      "throughput_bytes_per_sec": 2053180.8571070044,
-      "log_path": "/tmp/opencode/zylra-fragments-sweep/runs/20261225T134339Z-29655/logs/frags-8-r3.app.log"
+      "duration_sec": 3.5023474929994336,
+      "throughput_bytes_per_sec": 2071321.596300888
     },
     {
       "concurrent_fragments": 16,
       "repeat": 3,
       "passed": true,
       "problems": [],
-      "queue_id": 1,
-      "file_path": "/tmp/opencode/zylra-fragments-sweep/runs/20261225T134339Z-29655/homes/20261225T134339Z-29655-frags-16-r3/Downloads/video-1.mp4",
-      "output_bytes": 7013887,
+      "elapsed_sec": 3.3586699962615967,
+      "output_files": [
+        "/tmp/opencode/zylra-fragments-sweep/runs/20270101T104743Z-3062/direct-16-r3/video-1.mp4"
+      ],
       "server": {
         "connections": 17,
         "requests": 44,
@@ -246,40 +298,72 @@
         "bytes_sent": 7254488,
         "active_connections": 0,
         "max_active_connections": 16,
-        "first_request_at": 5313.808622363,
-        "last_request_done_at": 5315.876368647,
-        "duration_sec": 2.06774628400035,
-        "throughput_bytes_per_sec": 3508403.3549634335
+        "first_request_at": 6316.987250536,
+        "last_request_done_at": 6319.048159249,
+        "duration_sec": 2.0609087129996624,
+        "throughput_bytes_per_sec": 3520043.3450742504
       },
-      "duration_sec": 2.06774628400035,
-      "throughput_bytes_per_sec": 3508403.3549634335,
-      "log_path": "/tmp/opencode/zylra-fragments-sweep/runs/20261225T134339Z-29655/logs/frags-16-r3.app.log"
+      "duration_sec": 2.0609087129996624,
+      "throughput_bytes_per_sec": 3520043.3450742504
+    },
+    {
+      "concurrent_fragments": 32,
+      "repeat": 3,
+      "passed": true,
+      "problems": [],
+      "elapsed_sec": 2.7698235511779785,
+      "output_files": [
+        "/tmp/opencode/zylra-fragments-sweep/runs/20270101T104743Z-3062/direct-32-r3/video-1.mp4"
+      ],
+      "server": {
+        "connections": 33,
+        "requests": 44,
+        "playlist_requests": 4,
+        "segment_requests": 40,
+        "bytes_sent": 7254488,
+        "active_connections": 0,
+        "max_active_connections": 32,
+        "first_request_at": 6320.308433366,
+        "last_request_done_at": 6321.823593704,
+        "duration_sec": 1.515160337999987,
+        "throughput_bytes_per_sec": 4787934.199476163
+      },
+      "duration_sec": 1.515160337999987,
+      "throughput_bytes_per_sec": 4787934.199476163
     }
   ],
   "summary": {
     "4": {
       "runs": 3,
       "passed_runs": 3,
-      "median_duration_sec": 6.302687399999741,
-      "median_throughput_bytes_per_sec": 1151015.04161547,
-      "median_throughput_mib_per_sec": 1.0976934829859448,
+      "median_duration_sec": 6.289965662000213,
+      "median_throughput_bytes_per_sec": 1153343.0212229597,
+      "median_throughput_mib_per_sec": 1.0999136173467252,
       "max_active_connections": 4
     },
     "8": {
       "runs": 3,
       "passed_runs": 3,
-      "median_duration_sec": 3.5077438469998015,
-      "median_throughput_bytes_per_sec": 2068135.0510256945,
-      "median_throughput_mib_per_sec": 1.9723272810227341,
+      "median_duration_sec": 3.5023474929994336,
+      "median_throughput_bytes_per_sec": 2071321.596300888,
+      "median_throughput_mib_per_sec": 1.975366207409752,
       "max_active_connections": 8
     },
     "16": {
       "runs": 3,
       "passed_runs": 3,
-      "median_duration_sec": 2.059252471999571,
-      "median_throughput_bytes_per_sec": 3522874.488991514,
-      "median_throughput_mib_per_sec": 3.3596749200739993,
+      "median_duration_sec": 2.056331533000048,
+      "median_throughput_bytes_per_sec": 3527878.5952458726,
+      "median_throughput_mib_per_sec": 3.364447207685349,
       "max_active_connections": 16
+    },
+    "32": {
+      "runs": 3,
+      "passed_runs": 3,
+      "median_duration_sec": 1.5426702369995837,
+      "median_throughput_bytes_per_sec": 4702552.642818607,
+      "median_throughput_mib_per_sec": 4.48470367700444,
+      "max_active_connections": 32
     }
   },
   "passed": true,

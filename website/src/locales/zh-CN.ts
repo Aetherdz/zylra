@@ -153,7 +153,7 @@ export const zhCN: Copy = {
   folioPerf: "06 · 实测",
   perfTitle: "先实测，再写下来。",
   perfLead:
-    "在 0.7.0 发行版上真实运行。每个数字都链接到证据文件，包括局限说明。",
+    "真实运行：内存在 0.7.0 发行版上测量，媒体分片在 1.0.1 上测量。每个数字都链接到证据文件，包括局限说明。",
   perfMemoryTitle: "内存：Zylra 0.7.0 对比 Prism 1.4.3",
   perfMemoryLead:
     "比例集大小（PSS）中位数，单位 MiB——越低越好。同一台 Linux 虚拟机，软件渲染。",
@@ -162,19 +162,19 @@ export const zhCN: Copy = {
   perfDownloads: "三个下载进行中",
   perfMemoryNote:
     "Zylra 0.7.0：单次运行，20 个 PSS 采样。Prism 1.4.3：来自第 0 阶段基线的三次运行中位数。Zylra 空闲内存的 61% 来自 WebKitGTK 的渲染与网络进程。",
-  perfSweepTitle: "媒体分片：4 → 8 → 16 个连接",
+  perfSweepTitle: "媒体分片：4 → 8 → 16 → 32 个连接",
   perfSweepLead:
     "40 秒 HLS 测试文件，40 个分段，每个连接限速 300 KB/s。三次运行的中位数；柱子越高吞吐越高。",
   perfConn: "连接",
   perfSweepNote:
-    "16 个连接用 2.06 秒完成同一文件，4 个连接需 6.30 秒（快 3.1 倍）。回环测试文件：唯一的限制是每连接 300 KB/s。",
+    "32 个连接用 1.54 秒完成同一文件，4 个连接需 6.29 秒（快 4.1 倍）。回环测试文件：唯一的限制是每连接 300 KB/s。",
   perfDeltaTitle: "0.6.3 → 0.7.0 内存，全部六个场景",
   perfHistory: "10,000 条历史记录",
   perfYtdlp: "yt-dlp 任务",
   perf7z: "7z 压缩包，256 MiB",
   perfEvidence: "证据",
   perfCaveat:
-    "同一台 Linux 虚拟机（Ubuntu 24.04，2 vCPU，7.8 GiB，无 swap），Xvfb 1920×1080 + openbox，`WEBKIT_DISABLE_DMABUF_RENDERER=1` 软件渲染，WebKitGTK 2.52.6。Zylra 0.7.0：单次运行，20 个 PSS 采样；Prism：三次运行在这台共享虚拟机上波动约 ±60 MiB。历史记录：10,000 行为 216.69 MiB，空白标签页为 218.44 MiB（−1.75 MiB，在噪声范围内）。Windows 与 macOS 未测量。",
+    "同一台 Linux 虚拟机（Ubuntu 24.04，2 vCPU，7.8 GiB，无 swap），Xvfb 1920×1080 + openbox，`WEBKIT_DISABLE_DMABUF_RENDERER=1` 软件渲染，WebKitGTK 2.52.6。Zylra 0.7.0：单次运行，20 个 PSS 采样；Prism：三次运行在这台共享虚拟机上波动约 ±60 MiB。历史记录：10,000 行为 216.69 MiB，空白标签页为 218.44 MiB（−1.75 MiB，在噪声范围内）。Windows 与 macOS 未测量。分片扫描：yt-dlp 2026.12.12，1.0.1 源码树，每个取值三次重复，12/12 次运行通过。",
 
   folioCompare: "07 · 对比",
   compareTitle: "Zylra 与浏览器下载的区别。",

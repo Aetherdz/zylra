@@ -154,7 +154,7 @@ export const fr: Copy = {
   folioPerf: "06 · Mesures",
   perfTitle: "Mesuré, puis écrit.",
   perfLead:
-    "Des exécutions réelles sur la version 0.7.0. Chaque chiffre renvoie à son fichier de preuve, réserves comprises.",
+    "Des exécutions réelles : la mémoire sur la version 0.7.0, les fragments média sur la 1.0.1. Chaque chiffre renvoie à son fichier de preuve, réserves comprises.",
   perfMemoryTitle: "Mémoire : Zylra 0.7.0 face à Prism 1.4.3",
   perfMemoryLead:
     "Taille proportionnelle médiane (PSS), en MiB — plus bas, mieux. Même VM Linux, rendu logiciel.",
@@ -163,19 +163,19 @@ export const fr: Copy = {
   perfDownloads: "Trois téléchargements actifs",
   perfMemoryNote:
     "Zylra 0.7.0 : une exécution, 20 échantillons PSS. Prism 1.4.3 : médiane de trois exécutions de la référence Phase 0. 61 % de la mémoire inactive de Zylra revient aux processus de rendu et réseau de WebKitGTK.",
-  perfSweepTitle: "Fragments média : 4 → 8 → 16 connexions",
+  perfSweepTitle: "Fragments média : 4 → 8 → 16 → 32 connexions",
   perfSweepLead:
     "Fichier HLS de 40 s, 40 segments, plafond de 300 Ko/s par connexion. Médiane de trois exécutions ; plus la barre est haute, plus le débit est élevé.",
   perfConn: "conn.",
   perfSweepNote:
-    "16 connexions ont terminé le même fichier en 2,06 s au lieu de 6,30 s avec 4 (3,1× plus vite). Fichier en loopback : le plafond de 300 Ko/s est la seule limite.",
+    "32 connexions ont terminé le même fichier en 1,54 s au lieu de 6,29 s avec 4 (4,1× plus vite). Fichier en loopback : le plafond de 300 Ko/s est la seule limite.",
   perfDeltaTitle: "Mémoire 0.6.3 → 0.7.0, les six scénarios",
   perfHistory: "10 000 lignes d’historique",
   perfYtdlp: "Tâche yt-dlp",
   perf7z: "Archive 7z, 256 MiB",
   perfEvidence: "Preuves",
   perfCaveat:
-    "Une seule VM Linux (Ubuntu 24.04, 2 vCPU, 7,8 Gio, sans swap), Xvfb 1920×1080 + openbox, rendu logiciel `WEBKIT_DISABLE_DMABUF_RENDERER=1`, WebKitGTK 2.52.6. Zylra 0.7.0 : une exécution, 20 relevés PSS ; Prism : trois exécutions qui s’écartent de ±~60 Mio sur cette VM partagée. Historique : 10 000 lignes mesurent 216,69 Mio contre 218,44 Mio à vide (−1,75 Mio, dans le bruit). Windows et macOS n’ont pas été mesurés.",
+    "Une seule VM Linux (Ubuntu 24.04, 2 vCPU, 7,8 Gio, sans swap), Xvfb 1920×1080 + openbox, rendu logiciel `WEBKIT_DISABLE_DMABUF_RENDERER=1`, WebKitGTK 2.52.6. Zylra 0.7.0 : une exécution, 20 relevés PSS ; Prism : trois exécutions qui s’écartent de ±~60 Mio sur cette VM partagée. Historique : 10 000 lignes mesurent 216,69 Mio contre 218,44 Mio à vide (−1,75 Mio, dans le bruit). Windows et macOS n’ont pas été mesurés. Balayage des fragments : yt-dlp 2026.12.12 sur l’arbre 1.0.1, trois répétitions par valeur, 12/12 exécutions réussies.",
 
   folioCompare: "07 · Comparaison",
   compareTitle: "Ce qui distingue Zylra du navigateur.",

@@ -50,7 +50,7 @@ drives the same queue from a terminal.
 <details>
 <summary><b>Contents</b></summary>
 
-- [What's new in 1.0.0](#whats-new)
+- [What's new in 1.0.1](#whats-new)
 - [What it does](#features)
 - [Inside the app](#screenshots)
 - [Install](#install)
@@ -69,9 +69,22 @@ drives the same queue from a terminal.
 </details>
 
 <a id="whats-new"></a>
-## What's new in 1.0.0
+## What's new in 1.0.1
 
-**1.0.0 is the first stable release**, wrapping the 0.9 line as one supported build for Linux,
+**1.0.1 is the first patch on the 1.0 line**:
+
+- **One language button.** The sidebar had two controls that opened the same language menu
+  (a globe icon and the language pill); the globe button is removed, leaving the labelled
+  pill.
+- **32-connection benchmarks.** The media-fragment sweep now measures 4, 8, 16 and 32
+  parallel fragments on the same capped fixture: 1.54 s at 4.48 MiB/s with 32 fragments,
+  4.08× the four-fragment rate. The real engine was also re-measured on a 1 GiB file:
+  57.94 MB/s at 32 connections, 6.9× the 4-connection rate, output hash matching. The
+  chart, evidence JSON and site numbers are updated.
+- **Repository cleanup.** Removes the unrelated `PONYTAIL-DEBT.md` file added by a
+  contributor pull request.
+
+**1.0.0 was the first stable release**, wrapping the 0.9 line as one supported build for Linux,
 Windows and macOS:
 
 - **Automatic connections up to 32.** Direct files ramp from four to 32 parallel HTTP Range
@@ -175,9 +188,9 @@ and signed updater metadata (`latest.json`):
 | Windows | NSIS `.exe` | Run `Zylra_<version>_x64-setup.exe` |
 | macOS (Apple silicon) | `.dmg` | Open the image and drag Zylra to Applications |
 
-macOS Intel and Linux ARM desktop builds are not part of the 1.0.0 release; the CLI does ship
+macOS Intel and Linux ARM desktop builds are not part of the 1.0.1 release; the CLI does ship
 for Linux aarch64 and macOS Intel as well. Winget, Homebrew and AUR manifests are prepared
-under `packaging/` and not published for 1.0.0 — see [`docs/packages.md`](docs/packages.md).
+under `packaging/` and not published yet — see [`docs/packages.md`](docs/packages.md).
 
 <a id="cli"></a>
 ## Command-line client
@@ -240,15 +253,16 @@ Manual install, Firefox, managed fleets and uninstall: [`extension/README.md`](e
 <a id="benchmarks"></a>
 ## Benchmarks
 
-Every figure below is a published measurement from the **0.7.0** release build on one Linux
-VM, linked to its source JSON and method notes; the 1.0.0 engine has not been re-measured here.
+Every figure below is a published measurement on one Linux VM, linked to its source JSON and
+method notes: memory on the **0.7.0** release build, media fragments re-measured on **1.0.1**.
 
 ### Media fragments
 
-<img src="docs/readme/ytdlp-fragments.svg" alt="yt-dlp concurrent fragments on a capped link: 4 fragments 6.30 s at 1.10 MiB/s, 8 fragments 3.51 s at 1.97 MiB/s, 16 fragments 2.06 s at 3.36 MiB/s" width="860" />
+<img src="docs/readme/ytdlp-fragments.svg" alt="yt-dlp concurrent fragments on a capped link: 4 fragments 6.29 s at 1.10 MiB/s, 8 fragments 3.50 s at 1.98 MiB/s, 16 fragments 2.06 s at 3.36 MiB/s, 32 fragments 1.54 s at 4.48 MiB/s" width="860" />
 
 `yt-dlp --concurrent-fragments` on a capped 40 s HLS fixture: 1.10 MiB/s at 4 fragments,
-1.97 at 8 and 3.36 at 16 (3.06× faster). Limits:
+1.98 at 8, 3.36 at 16 and 4.48 at 32 (4.08× faster than 4). Measured on 1.0.1 with yt-dlp
+2026.12.12, three repeats per value, 12/12 runs passed. Limits:
 [`docs/perf/stage3-memory.md`](docs/perf/stage3-memory.md) §2.
 
 <a id="memory"></a>
@@ -262,6 +276,14 @@ three downloads (−24.2%). Sources and caveats:
 [`docs/perf/release-0.7.0-memory.json`](docs/perf/release-0.7.0-memory.json),
 [`docs/perf/stage4-unwind.md`](docs/perf/stage4-unwind.md),
 [`docs/perf/memory-baseline.md`](docs/perf/memory-baseline.md).
+
+### Direct engine connections
+
+`bench/engine-bench` compiles the real `idm_engine.rs` headlessly. A 1 GiB file through
+`bench/server.py` with 2 MiB/s per connection and 80 ms added latency: 8.38 MB/s at 4
+connections, 16.69 at 8, 32.73 at 16 and 57.94 at 32 (6.9× the 4-connection rate, 86% of the
+67.11 MB/s aggregate cap), all four runs matching the source SHA-256. Method and rows:
+[`docs/perf/engine-connections-1.0.1.json`](docs/perf/engine-connections-1.0.1.json).
 
 <a id="compare"></a>
 ## Zylra compared
@@ -351,7 +373,7 @@ keeps up to date together with `ffmpeg`.
 <details>
 <summary><b>Is there a winget, Homebrew or AUR package?</b></summary>
 
-Not for 1.0.0. The manifests are prepared under `packaging/` but not published; until then use
+Not yet. The manifests are prepared under `packaging/` but not published; until then use
 the one-line installers or the release assets. Status: [`docs/packages.md`](docs/packages.md).
 </details>
 
@@ -365,7 +387,7 @@ sync; update checks go to GitHub Releases and can be turned off in Settings.
 <a id="roadmap"></a>
 ## Roadmap
 
-Zylra 1.0.0 is the stable desktop release. The near-term work is tracked in
+Zylra 1.0.1 is the current stable desktop release. The near-term work is tracked in
 [`ROADMAP.md`](ROADMAP.md): prepared package channels, signed installers, playlist and batch
 ergonomics, player improvements, accessibility, and translations. Issues tagged
 [`good first issue`](https://github.com/Aetherdz/zylra/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)

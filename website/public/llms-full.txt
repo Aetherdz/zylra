@@ -3,7 +3,7 @@ Canonical site: https://zylra.aether-dz.cv/
 Localized pages: https://zylra.aether-dz.cv/ar/ (العربية) · https://zylra.aether-dz.cv/ru/ (Русский) · https://zylra.aether-dz.cv/zh/ (简体中文) · https://zylra.aether-dz.cv/fr/ (Français) · https://zylra.aether-dz.cv/hi/ (हिन्दी)
 Site pages (English): / (home and comparison) · /features/ (app views and benchmarks) · /browser-extension/ · /download/ · /command-line/ · /faq/ · /windows-extension-help/. Every page is prerendered in all six languages (/ar/, /ru/, /zh/, /fr/, /hi/ prefixes). Documentation (English): /docs/ index, /docs/install/, /docs/cli/, /docs/extension-windows/, /docs/extension-uninstall/, /docs/packages/, /docs/store-submission/, /docs/release-signing/, /docs/licensing/ — rendered from docs/*.md.
 Source code: https://github.com/Aetherdz/zylra (MIT license)
-Last updated: 2026-12-30
+Last updated: 2027-01-01
 
 == What Zylra is ==
 
@@ -11,7 +11,8 @@ Zylra is a desktop download manager for Windows, Linux and macOS. It puts downlo
 
 == Key facts ==
 
-- Version: 1.0.0 (desktop app); browser extension 1.0.6; native messaging host 1.0.5.
+- Version: 1.0.1 (desktop app); browser extension 1.0.6; native messaging host 1.0.5.
+- Desktop 1.0.1: the sidebar keeps one language button (the globe icon beside the language pill is removed); the yt-dlp fragment sweep was re-measured at 4, 8, 16 and 32 parallel fragments on the same capped 40 s HLS fixture — 6.29 s at 1.10 MiB/s for 4, 3.50 s at 1.98 for 8, 2.06 s at 3.36 for 16 and 1.54 s at 4.48 for 32 (4.08× the 4-fragment rate), three repeats each, 12/12 runs passed on 1.0.1 with yt-dlp 2026.12.12; the unrelated PONYTAIL-DEBT.md file is removed. The real engine (bench/engine-bench, 1 GiB file, 2 MiB/s per connection, 80 ms latency) measured 8.38 / 16.69 / 32.73 / 57.94 MB/s at 4 / 8 / 16 / 32 connections with every output SHA-256 verified. Sources: docs/perf/stage3-fragments-speed.json and docs/perf/engine-connections-1.0.1.json.
 - Desktop 1.0.0: a short README demo GIF of the browser hand-off to Zylra at automatic connections; a repository roadmap and `good first issue` starter tasks; and the site header's How it works link in all six languages. Package-manager manifest sources (winget, Homebrew, AUR) are kept under `packaging/` but are not published for 1.0.0.
 - Desktop 0.9.4: automatic range connections — the Connections setting defaults to Auto (0), which ramps from 4 up to 32 parallel HTTP Range connections per file and backs off per host, while manual values 1–32 remain available; existing installs still on the old default of 12 move to Auto once. The AppImage launcher no longer leaks its mount into child processes: the app sanitizes PYTHONHOME, PYTHONPATH, PERL/Qt/GStreamer/GSettings paths and mount-prefixed PATH/XDG_DATA_DIRS entries at startup, so `zy` and system yt-dlp run with the host Python.
 - Desktop 0.9.3: the Add downloads composer seats a 55 px Download button beside the full-width link box (centred on the box, stacked full-width under 520 px) while Paste, Import .txt and Link preview stay on the row below, and the link badge and title sit 10 px clear of the box; the Downloads insight rail pairs storage usage with a compact Download progress card (combined percentage, meter, active count and bytes left) instead of the connection-count card; the website is split into separate prerendered pages (home, features, browser extension, download, command line, FAQ and Windows help in six languages) with page-level navigation, metadata and breadcrumbs.
@@ -45,7 +46,7 @@ Zylra is a desktop download manager for Windows, Linux and macOS. It puts downlo
 == Install ==
 
 1. Install the desktop app with the one-line script: `curl -fsSL https://zylra.aether-dz.cv/install.sh | bash` on Linux (x86_64 AppImage) or macOS (Apple silicon DMG), or `irm https://zylra.aether-dz.cv/install.ps1 | iex` in Windows PowerShell (x64). Or open https://github.com/Aetherdz/zylra/releases/latest and download the installer for your system (Windows .exe, macOS .dmg, Linux .AppImage or .deb).
-Package managers: not published for 1.0.0; manifest sources live under `packaging/` for winget, Homebrew and the AUR.
+Package managers: not published yet; manifest sources live under `packaging/` for winget, Homebrew and the AUR.
 2. Optional browser extension: download the Chromium or Firefox zip from https://zylra.aether-dz.cv/extension/ and load it from the browser's extensions page (Developer mode → Load unpacked), or use the in-app "Add to browser" button.
 3. Firefox keeps a temporary add-on only until the browser closes; reload it after a restart.
 4. Optional command-line client: install `zylra-cli` separately with `curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash` (Linux/macOS) or `irm https://zylra.aether-dz.cv/cli/install.ps1 | iex` (Windows). It installs into `~/.zylra/bin`, controls the running desktop app over the local bridge, and supports `--launch` to start the app if needed.

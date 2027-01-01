@@ -1394,17 +1394,6 @@ export default function App() {
             >
               <Icon name={theme === "dark" ? "sun" : "moon"} size={18} />
             </button>
-            <button
-              type="button"
-              className="side-control"
-              onClick={() => setLangOpen((open) => !open)}
-              aria-haspopup="listbox"
-              aria-expanded={langOpen}
-              aria-label={`${t("languageLabel")}: ${LANGUAGE_NATIVE[language]}`}
-              title={t("languageLabel")}
-            >
-              <Icon name="globe" size={18} />
-            </button>
             <div className="lang-picker">
               <button
                 type="button"

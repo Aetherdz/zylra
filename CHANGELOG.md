@@ -5,6 +5,40 @@ All notable changes to Zylra are documented in this file. The format follows
 [Semantic Versioning](https://semver.org/). The desktop app, browser extension
 and native messaging host are versioned separately.
 
+## [1.0.1] - 2027-01-01
+
+### Changed
+
+- **Benchmarks re-measured to 32 connections**: `bench/fragments_sweep.py`
+  now sweeps 4, 8, 16 and 32 parallel fragments on the capped 40 s HLS fixture,
+  and the READMEs, website benchmarks (six languages), chart SVG and
+  `website/src/perfData.ts` carry the measured values. On 1.0.1 with yt-dlp
+  2026.12.12 (three repeats per value, 12/12 runs passed): 4 fragments 6.29 s
+  at 1.10 MiB/s, 8 fragments 3.50 s at 1.98 MiB/s, 16 fragments 2.06 s at
+  3.36 MiB/s, 32 fragments 1.54 s at 4.48 MiB/s (4.08× the 4-fragment rate).
+  Evidence: `docs/perf/stage3-fragments-speed.json`; the 0.7.0 app-mode sweep
+  is archived at `docs/perf/stage3-fragments-speed-0.7.0.json`. The real
+  engine (`bench/engine-bench`, 1 GiB at 2 MiB/s per connection, 80 ms
+  latency) measured 8.38 / 16.69 / 32.73 / 57.94 MB/s at 4 / 8 / 16 / 32
+  connections, every run SHA-256 verified:
+  `docs/perf/engine-connections-1.0.1.json`.
+- **Site and docs versions**: llms files, install-script examples, brand and
+  social cards and `docs/packages.md` now refer to 1.0.1.
+
+### Fixed
+
+- **Duplicate language button**: the desktop sidebar had two controls that
+  opened the same language menu (a globe icon and the language pill). The
+  globe button is removed; the labelled language pill remains.
+
+### Removed
+
+- The unrelated `PONYTAIL-DEBT.md` file added in the previous contributor pull
+  request.
+
+- **Version note**: the desktop app is 1.0.1. The browser extension remains
+  1.0.6 and the native messaging host stays 1.0.5.
+
 ## [1.0.0] - 2026-12-30
 
 ### Added

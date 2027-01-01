@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "kind": "engine-connections-scaling",
+  "measured_at": "2027-01-01",
+  "app_version": "1.0.1",
+  "harness": "bench/engine-bench (release, --locked) compiling src-tauri/src/idm_engine.rs verbatim + bench/data_plane.py",
+  "command": "python3 bench/data_plane.py --only scaling --connections <N> --json <out>",
+  "fixture": {
+    "file_bytes": 1073741824,
+    "per_conn_rate_bytes_per_sec": 2097152,
+    "latency_ms": 80,
+    "ranges": "on"
+  },
+  "notes": "Loopback fixture on one Linux VM. mean_mb_s is decimal MB/s (bytes / 1e6 / wall). Every run verified the output against the source SHA-256.",
+  "rows": [
+    {
+      "scenario": "scaling_4",
+      "mode": "engine",
+      "connections_arg": 4,
+      "wall_sec": 128.161,
+      "mean_mb_s": 8.38,
+      "worst_5s_mb_s": 8.2,
+      "connections_opened": 11,
+      "requests": 9,
+      "resets": 0,
+      "cpu_pct": 4.4,
+      "hash_ok": true,
+      "peak_rss_mb": 7.4,
+      "progress_events_per_sec": 3.99
+    },
+    {
+      "scenario": "scaling_8",
+      "mode": "engine",
+      "connections_arg": 8,
+      "wall_sec": 64.373,
+      "mean_mb_s": 16.69,
+      "worst_5s_mb_s": 15.71,
+      "connections_opened": 19,
+      "requests": 23,
+      "resets": 0,
+      "cpu_pct": 7.2,
+      "hash_ok": true,
+      "peak_rss_mb": 8.1,
+      "progress_events_per_sec": 3.99
+    },
+    {
+      "scenario": "scaling_16",
+      "mode": "engine",
+      "connections_arg": 16,
+      "wall_sec": 32.844,
+      "mean_mb_s": 32.73,
+      "worst_5s_mb_s": 28.69,
+      "connections_opened": 39,
+      "requests": 45,
+      "resets": 0,
+      "cpu_pct": 11.9,
+      "hash_ok": true,
+      "peak_rss_mb": 11.8,
+      "progress_events_per_sec": 4.02
+    },
+    {
+      "scenario": "scaling_32",
+      "mode": "engine",
+      "connections_arg": 32,
+      "wall_sec": 18.567,
+      "mean_mb_s": 57.94,
+      "worst_5s_mb_s": 41.85,
+      "connections_opened": 73,
+      "requests": 88,
+      "resets": 0,
+      "cpu_pct": 17.6,
+      "hash_ok": true,
+      "peak_rss_mb": 17.4,
+      "progress_events_per_sec": 4.04
+    }
+  ],
+  "summary": {
+    "4": {
+      "wall_sec": 128.161,
+      "mean_mb_s": 8.38,
+      "worst_5s_mb_s": 8.2,
+      "hash_ok": true,
+      "peak_rss_mb": 7.4
+    },
+    "8": {
+      "wall_sec": 64.373,
+      "mean_mb_s": 16.69,
+      "worst_5s_mb_s": 15.71,
+      "hash_ok": true,
+      "peak_rss_mb": 8.1
+    },
+    "16": {
+      "wall_sec": 32.844,
+      "mean_mb_s": 32.73,
+      "worst_5s_mb_s": 28.69,
+      "hash_ok": true,
+      "peak_rss_mb": 11.8
+    },
+    "32": {
+      "wall_sec": 18.567,
+      "mean_mb_s": 57.94,
+      "worst_5s_mb_s": 41.85,
+      "hash_ok": true,
+      "peak_rss_mb": 17.4
+    }
+  }
+}

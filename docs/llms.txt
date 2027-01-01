@@ -10,8 +10,8 @@ Key facts:
 - Command-line client: `zylra-cli` is installed separately from the desktop app (Linux/macOS: `curl -fsSL https://zylra.aether-dz.cv/cli/install.sh | bash`; Windows PowerShell: `irm https://zylra.aether-dz.cv/cli/install.ps1 | iex`) into `~/.zylra/bin`. It controls the running desktop app over the local bridge and needs the app running or `--launch`.
 - Desktop app and extension languages: English, Arabic (right-to-left), Russian, Simplified Chinese, French and Hindi. This website is available in the same six languages.
 - Visual identity: one navy-cyan palette — the desktop app uses a deep navy ground `#0B1F2A`, teal cards `#123A4A`, ink `#EFF9FA`, coral action signal `#F28B72` and cyan progress/telemetry `#63C6D6` with the folded teal Z and coral arrow mark, defaulting to the dark theme (light theme available) with the single `coral` accent identifier. The website uses the same navy-cyan direction: ice-blue light ground `#F4FAFC`, navy-black dark ground `#061116`, cyan `#0F7C9C` light / `#3FC7E8` dark, coral `#FF8F78` for the primary download action, soft cyan wave bands behind the hero and footer, and light / dark / system themes stored under `zylra-theme`. There is one palette only; the four-palette switcher and `zylra-palette` key were removed.
-- Latest desktop version: 1.0.0 (browser extension 1.0.6, native messaging host 1.0.5).
-- Package managers: winget, Homebrew and AUR manifests are prepared under `packaging/` but not published for 1.0.0; install from the release assets or the install scripts.
+- Latest desktop version: 1.0.1 (browser extension 1.0.6, native messaging host 1.0.5).
+- Package managers: winget, Homebrew and AUR manifests are prepared under `packaging/` but not published yet; install from the release assets or the install scripts.
 - License: MIT. Price: free, no paid tier, no account.
 - Source code: https://github.com/Aetherdz/zylra
 - Latest release: https://github.com/Aetherdz/zylra/releases/latest
@@ -21,7 +21,7 @@ Key facts:
 Each page below exists in all six languages: English at the root, and Arabic under `/ar/`, Russian `/ru/`, Chinese `/zh/`, French `/fr/`, Hindi `/hi/` (for example `/ar/features/`, `/fr/browser-extension/`, `/hi/faq/`).
 
 - [Home (English)](https://zylra.aether-dz.cv/): product overview, how it works (four changes on a large file) and the browser comparison.
-- [The app](https://zylra.aether-dz.cv/features/): the queue, the browser button and the history, plus measured benchmarks (memory vs Prism 1.4.3, fragment download speed).
+- [The app](https://zylra.aether-dz.cv/features/): the queue, the browser button and the history, plus measured benchmarks (memory vs Prism 1.4.3, 4-32 fragment download speed).
 - [Extension](https://zylra.aether-dz.cv/browser-extension/): how the browser extension hands links to the desktop app, the Chromium / Firefox / Safari matrix and the managed install script.
 - [Download](https://zylra.aether-dz.cv/download/): installers for Windows, macOS and Linux and the one-line install script.
 - [CLI](https://zylra.aether-dz.cv/command-line/): zylra-cli install and example commands.

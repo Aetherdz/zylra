@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Regenerates the winget, Homebrew and AUR manifests from a published release.
-// Usage: node scripts/update-packages.mjs [--tag v1.0.0]
+// Usage: node scripts/update-packages.mjs [--tag v1.0.1]
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 const root = process.cwd();
 const tagArgIndex = process.argv.indexOf("--tag");
-const tag = tagArgIndex >= 0 ? process.argv[tagArgIndex + 1] : "v1.0.0";
+const tag = tagArgIndex >= 0 ? process.argv[tagArgIndex + 1] : "v1.0.1";
 const version = tag.replace(/^v/, "");
 const repo = "Aetherdz/zylra";
 
