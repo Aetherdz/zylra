@@ -1834,6 +1834,10 @@ fn install_unpacked(app_data_dir: &Path, requested: Option<&str>) -> Result<Poli
     let launcher = launcher_path_for(&selected);
     let mut report = PolicyReport::default();
 
+    // A force-install policy would shadow (or downgrade via updates.xml) the
+    // unpacked build we are about to stage, so clear any stale entries first.
+    let _ = remove_policy(app_data_dir);
+
     let dir = app_data_dir.join("extension-unpacked");
     match stage_unpacked_extension(&dir, EMBEDDED_EXTENSION_ZIP, latest_version()) {
         Ok(path) => {
